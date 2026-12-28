@@ -97,6 +97,7 @@
       "missingCharacteristics": [],
       "readOnlyReason": null,
       "contention": null,
+      "connectionLimit": null,
       "ready": true
     }
   ],

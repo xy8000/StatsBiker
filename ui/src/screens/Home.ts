@@ -49,7 +49,7 @@ import {
   type HomeDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { contentionLabel } from "../lib/contention";
+import { deviceNoteLabel } from "../lib/contention";
 import { formatDuration } from "../lib/format";
 import { deviceRoleLabel, deviceStateBusy, deviceStateLabel } from "../lib/deviceStatus";
 import { SbTabBar } from "../lib/tabBar";
@@ -249,7 +249,7 @@ export class ScreenHome extends SbElement {
       statusBusy: deviceStateBusy(device.state)
     });
     item.append(tile);
-    const note = contentionLabel(device.contention);
+    const note = deviceNoteLabel(device);
     if (note !== "") {
       const line = document.createElement("p");
       line.className = "sb-screen-home__device-note";

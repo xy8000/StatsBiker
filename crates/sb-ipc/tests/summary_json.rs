@@ -86,6 +86,7 @@ fn trainer_line() -> DeviceLineDto {
         missing_characteristics: Vec::new(),
         read_only_reason: None,
         contention: None,
+        connection_limit: None,
         ready: true,
     }
 }
@@ -106,6 +107,7 @@ fn strap_line() -> DeviceLineDto {
         missing_characteristics: Vec::new(),
         read_only_reason: None,
         contention: None,
+        connection_limit: None,
         ready: true,
     }
 }
@@ -788,6 +790,7 @@ fn the_summary_lists_the_devices_used_as_device_lines() {
         sorted_keys(&devices[0]),
         [
             "cadence",
+            "connectionLimit",
             "contention",
             "control",
             "heartRate",

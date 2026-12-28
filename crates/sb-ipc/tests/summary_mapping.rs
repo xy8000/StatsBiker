@@ -178,6 +178,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                     "missingCharacteristics": [],
                     "readOnlyReason": null,
                     "contention": null,
+                    "connectionLimit": null,
                     "ready": true,
                 },
                 {
@@ -195,6 +196,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                     "missingCharacteristics": [],
                     "readOnlyReason": null,
                     "contention": null,
+                    "connectionLimit": null,
                     "ready": true,
                 },
             ],

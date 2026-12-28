@@ -255,7 +255,15 @@ readOnlyReason: string | null,
  * `noAnswer` (a device that worked before failed repeatedly) — the UI
  * says another program **may** be using it, never that one is.
  */
-contention: string | null, ready: boolean, };
+contention: string | null, 
+/**
+ * The adapter's connection limit, as the sentence the device line prints
+ * (DEV-14, device report F4): present after a connect the adapter refused
+ * because it cannot hold another link, with the links observed at that
+ * moment (and the maximum when the stack reported one). Absent on every
+ * other line; it never blames another program.
+ */
+connectionLimit: string | null, ready: boolean, };
 
 export type HomeDto = { 
 /**

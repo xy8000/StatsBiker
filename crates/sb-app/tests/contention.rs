@@ -7,11 +7,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sb_app::{BleContention, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary};
-use sb_domain::{DeviceId, DeviceRole, DeviceState, GearLevel, Watt};
+use sb_app::{AppError, BleContention, SessionHost, SessionPorts, SessionSettings, WorkoutLibrary};
+use sb_domain::{
+    ConnectionLimit, DeviceFailure, DeviceId, DeviceRole, DeviceState, GearLevel, Millis, Watt,
+};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, PortError, RememberedDevice, SampleTick, ScanCancel,
-    ScanHandle, TrainerPort,
+    Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RememberedDevice, SampleTick,
+    ScanCancel, ScanHandle, TrainerPort,
 };
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
@@ -29,6 +31,15 @@ impl FaultyTrainer {
                 power: true,
                 ..Capabilities::default()
             }))),
+            next_error: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// A faulty port over a prepared fake (a trainer plus the sensors a test
+    /// needs beside it).
+    fn over(inner: FakeTrainer) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(inner)),
             next_error: Arc::new(Mutex::new(None)),
         }
     }
@@ -177,4 +188,172 @@ fn a_busy_refusal_is_named_at_once_and_three_failures_read_not_answering() {
         let _ = host.reconnect_remembered(&mut ports, &remembered);
     }
     assert_eq!(contention_of(&host, &id), None);
+}
+
+/// The device line's connection limit (DEV-14, F4): `None` unless the adapter
+/// refused the device for being out of connection slots.
+fn limit_of(host: &SessionHost, id: &DeviceId) -> Option<ConnectionLimit> {
+    host.devices()
+        .entries()
+        .iter()
+        .find(|entry| &entry.id == id)
+        .and_then(|entry| entry.connection_limit)
+}
+
+/// The registry entry of `id` (its state, contention note and limit sentence).
+fn entry_of(host: &SessionHost, id: &DeviceId) -> sb_app::DeviceEntry {
+    host.devices()
+        .entries()
+        .iter()
+        .find(|entry| &entry.id == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{} is registered", id.as_str()))
+}
+
+/// Adapter refusal of a connect because the controller cannot hold another
+/// link: the HCI *Connection Limit Exceeded* (0x09) text as the diagnostic
+/// detail, classified into the named `outOfSlots` reason.
+fn out_of_slots() -> PortError {
+    PortError::Device {
+        reason: DeviceFailure::OutOfSlots,
+        detail: Some(
+            "ble: D-Bus error: org.bluez.Error.Failed: Connection limit exceeded".to_owned(),
+        ),
+    }
+}
+
+/// DEV-14 (F4): a connection-limit refusal is never written as a contention
+/// note — not on the first refusal and not after four of them (no "not
+/// answering", no "another program"): the device line carries the adapter's
+/// limit with the links observed, the two live links stay `ready`, and the
+/// at-rest reconnect ladder is not armed for a limit refusal (no reconnect-able
+/// retry).
+#[test]
+fn a_limit_refusal_is_not_written_as_contention() {
+    let mut host = SessionHost::new(WorkoutLibrary::starter(), SessionSettings::default());
+    let mut trainer = FaultyTrainer::over(
+        FakeTrainer::new(Capabilities {
+            control: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        })
+        .with_sensor(
+            "fake-hr",
+            "Fake HR",
+            Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        )
+        .with_sensor(
+            "fake-mps",
+            "Fake MPS",
+            Capabilities {
+                power: true,
+                ..Capabilities::default()
+            },
+        ),
+    );
+    let errors = Arc::clone(&trainer.next_error);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_797_444_000_000);
+    let kickr = DeviceId::new("fake-kickr");
+    let strap = DeviceId::new("fake-hr");
+    let meter = DeviceId::new("fake-mps");
+
+    // Two links are up: the trainer and the heart-rate strap.
+    host.pair_device(&mut trainer, &mut log, &clock, &kickr)
+        .expect("the trainer pairs");
+    host.pair_device(&mut trainer, &mut log, &clock, &strap)
+        .expect("the strap pairs");
+    assert_eq!(
+        host.devices()
+            .entries()
+            .iter()
+            .filter(|entry| entry.state == DeviceState::Ready)
+            .count(),
+        2
+    );
+
+    // A remembered device is registered in the registry before its connect
+    // (DEV-11), so its line can carry the sentence every time.
+    let remembered = RememberedDevice::new(meter.clone(), "Fake MPS", DeviceRole::Power);
+    host.begin_reconnect_remembered(&remembered, clock.epoch_millis() as i64);
+
+    // The adapter is full: every connect of the third device is refused —
+    // four attempts, and still no contention note and no "not answering".
+    *errors.lock().expect("error lock") = Some(out_of_slots());
+    for attempt in 1..=4 {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let error = host
+            .reconnect_remembered(&mut ports, &remembered)
+            .expect_err("the full adapter refuses the third device");
+        let AppError::Port(error) = error else {
+            panic!("a port refusal was expected, got {error:?}");
+        };
+        assert_eq!(
+            error.failure_reason(),
+            Some(DeviceFailure::OutOfSlots),
+            "{error:?}"
+        );
+        assert_eq!(
+            contention_of(&host, &meter),
+            None,
+            "attempt {attempt}: a limit refusal is no contention with another program"
+        );
+        let limit = limit_of(&host, &meter).expect("the device line carries the limit");
+        assert_eq!(limit, ConnectionLimit::new(2, None), "attempt {attempt}");
+        let sentence = limit.sentence();
+        assert!(sentence.contains("2 devices are connected"), "{sentence}");
+        assert!(
+            sentence.contains("this Bluetooth adapter cannot hold another connection"),
+            "{sentence}"
+        );
+        assert!(
+            host.due_remembered_retries(Millis::from_millis(
+                clock.monotonic_millis() as i64 + 60_000
+            ))
+            .is_empty(),
+            "attempt {attempt}: no reconnect-able retry of a limit refusal"
+        );
+        assert!(!host.remembered_work_pending(), "attempt {attempt}");
+        assert_eq!(
+            entry_of(&host, &meter).state,
+            DeviceState::Lost,
+            "attempt {attempt}: a limit refusal leaves the device lost, not reconnecting"
+        );
+    }
+
+    // The first two links are untouched and still ready.
+    for live in [&kickr, &strap] {
+        let entry = entry_of(&host, live);
+        assert_eq!(entry.state, DeviceState::Ready, "{}", live.as_str());
+        assert_eq!(entry.connection_limit, None, "{}", live.as_str());
+        assert_eq!(entry.contention, None, "{}", live.as_str());
+    }
+
+    // The pairing path of a known device records the same sentence and no
+    // contention note either.
+    let error = host
+        .pair_device(&mut trainer, &mut log, &clock, &meter)
+        .expect_err("the full adapter refuses the pair as well");
+    let AppError::Port(error) = error else {
+        panic!("a port refusal was expected, got {error:?}");
+    };
+    assert_eq!(
+        error.failure_reason(),
+        Some(DeviceFailure::OutOfSlots),
+        "{error:?}"
+    );
+    assert_eq!(contention_of(&host, &meter), None);
+    assert_eq!(limit_of(&host, &meter), Some(ConnectionLimit::new(2, None)));
+
+    // A successful connect clears the sentence and the line is ready again.
+    *errors.lock().expect("error lock") = None;
+    let connected = host
+        .pair_device(&mut trainer, &mut log, &clock, &meter)
+        .expect("the adapter took the link again");
+    assert_eq!(connected.state, DeviceState::Ready);
+    assert_eq!(limit_of(&host, &meter), None);
 }

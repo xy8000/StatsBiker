@@ -81,6 +81,7 @@ function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
     missingCharacteristics: [],
     readOnlyReason: null,
     contention: null,
+    connectionLimit: null,
     ready: true,
     ...overrides
   };

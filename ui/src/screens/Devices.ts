@@ -113,7 +113,7 @@ import {
   type ValueReadingDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { contentionLabel } from "../lib/contention";
+import { deviceNoteLabel } from "../lib/contention";
 import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { createDeviceStatus, deviceTone } from "../lib/deviceStatus";
@@ -376,6 +376,7 @@ export function stateSignature(dto: DevicesDto): string {
       (Array.isArray(line.missingCharacteristics) ? line.missingCharacteristics : []).join(","),
       line.readOnlyReason ?? "",
       line.contention ?? "",
+      line.connectionLimit ?? "",
       row.kind,
       row.signal,
       sensor
@@ -1425,7 +1426,7 @@ export class ScreenDevices extends SbElement {
       off.textContent = t("screens.devices.ergDisabled");
       cell.append(off);
     }
-    const note = contentionLabel(row.line.contention);
+    const note = deviceNoteLabel(row.line);
     if (note !== "") {
       const line = document.createElement("span");
       line.className = "sb-screen-devices__connection-note";
