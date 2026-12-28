@@ -21,7 +21,8 @@ const FULL_MATRIX: CapabilityRowDto[] = [
   { row: "ble", state: "available" },
   { row: "ant", state: "notOnThisDevice" },
   { row: "backgroundRecording", state: "allowed" },
-  { row: "notifications", state: "notAsked" }
+  { row: "notifications", state: "notAsked" },
+  { row: "localNetwork", state: "allowed" }
 ];
 
 describe("capability matrix helpers", () => {
@@ -30,6 +31,7 @@ describe("capability matrix helpers", () => {
     expect(capabilityLabel("ant")).toBe("ANT+");
     expect(capabilityLabel("backgroundRecording")).toBe("Background recording");
     expect(capabilityLabel("notifications")).toBe("Notifications");
+    expect(capabilityLabel("localNetwork")).toBe("Local network");
     expect(capabilityLabel("replication")).toBe("replication");
     expect(capabilityLabel("")).toBe("");
     expect(capabilityLabel(7 as unknown as string)).toBe("");
@@ -58,6 +60,7 @@ describe("capability matrix helpers", () => {
     expect(capabilityRowState(FULL_MATRIX, "ant")).toBe("notOnThisDevice");
     expect(capabilityRowState(FULL_MATRIX, "backgroundRecording")).toBe("allowed");
     expect(capabilityRowState(FULL_MATRIX, "notifications")).toBe("notAsked");
+    expect(capabilityRowState(FULL_MATRIX, "localNetwork")).toBe("allowed");
     // A missing row, an empty list, a malformed list and a row with no state.
     expect(capabilityRowState(FULL_MATRIX, "replication")).toBe("");
     expect(capabilityRowState([], "ble")).toBe("");
@@ -80,6 +83,7 @@ describe("capability matrix helpers", () => {
     expect(capabilityAvailable(FULL_MATRIX, "backgroundRecording")).toBe(true);
     expect(capabilityAvailable(FULL_MATRIX, "ant")).toBe(false);
     expect(capabilityAvailable(FULL_MATRIX, "notifications")).toBe(false);
+    expect(capabilityAvailable(FULL_MATRIX, "localNetwork")).toBe(true);
     expect(capabilityAvailable(FULL_MATRIX, "replication")).toBe(false);
     expect(capabilityAvailable(null, "ble")).toBe(false);
     expect(capabilityAvailable(undefined, "ble")).toBe(false);

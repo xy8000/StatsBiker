@@ -3,9 +3,9 @@
 //
 // One capability read answers every surface that states capabilities: the
 // `diagnostics` command's `capabilities` list (`DiagnosticsDto.capabilities`,
-// RC-12 / BE-78). The diagnostics screen (UI-45) prints the four rows
-// (`ble`, `ant`, `backgroundRecording`, `notifications`) with their catalogue
-// state words; the pair surface (UI-33: `BLE` / `ANT+` Scan-sources rows) and
+// RC-12 / BE-78). The diagnostics screen (UI-45) prints the five rows
+// (`ble`, `ant`, `backgroundRecording`, `notifications`, `localNetwork` —
+// issue #494) with their catalogue state words; the pair surface (UI-33: `BLE` / `ANT+` Scan-sources rows) and
 // the Settings `Devices` card (UI-35: `BLE available` / `BLE not available on
 // this device`) derive their statement from the same rows through this module
 // (UI-46) — no screen reads the bare `capabilities()` probe or
@@ -16,12 +16,13 @@
 import type { CapabilityRowDto } from "../ipc";
 import { t, type StringKey } from "../copy/strings";
 
-/** The four capability row words PLT-12 fixes (`CapabilityRowDto.row`). */
+/** The five capability row words PLT-12 fixes (`CapabilityRowDto.row`). */
 const CAPABILITY_LABEL_KEYS: Readonly<Record<string, StringKey>> = {
   ble: "screens.diagnostics.capability.label.ble",
   ant: "screens.diagnostics.capability.label.ant",
   backgroundRecording: "screens.diagnostics.capability.label.backgroundRecording",
-  notifications: "screens.diagnostics.capability.label.notifications"
+  notifications: "screens.diagnostics.capability.label.notifications",
+  localNetwork: "screens.diagnostics.capability.label.localNetwork"
 };
 
 const CAPABILITY_STATE_KEYS: Readonly<Record<string, StringKey>> = {
@@ -68,7 +69,7 @@ export function capabilityStateText(row: CapabilityRowDto): string {
 
 /**
  * The normalised state word of one row of the capability matrix (`ble`,
- * `ant`, `backgroundRecording`, `notifications`), or "" when the list carries
+ * `ant`, `backgroundRecording`, `notifications`, `localNetwork`), or "" when the list carries
  * no such row (a malformed DTO, a list without the row). The list is the
  * `DiagnosticsDto.capabilities` array — the one capability read.
  */
@@ -86,7 +87,7 @@ export function capabilityRowState(
 /**
  * Whether the capability matrix says the capability is usable on this device:
  * `available` (hardware rows: BLE, ANT+) or `allowed` (permission rows:
- * background recording, notifications). Every other state — `notOnThisDevice`,
+ * background recording, notifications, local network). Every other state — `notOnThisDevice`,
  * `denied`, `notAsked`, an unknown word, a missing row — is not available.
  */
 export function capabilityAvailable(

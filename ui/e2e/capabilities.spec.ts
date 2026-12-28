@@ -7,8 +7,9 @@
 //     `ant: available` while the `devices_state` fixture still carries its own
 //     `capabilities.ble: true`: both surfaces follow the diagnostics matrix,
 //     never the second copy;
-//   - the diagnostics screen prints the four capability rows including
-//     `Background recording` and `Notifications`, compact and wide.
+//   - the diagnostics screen prints the five capability rows including
+//     `Background recording`, `Notifications` and `Local network`, compact and
+//     wide (the fifth row `localNetwork` is issue #494).
 //
 // Runs over the BUILT ui/dist through the `?route=…&fixture=…` harness. The
 // harness sits outside ui/src, so the token lint does not scan it — it still
@@ -80,24 +81,26 @@ test("wide 1440: the wide pair composition and the Settings Devices card state t
   await assertNoViolations(page, "capabilities settings wide 1440");
 });
 
-test("compact 390 and wide 1440: diagnostics prints the four capability rows including background recording and notifications", async ({
+test("compact 390 and wide 1440: diagnostics prints the five capability rows including background recording, notifications and the local network", async ({
   page
 }) => {
   for (const viewport of [PHONE, WIDE]) {
     await page.setViewportSize(viewport);
     await page.goto("/?route=diagnostics&fixture=default");
     const caps = page.locator("sb-screen-diagnostics .sb-screen-diagnostics__cap");
-    await expect(caps).toHaveCount(4);
+    await expect(caps).toHaveCount(5);
     await expect(caps.locator(".sb-screen-diagnostics__cap-label")).toHaveText([
       "BLE",
       "ANT+",
       "Background recording",
-      "Notifications"
+      "Notifications",
+      "Local network"
     ]);
     await expect(caps.locator(".sb-screen-diagnostics__cap-state")).toHaveText([
       "Available",
       "Not on this device",
       "Not on this device",
+      "Allowed",
       "Allowed"
     ]);
   }

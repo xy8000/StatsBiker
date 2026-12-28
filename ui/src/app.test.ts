@@ -519,7 +519,7 @@ describe("app shell routes", () => {
       screen?.querySelector(".sb-screen-diagnostics__build .sb-screen-diagnostics__row-value")
         ?.textContent
     ).toBe("0.1.17");
-    expect(screen?.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(4);
+    expect(screen?.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(5);
 
     // Back returns to the origin — Settings.
     click(screen?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);

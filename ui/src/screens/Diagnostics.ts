@@ -11,9 +11,10 @@
 //     (the schema row the frame no longer draws is rendered because the
 //     requirement governs — DSN-09 acceptance "build, schema and
 //     capabilities", plan §6 item 20);
-//   - the capability matrix: the four rows of PLT-12 in fixed order
-//     (`ble`, `ant`, `backgroundRecording`, `notifications`; Q52 = a — no
-//     replication row in v0.4), each row a dot AND a state word
+//   - the capability matrix: the five rows of PLT-12 in fixed order
+//     (`ble`, `ant`, `backgroundRecording`, `notifications`, `localNetwork`;
+//     Q52 = a — no replication row in v0.4, `localNetwork` is the cluster's
+//     LAN discovery permission, #494), each row a dot AND a state word
 //     (`Available` / `Not on this device` / `Allowed` / `Denied` / `Not
 //     asked`, DSN-09 decision 4) — the state never rests on hue alone;
 //   - the logs: the sync summary (`syncSummary`, `Not configured` when no
@@ -32,7 +33,7 @@
 //   - the laptop right column carries the `EXPORT` block, the `WHAT LEAVES`
 //     note (DSN-09 decision 8) and the report preview lines built from the
 //     DTO;
-//   - the only list on the screen is the four-row capability matrix, so no
+//   - the only list on the screen is the five-row capability matrix, so no
 //     load-more control is needed (the `124 earlier entries — scroll to load`
 //     pattern is the connection-log screen's and the audit log's; the
 //     connection-log entry here carries the count only).

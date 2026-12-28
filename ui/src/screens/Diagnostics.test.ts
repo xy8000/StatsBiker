@@ -126,7 +126,8 @@ function diagnosticsDto(overrides: Partial<DiagnosticsDto> = {}): DiagnosticsDto
       { row: "ble", state: "available" },
       { row: "ant", state: "notOnThisDevice" },
       { row: "backgroundRecording", state: "notOnThisDevice" },
-      { row: "notifications", state: "allowed" }
+      { row: "notifications", state: "allowed" },
+      { row: "localNetwork", state: "allowed" }
     ],
     connectionLog: {
       format: "json",
@@ -332,7 +333,7 @@ describe("diagnostics text helpers", () => {
     expect(lines[1]).toBe("build version 0.1.17 · schema 28");
     expect(lines[2]).toBe("storage database 412 MB · free 1.6 GB · 47 rides · 5 templates");
     expect(lines[3]).toBe(
-      "capability BLE Available · ANT+ Not on this device · Background recording Not on this device · Notifications Allowed"
+      "capability BLE Available · ANT+ Not on this device · Background recording Not on this device · Notifications Allowed · Local network Allowed"
     );
     expect(lines[4]).toBe("connection_log 14 entries · last ride 2026-12-16");
     expect(lines[5]).toBe("sync Intervals.icu · Synced");
@@ -389,22 +390,26 @@ describe("diagnostics screen — compact", () => {
     // The mandatory schema row is rendered although the frame no longer draws it.
     expect(root.textContent).toContain("Schema version");
 
-    // Capability matrix: four rows, each a dot AND the state word.
+    // Capability matrix: five rows, each a dot AND the state word (the fifth
+    // row `localNetwork` is the cluster's LAN discovery permission, #494).
     const caps = screen.querySelectorAll(".sb-screen-diagnostics__cap");
-    expect(caps).toHaveLength(4);
+    expect(caps).toHaveLength(5);
     expect([...caps].map((cap) => cap.getAttribute("data-row"))).toEqual([
       "ble",
       "ant",
       "backgroundRecording",
-      "notifications"
+      "notifications",
+      "localNetwork"
     ]);
     expect([...caps].map((cap) => cap.getAttribute("data-state"))).toEqual([
       "available",
       "notOnThisDevice",
       "notOnThisDevice",
+      "allowed",
       "allowed"
     ]);
     expect([...caps].map((cap) => cap.querySelector(".sb-screen-diagnostics__dot") !== null)).toEqual([
+      true,
       true,
       true,
       true,
@@ -414,17 +419,19 @@ describe("diagnostics screen — compact", () => {
       "true",
       "true",
       "true",
+      "true",
       "true"
     ]);
     expect([...caps].map((cap) => cap.querySelector(".sb-screen-diagnostics__cap-state")?.textContent)).toEqual([
       "Available",
       "Not on this device",
       "Not on this device",
+      "Allowed",
       "Allowed"
     ]);
     expect(
       [...caps].map((cap) => cap.querySelector(".sb-screen-diagnostics__cap-label")?.textContent)
-    ).toEqual(["BLE", "ANT+", "Background recording", "Notifications"]);
+    ).toEqual(["BLE", "ANT+", "Background recording", "Notifications", "Local network"]);
     expect(screen.querySelector(".sb-screen-diagnostics__cap-note")?.textContent).toBe(
       t("screens.diagnostics.capabilityNote")
     );
@@ -546,6 +553,37 @@ describe("diagnostics screen — compact", () => {
     const dto = diagnosticsDto({ capabilities: null as unknown as DiagnosticsDto["capabilities"] });
     const { screen } = await mountScreen({ overrides: { diagnostics: () => dto } });
     expect(screen.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(0);
+  });
+
+  it("renders the localNetwork row (#494) with its label and state word", async () => {
+    for (const [state, word] of [
+      ["allowed", "Allowed"],
+      ["denied", "Denied"],
+      ["notAsked", "Not asked"]
+    ] as const) {
+      const dto = diagnosticsDto({
+        capabilities: [
+          { row: "ble", state: "available" },
+          { row: "ant", state: "notOnThisDevice" },
+          { row: "backgroundRecording", state: "notOnThisDevice" },
+          { row: "notifications", state: "allowed" },
+          { row: "localNetwork", state }
+        ]
+      });
+      const { root, screen } = await mountScreen({ overrides: { diagnostics: () => dto } });
+      const row = screen.querySelector('.sb-screen-diagnostics__cap[data-row="localNetwork"]');
+      expect(row).not.toBeNull();
+      expect(row?.getAttribute("data-state")).toBe(state);
+      expect(row?.querySelector(".sb-screen-diagnostics__cap-label")?.textContent).toBe(
+        "Local network"
+      );
+      expect(row?.querySelector(".sb-screen-diagnostics__cap-state")?.textContent).toBe(word);
+      expect(row?.querySelector(".sb-screen-diagnostics__dot")?.getAttribute("aria-hidden")).toBe(
+        "true"
+      );
+      Diagnostics.unmount();
+      root.remove();
+    }
   });
 
   it("ignores an event without a detail and an unknown action", async () => {

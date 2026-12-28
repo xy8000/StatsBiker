@@ -973,7 +973,7 @@ describe("wide shell composition (UI-18)", () => {
         .querySelector("sb-laptop-shell .sb-nav-rail__button[data-item='settings']")
         ?.getAttribute("aria-current")
     ).toBe("page");
-    expect(screen?.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(4);
+    expect(screen?.querySelectorAll(".sb-screen-diagnostics__cap")).toHaveLength(5);
     expect(screen?.querySelectorAll(".sb-screen-diagnostics__preview-line")).toHaveLength(6);
 
     // The back chevron returns to Settings, the origin.
