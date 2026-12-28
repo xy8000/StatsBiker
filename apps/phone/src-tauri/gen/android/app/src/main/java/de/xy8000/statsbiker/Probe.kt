@@ -187,7 +187,9 @@ object Probe {
     /**
      * Raise `Activity.requestPermissions` for one permission group on the
      * running activity and wait until `onRequestPermissionsResult` reports the
-     * answer (or the wait times out). Answers whether the dialog was raised.
+     * answer (or the wait times out). Answers whether the dialog answered
+     * before the wait timed out (`false`: no running activity to ask from, or
+     * no answer within `DIALOG_TIMEOUT_SECONDS`).
      */
     @JvmStatic
     fun requestPermissions(permissions: Array<String>): Boolean {
@@ -206,13 +208,14 @@ object Probe {
                 latch.countDown()
             }
         }
-        try {
+        val answered = try {
             latch.await(DIALOG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (error: InterruptedException) {
             latch.countDown()
+            false
         }
         pending = null
-        return true
+        return answered
     }
 
     /**

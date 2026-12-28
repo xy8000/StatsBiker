@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (API 31+) backup and device-to-device transfer rules.
+
+     The app keeps its data on the device: one SQLite store under the app's
+     data directory, in-app backup/restore files (DATA-10) and the cluster
+     replication between the athlete's own devices. It needs no Android cloud
+     backup and no device-to-device transfer, and the app's only outbound
+     destination is the sync target the athlete configured; Android Auto
+     Backup would upload the whole store (and the in-app backup copies) to
+     Google Drive outside that. `android:allowBackup="false"` in the manifest
+     does not disable device-to-device transfer on Android 12+, so every
+     domain is excluded from both transfer modes here. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -424,8 +424,10 @@ export function activeAnnouncement(
   const live = (Array.isArray(notices) ? notices : []).filter(
     (notice) => isOpenNotice(notice) && noticeRemainingMs(notice, elapsedMs) > 0
   );
-  if (live.length === 0) return null;
-  return live.reduce((best, notice) => (notice.raisedAtMs > best.raisedAtMs ? notice : best));
+  return live.reduce<NoticeDto | null>(
+    (best, notice) => (best === null || notice.raisedAtMs > best.raisedAtMs ? notice : best),
+    null
+  );
 }
 
 /**

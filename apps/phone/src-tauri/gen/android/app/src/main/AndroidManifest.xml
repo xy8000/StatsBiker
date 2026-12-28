@@ -58,8 +58,19 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- No Android Auto Backup and no device-to-device transfer (sonar
+         xml:S6358): the app owns its store and its in-app backup/restore
+         (DATA-10, `<data-dir>/backups/`) and replicates between the athlete's
+         own devices; it needs no OS backup, and Android cloud backup would
+         upload the store and its backup copies to Google Drive outside the
+         app's declared outbound destinations. On API 31+, `allowBackup="false"`
+         does not stop device-to-device transfer, so `dataExtractionRules`
+         excludes every domain from both transfer modes. -->
     <application
         android:name=".SbApplication"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.sb_shell_phone"
