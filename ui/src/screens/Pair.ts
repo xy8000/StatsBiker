@@ -52,20 +52,30 @@
 //     is inert (`action`/`status` cleared) and a spinner sits in the row; the
 //     confirm sheet stays open with its primary disabled + spinner and
 //     ignores cancel/Escape/scrim until the answer (success or failure)
-//     clears `#confirm` and releases the tile;
+//     clears `#confirm` and releases the tile. The wait is bounded (F3): a
+//     pair that has not settled after `PAIR_FAILURE_DEADLINE_MS` (95 s — the
+//     core's own 90 s device-lane wait plus the adapter's 30 s connect call
+//     answer the named `timeout` reason first) moves to the failed dialog
+//     with the vocabulary's `timeout` sentence and a late answer is dropped;
 //   - `nothing` — the contract EmptyState (`No devices found`, body hidden
 //     since the copy pass), the scan-finished label, the `IF A SENSOR IS
 //     MISSING` tip card (a sleeping strap produces exactly this empty
 //     result, ISSUE-236 — the frozen frame draws no card here) and the 60 s
 //     note at the foot (dsn-01-pair-copy §2); Back / `Scan again`;
-//   - `failed` — the reason (the ErrorDto message) with `Scan again`; a
-//     rejected scan, a rejected pair and a rejected `Connect` all land here
-//     (`Scan failed` / `Pairing failed` / `Connection failed`), and under a
-//     failed pair or connect of a chest strap the secure-connection hint
-//     line explains the double press that switches an HRM 200/600 to the
-//     open connection type; the dead `Pair as power only ›` row of the drawn
-//     frame is not rendered (no command carries it — dsn-01-pair-copy §5's
-//     rule: no dead rows).
+//   - `failed` — the titled error dialog (F3, device report 2026-12-28: „Schöner
+//     Dialog (Fehler)"): the one shared `ErrorDialog` (`sb-error-dialog`,
+//     DialogShell + DialogForm, style-guide §18) over the real screen. Its
+//     title is `Scan failed` / `Pairing failed` / `Connection failed` by the
+//     command that failed, its reason line is the copy sentence of the core's
+//     device-failure vocabulary (`screens.pair.reason.<word>`, never the raw
+//     `ErrorDto.message`), and its actions are `Retry` (a retryable pair /
+//     connect of a known device: `pair_device(id)` again) plus `Scan again`,
+//     or `Scan again` alone when the reason is not retryable or the scan
+//     failed. Under a failed pair or connect of a chest strap the dialog's
+//     note line is the secure-connection hint (the double press that switches
+//     an HRM 200/600 to the open connection type); the dead `Pair as power
+//     only ›` row of the drawn frame is not rendered (no command carries it —
+//     dsn-01-pair-copy §5's rule: no dead rows).
 //
 // `Scan again` re-runs `scan_devices(12000)`; when the capability read itself
 // failed it re-reads `diagnostics()` first. `Stop scan` cancels the running
@@ -115,6 +125,7 @@ import {
 } from "../ipc";
 import { capabilityAvailable } from "../lib/capabilities";
 import { SbElement } from "../lib/element";
+import { ErrorDialog } from "../lib/errorDialog";
 import { createSpinner as createBusyRing } from "../lib/spinner";
 import { deviceStateBusy, deviceStateLabel, deviceTone } from "../lib/deviceStatus";
 import type { RouteName, ScreenContext } from "./screen";
@@ -131,12 +142,88 @@ export const PAIR_ACTIONS = {
   confirm: "confirmPair",
   /** Cancel / close / scrim of the confirm sheet. */
   cancel: "cancelPair",
+  /** The error dialog's `Retry` (a retryable pair / connect of the same device). */
+  retry: "retryPair",
   /** The routed return after a successful pair from the pre-ride check. */
   paired: "paired"
 } as const;
 
 /** The scan timeout the card and the frame label fix (`12 s`). */
 export const PAIR_SCAN_TIMEOUT_MS = 12000;
+
+/**
+ * The bounded wait of a `pair_device` call (F3): the core's device-lane wait
+ * is 90 s (`DEVICE_LANE_CALL_WAIT`, F1) and the adapter's own connect call
+ * times out at 30 s, so 95 s lets the core's named `timeout` reason arrive
+ * first; past this the UI moves the pending pair to the failed dialog itself
+ * instead of leaving an endless spinner (device report F3).
+ */
+export const PAIR_FAILURE_DEADLINE_MS = 95000;
+
+/**
+ * The reason-line copy key of one word of the core's device-failure
+ * vocabulary (`screens.pair.reason.<word>`; the BE reason contract, F3).
+ */
+const REASON_WORD_KEYS: Readonly<Record<string, StringKey>> = {
+  notFound: "screens.pair.reason.notFound",
+  noAdapter: "screens.pair.reason.noAdapter",
+  permissionDenied: "screens.pair.reason.permissionDenied",
+  busyOtherProgram: "screens.pair.reason.busyOtherProgram",
+  outOfSlots: "screens.pair.reason.outOfSlots",
+  timeout: "screens.pair.reason.timeout",
+  unsupported: "screens.pair.reason.unsupported",
+  deviceRejected: "screens.pair.reason.deviceRejected",
+  unknown: "screens.pair.reason.unknown"
+};
+
+/** The nine copy keys a device-failure `ErrorDto` may carry. */
+const REASON_COPY_KEYS: Readonly<Record<string, StringKey>> = {
+  "screens.pair.reason.notFound": "screens.pair.reason.notFound",
+  "screens.pair.reason.noAdapter": "screens.pair.reason.noAdapter",
+  "screens.pair.reason.permissionDenied": "screens.pair.reason.permissionDenied",
+  "screens.pair.reason.busyOtherProgram": "screens.pair.reason.busyOtherProgram",
+  "screens.pair.reason.outOfSlots": "screens.pair.reason.outOfSlots",
+  "screens.pair.reason.timeout": "screens.pair.reason.timeout",
+  "screens.pair.reason.unsupported": "screens.pair.reason.unsupported",
+  "screens.pair.reason.deviceRejected": "screens.pair.reason.deviceRejected",
+  "screens.pair.reason.unknown": "screens.pair.reason.unknown"
+};
+
+/**
+ * The copy key of a failure's reason line: the DTO's `copyKey` when it is one
+ * of the vocabulary's nine keys, else the key of its `reason` word, else
+ * `unknown` — the raw `ErrorDto.message` never reaches the dialog.
+ */
+export function pairReasonKey(error: ErrorDto | null): StringKey {
+  if (error !== null) {
+    const copyKey = typeof error.copyKey === "string" ? error.copyKey : "";
+    const byCopyKey = REASON_COPY_KEYS[copyKey];
+    if (byCopyKey !== undefined) return byCopyKey;
+    const word = typeof error.reason === "string" ? error.reason : "";
+    const byWord = REASON_WORD_KEYS[word];
+    if (byWord !== undefined) return byWord;
+  }
+  return "screens.pair.reason.unknown";
+}
+
+/** The reason line of a pairing failure in athlete language (PLT-19). */
+export function pairReasonText(error: ErrorDto | null): string {
+  return t(pairReasonKey(error));
+}
+
+/**
+ * The failure the UI answers itself when a pair is still pending at the
+ * deadline (F3): the vocabulary's `timeout` word — the same AnswerDto the
+ * core sends when its own bounded wait expires, built from the copy table.
+ */
+export function pairTimeoutError(): ErrorDto {
+  return {
+    message: t("screens.pair.reason.timeout"),
+    retryable: true,
+    reason: "timeout",
+    copyKey: "screens.pair.reason.timeout"
+  };
+}
 
 /**
  * The bubbling `sb-action` a device-changing command emits after it succeeded
@@ -290,7 +377,7 @@ interface PairParts {
   connectedSection: HTMLElement;
   connectedList: HTMLUListElement;
   empty: EmptyState;
-  failed: EmptyState;
+  errorDialog: ErrorDialog;
   note: HTMLParagraphElement;
   footer: BottomBarTwoAction;
   sheetShell: DialogShell;
@@ -321,13 +408,18 @@ export class ScreenPair extends SbElement {
   /** True while the in-flight `pair_device` is a `Connect` of a remembered device. */
   #pairingConnect = false;
   #error: ErrorDto | null = null;
-  #failureMessage = "";
   #failedFrom: "scan" | "pair" | "connect" = "scan";
   /** The kind word of the device whose pair / connect failed ("" after a scan failure). */
   #failedKind = "";
+  /** The device id whose pair / connect failed ("" after a scan failure) — the Retry target. */
+  #failedDeviceId = "";
   #origin: RouteName | null = null;
   #generation = 0;
   #scanToken = 0;
+  /** Identifies the in-flight pair attempt; a deadline or new attempt bumps it. */
+  #pairToken = 0;
+  /** The UI deadline timer of the in-flight pair, or null. */
+  #pairDeadline: ReturnType<typeof setTimeout> | null = null;
   /** True between pressing `Stop scan` and the scan's answer (double-press guard). */
   #stopping = false;
 
@@ -350,6 +442,11 @@ export class ScreenPair extends SbElement {
     super();
     this.addEventListener("sb-action", this.onAction);
     this.addEventListener("keydown", this.onKeydown);
+  }
+
+  /** Leaving the DOM releases the pending pair deadline (unmount / route change). */
+  disconnectedCallback(): void {
+    this.clearPairDeadline();
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
@@ -422,6 +519,9 @@ export class ScreenPair extends SbElement {
     this.#pairingConnect = false;
     this.#failedFrom = "scan";
     this.#failedKind = "";
+    this.#failedDeviceId = "";
+    this.#pairToken += 1;
+    this.clearPairDeadline();
     this.loadCapabilities();
   }
 
@@ -440,6 +540,7 @@ export class ScreenPair extends SbElement {
     this.renderStates(parts);
     this.renderActions(parts);
     this.renderSheet(parts);
+    this.renderError(parts);
     this.compose(parts);
   }
 
@@ -450,7 +551,6 @@ export class ScreenPair extends SbElement {
     this.#phase = "loading";
     this.#capabilityRows = null;
     this.#error = null;
-    this.#failureMessage = "";
     this.#scanToken += 1;
     this.requestRender();
     const generation = this.#generation;
@@ -473,9 +573,9 @@ export class ScreenPair extends SbElement {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#capabilityRows = null;
         this.#failedFrom = "scan";
+        this.#failedDeviceId = "";
         const failure = toErrorDto(error);
         this.#error = failure;
-        this.#failureMessage = failure.message;
         this.#phase = "failed";
         this.refreshConnected();
         this.requestRender();
@@ -489,7 +589,6 @@ export class ScreenPair extends SbElement {
     this.#stopping = false;
     this.#phase = "scanning";
     this.#error = null;
-    this.#failureMessage = "";
     this.requestRender();
     scanDevices(PAIR_SCAN_TIMEOUT_MS).then(
       (result) => {
@@ -505,9 +604,9 @@ export class ScreenPair extends SbElement {
         this.#stopping = false;
         this.#devices = [];
         this.#failedFrom = "scan";
+        this.#failedDeviceId = "";
         const failure = toErrorDto(error);
         this.#error = failure;
-        this.#failureMessage = failure.message;
         this.#phase = "failed";
         this.refreshConnected();
         this.requestRender();
@@ -628,56 +727,107 @@ export class ScreenPair extends SbElement {
     this.pair(device.id, false);
   }
 
-  /** Call `pair_device(id)` and render its `DevicesDto` answer. */
+  /**
+   * Call `pair_device(id)` and render its `DevicesDto` answer. The wait is
+   * bounded (F3): `PAIR_FAILURE_DEADLINE_MS` moves a still-pending pair to the
+   * failed dialog with the `timeout` reason and drops the late answer.
+   */
   private pair(id: string, connect: boolean): void {
     if (this.#pairingId !== null) return;
     const generation = this.#generation;
+    const token = ++this.#pairToken;
     this.#pairingId = id;
     this.#pairingConnect = connect;
     this.#error = null;
-    this.#failureMessage = "";
     this.requestRender();
+    this.armPairDeadline(id, connect);
     pairDevice(id).then(
       (dto) => {
-        if (generation !== this.#generation || !this.isConnected) return;
+        if (token !== this.#pairToken || generation !== this.#generation || !this.isConnected) {
+          return;
+        }
+        this.clearPairDeadline();
         this.#pairingId = null;
         this.#pairingConnect = false;
         this.#confirm = null;
         this.applyPairAnswer(dto, id);
       },
       (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const kind = this.#devices.find((candidate) => candidate.id === id)?.kind ?? "";
-        this.#pairingId = null;
-        this.#pairingConnect = false;
-        this.#confirm = null;
-        this.#failedFrom = connect ? "connect" : "pair";
-        this.#failedKind = kind;
-        const failure = toErrorDto(error);
-        this.#error = failure;
-        this.#failureMessage = failure.message;
-        this.#phase = "failed";
-        // The last connected list may be stale after a failed connect too.
-        this.refreshConnected();
-        this.requestRender();
+        if (token !== this.#pairToken || generation !== this.#generation || !this.isConnected) {
+          return;
+        }
+        this.clearPairDeadline();
+        this.failPair(error, id, connect);
       }
+    );
+  }
+
+  /** Start the UI deadline of one pair attempt (F3). */
+  private armPairDeadline(id: string, connect: boolean): void {
+    this.clearPairDeadline();
+    this.#pairDeadline = setTimeout(() => {
+      this.#pairDeadline = null;
+      // The attempt is over for the UI: bumping the pair token drops the late
+      // answer of the promise like a late answer after a new begin().
+      this.#pairToken += 1;
+      this.failPair(pairTimeoutError(), id, connect);
+    }, PAIR_FAILURE_DEADLINE_MS);
+  }
+
+  /** Release the pending pair deadline timer, if any. */
+  private clearPairDeadline(): void {
+    if (this.#pairDeadline === null) return;
+    clearTimeout(this.#pairDeadline);
+    this.#pairDeadline = null;
+  }
+
+  /** Move a failed pair / connect to the failed dialog (F3). */
+  private failPair(error: unknown, id: string, connect: boolean): void {
+    const kind = this.#devices.find((candidate) => candidate.id === id)?.kind ?? "";
+    this.#pairingId = null;
+    this.#pairingConnect = false;
+    this.#confirm = null;
+    this.#failedFrom = connect ? "connect" : "pair";
+    this.#failedKind = kind;
+    this.#failedDeviceId = id;
+    this.#error = toErrorDto(error);
+    this.#phase = "failed";
+    // The last connected list may be stale after a failed connect too.
+    this.refreshConnected();
+    this.requestRender();
+  }
+
+  /** The dialog's `Retry`: `pair_device(id)` again on the failed device. */
+  private retryPair(): void {
+    if (this.#pairingId !== null || !this.canRetryPair()) return;
+    const connect = this.#failedFrom === "connect";
+    this.#phase = "nearby";
+    this.#error = null;
+    this.pair(this.#failedDeviceId, connect);
+  }
+
+  /** True when the failed dialog offers `Retry` (retryable pair/connect of a known device). */
+  private canRetryPair(): boolean {
+    return (
+      this.#error?.retryable === true && this.#failedFrom !== "scan" && this.#failedDeviceId !== ""
     );
   }
 
   /**
    * Mark the paired device in the list and show the connected devices from
-   * `devices_state()`. Entered from the pre-ride check the screen returns to
+   * `devices_state()`. Only a ready row counts as paired (F3): a row that is
+   * not ready (or a missing row) returns to the nearby list with the tile
+   * offering `Connect`. Entered from the pre-ride check the screen returns to
    * `preRide` (the §8.6 3 + 1 entry; the check re-reads on mount).
    */
   private applyPairAnswer(dto: DevicesDto, id: string): void {
     const rows = Array.isArray(dto.devices) ? dto.devices : [];
     const row = rows.find((candidate) => candidate.line.id === id) ?? null;
+    const ready = row !== null && row.line.ready;
     this.#devices = this.#devices.map((device) =>
-      device.id === id
-        ? { ...device, paired: true, ready: row !== null && row.line.ready }
-        : device
+      device.id === id ? { ...device, paired: true, ready } : device
     );
-    this.#phase = row === null ? "nearby" : "paired";
+    this.#phase = ready ? "paired" : "nearby";
     // ISSUE-273: the connected section lists `devices_state`, re-read after
     // the pair answer (the promise has settled, the shell lock is released).
     this.refreshConnected();
@@ -835,7 +985,6 @@ export class ScreenPair extends SbElement {
   private renderStates(parts: PairParts): void {
     const nothing = this.#phase === "nothing";
     const unavailable = this.#phase === "unavailable";
-    const failed = this.#phase === "failed";
 
     parts.empty.hidden = !nothing && !unavailable;
     if (nothing) {
@@ -852,20 +1001,6 @@ export class ScreenPair extends SbElement {
       });
     }
 
-    parts.failed.hidden = !failed;
-    if (failed) {
-      parts.failed.applyProps({
-        title:
-          this.#failedFrom === "connect"
-            ? t("screens.pair.failed.connect")
-            : this.#failedFrom === "pair"
-              ? t("screens.pair.failed.pair")
-              : t("screens.pair.failed.scan"),
-        body: this.#failureMessage,
-        actionLabel: ""
-      });
-    }
-
     let note = "";
     if (this.#phase === "nearby") {
       // The master's note is about trainers: only show it when a tile can be
@@ -873,13 +1008,40 @@ export class ScreenPair extends SbElement {
       if (this.#devices.some((device) => device.controllable)) note = t("screens.pair.trainerNote");
     } else if (nothing) {
       note = t("screens.pair.nothing.note");
-    } else if (failed && this.#failedFrom !== "scan" && this.#failedKind === "heartRate") {
-      // A rejected pair / connect of a chest strap: the HRM 200/600 take a
-      // non-Garmin host only in the open connection type (ISSUE-236).
-      note = t("screens.pair.failed.strapSecure");
     }
     parts.note.hidden = note === "";
     parts.note.textContent = note;
+  }
+
+  /** The error dialog's title by the command that failed (F3). */
+  private failedTitle(): string {
+    if (this.#failedFrom === "connect") return t("screens.pair.failed.connect");
+    if (this.#failedFrom === "pair") return t("screens.pair.failed.pair");
+    return t("screens.pair.failed.scan");
+  }
+
+  /**
+   * The failed phase's titled error dialog (F3): title, reason sentence from
+   * the device-failure vocabulary (never the raw `ErrorDto.message`) and the
+   * actions — `Retry` + `Scan again` for a retryable pair / connect of a known
+   * device, `Scan again` alone otherwise.
+   */
+  private renderError(parts: PairParts): void {
+    if (this.#phase !== "failed") return;
+    const retry = this.canRetryPair();
+    parts.errorDialog.applyProps({
+      title: this.failedTitle(),
+      body: pairReasonText(this.#error),
+      note:
+        this.#failedFrom !== "scan" && this.#failedKind === "heartRate"
+          ? t("screens.pair.failed.strapSecure")
+          : "",
+      primaryLabel: retry ? t("screens.pair.failed.retry") : t("screens.pair.scanAgain"),
+      primaryName: retry ? PAIR_ACTIONS.retry : PAIR_ACTIONS.scan,
+      secondaryLabel: retry ? t("screens.pair.scanAgain") : "",
+      secondaryName: PAIR_ACTIONS.scan,
+      cancelName: PAIR_ACTIONS.cancel
+    });
   }
 
   private renderActions(parts: PairParts): void {
@@ -943,21 +1105,25 @@ export class ScreenPair extends SbElement {
     }
   }
 
-  /** Attach the compact composition or the wide body, plus the open sheet. */
+  /** Attach the compact composition or the wide body, plus the open overlay. */
   private compose(parts: PairParts): void {
     const sheet = this.#confirm !== null;
-    const arrangement = `${this.#wide ? "wide" : "compact"}:${sheet ? "sheet" : "plain"}`;
+    const error = this.#phase === "failed";
+    const arrangement = `${this.#wide ? "wide" : "compact"}:${sheet ? "sheet" : "plain"}:${
+      error ? "error" : "plain"
+    }`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
+    const overlay = sheet ? parts.sheetShell : error ? parts.errorDialog : null;
     if (this.#wide) {
-      this.replaceChildren(...(sheet ? [parts.body, parts.sheetShell] : [parts.body]));
+      this.replaceChildren(...(overlay === null ? [parts.body] : [parts.body, overlay]));
       return;
     }
-    if (sheet) {
-      this.replaceChildren(parts.header, parts.body, parts.footer, parts.sheetShell);
+    if (overlay === null) {
+      this.replaceChildren(parts.header, parts.body, parts.footer);
       return;
     }
-    this.replaceChildren(parts.header, parts.body, parts.footer);
+    this.replaceChildren(parts.header, parts.body, parts.footer, overlay);
   }
 
   private ensureParts(): PairParts {
@@ -1045,10 +1211,6 @@ export class ScreenPair extends SbElement {
     empty.classList.add("sb-screen-pair__empty");
     empty.hidden = true;
 
-    const failed = document.createElement("sb-empty-state") as EmptyState;
-    failed.classList.add("sb-screen-pair__failed");
-    failed.hidden = true;
-
     const note = document.createElement("p");
     note.className = "sb-screen-pair__note";
     note.hidden = true;
@@ -1060,7 +1222,6 @@ export class ScreenPair extends SbElement {
       hint,
       nearbySection,
       empty,
-      failed,
       note
     );
 
@@ -1082,6 +1243,9 @@ export class ScreenPair extends SbElement {
     });
     sheetShell.cardSlot.append(sheetForm);
 
+    const errorDialog = document.createElement("sb-error-dialog") as ErrorDialog;
+    errorDialog.classList.add("sb-screen-pair__error");
+
     this.#parts = {
       header,
       body,
@@ -1097,7 +1261,7 @@ export class ScreenPair extends SbElement {
       connectedSection,
       connectedList,
       empty,
-      failed,
+      errorDialog,
       note,
       footer,
       sheetShell,
@@ -1127,6 +1291,9 @@ export class ScreenPair extends SbElement {
         break;
       case PAIR_ACTIONS.cancel:
         this.closeConfirm();
+        break;
+      case PAIR_ACTIONS.retry:
+        this.retryPair();
         break;
       case PAIR_ACTIONS.scan:
         this.scanAgain();

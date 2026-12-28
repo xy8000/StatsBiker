@@ -1081,7 +1081,11 @@ describe("fixture transport", () => {
     await expect(connectFailed("pair_device", { deviceId: "ble:44:55:66:77:88:99" })).rejects.toEqual(
       PAIR_CONNECT_ERROR
     );
-    expect(PAIR_CONNECT_ERROR.retryable).toBe(true);
+    expect(PAIR_CONNECT_ERROR.retryable).toBe(false);
+    expect(PAIR_CONNECT_ERROR.reason).toBe("deviceRejected");
+    expect(PAIR_CONNECT_ERROR.copyKey).toBe("screens.pair.reason.deviceRejected");
+    expect(PAIR_SCAN_ERROR.reason).toBe("unknown");
+    expect(PAIR_SCAN_ERROR.copyKey).toBe("screens.pair.reason.unknown");
 
     // The delayed pairing set (ISSUE-272): `pair_device` stays pending for
     // PAIR_SLOW_MS and then answers the default devices, so the busy state is

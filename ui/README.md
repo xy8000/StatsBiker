@@ -3396,7 +3396,7 @@ the UI-32 wrappers:
 | Sensor pair | direct | a non-controllable tile calls `pair_device(id)` at once |
 | Connected device | `DeviceRow` from the `pair_device` answer | name, kind word, state word + tone; when the answer carries no row for the id the tile is marked `Paired` in the nearby list |
 | Nothing found | `EmptyState` + note | `No devices found` (body hidden since the copy pass), `Nearby · scan finished`, the 60 s note at the foot, `Scan again` |
-| Failed | `EmptyState` | `Scan failed` / `Pairing failed` + the `ErrorDto` message and `Scan again`; no dead option rows |
+| Failed | `ErrorDialog` (`sb-error-dialog`) | titled error dialog (F3, device report): `Scan failed` / `Pairing failed` / `Connection failed`, the reason sentence of the device-failure vocabulary (`screens.pair.reason.<word>`, never the raw `ErrorDto.message`), `Retry` + `Scan again` for a retryable pair/connect, `Scan again` alone otherwise; no dead option rows; a pair still pending at the 95 s UI deadline moves to the dialog with the `timeout` reason |
 | 3 + 1 entry | `PreRideCheck.ts` | missing-metric lines are native buttons (`min-block-size: var(--density-target-min)`); a tap emits a routed `openPair` action to `pair`; `ScreenContext.origin` (from the shell's `#pairOrigin`) marks the pre-ride entry and a successful pair emits a routed return to `preRide`, whose mount re-reads `pre_ride_check` |
 | Fixture sets | `src/fixtures/transport.ts` | `default` (nearby), `pair-empty` (nothing found), `pair-failed` (rejected scan, `PAIR_SCAN_ERROR`), `pair-no-ble` (`diagnostics-no-ble.json`: capability matrix `ble: notOnThisDevice`, `ant: available`; UI-46), `pair-scanning` (pending scan) + `scan-result-empty.json` |
 
@@ -3416,9 +3416,13 @@ style):
   payload.
 - `DSN-01 · Pair — failed` draws `PAIRING FAILED`, `WHAT YOU CAN DO` and a
   `Pair as power only ›` row opening the role sheet. No command carries a
-  power-only pair and no DTO carries the "kept capabilities" sentence, so
-  the failed state is the `EmptyState` with the reason only — the dead row
-  is not rendered (dsn-01-pair-copy §5's rule).
+  power-only pair and no DTO carries the "kept capabilities" sentence, so the
+  dead row is not rendered (dsn-01-pair-copy §5's rule); since F3 the failure
+  is the titled error dialog over the real screen (operator: „Schöner Dialog
+  (Fehler)") instead of the `EmptyState`. Recorded deviation from style-guide
+  §18: the guide's severity icon above the title has no slot in the contract
+  `DialogForm` (the same deviation as the question dialog), so severity is
+  carried by the title (`Pairing failed` …) alone.
 - The copy pass records the hint body / note at 12/400; the token set has
   11/400 (caption) and 13/400 (`type.body.small`), so both use
   `--type-small` (the 60 s note wraps to two lines at 390, unclipped).
@@ -3706,8 +3710,8 @@ and §6) is the target image for this UI pass.
 |---|---|---|
 | Sensor detail panel | `src/screens/Devices.ts` (`sensorFacts`, `createSensorSection`), `src/screens/Devices.css` (`__sensor*`) | For `row.kind !== "trainer"` the panel shows a `SENSOR` block instead of `FTMS CHARACTERISTICS`, `ERG · resistance` and the `RECORDING` line: `Measurement` (catalogue word per kind — `Heart Rate Measurement · 0x2A37`, `Cycling Power Measurement · 0x2A63`, `Cycling Speed and Cadence Measurement · 0x2A5B`), `Body sensor location` (`0x2A38` word) and `Battery` (through `formatPercent`). A `null` fact reads `Not reported` (never `N.A.`, which means "no measurement"); without a `sensor` object only the measurement row remains. Same card geometry, typography, tokens and word-beside-value rule as the trainer panel; label secondary, value primary; values wrap instead of truncating. The trainer branch is byte-identical, `SOURCE PRIORITY` and the two footer actions (`Change role` / `Forget`) stay. No `Connect` in the panel. |
 | Pair tile states | `src/screens/Pair.ts` (`tileState`, `tileStatusLabel`, `connectingLabel`, `chooseDevice`), `src/screens/Pair.css` | Unpaired ⇒ `Pair`; remembered and connected now (`paired && ready`) ⇒ `Paired`, inert; remembered but not connected (`paired && !ready`) ⇒ `Connect`, which calls `pair_device(id)` on the registered id without the confirm sheet, with the caption `Connecting <Name>` while in flight. The `Connect`/`Pair` word is `text.primary`, `Paired` `text.secondary`; the tile's green dot stays hidden (ISSUE-235). |
-| Strap guidance | `src/screens/Pair.ts` (`render`), `src/copy/strings.ts` | The `IF A SENSOR IS MISSING` tip card also renders in the `nothing` state (a sleeping strap produces exactly that empty result), with the strap copy "A chest strap only wakes when it is worn: wet the electrodes or press its button, then scan again." A failed `Connect` reads `Connection failed`; a failed pair/connect of a `heartRate` strap adds the secure-connection hint line ("...switch it to the open connection type (double-press it — three blinks)..."). The `Only one trainer can control at a time.` note only renders when at least one tile is controllable. |
-| Fixtures | `tests/fixtures/devices-state.json`, `devices-fault.json`, `scan-result.json` | `devices-state`: a live Garmin strap `HRM-Pro Plus:123456` (`heartRate`, `ready`, `sensor { batteryPercent: 85, bodyLocation: "chest" }`, first HR priority, resolved `heartRate`); `devices-fault`: the same strap `lost` with its facts (Devices `Not connected`, absent from the rail foot); `scan-result`: `HRM-Pro Plus:123456` `paired: true, ready: false` (the `Connect` tile) beside a connected `Wahoo TICKR` (`paired: true, ready: true`). `src/fixtures/transport.ts` adds the `pair-connect-failed` set (rejected `pair_device` → `Connection failed` + strap hint). The scan fixture now uses the same ids as `devices_state` (`ble:11:22:33:44:55:66` Assioma Duo), so the static default `pair_device` answer carries the paired row. |
+| Strap guidance | `src/screens/Pair.ts` (`render`), `src/copy/strings.ts` | The `IF A SENSOR IS MISSING` tip card also renders in the `nothing` state (a sleeping strap produces exactly that empty result), with the strap copy "A chest strap only wakes when it is worn: wet the electrodes or press its button, then scan again." A failed `Connect` reads `Connection failed`; a failed pair/connect of a `heartRate` strap carries the secure-connection hint line ("...switch it to the open connection type (double-press it — three blinks)...") as the error dialog's note line (F3). The `Only one trainer can control at a time.` note only renders when at least one tile is controllable. |
+| Fixtures | `tests/fixtures/devices-state.json`, `devices-fault.json`, `scan-result.json` | `devices-state`: a live Garmin strap `HRM-Pro Plus:123456` (`heartRate`, `ready`, `sensor { batteryPercent: 85, bodyLocation: "chest" }`, first HR priority, resolved `heartRate`); `devices-fault`: the same strap `lost` with its facts (Devices `Not connected`, absent from the rail foot); `scan-result`: `HRM-Pro Plus:123456` `paired: true, ready: false` (the `Connect` tile) beside a connected `Wahoo TICKR` (`paired: true, ready: true`). `src/fixtures/transport.ts` adds the `pair-connect-failed` set (rejected `pair_device` with the `deviceRejected` reason → `Connection failed` dialog + strap hint note). The scan fixture now uses the same ids as `devices_state` (`ble:11:22:33:44:55:66` Assioma Duo), so the static default `pair_device` answer carries the paired row. |
 
 Recorded deviations / conflicts (from the #236 review §4):
 
@@ -5855,3 +5859,37 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   1200 / 1440 / 1920 px through `assertLayout`).
 - **Out of scope**: a DTO attempt/since addition (the F1 BE card delivered none) and the
   Ride start screen strip.
+
+## Pair failure dialog and bounded wait (device report F3)
+
+- **`ui/src/lib/errorDialog.ts` (+ `errorDialog.css`)** — the one shared error dialog
+  (`<sb-error-dialog>`, the `questionDialog` composition pattern): contract `DialogShell`
+  (scrim + centred card) around contract `DialogForm` (title, reason body, optional note
+  line in `bodySlot`, the two action slots, no close control). Props `title`, `body`,
+  `note`, `primary-label` / `primary-name`, `secondary-label` / `secondary-name`,
+  `cancel-name` (scrim tap / Escape). No motion of its own; the actions carry the 44 px
+  floor (`--density-target-min`) at analysis density.
+- **`ui/src/screens/Pair.ts`** — the `failed` phase renders that dialog over the real
+  screen instead of the `EmptyState`: title `Scan failed` / `Pairing failed` /
+  `Connection failed`; body from the core's nine-word device-failure vocabulary
+  (`pairReasonKey` / `pairReasonText` read `copyKey` → `reason` → `unknown`, the raw
+  `ErrorDto.message` never renders); `Retry` (`pair_device(id)` again) + `Scan again`
+  when the reason is retryable and the failed device is known, `Scan again` alone
+  otherwise; the chest-strap secure hint is the dialog's note line. The wait is bounded:
+  `PAIR_FAILURE_DEADLINE_MS = 95 s` (the core's 90 s lane wait lets its own named
+  `timeout` answer arrive first) moves a pending pair to the failed dialog with the
+  `timeout` sentence and drops the late answer (`pairTimeoutError`); the timer is cleared
+  on settle, new attempt, `begin()` and unmount. `applyPairAnswer` reports `paired` only
+  for a ready row — a missing or non-ready (`lost` / `degraded`) row stays on the nearby
+  list with the tile offering `Connect`.
+- **Fixtures / e2e**: `PAIR_SCAN_ERROR` (`unknown`) and `PAIR_CONNECT_ERROR`
+  (`deviceRejected`, not retryable) carry the BE contract's `reason` + `copyKey`;
+  `e2e/pair.spec.ts` asserts the dialog title, the vocabulary sentence, the strap note
+  and the six-width NFR-63 gate on the open dialog.
+- **Tests**: `src/lib/errorDialog.test.ts` (defaults, composition, note show/hide,
+  attribute round-trip incl. null props, action / scrim / Escape emission),
+  `src/screens/Pair.test.ts` (reason mapping incl. the nine words, rejected pair →
+  dialog with reason + Retry/Scan again, retry re-runs the same device, non-retryable →
+  `Scan again` alone, pending past the 95 s deadline → failed dialog with `timeout` and
+  a dropped late Ok, unmount clears the deadline, Ok with a non-ready row → not
+  `paired`, no-motion / 44 px CSS contract).

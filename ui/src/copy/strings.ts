@@ -327,6 +327,13 @@ export const strings = {
       label: "Stale · 18 s",
       cause: "last sample 18 s ago"
     },
+    // cmp-free composition `ui/src/lib/errorDialog.ts` (F3): an error dialog
+    // is always fed its own title, reason sentence and action labels by the
+    // screen; these two samples are only the fresh element's fallback.
+    errorDialog: {
+      title: "Something went wrong",
+      primary: "Close"
+    },
     // cmp / notice-dialog — the phone notice dialog (NTC-01, NTC-02, NTC-04,
     // UI-14): the master's sample title, body, severity mark, the two fixed
     // slot labels (Pause, Sim) and the cooldown caption's two halves — the
@@ -1587,18 +1594,43 @@ export const strings = {
       },
       // The master's note under the nearby list (CLU-17).
       trainerNote: "Only one trainer can control at a time.",
-      // The failed state's empty-state title, by the command that failed:
-      // a scan, a first pair, or the `Connect` of a remembered strap.
+      // The error dialog's title, by the command that failed: a scan, a first
+      // pair, or the `Connect` of a remembered strap.
       failed: {
         scan: "Scan failed",
         pair: "Pairing failed",
         connect: "Connection failed",
+        // The primary action of a retryable pair/connect failure (F3): only
+        // the reasons the core marks retryable offer it; the others offer
+        // `Scan again` alone.
+        retry: "Retry",
         // The one-line hint under a failed pair of a chest strap (HR-Tracker,
         // ISSUE-236): the HRM 200/600 accept a non-Garmin host only in the
         // open connection type, which is a double press at the strap itself.
         strapSecure:
           "If the strap has a button, switch it to the open connection type " +
           "(double-press it — three blinks), then try again."
+      },
+      // The reason line of a pairing failure (F3, DEV-01, PLT-19): one
+      // sentence per word of the core's device-failure vocabulary
+      // (`sb-domain` DeviceFailure; the BE reason contract answers `reason`
+      // and `copyKey: screens.pair.reason.<word>`). The UI reads the sentence
+      // from here and never prints the raw `ErrorDto.message` — the raw OS
+      // text lives in the PLT-25 error report only.
+      reason: {
+        notFound: "The device was not found. Switch it on, keep it close, then scan again.",
+        noAdapter: "No Bluetooth adapter is available. Switch Bluetooth on and try again.",
+        permissionDenied:
+          "Bluetooth access was denied. Allow Bluetooth for StatsBiker and try again.",
+        busyOtherProgram:
+          "Bluetooth is busy — another program may be using this device. Close it and try again.",
+        outOfSlots:
+          "This Bluetooth adapter cannot hold another connection. Disconnect a device and try again.",
+        timeout: "The device did not answer in time. Keep it close and try again.",
+        unsupported: "This device does not offer what StatsBiker needs. Serve another device.",
+        deviceRejected:
+          "The device rejected the connection. Put it in pairing mode and try again.",
+        unknown: "The device could not be reached. Switch it on, keep it close, then try again."
       },
       // PLT-12 with `ble: false`: the reason the scan is disabled.
       unavailable: {

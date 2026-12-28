@@ -760,24 +760,30 @@ export const NO_DEVICE_MODE_ERROR: ErrorDto = {
 };
 
 /**
- * The `pair-failed` set's rejected `scan_devices` (UI-33): the failed state's
- * reason line prints this ErrorDto message; retryable, so `Scan again` is the
- * offered action.
+ * The `pair-failed` set's rejected `scan_devices` (UI-33, F3): a failed scan
+ * answers the named `unknown` reason word and its copy key; the error dialog
+ * prints the vocabulary sentence from the copy table, never the raw `message`
+ * this synthetic error carries.
  */
 export const PAIR_SCAN_ERROR: ErrorDto = {
   message: "Bluetooth scan failed",
-  retryable: true
+  retryable: true,
+  reason: "unknown",
+  copyKey: "screens.pair.reason.unknown"
 };
 
 /**
  * The `pair-connect-failed` set's rejected `pair_device` (HR-Tracker,
  * ISSUE-236): the `Connect` of a remembered strap the strap itself refused
- * (the HRM 200/600 in the secure connection type). Retryable — the athlete
- * switches the connection type at the strap and presses Connect again.
+ * (the HRM 200/600 in the secure connection type). The device rejected the
+ * connection — the vocabulary's `deviceRejected` word, not retryable (the
+ * contract's table), so the dialog offers `Scan again` plus the strap hint.
  */
 export const PAIR_CONNECT_ERROR: ErrorDto = {
   message: "Bluetooth connection refused",
-  retryable: true
+  retryable: false,
+  reason: "deviceRejected",
+  copyKey: "screens.pair.reason.deviceRejected"
 };
 
 /** The `pair-waiting` set's pairing delay (ISSUE-272): long enough to show
