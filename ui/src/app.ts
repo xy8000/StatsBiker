@@ -377,6 +377,18 @@ interface ShellParts {
 /** How long `boot()` may take before the quiet start hint appears (issue 281). */
 const BOOT_HINT_DELAY_MS = 300;
 
+/**
+ * #507: how long `boot()` may wait for its three start reads
+ * (`capabilities` → `athlete_settings` → `setup_state`) before it lands in
+ * the existing error state with `Retry`. The shell bounds each read on its
+ * own side (`STARTUP_BUDGET` 0.5 s for the window, `STARTUP_WAIT` 2.5 s per
+ * command — `crates/sb-shell-core/src/startup.rs`), so a legitimate boot
+ * answers inside those bounds; 8 s sits above even three full `STARTUP_WAIT`
+ * waits in a row. Past it an IPC answer is not coming, and the quiet start
+ * line must not stay up without a way out.
+ */
+const BOOT_DEADLINE_MS = 8_000;
+
 export class SbAppShell extends SbElement {
   static observedAttributes = ["route", "fixture", "theme", "density"];
 
@@ -389,6 +401,16 @@ export class SbAppShell extends SbElement {
   #error: ErrorDto | null = null;
   /** issue 281: the timer that reveals the start hint after 300 ms. */
   #bootHintTimer: ReturnType<typeof setTimeout> | null = null;
+  /** #507: the timer that ends a boot which overran BOOT_DEADLINE_MS. */
+  #bootDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  /** #507: wakes a start read still pending when the boot it belongs to ends. */
+  #endBootDeadline: (() => void) | null = null;
+  /**
+   * #507: the start read the running boot is waiting on. Written to the root
+   * as `data-boot-step` while the hint is up and named in the deadline error,
+   * so a stuck boot says which read never answered.
+   */
+  #bootPendingCommand = "";
   // ISSUE-261: what the error details block reports about the failure — the
   // command/action that failed, the route in force and the failure time
   // (captured once in #fail so a re-render does not move it).
@@ -689,7 +711,9 @@ export class SbAppShell extends SbElement {
    * installs that fixture transport before the probe; the probe is
    * `capabilities()`, the one wrapper the shell itself needs. Any failure (no
    * bridge, unknown fixture, unknown route) becomes the error state — boot
-   * never throws.
+   * never throws. #507: the three start reads run under one boot deadline, so
+   * a read that never answers also ends in that error state (with `Retry`,
+   * the pending read named) instead of leaving the quiet start line up.
    */
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
@@ -701,9 +725,42 @@ export class SbAppShell extends SbElement {
       this.#bootHintTimer = null;
       if (token === this.#bootToken && !this.#booted && this.#error === null) {
         this.setAttribute("data-boot", "pending");
+        this.setAttribute("data-boot-step", this.#bootPendingCommand);
         this.requestRender();
       }
     }, BOOT_HINT_DELAY_MS);
+    // #507: one deadline per boot. `deadline` settles with `null` when this boot
+    // ends — the timer below for a read that never answers, `#clearBootHint` for
+    // a boot a newer one took over — and wakes the read still waiting on it.
+    let endDeadline!: () => void;
+    const deadline = new Promise<null>((resolve) => {
+      endDeadline = () => resolve(null);
+    });
+    this.#endBootDeadline = endDeadline;
+    this.#bootDeadlineTimer = setTimeout(() => {
+      this.#bootDeadlineTimer = null;
+      const command = this.#bootPendingCommand;
+      this.#fail(
+        {
+          message: `the start did not finish within ${BOOT_DEADLINE_MS} ms — ${command} did not answer`,
+          retryable: true
+        },
+        command
+      );
+    }, BOOT_DEADLINE_MS);
+    /**
+     * Wait for one start read under this boot's deadline. The race settles with
+     * `null` when the boot ended first (the deadline failed it into the error
+     * state, or a newer boot took over), so the caller stops there without
+     * touching the shell. A read that fails itself rejects, as before.
+     */
+    const step = <T>(command: string, read: () => Promise<T>): Promise<T | null> => {
+      this.#bootPendingCommand = command;
+      if (this.getAttribute("data-boot") === "pending") {
+        this.setAttribute("data-boot-step", command);
+      }
+      return Promise.race([read(), deadline]);
+    };
     this.#stopPoll();
     this.#unmountScreen();
     this.#error = null;
@@ -721,7 +778,7 @@ export class SbAppShell extends SbElement {
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
-      this.#fail(token, error, BOOT_ACTION);
+      this.#fail(error, BOOT_ACTION);
       return;
     }
 
@@ -731,30 +788,38 @@ export class SbAppShell extends SbElement {
         setTransport(transport);
         this.#fixtureInstalled = true;
       } catch (error: unknown) {
-        this.#fail(token, toErrorDto(error), BOOT_ACTION);
+        this.#fail(toErrorDto(error), BOOT_ACTION);
         return;
       }
     }
 
     try {
-      await capabilities();
+      // The probe is a liveness check only — its answer is awaited and
+      // discarded (capability-truth.test.ts pins that shape).
+      const alive = await step("capabilities", async () => {
+        await capabilities();
+        return true;
+      });
+      if (alive === null) return;
     } catch (error: unknown) {
-      this.#fail(token, toErrorDto(error), "capabilities");
+      this.#fail(toErrorDto(error), "capabilities");
       return;
     }
 
-    if (token !== this.#bootToken || !this.#connected) return;
+    // `step` answers null when the deadline failed the boot or a newer boot (or
+    // a disconnect) took over while the read was in flight, so a boot that
+    // reaches this point still owns the shell and is connected.
     // The athlete name for the wide rail foot: a parallel read that never
     // fails the boot — a shell without the read simply shows no name line.
     try {
-      const settings = await athleteSettings();
+      const settings = await step("athlete_settings", athleteSettings);
+      if (settings === null) return;
       if (token === this.#bootToken && typeof settings.athleteName === "string") {
         this.#athleteName = settings.athleteName;
       }
     } catch {
       this.#athleteName = "";
     }
-    if (token !== this.#bootToken || !this.#connected) return;
     // The first-run step (UI-47, PLT-21, §8.11; Q47 = a): `setup_state`
     // answers the first-run flag once per boot. A fresh store (`firstRun:
     // true`) opens the `setup` route as the entry step on the way to Home; a
@@ -762,7 +827,8 @@ export class SbAppShell extends SbElement {
     // requested route. The read never fails the boot — a shell without the
     // command keeps its route (like the athlete-name read above).
     try {
-      const setup = await setupState();
+      const setup = await step("setup_state", setupState);
+      if (setup === null) return;
       if (
         token === this.#bootToken &&
         this.#connected &&
@@ -774,20 +840,33 @@ export class SbAppShell extends SbElement {
     } catch {
       // A shell without `setup_state` boots on its requested route.
     }
-    if (token !== this.#bootToken || !this.#connected) return;
     this.#booted = true;
     this.#clearBootHint();
     this.reflectString("route", this.#route);
     this.requestRender();
   }
 
-  /** Cancel the start-hint timer and take the pending hint off the root. */
+  /**
+   * Cancel the start-hint timer and take the pending hint off the root. Every
+   * way out of `boot()` — finished, failed (#507 deadline included), taken
+   * over by a newer boot, disconnected — runs through here, so the quiet line
+   * can never be left standing on its own; the boot still in charge is woken
+   * through the deadline it was given.
+   */
   #clearBootHint(): void {
     if (this.#bootHintTimer !== null) {
       clearTimeout(this.#bootHintTimer);
       this.#bootHintTimer = null;
     }
+    if (this.#bootDeadlineTimer !== null) {
+      clearTimeout(this.#bootDeadlineTimer);
+      this.#bootDeadlineTimer = null;
+    }
+    const end = this.#endBootDeadline;
+    this.#endBootDeadline = null;
+    if (end !== null) end();
     if (this.getAttribute("data-boot") === "pending") this.removeAttribute("data-boot");
+    this.removeAttribute("data-boot-step");
   }
 
   /** Show another route. Navigating to the current route is a no-op. */
@@ -1467,7 +1546,7 @@ export class SbAppShell extends SbElement {
   #failStartCommand(token: number, error: unknown, action: string): void {
     if (token !== this.#bootToken) return;
     if (this.#handleUnfinishedRefusal(error)) return;
-    this.#fail(token, toErrorDto(error), action);
+    this.#fail(toErrorDto(error), action);
   }
 
   /**
@@ -1528,7 +1607,7 @@ export class SbAppShell extends SbElement {
         this.#paint(snapshot);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "resume_unfinished_ride");
+      if (token === this.#bootToken) this.#fail(toErrorDto(error), "resume_unfinished_ride");
     } finally {
       this.#endCommand();
     }
@@ -1553,7 +1632,7 @@ export class SbAppShell extends SbElement {
       if (this.#route === "choose") this.#reloadMountedScreen();
       else this.navigate("choose");
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "start_fresh");
+      if (token === this.#bootToken) this.#fail(toErrorDto(error), "start_fresh");
     } finally {
       this.#endCommand();
     }
@@ -1737,7 +1816,7 @@ export class SbAppShell extends SbElement {
         SCREENS.summary.update(summary);
       }
     } catch (error: unknown) {
-      if (token === this.#bootToken) this.#fail(token, toErrorDto(error), "finish_ride");
+      if (token === this.#bootToken) this.#fail(toErrorDto(error), "finish_ride");
     } finally {
       this.#endCommand();
     }
@@ -1877,8 +1956,14 @@ export class SbAppShell extends SbElement {
 
   // ---- error state -------------------------------------------------------
 
-  #fail(token: number, error: ErrorDto, action: string): void {
-    if (token !== this.#bootToken) return;
+  /**
+   * Enter the error state (#507: the boot deadline lands here too). The callers
+   * own the token check — `#failStartCommand`, the command paths and boot
+   * itself all verify `#bootToken` first, and a boot a newer one took over
+   * leaves through `step` instead of failing — so a stale boot never fails the
+   * shell.
+   */
+  #fail(error: ErrorDto, action: string): void {
     this.#clearBootHint();
     this.#error = error;
     this.#errorAction = action;

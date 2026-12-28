@@ -5620,3 +5620,35 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   `diagnostics`, `setup`) on the new selectors plus the 358x48 / 1152x56 row
   box checks. Follow-up screens (not in this PR): Setup, Devices, Sync,
   Cluster, Diagnostics sub-surfaces.
+
+## Start deadline (#507, F1) — `Starting…` never stands alone
+
+- **The hang**: `boot()` awaited `capabilities()` → `athlete_settings()` →
+  `setup_state()` with no bound (`invoke()` has no timeout) and returned
+  silently on a superseded/disconnected token. An IPC answer that never
+  arrives left `data-boot="pending"` and the quiet `Starting…` line up forever,
+  with no error and no way out but leaving the app.
+- **The deadline**: one `BOOT_DEADLINE_MS` (8 s) per boot. Each read is raced
+  against it; past it the existing error state shows with `Retry`
+  (`retryable: true`) and its message names the read that never answered
+  (`the start did not finish within 8000 ms — athlete_settings did not
+  answer`), the same read as the details block's `Action:` line. Number: the
+  shell's own bounds are `STARTUP_BUDGET` 0.5 s + `STARTUP_WAIT` 2.5 s per
+  command (`crates/sb-shell-core/src/startup.rs`), so 8 s sits above even three
+  full waits in a row; the measured normal boot in the harness (three reads,
+  fixture transport, happy-dom) is 6 ms.
+- **Diagnosis on the device**: while the hint is up the shell root carries
+  `data-boot="pending"` and `data-boot-step="<pending read>"` (updated as the
+  boot advances); the deadline error names the same read. No new screen, no
+  start animation (#508).
+- **Superseded boots**: a newer boot ends the older one's deadline, so the
+  older boot stops at its pending read without touching the hint, the error
+  state or the newer boot's route. `#fail` no longer carries its own
+  stale-token check — every caller checks `#bootToken` and a superseded boot
+  never fails (dead code that the old silent-return path used to cover).
+- **Tests**: `app-boot.test.ts` — deadline during `athlete_settings` (hint
+  pending with `data-boot-step`, error + `Retry` at 8 s, `Retry` boots again),
+  deadline during `setup_state`, a boot superseded by a newer one, and the
+  normal boot keeping the 300 ms hint and leaving no timer behind.
+  `app-live.test.ts`'s `flush` default goes 20 → 30 turns: the deadline race
+  costs one microtask turn per start read.
