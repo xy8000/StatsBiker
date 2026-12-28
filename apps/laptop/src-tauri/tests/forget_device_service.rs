@@ -100,6 +100,10 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.0.lock().unwrap().linked_devices()
     }
@@ -160,11 +164,21 @@ fn forget_device_removes_the_device_from_the_read_priorities_and_store() {
     for metric in ["power", "cadence", "heartRate", "speed"] {
         assert_eq!(priority_ids(&dto, metric), vec!["fake-hr".to_string()]);
     }
-    assert_eq!(
-        trainer.lock().unwrap().state,
-        Some(DeviceState::Closed),
-        "the connected device was disconnected through the port first"
-    );
+    // DEV-11, DEV-04: only the trainer's link was dropped — the strap keeps
+    // its link and the port stays ready for it.
+    {
+        let mut port = trainer.lock().unwrap();
+        assert_eq!(
+            port.state,
+            Some(DeviceState::Ready),
+            "the strap keeps the port ready after the trainer was forgotten"
+        );
+        assert_eq!(
+            port.linked_devices(),
+            vec![DeviceId::new("fake-hr")],
+            "only the trainer's link was dropped"
+        );
+    }
     let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reads");
     let remembered = store
         .load_remembered_devices()

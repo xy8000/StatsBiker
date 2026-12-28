@@ -138,6 +138,10 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.0.lock().unwrap().linked_devices()
     }

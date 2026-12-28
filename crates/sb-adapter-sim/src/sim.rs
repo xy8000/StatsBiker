@@ -701,6 +701,23 @@ impl TrainerPort for SimTrainer {
         Ok(())
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        // DEV-11, DEV-04: one link goes, the others stay. The round-robin
+        // restarts at the trainer slot and the port closes only with the last
+        // link, as the BLE adapter does it.
+        if *device == self.id {
+            self.trainer_connected = false;
+            self.target = None;
+        } else if let Some(sensor) = self.sensors.iter_mut().find(|sensor| sensor.id == *device) {
+            sensor.connected = false;
+        }
+        self.next_source = 0;
+        if !self.trainer_connected && !self.any_connected() {
+            self.state = DeviceState::Closed;
+        }
+        Ok(())
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         if !matches!(self.state, DeviceState::Ready | DeviceState::Degraded) {
             return Vec::new();

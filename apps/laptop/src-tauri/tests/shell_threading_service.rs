@@ -274,6 +274,13 @@ impl TrainerPort for ThreadedTrainer {
         self.inner.lock().expect("trainer lock").disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.inner
+            .lock()
+            .expect("trainer lock")
+            .disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.inner.lock().expect("trainer lock").linked_devices()
     }

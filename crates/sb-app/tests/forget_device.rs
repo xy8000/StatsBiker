@@ -8,8 +8,10 @@ use sb_app::{
     AppError, NO_DEVICE_REASON, SessionHost, SessionPorts, SessionSettings, SessionState, Settings,
     WorkoutLibrary,
 };
-use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, SourcePriority};
-use sb_ports::{Capabilities, RememberedDevice, RememberedDevicesPort, SettingsPort, TrainerPort};
+use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, Millis, SourceId, SourcePriority};
+use sb_ports::{
+    Capabilities, RememberedDevice, RememberedDevicesPort, SampleTick, SettingsPort, TrainerPort,
+};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
 const EPOCH_MS: u64 = 1_797_444_000_000;
@@ -79,8 +81,12 @@ fn four_metric_priority(meter: &DeviceId, other: &DeviceId) -> SourcePriority {
     priority
 }
 
+/// DEV-11, DEV-04 — forgetting one device is per device: the strap's link is
+/// dropped through the port while the trainer keeps its link, its `Control`
+/// role, its state and its priority entries; the forgotten device leaves the
+/// registry, every metric's source priority and the remembered store.
 #[test]
-fn forgetting_a_remembered_device_removes_it_from_registry_priority_and_store() {
+fn forgetting_the_strap_keeps_the_trainer_ready_and_linked() {
     let mut trainer =
         FakeTrainer::new(controllable()).with_sensor("fake-hr", "Fake HR", heart_rate_strap());
     let mut log = InMemoryLog::default();
@@ -113,8 +119,29 @@ fn forgetting_a_remembered_device_removes_it_from_registry_priority_and_store() 
         "taken out through closed"
     );
 
-    // The connected device was disconnected through the port first.
-    assert_eq!(trainer.state(), DeviceState::Closed);
+    // Only the strap's link was dropped: the trainer keeps its link and the
+    // port stays ready (DEV-11, DEV-04).
+    assert_eq!(
+        trainer.state(),
+        DeviceState::Ready,
+        "forgetting the strap leaves the trainer link up"
+    );
+    assert_eq!(
+        trainer.linked_devices(),
+        vec![id("fake-kickr")],
+        "the trainer is still linked after the strap was forgotten"
+    );
+    assert_eq!(
+        host.devices()
+            .get(&id("fake-kickr"))
+            .map(|entry| entry.state),
+        Some(DeviceState::Ready),
+        "the trainer entry stays ready"
+    );
+    assert!(
+        host.trainer_control(),
+        "the trainer keeps the control role and still accepts setpoints"
+    );
     // The registry no longer lists it, the other device stays.
     assert_eq!(host.devices().len(), 1);
     assert!(host.devices().get(&id("fake-hr")).is_none());
@@ -291,6 +318,92 @@ fn forgetting_the_connected_trainer_mid_ride_keeps_the_ride_id_and_keeps_recordi
             )
     }));
     finish(&mut host, &mut trainer, &mut log, &clock);
+}
+
+/// DEV-11, DEV-04 — forgetting the trainer drops its link only: the strap
+/// keeps its link and its readings (the port stays ready, the ride continues
+/// record-only), while the trainer loses the control role and leaves the
+/// registry, every metric priority and the remembered store.
+#[test]
+fn forgetting_the_trainer_leaves_the_strap_ready() {
+    let mut trainer =
+        FakeTrainer::new(controllable()).with_sensor("fake-hr", "Fake HR", heart_rate_strap());
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let priority = four_metric_priority(&id("fake-kickr"), &id("fake-hr"));
+    let mut host = host_with_priority(&mut log, &priority);
+    host.pair_device(&mut trainer, &mut log, &clock, &id("fake-kickr"))
+        .expect("the trainer pairs");
+    host.pair_device(&mut trainer, &mut log, &clock, &id("fake-hr"))
+        .expect("the strap pairs");
+    assert_eq!(trainer.linked_devices().len(), 2, "both links are held");
+
+    let removed = host
+        .forget_device(&mut trainer, &mut log, &clock, &id("fake-kickr"))
+        .expect("the trainer is forgotten")
+        .expect("the registered entry is returned");
+    assert_eq!(removed.id, id("fake-kickr"));
+    assert_eq!(removed.role, DeviceRole::Control);
+    assert_eq!(
+        removed.state,
+        DeviceState::Closed,
+        "taken out through closed"
+    );
+
+    // Only the trainer's link is gone; the strap keeps its link.
+    assert_eq!(
+        trainer.linked_devices(),
+        vec![id("fake-hr")],
+        "the strap stays linked after the trainer was forgotten"
+    );
+    assert_eq!(
+        trainer.state(),
+        DeviceState::Ready,
+        "the port stays ready with the strap linked"
+    );
+    assert_eq!(
+        host.devices().get(&id("fake-hr")).map(|entry| entry.state),
+        Some(DeviceState::Ready),
+        "the strap entry stays ready"
+    );
+    assert!(host.devices().get(&id("fake-kickr")).is_none());
+    assert!(
+        host.devices().control_entry().is_none(),
+        "no device holds the control role after the trainer was forgotten"
+    );
+    assert!(
+        !host.trainer_control(),
+        "no trainer: control writes are refused"
+    );
+    assert_eq!(host.read_only_reason(), Some(NO_DEVICE_REASON));
+
+    // A reading of the surviving strap still arrives (record-only ride).
+    trainer.samples.push_back(SampleTick {
+        source: SourceId::new(id("fake-hr"), Metric::HeartRate),
+        at: Millis::ZERO,
+        power: None,
+        cadence_rpm: None,
+        heart_rate_bpm: Some(152),
+        speed_kmh: None,
+    });
+    let recorded = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.poll_readings(ports)
+    })
+    .expect("the strap reading is taken");
+    assert_eq!(recorded, 1, "the surviving strap keeps delivering readings");
+
+    // The trainer left every metric list; the strap keeps its place.
+    let stored = log.load_source_priority().expect("priority reads");
+    for source in [&stored, host.source_priority()] {
+        assert_eq!(source.order(Metric::Power), &[id("fake-hr")]);
+        assert_eq!(source.order(Metric::Cadence), &[id("fake-hr")]);
+        assert!(source.order(Metric::HeartRate).is_empty());
+        assert_eq!(source.order(Metric::Speed), &[id("fake-hr")]);
+    }
+    // The remembered row of the trainer is gone, the strap stays.
+    let remembered = log.load_remembered_devices().expect("remembered loads");
+    assert_eq!(remembered.len(), 1);
+    assert_eq!(remembered[0].id, id("fake-hr"));
 }
 
 /// Finish the ride on the same ports so the test leaves no open ride behind.

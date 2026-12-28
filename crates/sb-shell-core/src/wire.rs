@@ -659,6 +659,10 @@ impl TrainerPort for NoTrainer {
         Ok(())
     }
 
+    fn disconnect_device(&mut self, _device: &sb_domain::DeviceId) -> Result<(), PortError> {
+        Ok(())
+    }
+
     fn linked_devices(&mut self) -> Vec<sb_domain::DeviceId> {
         Vec::new()
     }

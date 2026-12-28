@@ -250,6 +250,7 @@ enum Command {
     Release,
     Poll(Duration),
     Disconnect,
+    DisconnectDevice(DeviceId),
     Linked,
     Shutdown,
 }
@@ -292,6 +293,7 @@ fn deadline_for(command: &Command) -> Duration {
         | Command::RememberedConnect(_)
         | Command::Poll(_)
         | Command::Disconnect
+        | Command::DisconnectDevice(_)
         | Command::Linked
         | Command::Shutdown => CALL_TIMEOUT,
     }
@@ -565,6 +567,23 @@ async fn handle(
             }
             worker.latest.clear();
             set_state(state, DeviceState::Closed);
+            Reply::Unit
+        }
+        Command::DisconnectDevice(device) => {
+            // DEV-11, DEV-04: a per-device disconnect drops that one link and
+            // leaves the others streaming. A queued reading of the gone device
+            // is discarded with its link; the port moves to `Closed` only when
+            // the last link is gone, because a ready sensor keeps the port
+            // ready (DEV-02).
+            if let Some(index) = worker.links.iter().position(|link| link.id == device) {
+                let link = worker.links.remove(index);
+                let _ = worker.radio.disconnect(link.id.as_str()).await;
+            }
+            worker.latest.retain(|tick| tick.source.device != device);
+            if worker.links.is_empty() {
+                worker.latest.clear();
+                set_state(state, DeviceState::Closed);
+            }
             Reply::Unit
         }
     }
@@ -1309,6 +1328,14 @@ impl TrainerPort for BleTrainer {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         match self.call(Command::Disconnect) {
+            Reply::Unit => Ok(()),
+            Reply::Err(e) => Err(e),
+            _ => Err(unexpected()),
+        }
+    }
+
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        match self.call(Command::DisconnectDevice(device.clone())) {
             Reply::Unit => Ok(()),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),

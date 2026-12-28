@@ -222,6 +222,10 @@ impl TrainerPort for LaneTrainer {
         self.lane_only()
     }
 
+    fn disconnect_device(&mut self, _device: &DeviceId) -> Result<(), PortError> {
+        self.lane_only()
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.cache.linked()
     }
@@ -265,6 +269,10 @@ impl TrainerPort for DetachedTrainer {
     }
 
     fn disconnect(&mut self) -> Result<(), PortError> {
+        Err(detached())
+    }
+
+    fn disconnect_device(&mut self, _device: &DeviceId) -> Result<(), PortError> {
         Err(detached())
     }
 
@@ -868,6 +876,10 @@ mod tests {
         assert!(trainer.release().is_err());
         assert!(trainer.set_gear(resistance).is_err());
         assert!(trainer.disconnect().is_err());
+        assert!(
+            trainer.disconnect_device(&id).is_err(),
+            "a per-device disconnect is blocking I/O too (DEV-11)"
+        );
         assert_eq!(trainer.state(), DeviceState::Ready);
         assert_eq!(trainer.linked_devices(), vec![id]);
         let reading = trainer
@@ -978,6 +990,10 @@ mod tests {
         assert!(trainer.release().is_err());
         assert!(trainer.set_gear(resistance).is_err());
         assert!(trainer.disconnect().is_err());
+        assert!(
+            trainer.disconnect_device(&id).is_err(),
+            "the detached trainer refuses a per-device disconnect (DEV-11)"
+        );
         assert_eq!(trainer.state(), DeviceState::Closed);
         assert!(trainer.linked_devices().is_empty());
         assert!(

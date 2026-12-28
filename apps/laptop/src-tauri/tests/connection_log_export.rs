@@ -135,6 +135,10 @@ impl TrainerPort for ScriptedSim {
         self.sim.lock().unwrap().disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.sim.lock().unwrap().disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.sim.lock().unwrap().linked_devices()
     }
