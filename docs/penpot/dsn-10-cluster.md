@@ -510,7 +510,7 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   the look when the interval has passed. No manual Scan button.
 - **Visibility rule**: the status line shows the shared spinner and the word `Scanning` while
   `discovery` is `scanning` and `nearby` is empty — with the always-on look that is the whole
-  time until a peer appears; the unchanged `No other StatsBiker device on this WLAN yet.` shows
+  time until a peer appears; the unchanged `No other StatsBiker device on this local network yet.` shows
   only if the core reports `settled` (the look was not refreshed for an interval); found rows
   win.
 - **Status line** (`.sb-screen-cluster__scan`, issue 499): in the slot of the empty note —
@@ -521,7 +521,7 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   list-signature early return, so the 1 Hz poll draws a word change without a list change. Wide
   and compact draw the same line from the same section parts; the rows
   (`ClusterRowWide`/`ClusterRowPhone`) and the Settings → Cluster row are untouched; the
-  loading phase without a DTO keeps its `Looking for devices on this WLAN…` paragraph.
+  loading phase without a DTO keeps its `Looking for devices on this local network…` paragraph.
 - **No layout shift**: both notes are one line, 18 px high, at 390 and 1440 (the 16 px ring
   sits inside the 18 px line); the switch is a content change, `motion.instant`. Reduced
   motion freezes the ring on its resting picture through the global `base.css` rule — the
@@ -561,3 +561,21 @@ while the laptop advert stayed alive throughout.
   diagnostics report export carries one `cluster_advert` entry per dropped advert. No new DTO
   field, no new screen: `DiagnosticsDto` is unchanged, the reason is in the exported diagnostics
   report (`export_diagnostics`).
+
+
+## Network word is `local network` — 2026-12-28 (`CLU-01`, issue 516)
+
+Operator correction F9 in v0.1.24: *„F9 WIFI ist auch Quatsch. Kann ja auch ein PC sein. Daher nur
+local network."* The cluster copy had named the network `WLAN` / `mDNS` / `Wi-Fi`; the one term is
+now **`local network`** — not `WLAN`, not `LAN`, not `mDNS`, and not `Wi-Fi`, because the other
+device can be a wired PC. The subtitle keeps the no-server/no-internet promise (CLU-01, PLT-08)
+without the discovery mechanism. `TRANSPORT` keeps `Wired` / `Wi-Fi`: that is CLU-01's link class
+of the device itself, not the name of the network.
+
+- `screens.cluster.subtitle`: `on local network · no server, no internet` (41 chars — the same
+  length as the 2026-12-15 wording, so the 1-line measurement at 390 and the 2-line fit at 320
+  above are unchanged).
+- `screens.cluster.loading`: `Looking for devices on this local network…`.
+- `screens.cluster.emptyNearby`: `No other StatsBiker device on this local network yet.`.
+- `screens.cluster.trust.lan`: `No server, no account, no internet — both devices are on the
+  same local network.`.
