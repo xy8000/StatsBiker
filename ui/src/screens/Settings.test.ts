@@ -4191,4 +4191,67 @@ describe("settings screen — edge paths", () => {
     await flush();
     expect(mounted.screen.openDialog).toBeNull();
   });
+
+  it("ignores every dialog-entry action while the dto read is pending", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const own = captureOwn(mounted);
+    const sections = mounted.screen.querySelector(".sb-screen-settings__sections");
+    for (const name of [
+      SETTINGS_ACTIONS.editAthleteName,
+      SETTINGS_ACTIONS.editFtp,
+      SETTINGS_ACTIONS.editMaxHr,
+      SETTINGS_ACTIONS.editRetention,
+      SETTINGS_ACTIONS.openConnectionLog,
+      SETTINGS_ACTIONS.openDevices,
+      SETTINGS_ACTIONS.openCluster,
+      SETTINGS_ACTIONS.backupNow,
+      SETTINGS_ACTIONS.deleteOld,
+      SETTINGS_ACTIONS.deleteConfirm,
+      SETTINGS_ACTIONS.deleteCancel,
+      SETTINGS_ACTIONS.ftpSave,
+      SETTINGS_ACTIONS.retentionApply,
+      SETTINGS_ACTIONS.retentionCancel,
+      SETTINGS_ACTIONS.restoreStarters,
+      SETTINGS_ACTIONS.connRetry,
+      SETTINGS_ACTIONS.connDone,
+      SETTINGS_ACTIONS.connCancel
+    ]) {
+      emitAction(sections, { name });
+    }
+    emitAction(sections, { name: SETTINGS_ACTIONS.ftpDecrease, delta: 5 });
+    await flush();
+    expect(mounted.screen.openDialog).toBeNull();
+    expect(mounted.screen.backupFlowMode).toBeNull();
+    expect(own).toEqual([]);
+  });
+
+  it("reads an out-of-range whole number as no FTP and ignores a malformed policy row click", async () => {
+    expect(parseFtpW("9".repeat(400))).toBeNull();
+    const mounted = mountScreen();
+    await flush();
+    const policyRow = document.createElement("div");
+    policyRow.className = "sb-screen-settings__policy-row";
+    policyRow.setAttribute("data-policy", "bogus");
+    mounted.screen.append(policyRow);
+    click(policyRow);
+    const closedRow = document.createElement("div");
+    closedRow.className = "sb-screen-settings__policy-row";
+    closedRow.setAttribute("data-policy", "months12");
+    mounted.screen.append(closedRow);
+    click(closedRow);
+    await flush();
+    expect(mounted.screen.openDialog).toBeNull();
+  });
+
+  it("mounts wide without a header writer and ignores a non-object update", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    Settings.mount(root, { route: "settings", navigate: vi.fn(), wide: true });
+    await flush();
+    Settings.update("not-a-dto");
+    Settings.update(null);
+    await flush();
+    expect(root.querySelector("sb-screen-settings")).not.toBeNull();
+  });
 });
