@@ -278,7 +278,25 @@ jobs:
         working-directory: apps/phone/src-tauri
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: cargo build --release --target aarch64-linux-android --features shell,ble
+          WRY_ANDROID_PACKAGE: de.xy8000.statsbiker
+          WRY_ANDROID_LIBRARY: sb_shell_phone_lib
+          TAURI_ANDROID_PACKAGE_UNESCAPED: de.xy8000.statsbiker
+          TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/apps/phone/src-tauri/gen/android
+          WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/generated
+        run: |
+          set -euo pipefail
+          NDK_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_TARGET="$NDK_BIN/aarch64-linux-android24-clang"
+          test -x "$CC_TARGET"
+          export CC_aarch64_linux_android="$CC_TARGET"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_TARGET"
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+          cargo build --release --target aarch64-linux-android --features shell,ble
+          test -f "$TAURI_ANDROID_PROJECT_PATH/tauri.settings.gradle"
+          test -f "$TAURI_ANDROID_PROJECT_PATH/app/tauri.build.gradle.kts"
 
       - name: Write Gradle dependency verification metadata (temporary, text:S8569)
         working-directory: apps/phone/src-tauri/gen/android
