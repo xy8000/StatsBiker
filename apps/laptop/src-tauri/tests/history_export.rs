@@ -184,6 +184,13 @@ impl TrainerPort for ScriptableTrainer {
         self.inner.lock().expect("the trainer lock").disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.inner
+            .lock()
+            .expect("the trainer lock")
+            .disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.inner
             .lock()

@@ -406,6 +406,19 @@ impl TrainerPort for FakeTrainer {
         Ok(())
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        // DEV-11, DEV-04: one link goes, the others stay. The port is closed
+        // only when the last link is gone, as the adapters do it.
+        self.linked.retain(|linked| linked != device);
+        if self.connected.as_ref() == Some(device) {
+            self.connected = None;
+        }
+        if self.linked.is_empty() {
+            self.state = Some(DeviceState::Closed);
+        }
+        Ok(())
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.linked.clone()
     }

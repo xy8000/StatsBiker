@@ -805,6 +805,13 @@ impl sb_ports::TrainerPort for NoRadio {
         Ok(())
     }
 
+    fn disconnect_device(
+        &mut self,
+        _device: &sb_domain::DeviceId,
+    ) -> Result<(), sb_ports::PortError> {
+        Ok(())
+    }
+
     fn linked_devices(&mut self) -> Vec<sb_domain::DeviceId> {
         Vec::new()
     }

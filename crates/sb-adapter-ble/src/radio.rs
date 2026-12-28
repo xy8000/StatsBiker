@@ -783,6 +783,18 @@ mod fake {
                 .unwrap_or(0)
         }
 
+        /// Whether the fake radio holds a connected link to `device`. A
+        /// per-device disconnect drops only that link; a disconnect-all drops
+        /// every one of them (DEV-11).
+        pub fn connected(&self, device: &str) -> bool {
+            self.state
+                .lock()
+                .expect("fake radio")
+                .links
+                .get(device)
+                .is_some_and(|link| link.connected)
+        }
+
         /// Simulate a peripheral that stopped advertising while it stays in
         /// the adapter's known-peripheral cache (switched off): it is still
         /// listed by `peripherals()` and still connectable, but a scan does

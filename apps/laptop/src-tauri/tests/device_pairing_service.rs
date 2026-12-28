@@ -277,6 +277,10 @@ impl TrainerPort for CancellableDouble {
         self.inner.disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.inner.disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.inner.linked_devices()
     }
@@ -363,6 +367,10 @@ impl TrainerPort for SharedTrainer {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.0.lock().unwrap().disconnect()
+    }
+
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect_device(device)
     }
 
     fn linked_devices(&mut self) -> Vec<DeviceId> {
@@ -606,6 +614,10 @@ impl TrainerPort for OutOfBandScan {
         self.inner.disconnect()
     }
 
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.inner.disconnect_device(device)
+    }
+
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.inner.linked_devices()
     }
@@ -790,6 +802,10 @@ impl TrainerPort for BlockingConnect {
 
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.inner.disconnect()
+    }
+
+    fn disconnect_device(&mut self, device: &DeviceId) -> Result<(), PortError> {
+        self.inner.disconnect_device(device)
     }
 
     fn linked_devices(&mut self) -> Vec<DeviceId> {
