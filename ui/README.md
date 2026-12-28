@@ -5823,3 +5823,35 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   (six-width gate on the new `cluster-wrong-code` set, compact wrong-code dialog + layout gate).
 - **Docs**: `docs/penpot/dsn-13-pairing.md` (the admitting-side words and the action-failure
   places), `docs/planning/cluster-mvp-plan.md` §4.4.
+
+## Connecting state from one shared device status model (device report F2)
+
+- **One model, every surface** — `ui/src/lib/deviceStatus.ts` (+ `deviceStatus.css`) is the
+  single DEV-04 role / DEV-05 state vocabulary and the single "connecting" presentation:
+  `deviceRoleLabel`, `deviceStateLabel`, `deviceTone`, `deviceStateBusy` (`connecting` /
+  `reconnecting`) and `createDeviceStatus` (`{ state?, word?, busy?, wordClass? }` →
+  `<span class="sb-device-status">` with the state word beside the shared busy ring
+  `.sb-spinner` while busy). The ring is `aria-hidden`; the word carries the state
+  (style-guide §20 rules 3 and 8, §11 rule 4). The catalogue tables stay once under
+  `screens.preRideCheck.deviceRole` / `deviceState`; `screens.home.deviceRole` /
+  `deviceState` (the second copy) are gone.
+- **Surfaces**: L08 Devices table (connection cell: dot + shared status, word class
+  `.sb-screen-devices__connection-word`), L02 pre-ride check and Pair (`DeviceRow` gained the
+  boolean `busy` prop → ring beside `.sb-device-row__state`, word class kept), 01 Home
+  (`ListTile` gained `status-busy`), laptop rail foot (`NavRail` row gained optional DEV-05
+  `state`, passed through `LaptopShell`). Ride start stays without its own device strip (the
+  required "Ride Übersicht" is the pre-ride check, per the operator).
+- **Rail foot**: `railDeviceRows` now lists `connecting` and `reconnecting` rows in warning
+  beside `ready` / `degraded`, so the strip stays visible while the core establishes the
+  linked devices; `lost` / `closed` / `idle` / `scanning` stay off the rail.
+- **Tests**: `src/lib/deviceStatus.test.ts` (mapping, busy states, word + ring DOM),
+  `tests/device-status-css.test.ts` (inline-flex layout, no local motion, base.css
+  reduced-motion rule, exactly one exported mapping / one string table),
+  `src/lib/deviceRail.test.ts` (busy rows listed), `NavRail.test.ts` / `DeviceRow.test.ts` /
+  `ListTile.test.ts` / `LaptopShell.test.ts` (ring + word, attribute routes, equal-write
+  no-ops), `Devices.test.ts` / `PreRideCheck.test.ts` / `Home.test.ts` / `app-wide.test.ts`
+  (a `connecting` DTO row renders word + ring; ready rows draw none), fixture set
+  `devices-connecting` + `ui/e2e/devices.spec.ts` (Devices table + rail foot at
+  1200 / 1440 / 1920 px through `assertLayout`).
+- **Out of scope**: a DTO attempt/since addition (the F1 BE card delivered none) and the
+  Ride start screen strip.

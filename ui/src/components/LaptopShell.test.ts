@@ -227,6 +227,28 @@ describe("LaptopShell structure", () => {
     expect(
       [...el.querySelectorAll(".sb-nav-rail__device")].map((n) => n.getAttribute("data-tone"))
     ).toEqual(["warning"]);
+    // A busy device row carries its DEV-05 state key through to the rail and
+    // draws the shared busy ring (device report F2); an equal write is a no-op.
+    el.devices = [
+      { label: "Trainer · Tacx · Connecting", tone: "warning", state: "connecting" }
+    ];
+    await flush();
+    expect(el.devices).toEqual([
+      { label: "Trainer · Tacx · Connecting", tone: "warning", state: "connecting" }
+    ]);
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).not.toBeNull();
+    el.devices = [
+      { label: "Trainer · Tacx · Connecting", tone: "warning", state: "connecting" }
+    ];
+    await flush();
+    expect(el.querySelectorAll(".sb-nav-rail__device .sb-spinner")).toHaveLength(1);
+    // Same label and tone, another state: the rows rebuild.
+    el.devices = [{ label: "Trainer · Tacx · Connecting", tone: "warning", state: "ready" }];
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__device-label")?.textContent).toBe(
+      "Trainer · Tacx · Connecting"
+    );
     el.devices = null;
     expect(el.devices).toBeNull();
     // A second null is the identity no-op.

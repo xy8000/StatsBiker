@@ -108,6 +108,46 @@ test("the devices route passes the wide layout gate at 1200 / 1280 / 1440 / 1920
   expect(errors).toEqual([]);
 });
 
+test("shows the connecting state with the shared busy ring on the Devices table and the rail foot (device report F2)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const width of [1200, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=devices&fixture=devices-connecting");
+    const screen = page.locator("sb-laptop-shell sb-screen-devices");
+    await expect(screen).toBeVisible();
+    const rows = screen.locator(".sb-screen-devices__row");
+    await expect(rows).toHaveCount(3);
+    await expect(screen.locator(".sb-screen-devices__connection-word")).toHaveText([
+      "Connecting",
+      "Reconnecting",
+      "Ready"
+    ]);
+    await expect(
+      rows.nth(0).locator(".sb-screen-devices__connection-line .sb-spinner")
+    ).toHaveCount(1);
+    await expect(
+      rows.nth(1).locator(".sb-screen-devices__connection-line .sb-spinner")
+    ).toHaveCount(1);
+    await expect(
+      rows.nth(2).locator(".sb-screen-devices__connection-line .sb-spinner")
+    ).toHaveCount(0);
+    if (width >= 1440) {
+      const rail = page.locator("sb-laptop-shell sb-nav-rail");
+      await expect(rail.locator(".sb-nav-rail__devices")).toBeVisible();
+      await expect(rail.locator(".sb-nav-rail__device-label")).toHaveText([
+        "Trainer · Wahoo Kickr · Connecting",
+        "Power · Assioma Duo · Reconnecting",
+        "Heart rate · HRM-Pro Plus:123456 · Ready"
+      ]);
+      await expect(rail.locator(".sb-nav-rail__device .sb-spinner")).toHaveCount(2);
+    }
+    await assertLayout(page, `devices connecting at ${width} px`);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the wide composition passes the gate at 1024 px when the wide query is forced", async ({
   page
 }) => {

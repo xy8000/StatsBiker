@@ -538,30 +538,7 @@ export const strings = {
       // WKT-20/BE-24: a planned entry whose template is no longer in the
       // library stays listed and is marked unavailable — it is not choosable.
       unavailable: "Unavailable",
-      // The remembered-devices status line (DEV-11): one label per DEV-04
-      // role and per DEV-05 state word, so the DTO's protocol words are not
-      // printed raw.
       devicesLabel: "Devices",
-      deviceRole: {
-        control: "Trainer",
-        power: "Power",
-        cadence: "Cadence",
-        heartRate: "Heart rate",
-        speed: "Speed"
-      },
-      deviceState: {
-        idle: "Idle",
-        scanning: "Scanning",
-        connecting: "Connecting",
-        ready: "Ready",
-        degraded: "Degraded",
-        reconnecting: "Reconnecting",
-        // ISSUE-234: at rest a remembered device that did not answer is
-        // `Not connected` (the DTO/log state word stays `lost`; the frozen
-        // in-ride copy `Lost · stopped, retrying` stays in the ride frames).
-        lost: "Not connected",
-        closed: "Closed"
-      },
       // §8.6 "3 + 1": a missing device is named, never silently dropped. The
       // heart-rate sentence is the one §8.6 quotes verbatim; the other three
       // follow the same wording.
@@ -670,7 +647,10 @@ export const strings = {
       // accessible name from components.segmentedControl.
       controlMode: "Control mode",
       // Devices: one DeviceRow per device and the §8.6 sentence per missing
-      // metric (same wording as 01 Home).
+      // metric (same wording as 01 Home). The DEV-04 role and DEV-05 state
+      // tables below are the ONE shared device vocabulary of the UI
+      // (`ui/src/lib/deviceStatus.ts`): Devices, pre-ride check, Home, Pair and
+      // the laptop rail foot all read their words from here.
       devicesLabel: "Devices",
       deviceRole: {
         control: "Trainer",

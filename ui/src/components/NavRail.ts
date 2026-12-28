@@ -23,16 +23,19 @@
 //              query, expressed as the `.sb-nav-rail-collapsed` class — never
 //              from a JS width read. Labels, caption and device rows are
 //              hidden; every item keeps its aria-label.
-//   devices    the rail-foot device rows (`{ label, tone }`; default the
+//   devices    the rail-foot device rows (`{ label, tone, state? }`; default the
 //              master's three samples `Trainer · Kickr`, `Power · Assioma`,
 //              `Heart rate · HRM` in the master's success tone). The app
 //              always passes the real rows of `devices_state()` (ISSUE-234:
-//              `<kind> · <name> · <state>`, only `ready` / `degraded`
-//              devices, `[]` when none is live) — an empty list hides the
+//              `<kind> · <name> · <state>`, every row with a live or
+//              establishing link — `ready`, `degraded`, `connecting`,
+//              `reconnecting` — `[]` when none is); an empty list hides the
 //              whole strip (caption and rows), never a sample or a
 //              placeholder. The tone drives the dot colour as `data-tone`
 //              (`success` | `warning` | `danger`), the word beside it stays
-//              the status word (§20 rule 3: colour never alone).
+//              the status word (§20 rule 3); a `connecting`/`reconnecting`
+//              row draws the shared busy ring beside the word
+//              (ui/src/lib/deviceStatus.ts).
 //   athlete    the athlete's own display name (operator request 2026-12-20):
 //              the rail-foot line under a 1 px divider, shown only while
 //              non-empty — there is no placeholder default. `""` (the
@@ -44,6 +47,7 @@
 
 import "./NavRail.css";
 import { t } from "../copy/strings";
+import { createDeviceStatus } from "../lib/deviceStatus";
 import { SbElement } from "../lib/element";
 
 /** The sb-action name a nav item emits; detail carries `{ item }`. */
@@ -83,6 +87,13 @@ export type NavRailDeviceTone = "success" | "warning" | "danger";
 export type NavRailDeviceRow = {
   readonly label: string;
   readonly tone: NavRailDeviceTone;
+  /**
+   * DEV-05 state key of the device (the rail foot maps `devices_state()` rows
+   * through `ui/src/lib/deviceRail.ts`): while it is `connecting` or
+   * `reconnecting` the shared busy ring (`.sb-spinner`) sits beside the row's
+   * word (ui/src/lib/deviceStatus.ts; style-guide §20 rule 8).
+   */
+  readonly state?: string;
 };
 
 /** The master's three sample device rows (component fallback; the app passes `devices_state()`). */
@@ -98,7 +109,9 @@ export function defaultNavDevices(): NavRailDeviceRow[] {
 function normaliseDeviceRow(row: NavRailDeviceRow): NavRailDeviceRow {
   const tone: NavRailDeviceTone =
     row.tone === "warning" || row.tone === "danger" ? row.tone : "success";
-  return { label: String(row.label), tone };
+  const label = String(row.label);
+  const state = typeof row.state === "string" && row.state !== "" ? row.state : undefined;
+  return state === undefined ? { label, tone } : { label, tone, state };
 }
 
 interface NavItemParts {
@@ -164,7 +177,9 @@ export class NavRail extends SbElement {
       next.length === this.#devices.length &&
       next.every(
         (row, i) =>
-          row.label === this.#devices[i]?.label && row.tone === this.#devices[i]?.tone
+          row.label === this.#devices[i]?.label &&
+          row.tone === this.#devices[i]?.tone &&
+          row.state === this.#devices[i]?.state
       )
     ) {
       return;
@@ -224,10 +239,18 @@ export class NavRail extends SbElement {
         const dot = document.createElement("span");
         dot.className = "sb-nav-rail__dot";
         dot.setAttribute("aria-hidden", "true");
-        const text = document.createElement("span");
-        text.className = "sb-nav-rail__device-label";
-        text.textContent = entry.label;
-        row.append(dot, text);
+        // The row line is the shared device status presentation: its word is
+        // the whole `<kind> · <name> · <state>` label and, while the device is
+        // connecting/reconnecting, the shared busy ring sits before it
+        // (ui/src/lib/deviceStatus.ts; style-guide §20 rules 3 and 8).
+        row.append(
+          dot,
+          createDeviceStatus({
+            state: entry.state,
+            word: entry.label,
+            wordClass: "sb-nav-rail__device-label"
+          })
+        );
         return row;
       })
     );
