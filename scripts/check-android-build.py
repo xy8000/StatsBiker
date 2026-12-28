@@ -200,6 +200,19 @@ fails when:
      drops it on the packaged `dist/statsbiker-<v>-android-arm64-v8a.apk`
      (after packaging, before the upload), or the `design` job of `ci.yml`
      stops running `scripts/apk_launch_test.py --self-test`;
+ 22. text:S8569 (SonarCloud VULNERABILITY, predictable dependency versions):
+     `apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml` is
+     missing or untracked, is not well-formed Gradle dependency-verification
+     XML, carries no `<components>` entries, has a component without a
+     64-hex `<sha256>` checksum, trusts every artifact through a blanket
+     `<trusted-artifacts>` list, or loses the pinned AGP (9.5.2), Kotlin
+     plugin (2.2.10) or AndroidX/Material component the
+     `gen/android/app/build.gradle.kts` declares; the file was produced by a
+     real Gradle run (`--write-verification-metadata sha256
+     assembleUniversalRelease` inside the `android (apk, aarch64)` job) so
+     Gradle verifies every dependency's checksum on the next build; or the
+     `android (apk, aarch64)` job of `platforms.yml` or the `android` job of
+     `release.yml` drops the `test -f` assertion of the metadata file;
 
     python3 scripts/check-android-build.py
     python3 scripts/check-android-build.py --self-test
@@ -301,6 +314,23 @@ PLAN_DEVICE_CHECKLIST = (
 SIGNING_SECRET_NAMES = ("ANDROID_KEY_BASE64", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
 CERT_VARIABLE = "ANDROID_CERT_SHA256"
 GRADLE_REL = f"{GEN_REL}/app/build.gradle.kts"
+# text:S8569: Gradle dependency verification metadata (Gradle's
+# `--write-verification-metadata sha256`), committed under gen/android so
+# Gradle verifies every plugin and library checksum on each build. The
+# pinned coordinates below are the classpath/implementation dependencies of
+# the committed build.gradle.kts files; the gate fails when one loses its
+# sha256 entry.
+VERIFICATION_METADATA_REL = f"{GEN_REL}/gradle/verification-metadata.xml"
+VERIFICATION_NAMESPACE = "https://schema.gradle.org/dependency-verification"
+PINNED_GRADLE_DEPENDENCIES = (
+    ("com.android.tools.build", "gradle", "9.5.2"),
+    ("org.jetbrains.kotlin", "kotlin-gradle-plugin", "2.2.10"),
+    ("androidx.webkit", "webkit", "1.14.0"),
+    ("androidx.appcompat", "appcompat", "1.7.1"),
+    ("androidx.activity", "activity-ktx", "1.10.1"),
+    ("com.google.android.material", "material", "1.12.0"),
+    ("androidx.lifecycle", "lifecycle-process", "2.10.0"),
+)
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 A = f"{{{ANDROID_NS}}}"
@@ -824,6 +854,11 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed gradle wrapper (BE-92)",
         ),
         (
+            f"test -f {VERIFICATION_METADATA_REL}",
+            "the assertion of the committed Gradle dependency verification metadata "
+            "(text:S8569)",
+        ),
+        (
             "app/src/main/java/de/xy8000/statsbiker/MainActivity.kt",
             "the assertion of the committed MainActivity.kt (BE-92)",
         ),
@@ -1327,6 +1362,11 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
                 "the assertion of the committed app/build.gradle.kts (BE-92)",
             ),
             (
+                f"test -f {VERIFICATION_METADATA_REL}",
+                "the assertion of the committed Gradle dependency verification metadata "
+                "(text:S8569)",
+            ),
+            (
                 "python3 scripts/android-version.py --write "
                 "apps/phone/src-tauri/gen/android/app/tauri.properties",
                 "scripts/android-version.py --write of gen/android/app/tauri.properties (D-APK-5)",
@@ -1655,6 +1695,7 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         f"{GEN_REL}/gradlew.bat",
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.jar",
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
+        VERIFICATION_METADATA_REL,
         f"{GEN_REL}/app/build.gradle.kts",
         f"{GEN_REL}/app/src/main/AndroidManifest.xml",
         f"{GEN_REL}/app/proguard-rules.pro",
@@ -2335,6 +2376,95 @@ def check_safe_area_wiring(app_sources: dict[str, str], errors: list[str]) -> No
             )
 
 
+def check_dependency_verification(metadata: str | None, errors: list[str]) -> None:
+    """text:S8569: the committed Gradle dependency verification metadata.
+
+    SonarCloud's `text:S8569` (VULNERABILITY, MAJOR) on
+    `gen/android/build.gradle.kts`: "Dependency versions are not predictable if
+    the lock file (gradle.lockfile or gradle/verification-metadata.xml) is
+    missing". The file is produced by a real Gradle run inside the
+    `android (apk, aarch64)` job (`--write-verification-metadata sha256
+    assembleUniversalRelease`), never hand-written — a guessed checksum fails
+    that job with a checksum mismatch. Gradle reads the file automatically on
+    every build, so the pinned AGP, Kotlin plugin and AndroidX/Material
+    artifacts are verified by their sha256 checksum.
+    """
+    if metadata is None:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL} is missing — text:S8569: the Gradle "
+            "dependency versions are only predictable with a committed lock or "
+            "verification file, produced by `--write-verification-metadata sha256`"
+        )
+        return
+    try:
+        root = ET.fromstring(metadata)
+    except ET.ParseError as exc:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: not well-formed XML ({exc}) — it must be "
+            "the file Gradle's `--write-verification-metadata sha256` wrote"
+        )
+        return
+    ns = f"{{{VERIFICATION_NAMESPACE}}}"
+    if root.tag != f"{ns}verification-metadata":
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: root element must be "
+            f"<verification-metadata xmlns=\"{VERIFICATION_NAMESPACE}\">, got {root.tag!r}"
+        )
+        return
+    if root.find(f"{ns}trusted-artifacts") is not None:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: carries a <trusted-artifacts> list — a "
+            "blanket trust skips the checksum check and defeats text:S8569"
+        )
+    components = root.findall(f"{ns}components/{ns}component")
+    if not components:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: carries no <component> entries — the "
+            "metadata file must pin the resolved dependencies (text:S8569)"
+        )
+        return
+    verified: set[tuple[str, str, str]] = set()
+    bad_checksums: list[str] = []
+    without_artifact: list[str] = []
+    for component in components:
+        group = component.get("group") or ""
+        name = component.get("name") or ""
+        version = component.get("version") or ""
+        coordinate = f"{group}:{name}:{version}"
+        artifacts = component.findall(f"{ns}artifact")
+        if not artifacts:
+            without_artifact.append(coordinate)
+            continue
+        component_ok = True
+        for artifact in artifacts:
+            digest = artifact.find(f"{ns}sha256")
+            value = digest.get("value") if digest is not None else None
+            if value is None or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+                component_ok = False
+                bad_checksums.append(f"{coordinate} ({artifact.get('name')})")
+        if component_ok:
+            verified.add((group, name, version))
+    if without_artifact:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: {len(without_artifact)} component(s) carry no "
+            f"<artifact> checksum (e.g. {without_artifact[0]}) — every component must "
+            "pin its artifacts by sha256 (text:S8569)"
+        )
+    if bad_checksums:
+        errors.append(
+            f"{VERIFICATION_METADATA_REL}: {len(bad_checksums)} artifact checksum(s) are "
+            f"not a 64-hex sha256 value (e.g. {bad_checksums[0]}) — the file must be "
+            "produced by Gradle's `--write-verification-metadata sha256` (text:S8569)"
+        )
+    for group, name, version in PINNED_GRADLE_DEPENDENCIES:
+        if (group, name, version) not in verified:
+            errors.append(
+                f"{VERIFICATION_METADATA_REL}: {group}:{name}:{version} has no sha256 "
+                "checksum entry — the build.gradle.kts dependency must stay pinned by "
+                "the verification metadata (text:S8569)"
+            )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -2343,6 +2473,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_release_job(sources["release"], sources["plan"], errors)
     check_gen_android(sources["tracked_android"], errors)
     check_signing_gradle(sources["gradle"], errors)
+    check_dependency_verification(sources["verification_metadata"], errors)
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
     check_tracked_secrets(sources["tracked_secret_files"], errors)
     check_manifest(sources["manifest"], errors)
@@ -2402,6 +2533,7 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
           test -f apps/phone/src-tauri/gen/android/gradlew
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
+          test -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideRecordingService.kt
@@ -2587,8 +2719,30 @@ android {
         }
     }
 }
+
 """
 
+# text:S8569: the committed Gradle dependency verification metadata fixture —
+# one <component> per pinned build.gradle.kts coordinate with a 64-hex sha256.
+VALID_VERIFICATION_METADATA = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    f'<verification-metadata xmlns="{VERIFICATION_NAMESPACE}">\n'
+    "   <configuration>\n"
+    "      <verify-metadata>true</verify-metadata>\n"
+    "      <verify-signatures>false</verify-signatures>\n"
+    "   </configuration>\n"
+    "   <components>\n"
+    + "".join(
+        f'      <component group="{group}" name="{name}" version="{version}">\n'
+        f'         <artifact name="{name}-{version}.jar">\n'
+        f'            <sha256 value="{"0" * 64}" origin="Generated by Gradle"/>\n'
+        "         </artifact>\n"
+        "      </component>\n"
+        for group, name, version in PINNED_GRADLE_DEPENDENCIES
+    )
+    + "   </components>\n"
+    "</verification-metadata>\n"
+)
 
 RELEASE_FIXTURE = """jobs:
   build:
@@ -2675,6 +2829,7 @@ RELEASE_FIXTURE = """jobs:
         run: |
           test -f apps/phone/src-tauri/gen/android/app/src/main/AndroidManifest.xml
           test -f apps/phone/src-tauri/gen/android/app/build.gradle.kts
+          test -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Require the release keystore from GitHub Secrets (BE-97, D-APK-8)
         env:
@@ -2790,6 +2945,7 @@ def gen_tracked_files() -> list[str]:
         f"{GEN_REL}/gradlew.bat",
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.jar",
         f"{GEN_REL}/gradle/wrapper/gradle-wrapper.properties",
+        VERIFICATION_METADATA_REL,
         f"{GEN_REL}/app/.gitignore",
         f"{GEN_REL}/app/build.gradle.kts",
         f"{GEN_REL}/app/proguard-rules.pro",
@@ -2884,6 +3040,7 @@ def valid_sources() -> dict[str, Any]:
         "manifest": VALID_MANIFEST,
         "proguard": VALID_PROGUARD,
         "gradle": VALID_GRADLE,
+        "verification_metadata": VALID_VERIFICATION_METADATA,
         "app_sources": {
             f"{SRC_TAURI_REL}/src/lib.rs": "pub fn run() {}\n",
             MAIN_ACTIVITY_REL: (
@@ -3373,6 +3530,115 @@ def self_test() -> list[str]:
     plant("gen/android tracks the CLI-generated Kotlin glue", tracked_plus(f"{GEN_REL}/app/src/main/java/de/xy8000/statsbiker/generated/Rust.kt"), "build output")
     plant("gen/android tracks proguard-tauri.pro", tracked_plus(f"{GEN_REL}/app/proguard-tauri.pro"), "build output")
     plant("gen/android tracks the generated gradle script", tracked_plus(f"{GEN_REL}/app/tauri.build.gradle.kts"), "build output")
+
+    # 22: text:S8569 — the committed Gradle dependency verification metadata
+    # (produced by Gradle's `--write-verification-metadata sha256`).
+    plant(
+        "gen/android drops the verification metadata from the tracked tree",
+        lambda s: s.__setitem__(
+            "tracked_android",
+            [f for f in gen_tracked_files() if f != VERIFICATION_METADATA_REL],
+        ),
+        "verification-metadata.xml is missing",
+    )
+    plant(
+        "verification metadata missing",
+        lambda s: s.__setitem__("verification_metadata", None),
+        "verification-metadata.xml is missing",
+    )
+    plant(
+        "verification metadata not well-formed XML",
+        lambda s: s.__setitem__("verification_metadata", "<verification-metadata>"),
+        "not well-formed XML",
+    )
+    plant(
+        "verification metadata wrong root element",
+        lambda s: s.__setitem__(
+            "verification_metadata",
+            s["verification_metadata"]
+            .replace("<verification-metadata ", "<other ")
+            .replace("</verification-metadata>", "</other>"),
+        ),
+        "root element must be",
+    )
+    plant(
+        "verification metadata trusts every artifact",
+        lambda s: s.__setitem__(
+            "verification_metadata",
+            s["verification_metadata"].replace(
+                "   <components>",
+                '   <trusted-artifacts>\n      <trust pattern=".*"/>\n'
+                "   </trusted-artifacts>\n   <components>",
+            ),
+        ),
+        "trusted-artifacts",
+    )
+
+    def drop_verification_components(s: dict[str, Any]) -> None:
+        text = s["verification_metadata"]
+        start = text.index("   <components>")
+        end = text.index("   </components>") + len("   </components>\n")
+        s["verification_metadata"] = (
+            text[:start] + "   <components>\n   </components>\n" + text[end:]
+        )
+
+    plant(
+        "verification metadata has no components",
+        drop_verification_components,
+        "carries no <component> entries",
+    )
+    plant(
+        "verification metadata checksum truncated",
+        lambda s: s.__setitem__(
+            "verification_metadata",
+            s["verification_metadata"].replace(
+                f'value="{"0" * 64}"', 'value="deadbeef"', 1
+            ),
+        ),
+        "not a 64-hex sha256 value",
+    )
+    plant(
+        "verification metadata component without an artifact checksum",
+        lambda s: s.__setitem__(
+            "verification_metadata",
+            s["verification_metadata"].replace(
+                "   </components>",
+                '      <component group="org.example" name="bare" version="1.0"/>\n'
+                "   </components>",
+            ),
+        ),
+        "carry no <artifact> checksum",
+    )
+
+    def drop_agp_verification_component(s: dict[str, Any]) -> None:
+        text = s["verification_metadata"]
+        start = text.index(
+            '      <component group="com.android.tools.build" name="gradle" version="9.5.2">'
+        )
+        end = text.index("      </component>\n", start) + len("      </component>\n")
+        s["verification_metadata"] = text[:start] + text[end:]
+
+    plant(
+        "verification metadata loses the pinned AGP checksum",
+        drop_agp_verification_component,
+        "com.android.tools.build:gradle:9.5.2 has no sha256 checksum entry",
+    )
+    plant(
+        "apk job loses the verification metadata assertion",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(f"          test -f {VERIFICATION_METADATA_REL}\n", ""),
+        ),
+        "lost the assertion of the committed Gradle dependency verification metadata",
+    )
+    plant(
+        "release android job loses the verification metadata assertion",
+        lambda s: s.__setitem__(
+            "release",
+            s["release"].replace(f"          test -f {VERIFICATION_METADATA_REL}\n", ""),
+        ),
+        "lost the assertion of the committed Gradle dependency verification metadata",
+    )
 
     # 6: .gitignore
     plant("gen/android ignored", lambda s: s["git_ignore"].__setitem__("gen_android", True), "is ignored")
@@ -4846,6 +5112,7 @@ def main(argv: list[str]) -> int:
         ROOT / MANIFEST_REL,
         ROOT / PROGUARD_REL,
         ROOT / GRADLE_REL,
+        ROOT / VERIFICATION_METADATA_REL,
         ROOT / CARGO_CONFIG_REL,
     ):
         if not path.is_file():
@@ -4889,6 +5156,11 @@ def main(argv: list[str]) -> int:
             "manifest": (ROOT / MANIFEST_REL).read_text(encoding="utf-8"),
             "proguard": (ROOT / PROGUARD_REL).read_text(encoding="utf-8"),
             "gradle": (ROOT / GRADLE_REL).read_text(encoding="utf-8"),
+            "verification_metadata": (
+                (ROOT / VERIFICATION_METADATA_REL).read_text(encoding="utf-8")
+                if (ROOT / VERIFICATION_METADATA_REL).is_file()
+                else None
+            ),
             "cargo_config": (ROOT / CARGO_CONFIG_REL).read_text(encoding="utf-8"),
             "launch_test": (
                 (ROOT / LAUNCH_TEST_REL).read_text(encoding="utf-8")
@@ -4941,7 +5213,11 @@ def main(argv: list[str]) -> int:
         "asserts the signer with apksigner verify --print-certs --verbose against "
         "ANDROID_CERT_SHA256 (BE-97), removes the keystore and keystore.properties, "
         "android (check) (shell, shell,sim, ble) + shell matrix, gen/android tracked "
-        "without build outputs, the release signing config in app/build.gradle.kts "
+        "without build outputs, the Gradle dependency verification metadata "
+        "(verification-metadata.xml pins AGP 9.5.2, Kotlin 2.2.10 and the "
+        "AndroidX/Material artifacts by sha256 — text:S8569) and its committed-tree "
+        "assertion in both android jobs, the release signing config in "
+        "app/build.gradle.kts "
         "(conditional on keystore.properties, BE-97), the BE-93 manifest "
         "(BT/location permissions, optional BLE feature), the BE-99 manifest "
         "(the four recording foreground-service permissions, the one "
