@@ -127,6 +127,10 @@ pub struct DiagnosticsView {
     pub connection_log: ConnectionLogPreview,
     pub errors: Vec<ErrorReport>,
     pub sync_summary: Option<SyncStatusView>,
+    /// Adverts the LAN-cluster discovery adapter dropped, with the reason
+    /// (CLU-01, issue 514): the report export carries one `cluster_advert`
+    /// entry each — a dropped advert is never silent.
+    pub cluster_ignored: Vec<sb_ports::IgnoredAdvert>,
 }
 
 /// The probe → state-word mapping of the capability matrix (BE-78, PLT-12):
@@ -205,6 +209,7 @@ pub fn diagnostics(
     log_preview: &ConnectionLogPreview,
     sync: DiagnosticsSyncPorts<'_>,
     errors: &dyn ErrorReportPort,
+    ignored_adverts: &[sb_ports::IgnoredAdvert],
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
@@ -229,6 +234,7 @@ pub fn diagnostics(
         connection_log: log_preview.clone(),
         errors: reports,
         sync_summary,
+        cluster_ignored: ignored_adverts.to_vec(),
     })
 }
 
@@ -294,6 +300,18 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
                         .unwrap_or_default(),
                 ),
                 ("text", report.text.clone()),
+            ],
+        ));
+    }
+    // A dropped LAN-cluster advert is never silent: one `cluster_advert`
+    // entry per advert with the reason word (CLU-01, issue 514).
+    for ignored in &view.cluster_ignored {
+        entries.push(diagnostics_report_entry(
+            "cluster_advert",
+            vec![
+                ("fullname", ignored.fullname.clone()),
+                ("reason", ignored.reason.word().to_owned()),
+                ("seen_at_ms", ignored.seen_at_ms.to_string()),
             ],
         ));
     }
@@ -473,6 +491,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -523,6 +542,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -576,6 +596,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.version, "0.1.17");
@@ -607,6 +628,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(empty.connection_log.ride_id, None);
@@ -639,6 +661,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -700,6 +723,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         let entries = report_entries(&view);
@@ -818,6 +842,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -897,6 +922,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect_err("the refusing schema fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
@@ -931,6 +957,7 @@ mod tests {
                 log: &log,
             },
             &InMemoryErrorReports::default(),
+            &[],
         )
         .expect("the diagnostics read answers");
         assert!(empty.errors.is_empty());
@@ -978,6 +1005,7 @@ mod tests {
                 log: &log,
             },
             &crash_port,
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.errors.len(), 2);
@@ -1009,6 +1037,56 @@ mod tests {
             .expect("a crash entry");
         assert_eq!(words[crash_index - 1], "connection_log");
         assert_eq!(&words[crash_index..], &["errors", "errors"]);
+    }
+
+    /// CLU-01, issue 514: an advert the LAN-cluster discovery dropped travels
+    /// into the diagnostics view and becomes one `cluster_advert` report
+    /// entry with its reason word — never silently discarded.
+    #[test]
+    fn a_dropped_cluster_advert_is_a_report_entry_with_its_reason() {
+        use sb_ports::{AdvertIgnoreReason, IgnoredAdvert};
+
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+        let ignored = vec![IgnoredAdvert {
+            fullname: "sb-bad1._statsbiker._tcp.local.".to_owned(),
+            reason: AdvertIgnoreReason::UnknownPlatform,
+            seen_at_ms: 1_700_000_000_000,
+        }];
+        let view = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+            },
+            &InMemoryErrorReports::default(),
+            &ignored,
+        )
+        .expect("the diagnostics read answers");
+        assert_eq!(view.cluster_ignored, ignored);
+        let entries = report_entries(&view);
+        let row = entries
+            .iter()
+            .find(|entry| entry.entry == "cluster_advert")
+            .expect("the dropped advert is in the report");
+        assert_eq!(
+            row.fields,
+            vec![
+                ("fullname", "sb-bad1._statsbiker._tcp.local.".to_owned()),
+                ("reason", "unknown platform".to_owned()),
+                ("seen_at_ms", "1700000000000".to_owned()),
+            ]
+        );
     }
 
     /// A refusing error-report port fails the diagnostics read with the
@@ -1050,6 +1128,7 @@ mod tests {
                 log: &log,
             },
             &RefusingReports,
+            &[],
         )
         .expect_err("the refusing port fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));

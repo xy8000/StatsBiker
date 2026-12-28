@@ -531,3 +531,33 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
 - **Open item (shared ring)**: the master `cmp / spinner` is not drawn either, so the one
   ring is a `ui/src/lib/spinner.*` module (like `button.ts`, `prefRow.ts`) rather than a
   `ui/src/components/` contract component — see `penpot/master-gaps.md`.
+
+## Discovery freshness and dropped adverts — 2026-12-28 (`CLU-01`, issue 514)
+
+Operator finding F7 in v0.1.24: *„Laptop is not detecting Phone. Phone can detect laptop. Pairing
+is not working"*. The desktop adapter aged every peer out 3 s after the `ServiceResolved` event
+arrived (`crates/sb-cluster/src/discovery/linux.rs`), but `mdns-sd` 0.23.1 emits `ServiceResolved`
+only when a record is first accepted into its cache and re-queries the browse on a doubling
+schedule (1, 2, 4, 8, 16, 32, 63 s …) with no new event for a live record — a live peer was hidden
+between two events, and `dial_peer` could not pair a peer that was not in `NEARBY`. On the
+operator's network a continuous 70 s browse produced resolved events at 26/49 ms and 16.0 s only
+while the laptop advert stayed alive throughout.
+
+- **Rule**: a peer stays listed for as long as its **advertised record** is fresh, not 3 s after
+  the resolved event. The receiver keeps an entry until `mdns-sd` reports `ServiceRemoved`
+  (goodbye or record expiry) and re-verifies each cached peer's records on a
+  `RECORD_VERIFY_INTERVAL_MS = 1000` tick (`ServiceDaemon::verify`, deadline
+  `RECORD_VERIFY_TIMEOUT_MS = 1500`): the device's answer refreshes the record TTL, no answer
+  within the deadline makes `mdns-sd` flush the record and report `ServiceRemoved`. One tick plus
+  one deadline stays inside `PEER_TTL_MS = 3000` (CLU-01 appear/leave ≤ 3 s). A removal re-arms
+  the browse so a returning device resolves again within 3 s instead of waiting for the backoff.
+- **Android**: the Kotlin `ClusterDiscovery` dropped its `STALE_MS = 60_000` timer — the phone's
+  mirror of the same defect (a live peer vanished after a minute without a new `onServiceFound`);
+  `onServiceLost` is the platform's record-loss signal, the peer map is the live list.
+- **Dropped adverts are never silent**: `parse_txt` / `peer_from_parts` answer an
+  `AdvertIgnoreReason` (`missing id`, `missing platform`, `unknown platform`, `invalid proto`,
+  `invalid data`, `no address`), the adapter records `IgnoredAdvert { fullname, reason, seen_at_ms }`
+  (bounded, one row per fullname, cleared when the advert resolves as a device) and the
+  diagnostics report export carries one `cluster_advert` entry per dropped advert. No new DTO
+  field, no new screen: `DiagnosticsDto` is unchanged, the reason is in the exported diagnostics
+  report (`export_diagnostics`).

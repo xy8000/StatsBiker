@@ -182,6 +182,7 @@ impl ClusterTrustStorePort for InMemoryClusterTrust {
 struct DiscoveryData {
     advertised: Option<PeerAdvert>,
     peers: Vec<PeerAdvert>,
+    ignored: Vec<sb_ports::IgnoredAdvert>,
 }
 
 /// The injected discovery: no multicast, the test pushes the adverts the
@@ -208,6 +209,15 @@ impl InMemoryClusterDiscovery {
     pub fn remove(&self, device_id: &str) {
         if let Ok(mut data) = self.data.lock() {
             data.peers.retain(|peer| peer.id != device_id);
+        }
+    }
+
+    /// Seed one advert the discovery dropped, with its reason (CLU-01,
+    /// issue 514) — the diagnostics report carries these.
+    pub fn inject_ignored(&self, ignored: sb_ports::IgnoredAdvert) {
+        if let Ok(mut data) = self.data.lock() {
+            data.ignored.retain(|row| row.fullname != ignored.fullname);
+            data.ignored.insert(0, ignored);
         }
     }
 
@@ -240,6 +250,13 @@ impl ClusterDiscoveryPort for InMemoryClusterDiscovery {
         self.data
             .lock()
             .map(|data| data.peers.clone())
+            .unwrap_or_default()
+    }
+
+    fn ignored_adverts(&self) -> Vec<sb_ports::IgnoredAdvert> {
+        self.data
+            .lock()
+            .map(|data| data.ignored.clone())
             .unwrap_or_default()
     }
 }

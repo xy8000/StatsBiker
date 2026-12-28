@@ -746,8 +746,11 @@ impl ShellInner {
     /// RC-11 sync summary while a destination is configured — mapped onto the
     /// RC-12 `DiagnosticsDto`. Read-only: nothing is written and nothing is
     /// uploaded.
-    pub(crate) fn diagnostics(&mut self) -> Result<DiagnosticsDto, ErrorDto> {
-        Ok(diagnostics_dto(&self.diagnostics_view()?))
+    pub(crate) fn diagnostics(
+        &mut self,
+        ignored_adverts: &[sb_ports::IgnoredAdvert],
+    ) -> Result<DiagnosticsDto, ErrorDto> {
+        Ok(diagnostics_dto(&self.diagnostics_view(ignored_adverts)?))
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read
@@ -781,6 +784,7 @@ impl ShellInner {
         &mut self,
         format: &str,
         destination_path: &str,
+        ignored_adverts: &[sb_ports::IgnoredAdvert],
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
             .ok_or_else(|| {
@@ -791,7 +795,7 @@ impl ShellInner {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let view = self.diagnostics_view()?;
+        let view = self.diagnostics_view(ignored_adverts)?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written =
@@ -809,7 +813,10 @@ impl ShellInner {
     /// reads the storage facts and the connection-log preview, the core fills
     /// the capability matrix (probe read per call), the schema version and
     /// the sync summary.
-    fn diagnostics_view(&mut self) -> Result<sb_app::DiagnosticsView, ErrorDto> {
+    fn diagnostics_view(
+        &mut self,
+        ignored_adverts: &[sb_ports::IgnoredAdvert],
+    ) -> Result<sb_app::DiagnosticsView, ErrorDto> {
         let data_dir = self.store_data_dir()?;
         let storage = self.storage_health(&data_dir)?;
         let preview = self.diagnostics_connection_log_preview()?;
@@ -819,6 +826,8 @@ impl ShellInner {
             error_reports,
             ..
         } = self;
+        // A dropped LAN-cluster advert travels with its reason into the
+        // report export (CLU-01, issue 514) — never silently swallowed.
         sb_app::diagnostics(
             runtime.probe.as_ref(),
             env!("CARGO_PKG_VERSION"),
@@ -833,6 +842,7 @@ impl ShellInner {
                 log: &runtime.log,
             },
             error_reports.as_ref(),
+            ignored_adverts,
         )
         .map_err(|error| to_error(&error))
     }
@@ -4368,7 +4378,11 @@ impl Shell {
     /// matrix, the connection-log entry and the sync summary while a
     /// destination is configured (`DiagnosticsDto`, RC-12).
     pub fn diagnostics(&self) -> Result<DiagnosticsDto, ErrorDto> {
-        self.lane.call(|inner| inner.diagnostics())
+        // A dropped LAN-cluster advert travels with its reason into the
+        // report export (CLU-01, issue 514) — never silently swallowed.
+        let ignored_adverts = self.cluster.ignored_adverts();
+        self.lane
+            .call(move |inner| inner.diagnostics(&ignored_adverts))
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read the
@@ -4397,8 +4411,10 @@ impl Shell {
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = format.to_owned();
         let destination_path = destination_path.to_owned();
-        self.lane
-            .call(move |inner| inner.export_diagnostics_to(&format, &destination_path))
+        let ignored_adverts = self.cluster.ignored_adverts();
+        self.lane.call(move |inner| {
+            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts)
+        })
     }
 
     /// `setup_state {}` (BE-79, RC-13, PLT-21): the first-run flag, the

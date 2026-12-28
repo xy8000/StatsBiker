@@ -258,6 +258,66 @@ pub struct PeerAdvert {
     pub transport: ClusterTransportKind,
 }
 
+/// Why a browsed mDNS advert was not taken as a StatsBiker device (CLU-01,
+/// issue 514): a dropped advert is reported with its reason on the
+/// diagnostics report, never discarded silently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AdvertIgnoreReason {
+    /// The TXT record carries no `id`, or an empty one.
+    MissingId,
+    /// The TXT record carries no `platform` property.
+    MissingPlatform,
+    /// `platform` is neither `laptop` nor `phone`.
+    UnknownPlatform,
+    /// The TXT record carries no decimal `proto`.
+    InvalidProto,
+    /// The TXT record carries no decimal `data`.
+    InvalidData,
+    /// The resolved advert carries no IPv4 address the cluster can dial.
+    NoAddress,
+}
+
+impl AdvertIgnoreReason {
+    /// Every reason, in the order the words are listed.
+    pub const ALL: [AdvertIgnoreReason; 6] = [
+        AdvertIgnoreReason::MissingId,
+        AdvertIgnoreReason::MissingPlatform,
+        AdvertIgnoreReason::UnknownPlatform,
+        AdvertIgnoreReason::InvalidProto,
+        AdvertIgnoreReason::InvalidData,
+        AdvertIgnoreReason::NoAddress,
+    ];
+
+    /// The contract word (`missing id`, `unknown platform`, …).
+    pub fn word(self) -> &'static str {
+        match self {
+            AdvertIgnoreReason::MissingId => "missing id",
+            AdvertIgnoreReason::MissingPlatform => "missing platform",
+            AdvertIgnoreReason::UnknownPlatform => "unknown platform",
+            AdvertIgnoreReason::InvalidProto => "invalid proto",
+            AdvertIgnoreReason::InvalidData => "invalid data",
+            AdvertIgnoreReason::NoAddress => "no address",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.word() == word)
+    }
+}
+
+/// One browsed advert the discovery adapter refused to read as a StatsBiker
+/// device, with the reason and the instant it was seen (CLU-01 diagnostics,
+/// issue 514).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredAdvert {
+    /// The DNS-SD fullname the advert was browsed under.
+    pub fullname: String,
+    pub reason: AdvertIgnoreReason,
+    /// The instant the advert was seen (epoch milliseconds).
+    pub seen_at_ms: i64,
+}
+
 /// A peer the trust list pins (CLU-02, `cluster_peers`, state `paired`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustedPeer {
@@ -378,9 +438,16 @@ pub trait ClusterDiscoveryPort {
     /// Stop advertising and browsing.
     fn stop(&mut self);
 
-    /// The current peer list in discover order, with adverts older than 3 s
-    /// already expired (CLU-01).
+    /// The current peer list in discover order, with the adverts whose
+    /// records stopped being fresh already expired (CLU-01).
     fn peers(&self) -> Vec<PeerAdvert>;
+
+    /// Adverts the adapter browsed but could not read as a StatsBiker device,
+    /// with the reason (CLU-01, issue 514), newest first. An adapter that
+    /// records none answers empty; a dropped advert is never silent.
+    fn ignored_adverts(&self) -> Vec<IgnoredAdvert> {
+        Vec::new()
+    }
 }
 
 /// The device-local trust store (`cluster_self`, `cluster_peers`; migration
@@ -531,6 +598,13 @@ pub trait ClusterServicePort {
     /// the trust list }` on an open connection and close it. Never a remote
     /// wipe: the other device keeps its own store.
     fn unpair(&self, device_id: &str) -> ClusterSnapshot;
+
+    /// The adverts the discovery adapter dropped, with the reason (CLU-01,
+    /// issue 514) — the diagnostics report carries them. An adapter that
+    /// records none answers empty.
+    fn ignored_adverts(&self) -> Vec<IgnoredAdvert> {
+        Vec::new()
+    }
 }
 
 /// A snapshot with the pairing window computed against `clock` (the use case
@@ -590,6 +664,10 @@ mod tests {
             assert_eq!(RefusalReason::parse(reason.word()), Some(reason));
         }
         assert_eq!(RefusalReason::parse("other"), None);
+        for reason in AdvertIgnoreReason::ALL {
+            assert_eq!(AdvertIgnoreReason::parse(reason.word()), Some(reason));
+        }
+        assert_eq!(AdvertIgnoreReason::parse("anything"), None);
         for state in [
             ClusterDiscoveryState::Scanning,
             ClusterDiscoveryState::Settled,

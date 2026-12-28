@@ -54,11 +54,11 @@ pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess};
 pub use clock::ClockPort;
 pub use cluster::{
-    CLUSTER_IDENTITY_KEY_REF, CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT,
+    AdvertIgnoreReason, CLUSTER_IDENTITY_KEY_REF, CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT,
     CLUSTER_PROTOCOL_VERSION, CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterError, ClusterIdentityPort, ClusterLinkPort, ClusterPeerLink, ClusterPlatform,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, LinkOutcome, PAIRING_CODE_LEN,
+    DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert, LinkOutcome, PAIRING_CODE_LEN,
     PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS, PAIRING_VALID_ROLLS, PairingCode,
     PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer, is_pairing_code, pairing_view,
     short_id,

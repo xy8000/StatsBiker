@@ -5,18 +5,49 @@
 //! and the TXT record carries `id`, `name`, `platform`, `proto`, `data` and
 //! `transport` (all lowercase keys, UTF-8). The short id is derived from `id`
 //! (`short_id(id)`), the port comes from SRV, the addresses from A/AAAA.
-//! Adverts older than three seconds are expired by every `peers()` read — the
-//! "≤ 3 s appear / disappear" rule of CLU-01.
+//!
+//! # The TTL hangs on the advertised record, not on a resolved event
+//!
+//! `mdns-sd` emits `ServiceResolved` when a record is first accepted into its
+//! cache — and not when an answer only refreshes the record's TTL — and emits
+//! `ServiceRemoved` when the record expires or a goodbye arrives. Its browse
+//! re-queries on a doubling schedule (1, 2, 4, 8, 16, 32, 63 s …), so a live
+//! device can go a minute without a new `ServiceResolved`. An age-out from
+//! the arrival of the resolved event (the old 3 s `PEER_TTL_MS` window) hid a
+//! live peer between two events (issue 514).
+//!
+//! The desktop adapter therefore keeps a peer while its **record** is fresh:
+//! every cached peer's records are re-verified on a
+//! [`RECORD_VERIFY_INTERVAL_MS`] tick, `mdns-sd` queries them and the device's
+//! answer refreshes the record TTL; without an answer `mdns-sd` flushes the
+//! record after [`RECORD_VERIFY_TIMEOUT_MS`] and reports `ServiceRemoved`. One
+//! tick plus one deadline stays inside [`PEER_TTL_MS`], so CLU-01's
+//! appear/leave-within-3-s rule still holds.
+//!
+//! A browsed advert that is not a StatsBiker device is never dropped
+//! silently: [`parse_txt`] answers the [`AdvertIgnoreReason`] and the adapter
+//! records it for the diagnostics report ([`IgnoredAdvert`]).
 //!
 //! Linux and the desktop build use `mdns-sd` (`discovery::linux`); the Android
 //! build compiles no mDNS stack here — the platform `NsdManager` bridge lands
 //! behind the same port in `sb-adapter-android` (card 4). No server, no
 //! internet, no hand-written mDNS parser.
 
-use sb_ports::{ClusterPlatform, ClusterTransportKind, PeerAdvert};
+use sb_ports::{AdvertIgnoreReason, ClusterPlatform, ClusterTransportKind, PeerAdvert};
 
-/// Adverts older than this leave the list (CLU-01: ≤ 3 s).
+/// How long a peer may stay without a fresh mDNS answer: the appear/leave
+/// budget of CLU-01 (≤ 3 s).
 pub const PEER_TTL_MS: i64 = 3_000;
+
+/// How often the desktop adapter re-verifies each cached peer's records with
+/// `mdns-sd` (`ServiceDaemon::verify`): one `verify` call per tick per peer.
+pub const RECORD_VERIFY_INTERVAL_MS: i64 = 1_000;
+
+/// The deadline one `verify` call gives the announced records: an answer
+/// refreshes the record TTL, no answer within this window flushes the record
+/// and `mdns-sd` reports `ServiceRemoved`. A tick plus this deadline stays
+/// inside [`PEER_TTL_MS`] in the worst case.
+pub const RECORD_VERIFY_TIMEOUT_MS: u64 = 1_500;
 
 /// The advertised name is cut to 40 bytes and non-ASCII is replaced
 /// (plan §5.2).
@@ -105,16 +136,30 @@ pub struct ParsedTxt {
 
 /// Decode the TXT properties into [`ParsedTxt`]. `lookup` returns the value
 /// of one key. A record without `id`, a valid `platform`, a decimal `proto`
-/// and a decimal `data` is not a StatsBiker device and answers `None`; a
+/// and a decimal `data` is not a StatsBiker device and answers the
+/// [`AdvertIgnoreReason`] that names the gap — never a silent `None`. A
 /// missing or unknown `transport` is `unknown` — never a guess.
-pub fn parse_txt(lookup: impl Fn(&str) -> Option<String>) -> Option<ParsedTxt> {
-    let id = lookup(TXT_ID)?.trim().to_string();
+pub fn parse_txt(lookup: impl Fn(&str) -> Option<String>) -> Result<ParsedTxt, AdvertIgnoreReason> {
+    let id = lookup(TXT_ID)
+        .map(|id| id.trim().to_string())
+        .unwrap_or_default();
     if id.is_empty() {
-        return None;
+        return Err(AdvertIgnoreReason::MissingId);
     }
-    let platform = ClusterPlatform::parse(lookup(TXT_PLATFORM)?.trim())?;
-    let proto_version: u16 = lookup(TXT_PROTO)?.trim().parse().ok()?;
-    let data_version: u32 = lookup(TXT_DATA)?.trim().parse().ok()?;
+    let platform_word = lookup(TXT_PLATFORM)
+        .map(|word| word.trim().to_string())
+        .unwrap_or_default();
+    if platform_word.is_empty() {
+        return Err(AdvertIgnoreReason::MissingPlatform);
+    }
+    let platform =
+        ClusterPlatform::parse(&platform_word).ok_or(AdvertIgnoreReason::UnknownPlatform)?;
+    let proto_version: u16 = lookup(TXT_PROTO)
+        .and_then(|value| value.trim().parse().ok())
+        .ok_or(AdvertIgnoreReason::InvalidProto)?;
+    let data_version: u32 = lookup(TXT_DATA)
+        .and_then(|value| value.trim().parse().ok())
+        .ok_or(AdvertIgnoreReason::InvalidData)?;
     let transport = lookup(TXT_TRANSPORT)
         .and_then(|word| ClusterTransportKind::parse(word.trim()))
         .unwrap_or(ClusterTransportKind::Unknown);
@@ -122,7 +167,7 @@ pub fn parse_txt(lookup: impl Fn(&str) -> Option<String>) -> Option<ParsedTxt> {
         .map(|name| sanitize_name(&name))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| format!("device {}", sb_ports::short_id(&id)));
-    Some(ParsedTxt {
+    Ok(ParsedTxt {
         id,
         name,
         platform,
@@ -210,8 +255,11 @@ mod tests {
         assert_eq!(short_id(&parsed.id), "cdef");
     }
 
+    /// CLU-01, issue 514: a dropped advert names the gap that dropped it —
+    /// every rejection is a reason of the diagnostics vocabulary, never a
+    /// silent `None`.
     #[test]
-    fn a_record_without_a_valid_platform_or_version_is_not_a_cluster_device() {
+    fn clu_01_a_dropped_advert_names_its_ignore_reason() {
         let base = |key: &str| match key {
             "id" => Some("abcdef".to_string()),
             "platform" => Some("phone".to_string()),
@@ -219,32 +267,74 @@ mod tests {
             "data" => Some("35".to_string()),
             _ => None,
         };
-        assert!(parse_txt(base).is_some());
-        assert!(
-            parse_txt(|key| if key == "platform" {
-                Some("tv".to_string())
-            } else {
-                base(key)
-            })
-            .is_none()
+        assert!(parse_txt(base).is_ok());
+        let rejected = |lookup: &dyn Fn(&str) -> Option<String>| parse_txt(lookup).unwrap_err();
+        assert_eq!(
+            rejected(&|key| if key == "id" { None } else { base(key) }),
+            AdvertIgnoreReason::MissingId
         );
-        assert!(
-            parse_txt(|key| if key == "data" {
-                Some("x".to_string())
-            } else {
-                base(key)
-            })
-            .is_none()
-        );
-        assert!(parse_txt(|key| if key == "id" { None } else { base(key) }).is_none());
-        // An empty id is not a device either.
-        assert!(
-            parse_txt(|key| if key == "id" {
+        assert_eq!(
+            rejected(&|key| if key == "id" {
                 Some("  ".to_string())
             } else {
                 base(key)
-            })
-            .is_none()
+            }),
+            AdvertIgnoreReason::MissingId,
+            "an empty id is not a device either"
         );
+        assert_eq!(
+            rejected(&|key| if key == "platform" { None } else { base(key) }),
+            AdvertIgnoreReason::MissingPlatform
+        );
+        assert_eq!(
+            rejected(&|key| if key == "platform" {
+                Some("tv".to_string())
+            } else {
+                base(key)
+            }),
+            AdvertIgnoreReason::UnknownPlatform
+        );
+        assert_eq!(
+            rejected(&|key| if key == "proto" {
+                Some("x".to_string())
+            } else {
+                base(key)
+            }),
+            AdvertIgnoreReason::InvalidProto
+        );
+        assert_eq!(
+            rejected(&|key| if key == "proto" { None } else { base(key) }),
+            AdvertIgnoreReason::InvalidProto
+        );
+        assert_eq!(
+            rejected(&|key| if key == "data" {
+                Some("x".to_string())
+            } else {
+                base(key)
+            }),
+            AdvertIgnoreReason::InvalidData
+        );
+        assert_eq!(
+            rejected(&|key| if key == "data" { None } else { base(key) }),
+            AdvertIgnoreReason::InvalidData
+        );
+    }
+
+    /// CLU-01, issue 514: the freshness tick and the verify deadline stay
+    /// inside the 3 s appear/leave budget — one tick (≤ 1 s) plus one deadline
+    /// (1.5 s) is at most 2.5 s, and the first query of a deadline is
+    /// retransmitted once inside the window.
+    #[test]
+    fn clu_01_the_verify_tick_and_deadline_stay_inside_the_three_second_ttl() {
+        // Compile-time invariants of the freshness rule (CLU-01, issue 514):
+        // the 3 s budget of the requirement, one verify tick plus one verify
+        // deadline inside it, and a deadline that is longer than a tick so the
+        // retransmitted query inside the window gets a second answer chance.
+        const {
+            assert!(PEER_TTL_MS == 3_000);
+            assert!(RECORD_VERIFY_INTERVAL_MS + RECORD_VERIFY_TIMEOUT_MS as i64 <= PEER_TTL_MS);
+            assert!(RECORD_VERIFY_TIMEOUT_MS >= RECORD_VERIFY_INTERVAL_MS as u64);
+            assert!(RECORD_VERIFY_INTERVAL_MS > 0 && RECORD_VERIFY_TIMEOUT_MS > 0);
+        }
     }
 }

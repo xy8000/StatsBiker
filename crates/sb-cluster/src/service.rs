@@ -1338,6 +1338,14 @@ impl ClusterServicePort for ClusterService {
             .store(self.inner.now_ms(), Ordering::SeqCst);
     }
 
+    fn ignored_adverts(&self) -> Vec<sb_ports::IgnoredAdvert> {
+        self.inner
+            .discovery
+            .lock()
+            .map(|discovery| discovery.ignored_adverts())
+            .unwrap_or_default()
+    }
+
     fn start_pairing(&self) -> ClusterSnapshot {
         self.inner.start_pairing()
     }
@@ -1432,6 +1440,41 @@ mod tests {
         let exact = bind_listener("127.0.0.1", preferred).unwrap();
         assert_eq!(exact.local_addr().unwrap().port(), preferred);
         assert!(bind_listener("not-an-ip", 0).is_err());
+    }
+
+    /// CLU-01, issue 514: the adverts the discovery adapter dropped, with the
+    /// reason, are readable from the service for the diagnostics report.
+    #[test]
+    fn the_service_answers_the_dropped_adverts_of_its_discovery() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let discovery = sb_testkit::InMemoryClusterDiscovery::new();
+        discovery.inject_ignored(sb_ports::IgnoredAdvert {
+            fullname: "sb-bad1._statsbiker._tcp.local.".to_string(),
+            reason: sb_ports::AdvertIgnoreReason::UnknownPlatform,
+            seen_at_ms: 1_000,
+        });
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            &mut secrets,
+            Box::new(discovery),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        let rows = service.ignored_adverts();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].fullname, "sb-bad1._statsbiker._tcp.local.");
+        assert_eq!(
+            rows[0].reason,
+            sb_ports::AdvertIgnoreReason::UnknownPlatform
+        );
+        assert_eq!(rows[0].seen_at_ms, 1_000);
     }
 
     #[test]
