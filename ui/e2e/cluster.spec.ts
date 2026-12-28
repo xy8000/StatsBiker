@@ -71,6 +71,7 @@ const FIXTURES = [
   "cluster",
   "cluster-empty",
   "cluster-pairing",
+  "cluster-wrong-code",
   "cluster-connected",
   "cluster-refused",
   "cluster-scanning",
@@ -223,6 +224,51 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
   // The stateful fixture moved Tab S6 into PAIRED DEVICES.
   await expect(screen.locator('.sb-screen-cluster__row[data-kind="paired"]')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("the compact code dialog words a wrong code with the remaining attempts (issue 515)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=cluster&fixture=cluster");
+  const screen = page.locator("sb-screen-cluster");
+  await expect(screen).toBeVisible();
+
+  await screen.locator('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary').click();
+  const shell = screen.locator("sb-dialog-shell");
+  const cells = shell.locator(".sb-screen-cluster__code-cell");
+  await expect(cells).toHaveCount(6);
+  for (const [index, digit] of ["0", "0", "0", "0", "0", "0"].entries()) {
+    await cells.nth(index).fill(digit);
+  }
+  await shell.locator("sb-button-primary").click();
+
+  // The outcome comes from the contract: wrong code, four attempts left; the
+  // dialog stays open and the primary is a plain `Pair` again.
+  const error = shell.locator(".sb-screen-cluster__dialog-error");
+  await expect(error).toBeVisible();
+  await expect(error).toHaveText("Wrong code — try again. 4 attempts left.");
+  await expect(cells).toHaveCount(6);
+  await expect(shell.locator("sb-button-primary")).toHaveText("Pair");
+  await expect(shell.locator("sb-button-primary")).toBeEnabled();
+  await assertLayout(page, "cluster enter-code dialog with a wrong code at 390 px");
+  expect(errors).toEqual([]);
+});
+
+test("the admitting dialog shows a wrong code with the remaining attempts under its code (issue 515)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=cluster&fixture=cluster-wrong-code");
+  const shell = page.locator("sb-screen-cluster sb-dialog-shell");
+  await expect(shell.locator(".sb-screen-cluster__pairing-code")).toHaveText("418 907");
+  await expect(shell.locator(".sb-screen-cluster__pairing-outcome")).toHaveText(
+    "Wrong code — try again. 4 attempts left."
+  );
+  await assertLayout(page, "cluster admitting dialog with a wrong code at 390 px");
   expect(errors).toEqual([]);
 });
 

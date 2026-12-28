@@ -31,18 +31,27 @@
 // fresh mount is dropped through the module token and `isConnected`. Every
 // action re-reads the state (`requestRefresh`).
 //
-// Pairing: the admitting side opens a dialog with the six-digit code from
-// `pairing { code, validForMs, rollsInMs }` shown as `418 907` (34/600 master
-// at the 32 px metric step, 6 px tracking, centred), `rolls every 30 s ·
-// valid 120 s`, `Pairing grants trust · unpair revokes it` and `Cancel`
-// (`cluster_cancel_pairing`). The joining side opens `Enter the code` from a
-// NEARBY row: `shown on <Name> · <platform>`, six code cells, the three help
-// lines and `Cancel` / `Pair` (`cluster_pair_with_code { deviceId, code }`);
-// a wrong or expired code is an inline dialog error, the fifth wrong attempt
-// leaves the code invalidated, and an incompatible data/protocol version
-// opens the DSN-13 refusal dialog (`Cannot join — data version`,
-// `Nothing was written · your store stays usable`, one `Close`). No QR in the
-// MVP (plan §4.6 deviation 3).
+// Pairing (issue 515): the admitting side opens a dialog with the six-digit
+// code from `pairing { code, validForMs, rollsInMs }` shown as `418 907`
+// (34/600 master at the 32 px metric step, 6 px tracking, centred), `rolls
+// every 30 s · valid 120 s`, `Pairing grants trust · unpair revokes it` and
+// `Cancel` (`cluster_cancel_pairing`). The joining side opens `Enter the code`
+// from a NEARBY row: `shown on <Name> · <platform>`, six code cells, the three
+// help lines and `Cancel` / `Pair` (`cluster_pair_with_code { deviceId, code }`).
+// Both sides read the result from `ClusterStateDto.pairingOutcome` (never from
+// an error text): the joining dialog keeps its DSN-13 line for `wrong code`
+// with the remaining attempts, `expired`, `cancelled` (the code is invalidated)
+// and `failed` / `refused`, and an incompatible data or protocol version opens
+// the DSN-13 refusal dialog (`Cannot join — data version`, `Nothing was
+// written · your store stays usable`, one `Close`). While the code is sent the
+// primary reads `Pairing…` beside the shared busy ring (`ui/src/lib/spinner.*`,
+// resting picture under reduced motion — style-guide §11 rule 4). The admitting
+// dialog reads the same outcome under its code: the remaining attempts while
+// the session runs, the cancel/refusal reason once it ended — the dialog stays
+// open on that reason. Action failures sit where the control is: a row action's
+// message under its row, a `Pair a device` failure in the refusal dialog, a
+// cancel failure inside the code dialog — never a paragraph at the page foot.
+// No QR in the MVP (plan §4.6 deviation 3).
 //
 // `Unpair` sits on the PAIRED DEVICES row without a confirmation dialog
 // (DSN-13: unpair revokes trust, the other device keeps its copy).
@@ -70,6 +79,7 @@ import {
   clusterUnpair,
   toErrorDto,
   type ClusterPairedPeerDto,
+  type ClusterPairingOutcomeDto,
   type ClusterPeerDto,
   type ClusterStateDto,
   type ErrorDto
@@ -109,6 +119,7 @@ export const CLUSTER_ACTIONS = {
   disconnect: "clusterDisconnect",
   unpair: "clusterUnpair",
   closeRefusal: "clusterCloseRefusal",
+  closePairing: "clusterClosePairing",
   openPermissions: "clusterOpenPermissions"
 } as const;
 
@@ -211,20 +222,83 @@ export function nearbyAction(peer: ClusterPeerDto): "pair" | "connect" | "" {
   return peer.connected ? "" : "connect";
 }
 
+/** The `pairingOutcome.state` words of the contract (issue 515; `PairingOutcome::word`). */
+export const PAIRING_STATES = {
+  paired: "paired",
+  wrongCode: "wrong code",
+  expired: "expired",
+  cancelled: "cancelled",
+  refused: "refused",
+  failed: "failed"
+} as const;
+
+/** Which device reads an outcome line: the one typing the code or the one showing it. */
+export type PairingSide = "joining" | "admitting";
+
+/** `4 attempts left` / `1 attempt left` — the remaining attempts of a `wrong code` outcome. */
+export function attemptsLeftText(attemptsLeft: number): string {
+  const word =
+    attemptsLeft === 1
+      ? t("screens.cluster.enterCode.attemptOne")
+      : t("screens.cluster.enterCode.attemptOther");
+  return `${attemptsLeft} ${word}`;
+}
+
 /**
- * The DSN-13 refusal dialog for an incompatible peer, or null for any other
- * pairing failure: the title and the body name my own version from the DTO
- * and the peer by name; the title/bodies are the DSN-13 wording.
+ * The inline line of a pairing outcome (DSN-13 copy, issue 515). The joining
+ * side is the device typing the code, the admitting side shows the last attempt
+ * under the code it displays. `""` for `paired` (the dialog closes) and for an
+ * unknown state word.
  */
-export function refusalForMessage(
+export function pairingOutcomeLine(
+  outcome: ClusterPairingOutcomeDto | null,
+  side: PairingSide
+): string {
+  if (outcome === null) return "";
+  switch (outcome.state) {
+    case PAIRING_STATES.wrongCode:
+      return outcome.attemptsLeft === null
+        ? t("screens.cluster.enterCode.wrong")
+        : `${t("screens.cluster.enterCode.wrong")} ${attemptsLeftText(outcome.attemptsLeft)}.`;
+    case PAIRING_STATES.expired:
+      return t(
+        side === "joining"
+          ? "screens.cluster.enterCode.expired"
+          : "screens.cluster.pairing.endedExpired"
+      );
+    case PAIRING_STATES.cancelled:
+      return t(
+        side === "joining"
+          ? "screens.cluster.enterCode.cancelled"
+          : "screens.cluster.pairing.endedCancelled"
+      );
+    case PAIRING_STATES.failed:
+      return t("screens.cluster.enterCode.failed");
+    case PAIRING_STATES.refused:
+      if (side === "joining") return t("screens.cluster.enterCode.failed");
+      return outcome.reason === null || outcome.reason === ""
+        ? `${t("screens.cluster.pairing.endedRefused")}.`
+        : `${t("screens.cluster.pairing.endedRefused")} — ${outcome.reason}.`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * The DSN-13 incompatible-peer dialog (`Cannot join — data version` /
+ * `protocol version`) for a `refused` outcome, or null for every other outcome
+ * and every other refusal reason: the decision falls on `pairingOutcome`
+ * (issue 515), never on an error message text. The title and the body name my
+ * own version from the DTO and the peer by name; the wording is DSN-13's.
+ */
+export function refusalForOutcome(
   dto: ClusterStateDto | null,
   peerName: string,
-  message: string
+  outcome: ClusterPairingOutcomeDto | null
 ): { title: string; body: string } | null {
-  const lower = message.toLowerCase();
-  const data = lower.includes("data version");
-  const protocol = lower.includes("protocol version");
-  if (!data && !protocol) return null;
+  if (outcome === null || outcome.state !== PAIRING_STATES.refused) return null;
+  const data = outcome.reason === "data version";
+  if (!data && outcome.reason !== "protocol version") return null;
   const version = data ? dto?.dataVersion ?? 0 : dto?.protocolVersion ?? 0;
   const lead = t(data ? "screens.cluster.refusal.dataBody" : "screens.cluster.refusal.protocolBody");
   const body = `${lead} ${version}${t("screens.cluster.refusal.bodyMiddle")} ${peerName} ${t(
@@ -245,7 +319,6 @@ interface ClusterParts {
   errorBlock: HTMLDivElement;
   errorView: EmptyState;
   permissionJump: ButtonSecondary;
-  actionError: HTMLParagraphElement;
   thisSection: HTMLElement;
   thisList: HTMLUListElement;
   nearbySection: HTMLElement;
@@ -262,6 +335,9 @@ interface ClusterParts {
   pairingShell: DialogShell;
   pairingForm: DialogForm;
   pairingCode: HTMLParagraphElement;
+  pairingCaption: HTMLParagraphElement;
+  pairingOutcome: HTMLParagraphElement;
+  pairingError: HTMLParagraphElement;
   codeShell: DialogShell;
   codeForm: DialogForm;
   codeBody: HTMLDivElement;
@@ -274,10 +350,18 @@ interface ClusterParts {
   refusalFooter: HTMLParagraphElement;
 }
 
-/** The device id a row action carries: the nearest `[data-device-id]` row. */
-function deviceIdFrom(event: Event): string | null {
-  const row = (event.target as Element).closest("[data-device-id]");
-  return row === null ? null : row.getAttribute("data-device-id");
+/**
+ * The row a row action fired on: its kind and device id (issue 515). Every
+ * device row carries `data-kind`; the rows with an action carry
+ * `data-device-id`. No row at all (a stray action on the screen) is null.
+ */
+function rowTargetFrom(event: Event): { kind: string; deviceId: string } | null {
+  const row = (event.target as Element).closest("[data-kind]");
+  if (row === null) return null;
+  return {
+    kind: row.getAttribute("data-kind") as string,
+    deviceId: row.getAttribute("data-device-id") as string
+  };
 }
 
 interface RowActionSpec {
@@ -294,14 +378,22 @@ export class ScreenCluster extends SbElement {
   #parts: ClusterParts | null = null;
   #dto: ClusterStateDto | null = null;
   #error: ErrorDto | null = null;
-  #actionError = "";
   #busy = false;
   #enterCode: ClusterPeerDto | null = null;
   #enterError = "";
   #enterCancelled = false;
   #enterBusy = false;
   #enterToken = 0;
-  #refusal: { title: string; body: string } | null = null;
+  /** The DSN-13 notice dialog: an incompatible peer's refusal or a `Pair a device` failure. */
+  #refusal: { title: string; body: string; footer: string } | null = null;
+  /** The row action that failed: its row, so the line sits at the control (issue 515). */
+  #rowError: { kind: string; deviceId: string; message: string } | null = null;
+  /** The inline failure of `cluster_cancel_pairing` inside the admitting dialog. */
+  #pairingError = "";
+  /** True while the admitting dialog is open — also after the session ended to show its reason. */
+  #admittingOpen = false;
+  /** The admitting side's outcome line once the code session ended (issue 515). */
+  #admittingEnded = "";
   /** True while one `cluster_state()` poll request is in flight. */
   pollInFlight = false;
 
@@ -344,9 +436,19 @@ export class ScreenCluster extends SbElement {
     return this.#error;
   }
 
-  /** The inline error of the last connect / disconnect / unpair / pairing action. */
-  get actionError(): string {
-    return this.#actionError;
+  /** The row action failure (its row and message), or null (issue 515). */
+  get rowError(): { kind: string; deviceId: string; message: string } | null {
+    return this.#rowError;
+  }
+
+  /** The inline failure of the admitting dialog's cancel command, or "". */
+  get pairingError(): string {
+    return this.#pairingError;
+  }
+
+  /** The admitting side's outcome line after the code session ended, or "". */
+  get admittingEnded(): string {
+    return this.#admittingEnded;
   }
 
   /** The peer the `Enter the code` dialog is open for, or null. */
@@ -371,9 +473,37 @@ export class ScreenCluster extends SbElement {
 
   /** Accept one `cluster_state()` answer (tests call it directly too). */
   applyState(dto: ClusterStateDto): void {
+    this.applyDto(dto);
+  }
+
+  /** Take a fresh DTO: the read error clears and the admitting session follows it. */
+  private applyDto(dto: ClusterStateDto): void {
     this.#dto = dto;
     this.#error = null;
+    this.admitOutcome(dto);
     this.requestRender();
+  }
+
+  /**
+   * Follow the admitting side's session (issue 515): the dialog opens while
+   * `pairing` is set and stays open after the session ended to show its reason.
+   * A successful pair, or an ended session without an outcome, closes it; the
+   * operator's own cancel closed it locally before the command went out.
+   */
+  private admitOutcome(dto: ClusterStateDto): void {
+    const pairing = dto.pairing ?? null;
+    if (pairing !== null) {
+      this.#admittingOpen = true;
+      this.#admittingEnded = "";
+      return;
+    }
+    if (!this.#admittingOpen || this.#admittingEnded !== "") return;
+    const line = pairingOutcomeLine(dto.pairingOutcome ?? null, "admitting");
+    if (line === "") {
+      this.#admittingOpen = false;
+      return;
+    }
+    this.#admittingEnded = line;
   }
 
   /** Accept a failed first read: the error EmptyState with its Retry. */
@@ -412,8 +542,6 @@ export class ScreenCluster extends SbElement {
     parts.sections.hidden = !ready;
     parts.block.hidden = !ready;
     parts.compactPair.hidden = wide || !ready;
-    parts.actionError.hidden = this.#actionError === "";
-    parts.actionError.textContent = this.#actionError;
 
     const dto = ready ? this.#dto : null;
     if (dto !== null) this.renderDto(parts, dto);
@@ -510,11 +638,18 @@ export class ScreenCluster extends SbElement {
           `${peer.deviceId}|${peer.shortId}|${peer.name}|${peer.platform}|${peer.transport}|${
             peer.paired ? 1 : 0
           }|${peer.connected ? 1 : 0}|${peer.refusedReason ?? ""}`
-      )
+      ),
+      this.rowErrorSignature("nearby")
     ].join("\n");
     if (parts.nearbyList.getAttribute("data-signature") === signature) return;
     parts.nearbyList.setAttribute("data-signature", signature);
-    parts.nearbyList.replaceChildren(...peers.map((peer) => this.createNearbyRow(peer)));
+    const items: HTMLLIElement[] = [];
+    for (const peer of peers) {
+      items.push(this.createNearbyRow(peer));
+      const failure = this.rowFailure("nearby", peer.deviceId);
+      if (failure !== null) items.push(failure);
+    }
+    parts.nearbyList.replaceChildren(...items);
   }
 
   private createNearbyRow(peer: ClusterPeerDto): HTMLLIElement {
@@ -557,11 +692,35 @@ export class ScreenCluster extends SbElement {
           `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.pairedAtMs}|${
             peer.keyPinned ? 1 : 0
           }|${peer.connected ? 1 : 0}|${peer.lastSeenAgeMs ?? ""}`
-      )
+      ),
+      this.rowErrorSignature("paired")
     ].join("\n");
     if (parts.pairedList.getAttribute("data-signature") === signature) return;
     parts.pairedList.setAttribute("data-signature", signature);
-    parts.pairedList.replaceChildren(...peers.map((peer) => this.createPairedRow(peer)));
+    const items: HTMLLIElement[] = [];
+    for (const peer of peers) {
+      items.push(this.createPairedRow(peer));
+      const failure = this.rowFailure("paired", peer.deviceId);
+      if (failure !== null) items.push(failure);
+    }
+    parts.pairedList.replaceChildren(...items);
+  }
+
+  /** The signature part of the inline row failure, "" while it is on another list (issue 515). */
+  private rowErrorSignature(kind: string): string {
+    const error = this.#rowError;
+    return error !== null && error.kind === kind ? `!${error.deviceId}|${error.message}` : "";
+  }
+
+  /** The inline failure line under the row whose control failed (issue 515). */
+  private rowFailure(kind: string, deviceId: string): HTMLLIElement | null {
+    const error = this.#rowError;
+    if (error === null || error.kind !== kind || error.deviceId !== deviceId) return null;
+    const item = document.createElement("li");
+    item.className = "sb-screen-cluster__action-error";
+    item.setAttribute("role", "alert");
+    item.textContent = error.message;
+    return item;
   }
 
   private createPairedRow(peer: ClusterPairedPeerDto): HTMLLIElement {
@@ -677,7 +836,6 @@ export class ScreenCluster extends SbElement {
       parts.block.contentSlot.append(parts.sections);
       parts.body.replaceChildren(
         parts.block,
-        parts.actionError,
         parts.loading,
         parts.errorBlock
       );
@@ -686,7 +844,6 @@ export class ScreenCluster extends SbElement {
       parts.body.replaceChildren(
         parts.sections,
         parts.compactPair,
-        parts.actionError,
         parts.loading,
         parts.errorBlock
       );
@@ -695,47 +852,8 @@ export class ScreenCluster extends SbElement {
   }
 
   private renderDialogs(parts: ClusterParts): void {
-    const pairing = this.#dto?.pairing ?? null;
-    const pairingOpen = pairing !== null;
-    if (pairing !== null) {
-      parts.pairingShell.applyProps({ dismissName: CLUSTER_ACTIONS.cancelPairing });
-      parts.pairingForm.applyProps({
-        title: t("screens.cluster.pairing.title"),
-        body: t("screens.cluster.pairing.subtitle"),
-        closable: true,
-        closeName: CLUSTER_ACTIONS.cancelPairing,
-        primaryLabel: "",
-        primaryName: "",
-        secondaryLabel: t("screens.cluster.actions.cancel"),
-        secondaryName: CLUSTER_ACTIONS.cancelPairing
-      });
-      parts.pairingCode.textContent = formatPairingCode(pairing.code);
-    }
-    this.toggleShell(parts.pairingShell, pairingOpen);
-
-    const peer = this.#enterCode;
-    const enterOpen = peer !== null;
-    if (peer !== null) {
-      const code = this.codeDigits();
-      parts.codeShell.applyProps({ dismissName: CLUSTER_ACTIONS.cancelPair });
-      parts.codeForm.applyProps({
-        title: t("screens.cluster.enterCode.title"),
-        body: `${t("screens.cluster.enterCode.shownOn")} ${peer.name}${t(
-          "screens.cluster.words.join"
-        )}${peer.platform}`,
-        closable: true,
-        closeName: CLUSTER_ACTIONS.cancelPair,
-        primaryLabel: t("screens.cluster.actions.pairConfirm"),
-        primaryName: CLUSTER_ACTIONS.pair,
-        primaryDisabled: code.length !== 6 || this.#enterBusy || this.#enterCancelled,
-        secondaryLabel: t("screens.cluster.actions.cancel"),
-        secondaryName: CLUSTER_ACTIONS.cancelPair
-      });
-      parts.codeError.hidden = this.#enterError === "";
-      parts.codeError.textContent = this.#enterError;
-      for (const input of parts.codeInputs) input.disabled = this.#enterBusy || this.#enterCancelled;
-    }
-    this.toggleShell(parts.codeShell, enterOpen);
+    this.renderAdmitting(parts);
+    this.renderEnterCode(parts);
 
     const refusal = this.#refusal;
     const refusalOpen = refusal !== null;
@@ -750,9 +868,97 @@ export class ScreenCluster extends SbElement {
         secondaryLabel: "",
         secondaryName: ""
       });
-      parts.refusalFooter.textContent = t("screens.cluster.refusal.footer");
+      parts.refusalFooter.hidden = refusal.footer === "";
+      parts.refusalFooter.textContent = refusal.footer;
     }
     this.toggleShell(parts.refusalShell, refusalOpen);
+  }
+
+  /**
+   * The admitting side (issue 515): the code panel with the last outcome under
+   * it. While the session runs the dialog offers `Cancel`; once the session
+   * ended with a reason the dialog stays and offers `Close` — that reason is
+   * the operator's notice (not every ending writes a refused row).
+   */
+  private renderAdmitting(parts: ClusterParts): void {
+    const pairing = this.#dto?.pairing ?? null;
+    const outcome = this.#dto?.pairingOutcome ?? null;
+    const open = this.#admittingOpen && (pairing !== null || this.#admittingEnded !== "");
+    if (!open) {
+      this.toggleShell(parts.pairingShell, false);
+      return;
+    }
+    const ended = this.#admittingEnded !== "";
+    parts.pairingShell.applyProps({
+      dismissName: ended ? CLUSTER_ACTIONS.closePairing : CLUSTER_ACTIONS.cancelPairing
+    });
+    parts.pairingForm.applyProps({
+      title: t("screens.cluster.pairing.title"),
+      body: t("screens.cluster.pairing.subtitle"),
+      closable: true,
+      closeName: ended ? CLUSTER_ACTIONS.closePairing : CLUSTER_ACTIONS.cancelPairing,
+      primaryLabel: ended ? t("screens.cluster.actions.close") : "",
+      primaryName: ended ? CLUSTER_ACTIONS.closePairing : "",
+      secondaryLabel: ended ? "" : t("screens.cluster.actions.cancel"),
+      secondaryName: ended ? "" : CLUSTER_ACTIONS.cancelPairing
+    });
+    parts.pairingCode.hidden = ended;
+    parts.pairingCode.textContent = pairing === null ? "" : formatPairingCode(pairing.code);
+    parts.pairingCaption.hidden = ended;
+    const line = ended ? this.#admittingEnded : pairingOutcomeLine(outcome, "admitting");
+    parts.pairingOutcome.hidden = line === "";
+    parts.pairingOutcome.textContent = line;
+    parts.pairingError.hidden = this.#pairingError === "";
+    parts.pairingError.textContent = this.#pairingError;
+    this.toggleShell(parts.pairingShell, true);
+  }
+
+  /** The joining side (issue 515): `Enter the code`, its outcome line and the busy ring. */
+  private renderEnterCode(parts: ClusterParts): void {
+    const peer = this.#enterCode;
+    if (peer === null) {
+      this.toggleShell(parts.codeShell, false);
+      return;
+    }
+    const code = this.codeDigits();
+    parts.codeShell.applyProps({ dismissName: CLUSTER_ACTIONS.cancelPair });
+    parts.codeForm.applyProps({
+      title: t("screens.cluster.enterCode.title"),
+      body: `${t("screens.cluster.enterCode.shownOn")} ${peer.name}${t(
+        "screens.cluster.words.join"
+      )}${peer.platform}`,
+      closable: true,
+      closeName: CLUSTER_ACTIONS.cancelPair,
+      primaryLabel: this.#enterBusy
+        ? t("screens.cluster.enterCode.busy")
+        : t("screens.cluster.actions.pairConfirm"),
+      primaryName: CLUSTER_ACTIONS.pair,
+      primaryDisabled: code.length !== 6 || this.#enterBusy || this.#enterCancelled,
+      secondaryLabel: t("screens.cluster.actions.cancel"),
+      secondaryName: CLUSTER_ACTIONS.cancelPair
+    });
+    parts.codeError.hidden = this.#enterError === "";
+    parts.codeError.textContent = this.#enterError;
+    for (const input of parts.codeInputs) input.disabled = this.#enterBusy || this.#enterCancelled;
+    // ButtonPrimary builds its label span on its own render, so the ring joins
+    // the primary two microtask hops later (the Pair sheet precedent,
+    // ISSUE-272) — the word `Pairing…` carries the state, the ring is the scan
+    // aid (style-guide §11 rule 4).
+    queueMicrotask(() => {
+      queueMicrotask(() => this.syncCodeSpinner(parts));
+    });
+    this.toggleShell(parts.codeShell, true);
+  }
+
+  /** Attach/remove the shared busy ring inside the code dialog's primary (issue 515). */
+  private syncCodeSpinner(parts: ClusterParts): void {
+    const primary = parts.codeForm.querySelector(".sb-dialog-form__primary") as HTMLElement;
+    const existing = primary.querySelector(".sb-screen-cluster__spinner");
+    if (this.#enterBusy) {
+      if (existing === null) primary.append(createSpinner("sb-screen-cluster__spinner"));
+    } else if (existing !== null) {
+      existing.remove();
+    }
   }
 
   private toggleShell(shell: DialogShell, open: boolean): void {
@@ -788,14 +994,27 @@ export class ScreenCluster extends SbElement {
         this.emit("sb-action", { name: CLUSTER_ACTIONS.openPermissions, route: "setup" });
         break;
       case CLUSTER_ACTIONS.startPairing:
-        this.runAction(() => clusterStartPairing());
+        this.runAction(() => clusterStartPairing(), (message) => {
+          // issue 515: `Pair a device` sits in the shell footer on wide, where
+          // no line can sit beside it — the failure opens the DSN-13 notice
+          // dialog instead of a paragraph at the page foot.
+          this.#refusal = {
+            title: t("screens.cluster.enterCode.failed"),
+            body: message,
+            footer: ""
+          };
+        });
         break;
       case CLUSTER_ACTIONS.cancelPairing:
-        this.runAction(() => clusterCancelPairing());
+        this.cancelAdmitting();
+        break;
+      case CLUSTER_ACTIONS.closePairing:
+        // The session already ended: the reason dialog's Close sends nothing.
+        this.closeAdmitting();
         break;
       case CLUSTER_ACTIONS.openPair: {
-        const id = deviceIdFrom(event);
-        if (id !== null) this.openEnterCode(id);
+        const target = rowTargetFrom(event);
+        if (target !== null) this.openEnterCode(target.deviceId);
         break;
       }
       case CLUSTER_ACTIONS.pair:
@@ -804,21 +1023,15 @@ export class ScreenCluster extends SbElement {
       case CLUSTER_ACTIONS.cancelPair:
         this.closeEnterCode();
         break;
-      case CLUSTER_ACTIONS.connect: {
-        const id = deviceIdFrom(event);
-        if (id !== null) this.runAction(() => clusterConnect(id));
+      case CLUSTER_ACTIONS.connect:
+        this.runRowAction(clusterConnect, event);
         break;
-      }
-      case CLUSTER_ACTIONS.disconnect: {
-        const id = deviceIdFrom(event);
-        if (id !== null) this.runAction(() => clusterDisconnect(id));
+      case CLUSTER_ACTIONS.disconnect:
+        this.runRowAction(clusterDisconnect, event);
         break;
-      }
-      case CLUSTER_ACTIONS.unpair: {
-        const id = deviceIdFrom(event);
-        if (id !== null) this.runAction(() => clusterUnpair(id));
+      case CLUSTER_ACTIONS.unpair:
+        this.runRowAction(clusterUnpair, event);
         break;
-      }
       case CLUSTER_ACTIONS.closeRefusal:
         this.#refusal = null;
         this.requestRender();
@@ -878,9 +1091,10 @@ export class ScreenCluster extends SbElement {
         event.preventDefault();
         this.#refusal = null;
         this.requestRender();
-      } else if (this.#dto?.pairing !== null && this.#dto?.pairing !== undefined) {
+      } else if (this.#admittingOpen) {
         event.preventDefault();
-        this.runAction(() => clusterCancelPairing());
+        if (this.#admittingEnded !== "") this.closeAdmitting();
+        else this.cancelAdmitting();
       }
       return;
     }
@@ -917,25 +1131,74 @@ export class ScreenCluster extends SbElement {
     requestRefresh(this, clusterScan);
   }
 
-  private runAction(run: () => Promise<ClusterStateDto>): void {
+  /**
+   * Run one cluster command and route its failure to the control that sent it
+   * (`onFailure`, issue 515 — never a paragraph at the page foot).
+   */
+  private runAction(
+    run: () => Promise<ClusterStateDto>,
+    onFailure: (message: string) => void
+  ): void {
     if (this.#busy) return;
     this.#busy = true;
-    this.#actionError = "";
+    this.#rowError = null;
+    this.#pairingError = "";
     this.requestRender();
     run().then(
       (dto) => {
         this.#busy = false;
         if (!this.isConnected) return;
-        this.#dto = dto;
-        this.#error = null;
-        this.requestRender();
+        this.applyDto(dto);
         requestRefresh(this);
       },
       (error: unknown) => {
         this.#busy = false;
         if (!this.isConnected) return;
-        this.#actionError = toErrorDto(error).message;
+        onFailure(toErrorDto(error).message);
         this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * Run one row action and put its failure line under that row (issue 515);
+   * an action with no row around it is a no-op.
+   */
+  private runRowAction(
+    run: (deviceId: string) => Promise<ClusterStateDto>,
+    event: Event
+  ): void {
+    const target = rowTargetFrom(event);
+    if (target === null) return;
+    this.runAction(
+      () => run(target.deviceId),
+      (message) => {
+        this.#rowError = { ...target, message };
+      }
+    );
+  }
+
+  /** Close the admitting dialog locally — our own cancel is no reason line (issue 515). */
+  private closeAdmitting(): void {
+    this.#admittingOpen = false;
+    this.#admittingEnded = "";
+    this.#pairingError = "";
+    this.requestRender();
+  }
+
+  /**
+   * Cancel the running code session (issue 515): the dialog closes at once, so
+   * the core's own `cancelled` outcome is not read back as a reason. A failed
+   * command brings the dialog back with its failure line while the session
+   * still runs on the core.
+   */
+  private cancelAdmitting(): void {
+    this.closeAdmitting();
+    this.runAction(
+      () => clusterCancelPairing(),
+      (message) => {
+        this.#pairingError = message;
+        this.#admittingOpen = (this.#dto?.pairing ?? null) !== null;
       }
     );
   }
@@ -978,41 +1241,49 @@ export class ScreenCluster extends SbElement {
       (dto) => {
         if (token !== this.#enterToken || !this.isConnected) return;
         this.#enterBusy = false;
-        this.#enterCode = null;
-        this.#enterError = "";
-        this.#enterCancelled = false;
-        this.#dto = dto;
-        this.#error = null;
-        this.requestRender();
+        this.applyPairOutcome(peer, dto);
         requestRefresh(this);
       },
-      (error: unknown) => {
+      () => {
+        // issue 515: a command that could not run carries no `pairingOutcome` —
+        // DSN-13's word for a pairing that did not complete, never the raw text.
         if (token !== this.#enterToken || !this.isConnected) return;
         this.#enterBusy = false;
-        const message = toErrorDto(error).message;
-        const refusal = refusalForMessage(this.#dto, peer.name, message);
-        if (refusal !== null) {
-          this.#enterCode = null;
-          this.#enterError = "";
-          this.#enterCancelled = false;
-          this.#refusal = refusal;
-          this.requestRender();
-          requestRefresh(this);
-          return;
-        }
-        const lower = message.toLowerCase();
-        if (lower.includes("cancel") || lower.includes("invalid")) {
-          this.#enterCancelled = true;
-          this.#enterError = t("screens.cluster.enterCode.cancelled");
-        } else if (lower.includes("expire")) {
-          this.#enterError = t("screens.cluster.enterCode.expired");
-        } else {
-          this.#enterError = message;
-        }
+        this.#enterError = t("screens.cluster.enterCode.failed");
         this.requestRender();
         requestRefresh(this);
       }
     );
+  }
+
+  /**
+   * Read the pairing result from `pairingOutcome` (issue 515) — DSN-13 copy,
+   * never message text: `paired` closes the dialog, an incompatible version
+   * opens the refusal dialog, every other outcome keeps the dialog with its
+   * line (`wrong code` with the remaining attempts, `expired`, `cancelled`
+   * with the code invalidated, `failed` / `refused`).
+   */
+  private applyPairOutcome(peer: ClusterPeerDto, dto: ClusterStateDto): void {
+    const outcome = dto.pairingOutcome ?? null;
+    this.applyDto(dto);
+    const refusal = refusalForOutcome(dto, peer.name, outcome);
+    if (refusal !== null) {
+      this.#enterCode = null;
+      this.#enterError = "";
+      this.#enterCancelled = false;
+      this.#refusal = { ...refusal, footer: t("screens.cluster.refusal.footer") };
+    } else if (outcome !== null && outcome.state === PAIRING_STATES.paired) {
+      this.#enterCode = null;
+      this.#enterError = "";
+      this.#enterCancelled = false;
+    } else {
+      this.#enterError =
+        outcome === null
+          ? t("screens.cluster.enterCode.failed")
+          : pairingOutcomeLine(outcome, "joining");
+      this.#enterCancelled = outcome?.state === PAIRING_STATES.cancelled;
+    }
+    this.requestRender();
   }
 
   // ---- parts ----------------------------------------------------------------
@@ -1080,11 +1351,6 @@ export class ScreenCluster extends SbElement {
     errorBlock.className = "sb-screen-cluster__error-block";
     errorBlock.hidden = true;
     errorBlock.append(errorView, permissionJump);
-
-    const actionError = document.createElement("p");
-    actionError.className = "sb-screen-cluster__action-error";
-    actionError.setAttribute("role", "alert");
-    actionError.hidden = true;
 
     const thisParts = this.createSection(
       "screens.cluster.sections.thisDevice",
@@ -1157,7 +1423,18 @@ export class ScreenCluster extends SbElement {
     const pairingTrust = document.createElement("p");
     pairingTrust.className = "sb-screen-cluster__hint";
     pairingTrust.textContent = t("screens.cluster.pairing.trustLine");
-    pairingBody.append(pairingCode, pairingCaption, pairingTrust);
+    // issue 515: the last attempt's outcome under the code (remaining attempts,
+    // cancel/refusal reason) and, beside it, a failed `cluster_cancel_pairing`.
+    const pairingOutcome = document.createElement("p");
+    pairingOutcome.className =
+      "sb-screen-cluster__dialog-error sb-screen-cluster__pairing-outcome";
+    pairingOutcome.setAttribute("role", "alert");
+    pairingOutcome.hidden = true;
+    const pairingError = document.createElement("p");
+    pairingError.className = "sb-screen-cluster__dialog-error sb-screen-cluster__pairing-error";
+    pairingError.setAttribute("role", "alert");
+    pairingError.hidden = true;
+    pairingBody.append(pairingCode, pairingOutcome, pairingCaption, pairingTrust, pairingError);
     pairingForm.bodySlot.append(pairingBody);
 
     // ---- joining side: enter the code ------------------------------------
@@ -1223,7 +1500,6 @@ export class ScreenCluster extends SbElement {
       errorBlock,
       errorView,
       permissionJump,
-      actionError,
       thisSection: thisParts.section,
       thisList: thisParts.list,
       nearbySection: nearbyParts.section,
@@ -1240,6 +1516,9 @@ export class ScreenCluster extends SbElement {
       pairingShell,
       pairingForm,
       pairingCode,
+      pairingCaption,
+      pairingOutcome,
+      pairingError,
       codeShell,
       codeForm,
       codeBody,

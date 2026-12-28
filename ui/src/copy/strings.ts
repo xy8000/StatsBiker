@@ -1212,7 +1212,13 @@ export const strings = {
         title: "Pair a device",
         subtitle: "no account · no server",
         caption: "rolls every 30 s · valid 120 s",
-        trustLine: "Pairing grants trust · unpair revokes it"
+        trustLine: "Pairing grants trust · unpair revokes it",
+        // issue 515: the admitting side reads the last attempt's outcome under
+        // its code (DSN-13); the joining side's `enterCode.*` sentences below
+        // address the device that types the code.
+        endedCancelled: "The code was cancelled — start a new code to pair.",
+        endedExpired: "The code expired — start a new code to pair.",
+        endedRefused: "Refused"
       },
       enterCode: {
         title: "Enter the code",
@@ -1222,6 +1228,10 @@ export const strings = {
         pin: "Both devices pin each other's key.",
         digitLabel: "Code digit",
         wrong: "Wrong code — try again.",
+        // issue 515: the remaining attempts of a `wrong code` outcome, one and
+        // many (`4 attempts left` / `1 attempt left`).
+        attemptOne: "attempt left",
+        attemptOther: "attempts left",
         cancelled: "The code is no longer valid — ask the other device for a new code.",
         expired: "The code expired — ask the other device for a new code.",
         failed: "Pairing failed",

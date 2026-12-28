@@ -69,7 +69,14 @@ master's 24/600 + 13/400 at `0`). Because `20/600 at +23` and `12/400 at +50` en
   `failed`/`refused` (`Pairing failed`). While the code is sent the primary reads `Pairing…` with
   the shared busy ring (style-guide §11, resting picture on the word under reduced motion). The
   admitting side reads the same outcome under its code: the remaining attempts on a wrong code and
-  the cancel/refusal reason when the session ends.
+  the cancel/refusal reason when the session ends. Its words are `Wrong code — try again. 4 attempts
+  left.` (the joining sentence with the remaining attempts, `1 attempt left` in the singular),
+  `The code expired — start a new code to pair.`, `The code was cancelled — start a new code to
+  pair.`, `Refused — <reason>.` and `Pairing failed`. When the session ended the panel stays with
+  the reason and one `Close`; the operator's own `Cancel` closes it without a line (the core still
+  records `cancelled`). An action that fails is stated where its control is: a row action's message
+  sits under its row, `Pair a device` reuses this same notice dialog (`Pairing failed`, the reason,
+  one `Close`, no footer line), a `cluster_cancel_pairing` failure sits inside the code panel.
 - **No QR scanner view.** The joining side offers `Scan a QR code instead ›` as a link; the camera
   surface is the OS's, and PLT-07's camera clause is about which secret exists, not about a
   viewfinder.

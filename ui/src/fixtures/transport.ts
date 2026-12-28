@@ -88,6 +88,7 @@ import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
 import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
 import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairing.json";
+import clusterStateWrongCodeFixture from "../../tests/fixtures/cluster-state-wrong-code.json";
 import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
@@ -147,6 +148,9 @@ export const FIXTURE_SETS = [
   "cluster",
   "cluster-empty",
   "cluster-pairing",
+  // Issue 515: the admitting dialog with a `wrong code` outcome under the code
+  // (remaining attempts), reachable at `?route=cluster&fixture=cluster-wrong-code`.
+  "cluster-wrong-code",
   "cluster-connected",
   "cluster-refused",
   // Issue 499: the empty WLAN while the always-on discovery look runs (issue
@@ -662,6 +666,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStatePairingFixture
   },
+  "cluster-wrong-code": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateWrongCodeFixture
+  },
   "cluster-connected": {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStateConnectedFixture
@@ -1035,7 +1043,24 @@ export function createFixtureTransport(name: string): Transport {
     const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
     if (nearby !== undefined) nearby.connected = connected;
   };
-  const clusterPair = (deviceId: string): void => {
+  // issue 515: the harness answers the pairing result in the contract — the
+  // code the pairing fixture shows (`418907`) pairs, every other code is a
+  // `wrong code` with the remaining attempts (the fifth cancels the session).
+  const FIXTURE_PAIRING_CODE = "418907";
+  let fixtureAttemptsLeft = 5;
+  const clusterCode = (args: Record<string, unknown> | undefined): string =>
+    typeof args?.code === "string" ? args.code : "";
+  const clusterPair = (deviceId: string, code: string): void => {
+    if (code !== FIXTURE_PAIRING_CODE) {
+      fixtureAttemptsLeft -= 1;
+      clusterSnapshot.pairingOutcome =
+        fixtureAttemptsLeft <= 0
+          ? { state: "cancelled", attemptsLeft: null, reason: null }
+          : { state: "wrong code", attemptsLeft: fixtureAttemptsLeft, reason: null };
+      return;
+    }
+    fixtureAttemptsLeft = 5;
+    clusterSnapshot.pairingOutcome = { state: "paired", attemptsLeft: null, reason: null };
     const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
     const name = nearby?.name ?? deviceId;
     const platform = nearby?.platform ?? "phone";
@@ -1095,14 +1120,16 @@ export function createFixtureTransport(name: string): Transport {
     if (command === "cluster_start_pairing") {
       const pairing = (clusterStatePairingFixture as ClusterStateDto).pairing;
       clusterSnapshot.pairing = structuredClone(pairing);
+      clusterSnapshot.pairingOutcome = null;
       return Promise.resolve(clusterAnswer());
     }
     if (command === "cluster_cancel_pairing") {
       clusterSnapshot.pairing = null;
+      clusterSnapshot.pairingOutcome = { state: "cancelled", attemptsLeft: null, reason: null };
       return Promise.resolve(clusterAnswer());
     }
     if (command === "cluster_pair_with_code") {
-      clusterPair(clusterArgs(args));
+      clusterPair(clusterArgs(args), clusterCode(args));
       return Promise.resolve(clusterAnswer());
     }
     if (command === "cluster_connect") {

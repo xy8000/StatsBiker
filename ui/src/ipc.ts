@@ -97,6 +97,7 @@ export type {
   // Cluster-Sync-MVP (RC-14 / plan §5.5): the seven-command cluster read.
   ClusterPairedPeerDto,
   ClusterPairingDto,
+  ClusterPairingOutcomeDto,
   ClusterPeerDto,
   ClusterRefusedPeerDto,
   ClusterStateDto,
