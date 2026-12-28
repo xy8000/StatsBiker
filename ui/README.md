@@ -5706,3 +5706,26 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
 - **Recorded conflicts / out of scope**: no Penpot master exists (Penpot is
   off since 2026-12-20); the Android system splash (`ic_launcher`) is OS
   level; the missing glyph and the non-theming plate are operator decisions.
+
+## Ride-start card buttons across the card width (#511, F4)
+
+- **Cause**: `.sb-option-card__action` (`ui/src/lib/optionCard.css`) is a
+  `display: flex` row and the contract button inside it is `display: inline-flex`
+  (`ui/src/lib/button.css`); with no flex-grow the button kept its intrinsic
+  max-content width (the 200 px button master), so `Choose workout` and
+  `Free ride` sat as small pills inside the card instead of spanning it.
+- **Fix**: one rule beside the action row — `.sb-option-card__action > * {
+  flex: 1 1 auto }`. No literal width, no token change, no component change:
+  the one child grows across the action row, which is the card's content box
+  (card width − 2 × 1 px border − 2 × space-4 padding). Covers both RideStart
+  compositions (compact one column, wide two equal columns). The wide
+  FreeRideStart card already stretched its `Start` through its own
+  `.sb-screen-free-ride-start__actions > * { inline-size: 100% }` column and
+  is left untouched (its `__actions` div is shared with the compact layout, so
+  it cannot take the `__action` class without changing compact spacing).
+- **Tests**: `ui/tests/option-card-css.test.ts` pins the rule (flex grow, no
+  literal width); `ui/e2e/ride-start.spec.ts` measures every option card's
+  button against its card box (width = card width − 34 px, left edge = card
+  edge + 17 px) at 390, 1200, 1440 and 1920 px, and the shared
+  `CARD_INSET_PX` constant replaces the literal 34 the free-ride `Start`
+  assertion carried.

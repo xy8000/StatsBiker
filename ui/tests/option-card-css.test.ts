@@ -56,4 +56,16 @@ describe("shared option card stylesheet", () => {
     );
     expect(css).toMatch(/\.sb-option-card__action\s*\{[^}]*margin-block-start:\s*auto/);
   });
+
+  it(`${PATH} stretches the card's one control across the card content width (issue 511)`, () => {
+    const css = stripComments(readCss(PATH));
+    const rule = /\.sb-option-card__action\s*>\s*\*\s*\{([^}]*)\}/.exec(css);
+    if (rule === null) throw new Error("no .sb-option-card__action > * rule");
+    const body = rule[1] ?? "";
+    // The contract button is inline-flex and took its intrinsic width; the
+    // action row now grows the one child to the card's content width.
+    expect(body).toMatch(/flex:\s*1\s+1\s+auto/);
+    // No literal width: the rule must not pin a px/rem/em box.
+    expect(body).not.toMatch(/(?:min-|max-)?(?:inline-size|width)\s*:\s*\d/);
+  });
 });

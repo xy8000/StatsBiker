@@ -50,3 +50,13 @@
   padding-block-start: var(--space-2);
   min-inline-size: 0;
 }
+
+/* The card's one control spans the card's content width (issue 511 finding 4:
+ * the contract buttons are inline-flex, so inside this row they kept their
+ * intrinsic 200 px master width instead of the card's inner width). Growing the
+ * single flex item fills the action row — no literal width, so the compact
+ * one-column card and the wide two-column card stretch alike. The wide
+ * FreeRideStart card stretches its Start through its own `__actions` column. */
+.sb-option-card__action > * {
+  flex: 1 1 auto;
+}

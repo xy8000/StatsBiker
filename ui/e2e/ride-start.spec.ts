@@ -30,12 +30,53 @@ const SUBTITLE = "Choose a workout or ride freely.";
 const CARD_GAP_PX = 16;
 /** The wide page gutter: the LaptopShell content slot's 24 px inline inset. */
 const PAGE_GUTTER_PX = 24;
+/** The card content inset: both 1 px borders + both space-4 (16 px) paddings. */
+const CARD_INSET_PX = 34;
 
 interface Box {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/** Each option card's outer box and its one contract action button. */
+async function cardActionBoxes(
+  page: Page
+): Promise<{ card: Box; button: Box }[]> {
+  return page.locator(".sb-screen-ride-start__option").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const card = node.getBoundingClientRect();
+      const button = node.querySelector<HTMLElement>(
+        ".sb-option-card__action > *"
+      );
+      if (button === null) throw new Error("option card has no action button");
+      const rect = button.getBoundingClientRect();
+      return {
+        card: { x: card.x, y: card.y, width: card.width, height: card.height },
+        button: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+      };
+    })
+  );
+}
+
+/** Issue 511 finding 4: the card's one button spans the card's content width
+ * (the card box minus its two 1 px borders and its two space-4 paddings). */
+function expectActionFillsCard(
+  pairs: { card: Box; button: Box }[],
+  label: string
+): void {
+  expect(pairs, label).toHaveLength(2);
+  for (const { card, button } of pairs) {
+    expect(
+      Math.abs(button.width - (card.width - CARD_INSET_PX)),
+      `${label}: button ${button.width} vs card ${card.width}`
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(button.x - (card.x + CARD_INSET_PX / 2)),
+      `${label}: button inset`
+    ).toBeLessThanOrEqual(1);
+  }
 }
 
 async function cardBoxes(page: Page): Promise<Box[]> {
@@ -106,6 +147,8 @@ test("compact 390: Ride header with subtitle, two stacked choice cards and the r
   // One column: the free-ride card sits below the workout card.
   expect(cards[1]!.y).toBeGreaterThan(cards[0]!.y);
   expect(Math.abs(cards[0]!.width - cards[1]!.width)).toBeLessThanOrEqual(1);
+  // Issue 511 finding 4: both card buttons span the card's content width.
+  expectActionFillsCard(await cardActionBoxes(page), "rideStart at 390");
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("rideStart at 390", violations)).toEqual([]);
@@ -158,6 +201,8 @@ for (const width of [1200, 1440, 1920] as const) {
     ).toBe(CARD_GAP_PX);
     // Both cards carry the shared .sb-option-card look.
     await expect(shell.locator(".sb-screen-ride-start__option.sb-option-card")).toHaveCount(2);
+    // Issue 511 finding 4: both card buttons span their card's content width.
+    expectActionFillsCard(await cardActionBoxes(page), `rideStart at ${width}`);
 
     // The shell keeps its one content slot as the gutter owner: no bleed flag
     // on the shell or the slot any more, and the cards sit inside the content
@@ -231,7 +276,7 @@ test("wide 1440: free-ride start draws the same full-width card and centres the 
   const startBox = await start.boundingBox();
   if (startBox === null) throw new Error("Start button has no box");
   // 16 px card inset on both sides (space-4) plus the card's 1 px border.
-  expect(Math.abs(startBox.width - (cardBox.width - 34))).toBeLessThanOrEqual(1);
+  expect(Math.abs(startBox.width - (cardBox.width - CARD_INSET_PX))).toBeLessThanOrEqual(1);
   expect(startBox.height).toBeGreaterThanOrEqual(44);
 
   // Start shows the countdown; the figure's text is centred in its card.
