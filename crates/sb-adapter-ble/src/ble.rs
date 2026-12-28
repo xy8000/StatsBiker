@@ -241,6 +241,9 @@ impl Worker {
 enum Command {
     Scan(Duration, ScanCancel),
     Connect(DeviceId),
+    /// A remembered device (DEV-11, report F1): the worker looks for it
+    /// advertising before it hands it to `radio.connect`.
+    RememberedConnect(DeviceId),
     RequestControl,
     SetTarget(Watt),
     SetGear(sb_domain::GearLevel),
@@ -286,6 +289,7 @@ fn deadline_for(command: &Command) -> Duration {
         Command::RequestControl => REQUEST_CONTROL_TIMEOUT,
         Command::Scan(_, _)
         | Command::Connect(_)
+        | Command::RememberedConnect(_)
         | Command::Poll(_)
         | Command::Disconnect
         | Command::Linked
@@ -491,65 +495,8 @@ async fn handle(
                 Reply::Err(e)
             }
         },
-        Command::Connect(id) => {
-            // Only the trainer's connect drives the port's global state: a
-            // sensor connected beside a live trainer link — and a failed
-            // sensor connect — leaves the port state exactly as it is
-            // (NTC-01, #325: a strap drop must never read as a lost trainer).
-            let control_link = connects_control(worker, &id);
-            if control_link {
-                set_state(state, DeviceState::Connecting);
-            }
-            // A reconnect of the same device replaces its link: close the old
-            // one BEFORE the fresh connect. Closing it afterwards would tear
-            // down the just-connected link and its notification pump (#467).
-            if let Some(index) = worker.links.iter().position(|link| link.id == id) {
-                let old = worker.links.remove(index);
-                let _ = worker.radio.disconnect(old.id.as_str()).await;
-            }
-            let mut outcome = connect(worker.radio.as_ref(), &id, shutdown).await;
-            if let Err(error) = &outcome
-                && is_radio_transport_error(error)
-            {
-                // A bluez/d-bus failure (e.g. `bluetoothd` restarted or the
-                // adapter was power-cycled) leaves every cached adapter /
-                // peripheral proxy dead. Rebuild the radio stack once and
-                // retry instead of retrying against the same dead objects.
-                let _ = worker.radio.reset().await;
-                // Reset invalidates every cached link (a restarted bluetoothd
-                // drops all connections); the remaining devices re-arm through
-                // their own ladders.
-                worker.links.clear();
-                outcome = connect(worker.radio.as_ref(), &id, shutdown).await;
-            }
-            match outcome {
-                Ok((new_link, caps)) => {
-                    // A sensor connects beside the trainer (DEV-02); only a
-                    // second connect of the same device replaces its link.
-                    if let Some(index) = worker.links.iter().position(|link| link.id == new_link.id)
-                    {
-                        let old = worker.links.remove(index);
-                        let _ = worker.radio.disconnect(old.id.as_str()).await;
-                    }
-                    if !matches!(new_link.kind, LinkKind::Trainer { .. })
-                        && !worker.sensor_ids.contains(&new_link.id)
-                    {
-                        worker.sensor_ids.push(new_link.id.clone());
-                    }
-                    worker.links.push(new_link);
-                    if control_link {
-                        set_state(state, DeviceState::Ready);
-                    }
-                    Reply::Caps(caps)
-                }
-                Err(e) => {
-                    if control_link {
-                        set_state(state, DeviceState::Lost);
-                    }
-                    Reply::Err(e)
-                }
-            }
-        }
+        Command::Connect(id) => handle_connect(worker, state, &id, false, shutdown).await,
+        Command::RememberedConnect(id) => handle_connect(worker, state, &id, true, shutdown).await,
         Command::RequestControl => match worker.trainer_link() {
             Some(link) => {
                 // DEV-01: a trainer without Control Point is read-only; `write`
@@ -625,6 +572,104 @@ async fn handle(
 
 fn no_trainer() -> PortError {
     PortError::Disconnected("no trainer connected".into())
+}
+
+/// One connect of `id` on the worker (DEV-11, DEV-04, report F1): manual and
+/// remembered connects share this one owner. A failed connect of one device
+/// never clears the other links and never resets the radio; the radio is
+/// rebuilt only when the transport really died (the cached adapter itself
+/// answers errors too), and then the other links are re-armed from the
+/// worker's own registry of links.
+async fn handle_connect(
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    id: &DeviceId,
+    remembered: bool,
+    shutdown: &AtomicBool,
+) -> Reply {
+    // Only the trainer's connect drives the port's global state: a sensor
+    // connected beside a live trainer link — and a failed sensor connect —
+    // leaves the port state exactly as it is (NTC-01, #325: a strap drop must
+    // never read as a lost trainer).
+    let control_link = connects_control(worker, id);
+    if control_link {
+        set_state(state, DeviceState::Connecting);
+    }
+    // A reconnect of the same device replaces its link: close the old one
+    // BEFORE the fresh connect. Closing it afterwards would tear down the
+    // just-connected link and its notification pump (#467).
+    if let Some(index) = worker.links.iter().position(|link| &link.id == id) {
+        let old = worker.links.remove(index);
+        let _ = worker.radio.disconnect(old.id.as_str()).await;
+    }
+    let mut outcome = connect(worker.radio.as_ref(), id, shutdown, remembered).await;
+    if let Err(error) = &outcome
+        && is_radio_transport_error(error)
+        && transport_is_dead(worker.radio.as_ref()).await
+    {
+        // The transport really died (e.g. `bluetoothd` restarted or the
+        // adapter was power-cycled): the cached adapter and peripheral proxies
+        // answer errors themselves. Rebuild the radio stack once, re-arm the
+        // other linked devices from the worker's registry, and retry.
+        let _ = worker.radio.reset().await;
+        rearm_other_links(worker, id, shutdown).await;
+        outcome = connect(worker.radio.as_ref(), id, shutdown, remembered).await;
+    }
+    match outcome {
+        Ok((new_link, caps)) => {
+            // A sensor connects beside the trainer (DEV-02); only a second
+            // connect of the same device replaces its link.
+            if let Some(index) = worker.links.iter().position(|link| link.id == new_link.id) {
+                let old = worker.links.remove(index);
+                let _ = worker.radio.disconnect(old.id.as_str()).await;
+            }
+            if !matches!(new_link.kind, LinkKind::Trainer { .. })
+                && !worker.sensor_ids.contains(&new_link.id)
+            {
+                worker.sensor_ids.push(new_link.id.clone());
+            }
+            worker.links.push(new_link);
+            if control_link {
+                set_state(state, DeviceState::Ready);
+            }
+            Reply::Caps(caps)
+        }
+        Err(e) => {
+            if control_link {
+                set_state(state, DeviceState::Lost);
+            }
+            Reply::Err(e)
+        }
+    }
+}
+
+/// Whether the radio transport itself is gone: the cached adapter answers an
+/// error to a plain peripheral listing (a `bluetoothd` restart / adapter
+/// power cycle) instead of listing the devices it knows. A connect that fails
+/// for one device while the adapter still answers is not a transport death
+/// (device report F1).
+async fn transport_is_dead(radio: &dyn Radio) -> bool {
+    radio.peripherals().await.is_err()
+}
+
+/// Re-arm every link the worker held except `skip` after a radio reset: a
+/// reset drops all connections, so the other devices are connected and
+/// subscribed again from the worker's own registry instead of waiting for
+/// their own reconnect ladders.
+async fn rearm_other_links(worker: &mut Worker, skip: &DeviceId, shutdown: &AtomicBool) {
+    let old = std::mem::take(&mut worker.links);
+    let mut rearmed = Vec::new();
+    for link in old {
+        if &link.id == skip {
+            continue;
+        }
+        if let Ok((fresh, _capabilities)) =
+            connect(worker.radio.as_ref(), &link.id, shutdown, false).await
+        {
+            rearmed.push(fresh);
+        }
+    }
+    worker.links = rearmed;
 }
 
 /// A transport-level failure that invalidates every cached BlueZ proxy:
@@ -734,28 +779,38 @@ async fn connect(
     radio: &dyn Radio,
     id: &DeviceId,
     shutdown: &AtomicBool,
+    remembered: bool,
 ) -> Result<(Link, Capabilities), PortError> {
     if radio.adapters().await? == 0 {
         return Err(PortError::Unavailable("no Bluetooth adapter"));
     }
-    let mut present = find_peripheral(radio, id).await?;
-    if !present {
-        // A remembered device reconnects at app start before any scan flow
-        // ran (DEV-11). The adapter's discovery cache is empty until a scan
-        // ran in this process, so one short scan makes the remembered id
-        // visible — the app still sees a connect, not a scan state.
-        radio.start_scan().await?;
-        let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
-        while !present && Instant::now() < deadline {
-            if shutdown.load(Ordering::SeqCst) {
-                let _ = radio.stop_scan().await;
-                return Err(PortError::Unavailable("shutting down"));
+    let present = if remembered {
+        // A remembered device (DEV-11, report F1) is only connected when it
+        // advertises right now: the adapter's cache keeps switched-off
+        // devices, and handing one of those to `radio.connect` would sit in
+        // the radio's call timeout while the device lane waits behind it.
+        wait_advertising(radio, id, shutdown).await?
+    } else {
+        let mut present = find_peripheral(radio, id).await?;
+        if !present {
+            // A remembered device reconnects at app start before any scan flow
+            // ran (DEV-11). The adapter's discovery cache is empty until a scan
+            // ran in this process, so one short scan makes the remembered id
+            // visible — the app still sees a connect, not a scan state.
+            radio.start_scan().await?;
+            let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
+            while !present && Instant::now() < deadline {
+                if shutdown.load(Ordering::SeqCst) {
+                    let _ = radio.stop_scan().await;
+                    return Err(PortError::Unavailable("shutting down"));
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                present = find_peripheral(radio, id).await?;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            present = find_peripheral(radio, id).await?;
+            let _ = radio.stop_scan().await;
         }
-        let _ = radio.stop_scan().await;
-    }
+        present
+    };
     if !present {
         return Err(PortError::NotFound(id.to_string()));
     }
@@ -769,6 +824,38 @@ async fn connect(
             Err(error)
         }
     }
+}
+
+/// One short scan window for a remembered device (DEV-11): only a peripheral
+/// that actually advertises during the window is answered as present, never
+/// one that is merely left in the adapter's cache.
+async fn wait_advertising(
+    radio: &dyn Radio,
+    id: &DeviceId,
+    shutdown: &AtomicBool,
+) -> Result<bool, PortError> {
+    radio.start_scan().await?;
+    let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
+    let mut present = advertising(radio, id).await?;
+    while !present && Instant::now() < deadline {
+        if shutdown.load(Ordering::SeqCst) {
+            let _ = radio.stop_scan().await;
+            return Err(PortError::Unavailable("shutting down"));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        present = advertising(radio, id).await?;
+    }
+    let _ = radio.stop_scan().await;
+    Ok(present)
+}
+
+/// Whether `id` advertises during the current scan window.
+async fn advertising(radio: &dyn Radio, id: &DeviceId) -> Result<bool, PortError> {
+    Ok(radio
+        .advertising_peripherals()
+        .await?
+        .iter()
+        .any(|peripheral| peripheral.id == id.as_str()))
 }
 
 /// Discover the services of a connected peripheral, decide its role and bind
@@ -1160,6 +1247,16 @@ impl TrainerPort for BleTrainer {
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
         match self.call(Command::Connect(id.clone())) {
+            Reply::Caps(caps) => Ok(caps),
+            Reply::Err(e) => Err(e),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// DEV-11 (report F1): a remembered connect looks for the device
+    /// advertising before the radio is asked to open the link.
+    fn connect_remembered(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        match self.call(Command::RememberedConnect(id.clone())) {
             Reply::Caps(caps) => Ok(caps),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),

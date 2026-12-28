@@ -28,6 +28,155 @@ fn indoor_bike(power_w: u16) -> Vec<u8> {
     value
 }
 
+/// DEV-11 + DEV-07 (device report F1): a failed connect of ONE device never
+/// resets the radio and never drops another device's live link — the trainer
+/// stays linked, the port stays `ready` and keeps streaming while the
+/// remembered strap's connect fails with a transport error.
+#[test]
+fn a_failed_connect_does_not_reset_the_radio_or_clear_other_links() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&trainer).expect("connect the trainer");
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("a trainer reading");
+    assert_eq!(
+        tick.source,
+        SourceId::new(trainer.clone(), Metric::Power),
+        "the trainer streams before the failed connect"
+    );
+
+    radio.fail_connect(
+        strap.as_str(),
+        PortError::Disconnected("ble: d-bus call failed".into()),
+    );
+    let error = port.connect(&strap).expect_err("the strap's connect fails");
+    assert!(matches!(error, PortError::Disconnected(_)), "got {error:?}");
+    assert_eq!(
+        radio.resets(),
+        0,
+        "one device's failed connect never resets the radio"
+    );
+    assert_eq!(
+        port.linked_devices(),
+        vec![trainer.clone()],
+        "the trainer's link is kept"
+    );
+    assert_eq!(
+        port.state(),
+        DeviceState::Ready,
+        "the live link still reads ready"
+    );
+    let tick = port
+        .poll_sample(Duration::ZERO)
+        .expect("poll")
+        .expect("the trainer keeps streaming after the failed connect");
+    assert_eq!(tick.source, SourceId::new(trainer.clone(), Metric::Power));
+}
+
+/// DEV-07/DEV-11 (device report F1): only a transport that really died (the
+/// cached adapter proxies answer errors too — a bluetoothd restart) resets the
+/// radio, and the other linked devices are re-armed from the worker's own
+/// registry afterwards instead of waiting for their own ladders.
+#[test]
+fn a_real_transport_death_rearms_the_other_links_after_the_reset() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let trainer = DeviceId::new("ble-fake-kickr");
+    let strap = DeviceId::new("ble-fake-hr");
+    port.connect(&trainer).expect("connect the trainer");
+    port.connect(&strap).expect("connect the strap");
+    assert_eq!(port.linked_devices().len(), 2);
+    let trainer_connects = radio.connects(trainer.as_str());
+    let strap_connects = radio.connects(strap.as_str());
+
+    radio.restart_bluetooth();
+    port.connect(&trainer)
+        .expect("the trainer reconnects after the reset");
+    assert_eq!(radio.resets(), 1, "the dead transport is reset once");
+    let linked = port.linked_devices();
+    assert_eq!(linked.len(), 2, "both links are back: {linked:?}");
+    assert!(linked.contains(&trainer) && linked.contains(&strap));
+    assert_eq!(
+        radio.connects(trainer.as_str()),
+        trainer_connects + 1,
+        "the trainer was reconnected once"
+    );
+    assert_eq!(
+        radio.connects(strap.as_str()),
+        strap_connects + 1,
+        "the strap was re-armed from the registry"
+    );
+
+    // Both links stream again, without a second reconnect.
+    let mut sources = Vec::new();
+    for _ in 0..3 {
+        if let Ok(Some(tick)) = port.poll_sample(Duration::ZERO) {
+            sources.push(tick.source);
+        }
+    }
+    assert!(sources.contains(&SourceId::new(trainer.clone(), Metric::Power)));
+    assert!(
+        sources
+            .iter()
+            .any(|source| source.device == strap && source.metric == Metric::HeartRate)
+    );
+    assert_eq!(port.state(), DeviceState::Ready);
+}
+
+/// DEV-11 (device report F1): a remembered connect only hands a device to the
+/// radio's `connect` once it actually advertises. A device that is still in
+/// the adapter's cache but switched off answers `NotFound` after the short
+/// lookup instead of holding the radio for its 30 s call timeout.
+#[test]
+fn a_remembered_connect_of_an_adapter_cached_absent_device_does_not_call_connect() {
+    let fake = FakeRadio::with_sensors();
+    let radio = fake.handle();
+    let mut port = BleTrainer::with_radio(Box::new(fake));
+    let strap = DeviceId::new("ble-fake-hr");
+    // Still in the adapter's cache (`peripherals()` lists it) but no longer
+    // advertising: a radio connect would sit in its 30 s timeout.
+    radio.stop_advertising(strap.as_str());
+
+    let started = std::time::Instant::now();
+    let error = port
+        .connect_remembered(&strap)
+        .expect_err("the absent strap does not answer");
+    assert!(
+        matches!(error, PortError::NotFound(_)),
+        "a cached, absent remembered device is NotFound, got {error:?}"
+    );
+    assert_eq!(
+        radio.connects(strap.as_str()),
+        0,
+        "the radio connect is never called for a cached, absent remembered device"
+    );
+    assert_eq!(radio.resets(), 0);
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the lookup is bounded well below the 30 s radio timeout, took {:?}",
+        started.elapsed()
+    );
+
+    // A remembered device that advertises again connects on the same call.
+    radio.wake(strap.as_str());
+    let started = std::time::Instant::now();
+    port.connect_remembered(&strap)
+        .expect("the advertising strap connects");
+    assert_eq!(radio.connects(strap.as_str()), 1);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "an advertising strap connects at once, took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(port.linked_devices(), vec![strap]);
+}
+
 #[test]
 fn a_link_loss_moves_the_adapter_to_lost_and_a_reconnect_succeeds() {
     let fake = FakeRadio::trainer();

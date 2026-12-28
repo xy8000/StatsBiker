@@ -119,6 +119,9 @@ impl SessionHost {
         self.apply_source_priority(priority);
 
         store.forget_device(device_id)?;
+        // DEV-11 (device report F1): forgetting the device clears its at-rest
+        // retry and ends the open start reconnect for it.
+        self.clear_remembered_retry(device_id);
 
         self.record_source_changes_with(store, clock, &before)?;
         self.sync_connection_log_with(store, clock)?;

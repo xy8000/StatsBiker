@@ -1571,6 +1571,20 @@ pub struct SessionHost {
     /// Devices that paired and worked before (remembered at start or ready in
     /// this session): only those can be called "not answering" honestly.
     worked_before: Vec<DeviceId>,
+    /// Remembered devices whose start reconnect failed and wait for their next
+    /// at-rest attempt on the DEV-07 backoff ladder (DEV-11, device report F1).
+    remembered_retries: Vec<RememberedRetry>,
+    /// Remembered devices whose start reconnect is still open — not yet
+    /// connected and not forgotten. Keeps the standing tick alive until every
+    /// remembered device has settled (device report F1).
+    remembered_open: Vec<DeviceId>,
+}
+
+/// One remembered device waiting for its next at-rest reconnect attempt
+/// (DEV-11, DEV-07, device report F1).
+struct RememberedRetry {
+    device: RememberedDevice,
+    ladder: ReconnectLadder,
 }
 
 /// How many consecutive connect failures of a previously working device
@@ -1699,6 +1713,8 @@ impl SessionHost {
             connection_persisted: 0,
             connect_failures: Vec::new(),
             worked_before: Vec::new(),
+            remembered_retries: Vec::new(),
+            remembered_open: Vec::new(),
         }
     }
 
@@ -1984,7 +2000,7 @@ impl SessionHost {
     ) -> Result<DeviceEntry, AppError> {
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         self.begin_reconnect_remembered(device, at_epoch_ms);
-        let connect = ports.trainer.connect(&device.id);
+        let connect = ports.trainer.connect_remembered(&device.id);
         let control = match &connect {
             Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
                 Some(ports.trainer.request_control())
@@ -2016,10 +2032,70 @@ impl SessionHost {
         if !self.worked_before.contains(&device.id) {
             self.worked_before.push(device.id.clone());
         }
+        if !self.remembered_open.contains(&device.id) {
+            self.remembered_open.push(device.id.clone());
+        }
         if self.devices.get(&device.id).map(|entry| entry.state) == Some(DeviceState::Idle) {
             let _ = self
                 .devices
                 .transition(&device.id, DeviceState::Connecting, at_epoch_ms);
+        }
+    }
+
+    /// The remembered devices whose next at-rest reconnect attempt is due at
+    /// `now` (monotonic ms, DEV-11 + DEV-07, device report F1). Each returned
+    /// device is reserved (in flight) until its completion is reported; the
+    /// shell's standing tick hands them to the device lane.
+    pub fn due_remembered_retries(&mut self, now: Millis) -> Vec<RememberedDevice> {
+        self.remembered_retries
+            .iter_mut()
+            .filter_map(|retry| {
+                retry
+                    .ladder
+                    .begin_attempt(now)
+                    .map(|_| retry.device.clone())
+            })
+            .collect()
+    }
+
+    /// Whether a remembered start reconnect is still pending: a device not yet
+    /// connected or forgotten, or one with an active at-rest retry. Keeps the
+    /// standing tick alive until every remembered device settled (F1).
+    pub fn remembered_work_pending(&self) -> bool {
+        !self.remembered_open.is_empty() || !self.remembered_retries.is_empty()
+    }
+
+    /// Clear the at-rest retry and the open start-reconnect bookkeeping of
+    /// `device`: a successful connect or a forget ends its retries (DEV-11,
+    /// device report F1).
+    pub fn clear_remembered_retry(&mut self, device: &DeviceId) {
+        self.remembered_retries
+            .retain(|retry| &retry.device.id != device);
+        self.remembered_open.retain(|open| open != device);
+    }
+
+    /// Arm or advance the at-rest retry of one remembered device (DEV-11,
+    /// DEV-07): the first failure starts the ladder (first retry 1 s later),
+    /// every further failed attempt takes the next backoff step of the ladder
+    /// (2, 4, 8 s and the 15 s cap).
+    fn remembered_retry_failed(&mut self, device: &RememberedDevice, at: Millis) {
+        if !self.remembered_open.contains(&device.id) {
+            self.remembered_open.push(device.id.clone());
+        }
+        if let Some(retry) = self
+            .remembered_retries
+            .iter_mut()
+            .find(|retry| retry.device.id == device.id)
+        {
+            retry.device = device.clone();
+            retry.ladder.failed(at);
+        } else {
+            let mut ladder = ReconnectLadder::new();
+            ladder.start(at);
+            self.remembered_retries.push(RememberedRetry {
+                device: device.clone(),
+                ladder,
+            });
         }
     }
 
@@ -2038,6 +2114,9 @@ impl SessionHost {
         let before = self.resolved_sources();
         match connect {
             Ok(capabilities) => {
+                // A successful connect clears the at-rest retry and settles
+                // the open start reconnect of this device (DEV-11, F1).
+                self.clear_remembered_retry(&device.id);
                 let mut entry = self
                     .devices
                     .connected(&device.id, &device.name, &capabilities, at_epoch_ms)?
@@ -2081,6 +2160,15 @@ impl SessionHost {
                 let _ = self
                     .devices
                     .transition(&device.id, DeviceState::Lost, at_epoch_ms);
+                // DEV-11 + DEV-07 (device report F1): a remembered device that
+                // does not answer keeps the retried state and its own at-rest
+                // backoff ladder (1, 2, 4, 8 s, capped at 15 s) until it
+                // answers or is forgotten.
+                let at = Millis::from_millis(ports.clock.monotonic_millis() as i64);
+                self.remembered_retry_failed(device, at);
+                let _ = self
+                    .devices
+                    .transition(&device.id, DeviceState::Reconnecting, at_epoch_ms);
                 Err(AppError::Port(error))
             }
         }
@@ -2170,6 +2258,7 @@ impl SessionHost {
                     .devices
                     .connected(device_id, &name, &capabilities, at_epoch_ms)?
                     .clone();
+                self.clear_remembered_retry(device_id);
                 self.note_connect_success(device_id);
                 self.record_source_changes_with(log, clock, &before)?;
                 Ok(entry)

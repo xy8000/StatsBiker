@@ -357,12 +357,20 @@ impl SetpointLane {
     }
 }
 
-/// The device lane's queue entry: a due ride reconnect or the start reconnect
-/// of one remembered device (#281).
+/// The device lane's queue entry: a due ride reconnect, the start reconnect
+/// of one remembered device (#281), or an explicit operator connect / control
+/// request that runs on the lane too — one connect owner (device report F1).
 #[derive(Clone)]
 enum DeviceJob {
     Ride(ReconnectJob),
     Remembered(RememberedDevice),
+    Connect {
+        id: DeviceId,
+        reply: mpsc::Sender<Result<Capabilities, PortError>>,
+    },
+    RequestControl {
+        reply: mpsc::Sender<Result<(), PortError>>,
+    },
 }
 
 /// Wait at most `grace` for a lane's `done` signal; if the thread finished,
@@ -433,7 +441,9 @@ impl DeviceLane {
                         return;
                     };
                     let completion = run_device_job(&access, &job);
-                    sink.complete(completion);
+                    if let Some(completion) = completion {
+                        sink.complete(completion);
+                    }
                     worker_running.store(false, Ordering::SeqCst);
                 }
             })
@@ -461,6 +471,39 @@ impl DeviceLane {
         self.wake.1.notify_all();
     }
 
+    /// Queue an explicit operator connect on the lane. A remembered connect of
+    /// the same device that is still waiting in the queue is replaced by it:
+    /// the pair owns that connect and the device is connected once, never once
+    /// per owner (device report F1).
+    fn submit_connect(&self, id: DeviceId, reply: mpsc::Sender<Result<Capabilities, PortError>>) {
+        let _armed = self.wake.0.lock().unwrap_or_else(poisoned);
+        {
+            let mut queue = self.queue.lock().unwrap_or_else(poisoned);
+            let job = DeviceJob::Connect {
+                id: id.clone(),
+                reply,
+            };
+            if let Some(slot) = queue
+                .iter_mut()
+                .find(|queued| matches!(queued, DeviceJob::Remembered(device) if device.id == id))
+            {
+                *slot = job;
+            } else {
+                queue.push_back(job);
+            }
+        }
+        self.wake.1.notify_all();
+    }
+
+    /// Whether an explicit connect of `id` is waiting in the queue (test
+    /// driver of the one-connect-owner proof, device report F1).
+    #[cfg(test)]
+    fn has_queued_connect(&self, id: &str) -> bool {
+        self.queue.lock().unwrap_or_else(poisoned).iter().any(
+            |job| matches!(job, DeviceJob::Connect { id: queued, .. } if queued.as_str() == id),
+        )
+    }
+
     fn is_idle(&self) -> bool {
         self.queue.lock().unwrap_or_else(poisoned).is_empty()
             && !self.running.load(Ordering::SeqCst)
@@ -474,26 +517,37 @@ impl DeviceLane {
 }
 
 /// Run one device-lane job against the real port and answer what the session
-/// lane must record.
-fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> IoCompletion {
+/// lane must record (an explicit connect / control request answers its caller
+/// directly instead).
+fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> Option<IoCompletion> {
     access.with(|trainer| match job {
-        DeviceJob::Ride(job) => IoCompletion::Reconnect {
+        DeviceJob::Ride(job) => Some(IoCompletion::Reconnect {
             job: job.clone(),
             result: run_reconnect_job(trainer, job),
-        },
+        }),
         DeviceJob::Remembered(device) => {
-            let connect = trainer.connect(&device.id);
+            // A remembered connect looks for the device advertising before the
+            // radio opens the link (DEV-11, device report F1).
+            let connect = trainer.connect_remembered(&device.id);
             let control = match &connect {
                 Ok(capabilities) if device.role == DeviceRole::Control && capabilities.control => {
                     Some(trainer.request_control())
                 }
                 _ => None,
             };
-            IoCompletion::Remembered {
+            Some(IoCompletion::Remembered {
                 device: device.clone(),
                 connect,
                 control,
-            }
+            })
+        }
+        DeviceJob::Connect { id, reply } => {
+            let _ = reply.send(trainer.connect(id));
+            None
+        }
+        DeviceJob::RequestControl { reply } => {
+            let _ = reply.send(trainer.request_control());
+            None
         }
     })
 }
@@ -544,6 +598,11 @@ pub struct Io {
 
 /// How often the production poller drains the port (review #280, A4).
 pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long a command-thread connect waits for the device lane to answer it:
+/// one whole connect call (bounded by the adapter's own call deadline) plus
+/// the jobs that queued ahead of it.
+const DEVICE_LANE_CALL_WAIT: Duration = Duration::from_secs(90);
 
 /// The most samples one background poll takes before it yields.
 const BACKGROUND_POLL_BATCH: usize = 32;
@@ -626,6 +685,36 @@ impl Io {
     /// (the control device first, see `reconnect_order`).
     pub fn submit_remembered(&self, device: RememberedDevice) {
         self.device.submit(DeviceJob::Remembered(device));
+    }
+
+    /// Run one explicit connect on the device lane and wait for its answer
+    /// (device report F1: one connect owner — pair, add, remembered and ride
+    /// reconnects all run on the lane; the command thread waits on the lane
+    /// instead of taking the access mutex behind a running connect).
+    pub fn connect_on_lane(&self, id: DeviceId) -> Result<Capabilities, PortError> {
+        let (reply, answer) = mpsc::channel();
+        self.device.submit_connect(id, reply);
+        match answer.recv_timeout(DEVICE_LANE_CALL_WAIT) {
+            Ok(result) => result,
+            Err(_) => Err(PortError::Timeout(DEVICE_LANE_CALL_WAIT.as_millis() as u64)),
+        }
+    }
+
+    /// Run one FTMS control request on the device lane (the same owner).
+    pub fn request_control_on_lane(&self) -> Result<(), PortError> {
+        let (reply, answer) = mpsc::channel();
+        self.device.submit(DeviceJob::RequestControl { reply });
+        match answer.recv_timeout(DEVICE_LANE_CALL_WAIT) {
+            Ok(result) => result,
+            Err(_) => Err(PortError::Timeout(DEVICE_LANE_CALL_WAIT.as_millis() as u64)),
+        }
+    }
+
+    /// Whether an explicit connect of `id` waits on the device lane queue
+    /// (test driver of the one-connect-owner proof, device report F1).
+    #[cfg(test)]
+    pub(crate) fn has_queued_connect(&self, id: &str) -> bool {
+        self.device.has_queued_connect(id)
     }
 
     /// True when both I/O lanes are idle and every completion they posted has

@@ -385,7 +385,11 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
     };
     assert_eq!(state_of("fake-kickr"), "ready");
     assert_eq!(state_of("fake-hr"), "ready");
-    assert_eq!(state_of("fake-pedals"), "lost");
+    assert_eq!(
+        state_of("fake-pedals"),
+        "reconnecting",
+        "the sleeping remembered device is retried on the DEV-07 ladder"
+    );
     assert!(
         connects.load(Ordering::SeqCst) >= 3,
         "every remembered device was attempted: {}",
@@ -627,7 +631,10 @@ fn a_ble_busy_refusal_is_shown_on_the_device_line() {
 
     let home = shell.home_state().expect("home answers");
     let line = &home.devices[0];
-    assert_eq!(line.state, "lost", "the device is an ordinary lost device");
+    assert_eq!(
+        line.state, "reconnecting",
+        "the failed start connect keeps the retried state (DEV-11)"
+    );
     assert_eq!(
         line.contention,
         Some("busy"),
