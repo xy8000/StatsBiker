@@ -1038,7 +1038,10 @@ fn a_remembered_sleeping_garmin_strap_reads_lost_and_scan_connect_reconnects_it(
         .iter()
         .find(|line| line.id == "sim-garmin-hrm")
         .expect("the remembered strap is listed as lost");
-    assert_eq!(line.state, "lost");
+    assert_eq!(
+        line.state, "reconnecting",
+        "the failed start connect is retried on the DEV-07 ladder (DEV-11)"
+    );
     assert!(!line.ready);
     assert_eq!(line.role, "heartRate");
 

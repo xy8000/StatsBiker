@@ -160,6 +160,9 @@ pub struct FakeTrainer {
     /// Scripted poll failures: the next `poll_sample` returns the error and
     /// moves the port to `Lost`, as a dropped link (DEV-07, BE-18).
     pub poll_errors: VecDeque<PortError>,
+    /// Every device id `connect` was called with, in call order: the proof
+    /// that one connect owner connected a device once (device report F1).
+    pub connect_calls: Vec<DeviceId>,
 }
 
 /// The link signal the fake trainer and its sensors advertise (BE-46): a
@@ -297,6 +300,7 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        self.connect_calls.push(id.clone());
         // A sensor connecting (or failing to connect) beside the trainer never
         // moves the one port state: only the trainer's connect does (DEV-04,
         // #325 — the BLE adapter behaves the same way).
