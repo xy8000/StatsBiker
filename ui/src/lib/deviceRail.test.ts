@@ -42,9 +42,13 @@ describe("railDeviceRows (ISSUE-234)", () => {
   it("lists the ready and degraded devices as kind · name · state with their tone", () => {
     const dto = structuredClone(devicesStateFixture) as unknown as DevicesDto;
     expect(railDeviceRows(dto)).toEqual([
-      { label: "Trainer · Wahoo Kickr · Ready", tone: "success" },
-      { label: "Power · Assioma Duo · Ready", tone: "success" },
-      { label: "Heart rate · HRM-Pro Plus:123456 · Ready", tone: "success" }
+      { label: "Trainer · Wahoo Kickr · Ready", tone: "success", state: "ready" },
+      { label: "Power · Assioma Duo · Ready", tone: "success", state: "ready" },
+      {
+        label: "Heart rate · HRM-Pro Plus:123456 · Ready",
+        tone: "success",
+        state: "ready"
+      }
     ]);
   });
 
@@ -58,8 +62,23 @@ describe("railDeviceRows (ISSUE-234)", () => {
       row({ id: "ble:z", name: "Closed sensor", role: "power", state: "closed", ready: false }, "cyclingPower")
     ];
     expect(railDeviceRows({ devices: rows })).toEqual([
-      { label: "Trainer · Wahoo Kickr · Ready", tone: "success" },
-      { label: "Speed and cadence · Wahoo cadence · Degraded", tone: "warning" }
+      { label: "Trainer · Wahoo Kickr · Ready", tone: "success", state: "ready" },
+      {
+        label: "Speed and cadence · Wahoo cadence · Degraded",
+        tone: "warning",
+        state: "degraded"
+      }
+    ]);
+  });
+
+  it("lists connecting and reconnecting rows in warning so the strip stays visible while a link is established", () => {
+    const rows: DeviceRowDto[] = [
+      row({ id: "ble:t", name: "Wahoo Kickr", role: "control", state: "connecting", ready: false }, "trainer"),
+      row({ id: "ble:h", name: "Polar H10", role: "heartRate", state: "reconnecting", ready: false }, "heartRate")
+    ];
+    expect(railDeviceRows({ devices: rows })).toEqual([
+      { label: "Trainer · Wahoo Kickr · Connecting", tone: "warning", state: "connecting" },
+      { label: "Heart rate · Polar H10 · Reconnecting", tone: "warning", state: "reconnecting" }
     ]);
   });
 

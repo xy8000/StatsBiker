@@ -34,6 +34,7 @@ import deviceReadingsEmptyFixture from "../../tests/fixtures/device-readings-emp
 import deviceReadingsFaultFixture from "../../tests/fixtures/device-readings-fault.json";
 import deviceReadingsStaleFixture from "../../tests/fixtures/device-readings-stale.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import devicesConnectingFixture from "../../tests/fixtures/devices-connecting.json";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesFaultFixture from "../../tests/fixtures/devices-fault.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
@@ -133,6 +134,7 @@ export const FIXTURE_SETS = [
   "pair-waiting",
   "devices-empty",
   "devices-fault",
+  "devices-connecting",
   "devices-stale",
   "error",
   "sync-rejected",
@@ -559,6 +561,14 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(sessionStateFixture),
     devices_state: devicesFaultFixture,
     device_readings: deviceReadingsFaultFixture
+  },
+  // Device report F2 (2026-12-28): the L08 Devices table and the laptop rail
+  // foot while the core establishes the remembered links — one `connecting`
+  // row, one `reconnecting` row and one `ready` row, each with the state word
+  // beside the shared busy ring (`ui/src/lib/deviceStatus.ts`).
+  "devices-connecting": {
+    ...fixtureSet(sessionStateFixture),
+    devices_state: devicesConnectingFixture
   },
   // The honest stale/absent answer (ISSUE-238): the default devices with a
   // readings answer whose values are all stale or never delivered, so the

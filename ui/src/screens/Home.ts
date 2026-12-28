@@ -51,6 +51,7 @@ import {
 import { SbElement } from "../lib/element";
 import { contentionLabel } from "../lib/contention";
 import { formatDuration } from "../lib/format";
+import { deviceRoleLabel, deviceStateBusy, deviceStateLabel } from "../lib/deviceStatus";
 import { SbTabBar } from "../lib/tabBar";
 import { SbUnfinishedRideOffer } from "../lib/unfinishedRideOffer";
 import type { ScreenContext } from "./screen";
@@ -85,25 +86,6 @@ const REQUIRED_METRICS: readonly {
   }
 ];
 
-const ROLE_KEYS: Readonly<Record<string, StringKey>> = {
-  control: "screens.home.deviceRole.control",
-  power: "screens.home.deviceRole.power",
-  cadence: "screens.home.deviceRole.cadence",
-  heartRate: "screens.home.deviceRole.heartRate",
-  speed: "screens.home.deviceRole.speed"
-};
-
-const STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  idle: "screens.home.deviceState.idle",
-  scanning: "screens.home.deviceState.scanning",
-  connecting: "screens.home.deviceState.connecting",
-  ready: "screens.home.deviceState.ready",
-  degraded: "screens.home.deviceState.degraded",
-  reconnecting: "screens.home.deviceState.reconnecting",
-  lost: "screens.home.deviceState.lost",
-  closed: "screens.home.deviceState.closed"
-};
-
 /**
  * The metrics no ready device line supplies (§8.6 "3 + 1"), mirroring
  * RC-02's `missing_metrics`: only a `ready` line counts as supplying a
@@ -115,18 +97,6 @@ export function missingMetrics(devices: readonly DeviceLineDto[]): RequiredMetri
   return REQUIRED_METRICS.filter((entry) => !supplied(entry.supplies)).map(
     (entry) => entry.metric
   );
-}
-
-/** The catalogue label of a DEV-04 role word; an unknown word prints as-is. */
-export function deviceRoleLabel(role: string): string {
-  const key = ROLE_KEYS[role];
-  return key === undefined ? role : t(key);
-}
-
-/** The catalogue label of a DEV-05 state word; an unknown word prints as-is. */
-export function deviceStateLabel(state: string): string {
-  const key = STATE_KEYS[state];
-  return key === undefined ? state : t(key);
 }
 
 interface HomeParts {
@@ -275,7 +245,8 @@ export class ScreenHome extends SbElement {
     tile.applyProps({
       title: device.name,
       meta: deviceRoleLabel(device.role),
-      status: deviceStateLabel(device.state)
+      status: deviceStateLabel(device.state),
+      statusBusy: deviceStateBusy(device.state)
     });
     item.append(tile);
     const note = contentionLabel(device.contention);

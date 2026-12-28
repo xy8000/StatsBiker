@@ -17,9 +17,6 @@ import {
   FTP_STEPS,
   PRE_RIDE_ACTIONS,
   ScreenPreRideCheck,
-  deviceRoleLabel,
-  deviceStateLabel,
-  deviceTone,
   ftpRowLabel,
   ftpStepGlyph,
   ftpStepLabel,
@@ -27,6 +24,7 @@ import {
   preRideSubtitle,
   summaryCells
 } from "./PreRideCheck";
+import { deviceRoleLabel, deviceStateLabel, deviceTone } from "../lib/deviceStatus";
 import * as PreRideCheck from "./PreRideCheck";
 import type { ScreenContext } from "./screen";
 
@@ -562,6 +560,48 @@ describe("pre-ride check devices", () => {
       "warning",
       "warning"
     ]);
+  });
+
+  it("draws the shared busy ring beside Connecting on a connecting device row (device report F2)", async () => {
+    const dto = withDto({
+      devices: [
+        device({
+          id: "ble:t",
+          name: "Wahoo Kickr",
+          role: "control",
+          state: "ready",
+          control: true,
+          power: true,
+          cadence: true,
+          ready: true
+        }),
+        device({
+          id: "ble:h",
+          name: "Polar H10",
+          role: "heartRate",
+          state: "connecting",
+          heartRate: true,
+          ready: false
+        })
+      ]
+    });
+    const screen = await renderDto(dto);
+    const lines = [...screen.querySelectorAll(".sb-screen-pre-ride-check__device")];
+    expect(lines).toHaveLength(2);
+
+    const connectingRow = lines[1]?.querySelector("sb-device-row");
+    expect(connectingRow?.getAttribute("busy")).toBe("");
+    expect(connectingRow?.getAttribute("data-tone")).toBe("warning");
+    const ring = connectingRow?.querySelector(".sb-device-row__state .sb-spinner");
+    expect(ring?.className).toBe("sb-spinner sb-device-status__ring");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(connectingRow?.querySelector(".sb-device-row__state")?.textContent).toBe("Connecting");
+
+    // The ready row keeps its word and draws no ring.
+    const readyRow = lines[0]?.querySelector("sb-device-row");
+    expect(readyRow?.hasAttribute("busy")).toBe(false);
+    expect(readyRow?.querySelector(".sb-spinner")).toBeNull();
+    expect(readyRow?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
   });
 
   it("maps role and state words through the catalogue and keeps unknown words", () => {

@@ -13,7 +13,8 @@ import homeStateFixture from "../../tests/fixtures/home-state.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type HomeDto, type Transport } from "../ipc";
-import { ScreenHome, HOME_ACTIONS, deviceRoleLabel, deviceStateLabel, missingMetrics } from "./Home";
+import { ScreenHome, HOME_ACTIONS, missingMetrics } from "./Home";
+import { deviceRoleLabel, deviceStateLabel } from "../lib/deviceStatus";
 import * as Home from "./Home";
 import type { ScreenContext } from "./screen";
 
@@ -145,12 +146,12 @@ describe("home screen read", () => {
       "Garmin HRM"
     ]);
     expect(lines.map((line) => line.querySelector(".sb-list-tile__meta")?.textContent)).toEqual([
-      t("screens.home.deviceRole.control"),
-      t("screens.home.deviceRole.heartRate")
+      t("screens.preRideCheck.deviceRole.control"),
+      t("screens.preRideCheck.deviceRole.heartRate")
     ]);
     expect(lines.map((line) => line.querySelector(".sb-list-tile__status")?.textContent)).toEqual([
-      t("screens.home.deviceState.ready"),
-      t("screens.home.deviceState.ready")
+      t("screens.preRideCheck.deviceState.ready"),
+      t("screens.preRideCheck.deviceState.ready")
     ]);
 
     // Every metric is supplied by a ready line: no §8.6 sentence.
@@ -158,6 +159,48 @@ describe("home screen read", () => {
 
     // No unfinished ride: the offer is not rendered at all.
     expect(root.querySelector("sb-unfinished-ride-offer")).toBeNull();
+  });
+
+  it("draws the shared busy ring beside Connecting on a connecting device line (device report F2)", async () => {
+    const screen = await renderDto(
+      withDto({
+        devices: [
+          device({
+            id: "ble:t",
+            name: "Wahoo Kickr",
+            role: "control",
+            state: "ready",
+            control: true,
+            power: true,
+            cadence: true,
+            ready: true
+          }),
+          device({
+            id: "ble:h",
+            name: "Polar H10",
+            role: "heartRate",
+            state: "connecting",
+            heartRate: true,
+            ready: false
+          })
+        ]
+      })
+    );
+    const lines = [...screen.querySelectorAll(".sb-screen-home__device")];
+    expect(lines).toHaveLength(2);
+
+    const connectingTile = lines[1]?.querySelector("sb-list-tile");
+    expect(connectingTile?.getAttribute("status-busy")).toBe("");
+    const ring = connectingTile?.querySelector(".sb-list-tile__status .sb-spinner");
+    expect(ring?.className).toBe("sb-spinner sb-device-status__ring");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(connectingTile?.querySelector(".sb-list-tile__status")?.textContent).toBe("Connecting");
+
+    // The ready row keeps its word and draws no ring.
+    const readyTile = lines[0]?.querySelector("sb-list-tile");
+    expect(readyTile?.hasAttribute("status-busy")).toBe(false);
+    expect(readyTile?.querySelector(".sb-spinner")).toBeNull();
+    expect(readyTile?.querySelector(".sb-list-tile__status")?.textContent).toBe("Ready");
   });
 });
 
@@ -348,7 +391,7 @@ describe("home screen optional blocks", () => {
     expect(lines[1]?.getAttribute("data-state")).toBe("lost");
     expect(lines[1]?.getAttribute("data-ready")).toBe("false");
     expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe(
-      t("screens.home.deviceState.lost")
+      t("screens.preRideCheck.deviceState.lost")
     );
     // ISSUE-234: the rest word of a remembered, switched-off device is
     // `Not connected` (the DTO state word stays `lost`).
@@ -479,8 +522,8 @@ describe("home screen optional blocks", () => {
 
 describe("home screen device labels and missing metrics", () => {
   it("maps role and state words through the catalogue and keeps unknown words", () => {
-    expect(deviceRoleLabel("power")).toBe(t("screens.home.deviceRole.power"));
-    expect(deviceStateLabel("scanning")).toBe(t("screens.home.deviceState.scanning"));
+    expect(deviceRoleLabel("power")).toBe(t("screens.preRideCheck.deviceRole.power"));
+    expect(deviceStateLabel("scanning")).toBe(t("screens.preRideCheck.deviceState.scanning"));
     expect(deviceRoleLabel("somethingNew")).toBe("somethingNew");
     expect(deviceStateLabel("somethingNew")).toBe("somethingNew");
   });

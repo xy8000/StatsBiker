@@ -115,6 +115,31 @@ describe("DeviceRow rendering", () => {
     expect(el.tone).toBe("brand");
     expect(el.getAttribute("data-tone")).toBe("brand");
   });
+
+  it("draws the shared busy ring beside the state word while busy (device report F2)", async () => {
+    const el = create({ ...deviceRowFixture, state: "Connecting", busy: true });
+    await flush();
+
+    expect(el.busy).toBe(true);
+    expect(el.hasAttribute("busy")).toBe(true);
+    const ring = el.querySelector(".sb-device-row__state .sb-spinner");
+    expect(ring?.className).toBe("sb-spinner sb-device-status__ring");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".sb-device-row__state")?.textContent).toBe("Connecting");
+
+    // A resting row keeps the word and draws no ring.
+    el.busy = false;
+    await flush();
+    expect(el.hasAttribute("busy")).toBe(false);
+    expect(el.querySelector(".sb-device-row__state .sb-spinner")).toBeNull();
+    expect(el.querySelector(".sb-device-row__state")?.textContent).toBe("Connecting");
+
+    // The boolean attribute route sets the same state.
+    el.setAttribute("busy", "");
+    await flush();
+    expect(el.busy).toBe(true);
+    expect(el.querySelector(".sb-device-row__state .sb-spinner")).not.toBeNull();
+  });
 });
 
 describe("DeviceRow stylesheet", () => {

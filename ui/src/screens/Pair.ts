@@ -116,7 +116,7 @@ import {
 import { capabilityAvailable } from "../lib/capabilities";
 import { SbElement } from "../lib/element";
 import { createSpinner as createBusyRing } from "../lib/spinner";
-import { deviceStateLabel, deviceTone } from "./PreRideCheck";
+import { deviceStateBusy, deviceStateLabel, deviceTone } from "../lib/deviceStatus";
 import type { RouteName, ScreenContext } from "./screen";
 
 /** The sb-action names the pair screen handles (and the shell observes). */
@@ -825,7 +825,8 @@ export class ScreenPair extends SbElement {
       name: row.line.name,
       meta: deviceKindLabel(row.kind),
       state: deviceStateLabel(row.line.state),
-      tone: deviceTone(row.line)
+      tone: deviceTone(row.line),
+      busy: deviceStateBusy(row.line.state)
     });
     item.append(deviceRow);
     return item;

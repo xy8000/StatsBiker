@@ -19,7 +19,7 @@
 //              line (the master ships it hidden — no fallback copy).
 //   activeNav  the active NavRail item id (default `history`, the master's
 //              visible active-bar; the shell sets `workouts` on L01).
-//   devices    rail-foot device rows (`{ label, tone }`), passed through to
+//   devices    rail-foot device rows (`{ label, tone, state? }`), passed through to
 //              the NavRail; null (the component default) leaves the rail's own
 //              sample rows — the app always passes the real `devices_state()`
 //              rows (`[]` when none is live) so no sample reaches a screen.
@@ -298,7 +298,11 @@ export class LaptopShell extends SbElement {
     const next =
       value === null
         ? null
-        : value.map((row) => ({ label: String(row.label), tone: row.tone }));
+        : value.map((row) =>
+            typeof row.state === "string" && row.state !== ""
+              ? { label: String(row.label), tone: row.tone, state: row.state }
+              : { label: String(row.label), tone: row.tone }
+          );
     const current = this.#devices;
     if (next === current) return;
     if (
@@ -306,7 +310,10 @@ export class LaptopShell extends SbElement {
       current !== null &&
       next.length === current.length &&
       next.every(
-        (row, index) => row.label === current[index]?.label && row.tone === current[index]?.tone
+        (row, index) =>
+          row.label === current[index]?.label &&
+          row.tone === current[index]?.tone &&
+          row.state === current[index]?.state
       )
     ) {
       return;

@@ -111,6 +111,29 @@ describe("ListTile rendering", () => {
     expect(el.querySelector(".sb-list-tile__status")?.textContent).toBe("Synced");
   });
 
+  it("draws the shared busy ring beside the status word while status-busy is set (device report F2)", async () => {
+    const el = create({ title: "Kickr", meta: "Trainer", status: "Connecting", statusBusy: true });
+    await flush();
+
+    expect(el.statusBusy).toBe(true);
+    expect(el.getAttribute("status-busy")).toBe("");
+    const ring = el.querySelector(".sb-list-tile__status .sb-spinner");
+    expect(ring?.className).toBe("sb-spinner sb-device-status__ring");
+    expect(ring?.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".sb-list-tile__status")?.textContent).toBe("Connecting");
+
+    el.statusBusy = false;
+    await flush();
+    expect(el.hasAttribute("status-busy")).toBe(false);
+    expect(el.querySelector(".sb-list-tile__status .sb-spinner")).toBeNull();
+    expect(el.querySelector(".sb-list-tile__status")?.textContent).toBe("Connecting");
+
+    el.setAttribute("status-busy", "");
+    await flush();
+    expect(el.statusBusy).toBe(true);
+    expect(el.querySelector(".sb-list-tile__status .sb-spinner")).not.toBeNull();
+  });
+
   it("hides the meta line and the status pair when their props are empty", async () => {
     const el = create(listTileFixture);
     await flush();

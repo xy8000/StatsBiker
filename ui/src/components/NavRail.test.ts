@@ -305,6 +305,50 @@ describe("NavRail actions and collapse", () => {
     expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
   });
 
+  it("renders connecting and reconnecting rail rows with the shared busy ring and keeps the strip visible", async () => {
+    const el = document.createElement("sb-nav-rail") as NavRail;
+    el.applyProps({
+      active: "devices",
+      devices: [
+        { label: "Trainer · Wahoo Kickr · Connecting", tone: "warning", state: "connecting" },
+        { label: "Heart rate · Polar H10 · Reconnecting", tone: "warning", state: "reconnecting" }
+      ]
+    });
+    document.body.appendChild(el);
+    await flush();
+
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(false);
+    const rows = [...el.querySelectorAll(".sb-nav-rail__device")];
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.querySelector(".sb-spinner")?.className)).toEqual([
+      "sb-spinner sb-device-status__ring",
+      "sb-spinner sb-device-status__ring"
+    ]);
+    expect(rows.map((row) => row.querySelector(".sb-spinner")?.getAttribute("aria-hidden"))).toEqual([
+      "true",
+      "true"
+    ]);
+    expect(
+      rows.map((row) => row.querySelector(".sb-nav-rail__device-label")?.textContent)
+    ).toEqual([
+      "Trainer · Wahoo Kickr · Connecting",
+      "Heart rate · Polar H10 · Reconnecting"
+    ]);
+    expect(el.devices).toEqual([
+      { label: "Trainer · Wahoo Kickr · Connecting", tone: "warning", state: "connecting" },
+      { label: "Heart rate · Polar H10 · Reconnecting", tone: "warning", state: "reconnecting" }
+    ]);
+
+    // A ready row carries the state key but draws no ring.
+    el.devices = [{ label: "Trainer · Wahoo Kickr · Ready", tone: "success", state: "ready" }];
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__device-label")?.textContent).toBe(
+      "Trainer · Wahoo Kickr · Ready"
+    );
+  });
+
   it("treats equal prop writes as no-ops and coerces nullish / non-array / unknown tones", async () => {
     const el = create({ ...navRailFixture });
     await flush();
@@ -337,6 +381,12 @@ describe("NavRail actions and collapse", () => {
     // An unknown tone falls back to the master's success.
     el.devices = [
       { label: "Trainer · X", tone: "bogus" as unknown as "success" }
+    ];
+    await flush();
+    expect(el.devices).toEqual([{ label: "Trainer · X", tone: "success" }]);
+    // An empty state key is dropped (a plain row with no busy presentation).
+    el.devices = [
+      { label: "Trainer · X", tone: "success", state: "" }
     ];
     await flush();
     expect(el.devices).toEqual([{ label: "Trainer · X", tone: "success" }]);
