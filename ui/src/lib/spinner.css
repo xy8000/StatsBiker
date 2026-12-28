@@ -1,0 +1,27 @@
+/* The shared busy ring (style-guide §11/§20; issue 499): the one definition
+ * behind Pair (`Scan sources` row, device tile, sheet primary — ISSUE-268/272),
+ * Sync (destination line while busy — V17-4) and Cluster (`NEARBY` scanning
+ * line — CLU-01).
+ *
+ * 16 px box (`--space-4`), 2 px ring (`--color-border-subtle`) with the brand
+ * head on top, pill radius; one turn in 4 × motion.slow = 960 ms, transform
+ * only (rule 2: layout never animates; rule 1: motion presents a state that
+ * is already true). No `display`, no position and no gate here — the slot
+ * belongs to the screen. The reduced-motion resting picture (brand head on
+ * top) comes from the global `base.css` rule, so no local `@media` lives in
+ * this file (§11 rule 4: the word beside the ring carries the state). */
+.sb-spinner {
+  box-sizing: border-box;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border: 2px solid var(--color-border-subtle);
+  border-block-start-color: var(--color-accent-brand);
+  border-radius: var(--radius-pill);
+  animation: sb-spin calc(var(--motion-slow) * 4) linear infinite;
+}
+
+@keyframes sb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

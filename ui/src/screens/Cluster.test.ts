@@ -45,6 +45,15 @@ const flush = async (turns = 25): Promise<void> => {
 const stateOf = (fixture: unknown): ClusterStateDto =>
   structuredClone(fixture) as unknown as ClusterStateDto;
 
+/**
+ * The two cluster reads (issue 499): the screen's first read on mount and its
+ * `Retry` are `cluster_scan` (they re-arm the settle window), the 1 Hz poll is
+ * `cluster_state`. Handlers and counters here treat both as the cluster read;
+ * the invoke test below pins which one each phase sends.
+ */
+const CLUSTER_READS: readonly string[] = ["cluster_state", "cluster_scan"];
+const isClusterRead = (command: string): boolean => CLUSTER_READS.includes(command);
+
 const defaultState = (): ClusterStateDto => stateOf(clusterStateFixture);
 const emptyState = (): ClusterStateDto => stateOf(clusterStateEmptyFixture);
 const pairingState = (): ClusterStateDto => stateOf(clusterStatePairingFixture);
@@ -118,7 +127,7 @@ async function mountReady(
 ): Promise<Mounted & { calls: Call[]; transport: Transport }> {
   const state = stateOf(fixture);
   const { calls, transport } = recordingTransport(
-    (command) => (command === "cluster_state" ? Promise.resolve(structuredClone(state)) : undefined)
+    (command) => (isClusterRead(command) ? Promise.resolve(structuredClone(state)) : undefined)
   );
   setTransport(transport);
   const mounted = mountScreen(options);
@@ -273,7 +282,7 @@ describe("Cluster helpers", () => {
 });
 
 describe("Cluster mounting and states", () => {
-  it("shows the loading state until the first cluster_state answers", async () => {
+  it("shows the loading state until the first cluster_scan answers", async () => {
     const pending = deferred<ClusterStateDto>();
     const { transport } = recordingTransport(() => pending.promise);
     setTransport(transport);
@@ -378,6 +387,48 @@ describe("Cluster mounting and states", () => {
     expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
   });
 
+  it("shows the scanning line with the shared ring and the word while discovery is scanning (issue 499)", async () => {
+    const { screen } = await mountReady({ ...clusterStateEmptyFixture, discovery: "scanning" });
+    const scan = screen.querySelector<HTMLElement>(".sb-screen-cluster__scan");
+    expect(scan?.hidden).toBe(false);
+    expect(scan?.textContent).toBe(t("screens.cluster.scanning"));
+    // The one shared ring (`ui/src/lib/spinner.ts`), behind the word.
+    const spinner = scan?.querySelector<HTMLElement>(".sb-spinner");
+    expect(spinner).not.toBeNull();
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+    // The settled note and the list stay out while the settle window runs.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__empty")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
+    // The status line sits in the NEARBY section, in the slot of the empty note.
+    const section = scan?.closest("section");
+    expect(section?.querySelector(".sb-section-label__label")?.textContent).toBe("Nearby");
+    expect(section?.querySelector(".sb-screen-cluster__scan")).toBe(scan);
+  });
+
+  it("settles from the scanning line to the quiet note when discovery turns settled (issue 499)", async () => {
+    const { screen } = await mountReady({ ...clusterStateEmptyFixture, discovery: "scanning" });
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(false);
+
+    // The 1 Hz poll answer switches the word without touching the nearby list.
+    screen.applyState({ ...emptyState(), discovery: "settled" });
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(true);
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
+    expect(empty?.hidden).toBe(false);
+    expect(empty?.textContent).toBe("No other StatsBiker device on this WLAN yet.");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
+  });
+
+  it("lets found nearby rows win over the scanning line (issue 499)", async () => {
+    const { screen } = await mountReady({ ...defaultState(), discovery: "scanning" });
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__empty")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(false);
+    expect(
+      screen.querySelectorAll('.sb-screen-cluster__row[data-kind="nearby"]').length
+    ).toBeGreaterThan(0);
+  });
+
   it("renders every refused row with its asked time and reason word", async () => {
     const { screen } = await mountReady(clusterStateRefusedFixture);
     const refused = screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]');
@@ -423,7 +474,7 @@ describe("Cluster mounting and states", () => {
   it("shows the error EmptyState with the reason and Retry re-reads", async () => {
     let fail = true;
     const { calls, transport } = recordingTransport((command) => {
-      if (command !== "cluster_state") return undefined;
+      if (!isClusterRead(command)) return undefined;
       if (fail) {
         return Promise.reject({ message: "no listener on the WLAN", retryable: true });
       }
@@ -458,7 +509,7 @@ describe("Cluster mounting and states", () => {
     const permissionMessage =
       "the cluster service could not start: unavailable: Android NSD: local network permission required (step permission: denied: android.permission.ACCESS_LOCAL_NETWORK is not granted)";
     const { calls, transport } = recordingTransport((command) =>
-      command === "cluster_state"
+      isClusterRead(command)
         ? Promise.reject({ message: permissionMessage, retryable: true })
         : undefined
     );
@@ -485,7 +536,7 @@ describe("Cluster mounting and states", () => {
     sendAction(jump as Element, { name: CLUSTER_ACTIONS.openPermissions });
     await flush();
     expect(routed).toEqual([{ name: CLUSTER_ACTIONS.openPermissions, route: "setup" }]);
-    expect(calls.filter((call) => call.command !== "cluster_state")).toHaveLength(0);
+    expect(calls.filter((call) => !isClusterRead(call.command))).toHaveLength(0);
 
     // The wide composition carries the same error block and jump.
     Cluster.unmount();
@@ -641,21 +692,65 @@ describe("Cluster mounting and states", () => {
 describe("Cluster polling", () => {
   it("polls cluster_state at 1 Hz, one request at a time", async () => {
     const { calls, transport } = recordingTransport((command) =>
-      command === "cluster_state" ? Promise.resolve(defaultState()) : undefined
+      isClusterRead(command) ? Promise.resolve(defaultState()) : undefined
     );
     setTransport(transport);
     const { screen } = mountScreen();
     await flush();
-    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(1);
+    expect(calls.filter((call) => isClusterRead(call.command))).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
-    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(2);
+    expect(calls.filter((call) => isClusterRead(call.command))).toHaveLength(2);
 
     await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
-    expect(calls.filter((call) => call.command === "cluster_state")).toHaveLength(3);
+    expect(calls.filter((call) => isClusterRead(call.command))).toHaveLength(3);
     expect(screen.pollInFlight).toBe(false);
+  });
+
+  it("mounts with cluster_scan and polls cluster_state at 1 Hz (issue 499)", async () => {
+    const { calls, transport } = recordingTransport((command) =>
+      isClusterRead(command) ? Promise.resolve(defaultState()) : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    // The first read re-arms the core's settle window; the poll does not.
+    expect(calls.map((call) => call.command)).toEqual(["cluster_scan"]);
+    expect(screen.getAttribute("data-phase")).toBe("ready");
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.map((call) => call.command)).toEqual(["cluster_scan", "cluster_state"]);
+  });
+
+  it("re-arms the settle window on Retry with cluster_scan and keeps the poll on cluster_state (issue 499)", async () => {
+    let fail = true;
+    const { calls, transport } = recordingTransport((command) => {
+      if (!isClusterRead(command)) return undefined;
+      if (fail) return Promise.reject({ message: "no listener on the WLAN", retryable: true });
+      return Promise.resolve(defaultState());
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(calls.map((call) => call.command)).toEqual(["cluster_scan"]);
+
+    fail = false;
+    sendAction(screen.querySelector("sb-empty-state") as Element, {
+      name: CLUSTER_ACTIONS.retry
+    });
+    await flush();
+    expect(calls.map((call) => call.command)).toEqual(["cluster_scan", "cluster_scan"]);
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.map((call) => call.command)).toEqual([
+      "cluster_scan",
+      "cluster_scan",
+      "cluster_state"
+    ]);
   });
 
   it("skips a tick while a request is in flight and keeps the old state on a failed poll", async () => {
@@ -727,7 +822,7 @@ describe("Cluster pairing (admitting side)", () => {
       current = pairingState();
       return pending.promise;
     }, (command, args) => {
-      if (command === "cluster_state") return Promise.resolve(structuredClone(current));
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(current));
       return createFixtureTransport("cluster")(command, args);
     });
     setTransport(transport);
@@ -778,7 +873,7 @@ describe("Cluster enter-the-code dialog", () => {
   ): Promise<{ screen: ScreenCluster; calls: Call[]; transport: Transport }> {
     const state = stateOf(fixture);
     const { calls, transport } = recordingTransport((command, args) => {
-      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
       return handler(command, args);
     });
     setTransport(transport);
@@ -1171,7 +1266,7 @@ describe("Cluster row actions", () => {
   it("sends cluster_connect / cluster_disconnect / cluster_unpair with the row's deviceId", async () => {
     const state = connectedState();
     const { calls, transport } = recordingTransport((command) => {
-      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
       if (command === "cluster_connect" || command === "cluster_disconnect" || command === "cluster_unpair") {
         return Promise.resolve(structuredClone(state));
       }
@@ -1209,7 +1304,7 @@ describe("Cluster row actions", () => {
   it("shows a failed action as an inline line and never as the shell error state", async () => {
     const state = defaultState();
     const { transport } = recordingTransport((command) => {
-      if (command === "cluster_state") return Promise.resolve(structuredClone(state));
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
       if (command === "cluster_connect") {
         return Promise.reject({ message: "link refused", retryable: true });
       }
@@ -1238,7 +1333,7 @@ describe("Cluster row actions", () => {
     for (const outcome of ["resolve", "reject"] as const) {
       const pending = deferred<ClusterStateDto>();
       const { transport } = recordingTransport((command) => {
-        if (command === "cluster_state") return Promise.resolve(defaultState());
+        if (isClusterRead(command)) return Promise.resolve(defaultState());
         if (command === "cluster_start_pairing") return pending.promise;
         return undefined;
       });
@@ -1291,7 +1386,7 @@ describe("Cluster row actions", () => {
     await flush();
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
 
-    const before = calls.filter((call) => call.command === "cluster_state").length;
+    const before = calls.filter((call) => isClusterRead(call.command)).length;
     // Toggle right then left: an action on the code list after it closed is a no-op.
     click(rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Pair…"));
     await flush();
@@ -1306,6 +1401,6 @@ describe("Cluster row actions", () => {
     });
     await flush();
     expect(screen.enterPeer).toBeNull();
-    expect(calls.filter((call) => call.command === "cluster_state").length).toBeGreaterThanOrEqual(before);
+    expect(calls.filter((call) => isClusterRead(call.command)).length).toBeGreaterThanOrEqual(before);
   });
 });

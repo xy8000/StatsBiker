@@ -118,16 +118,19 @@ describe("device route placeholder stylesheets", () => {
     expect(css).toMatch(
       /\.sb-screen-pair__progress-fill\s*\{[^}]*animation:\s*sb-pair-scan calc\(var\(--motion-slow\) \* 5\) var\(--easing-standard\) infinite;/
     );
-    expect(css).toMatch(
-      /\.sb-screen-pair__spinner\s*\{[^}]*animation:\s*sb-pair-spin calc\(var\(--motion-slow\) \* 4\) linear infinite;/
+    // The busy ring turns from the shared sheet (ui/src/lib/spinner.css, issue
+    // 499): Pair keeps the slot class that positions it, never a second ring.
+    expect(css).toContain(".sb-screen-pair__spinner");
+    expect(css).not.toContain("sb-pair-spin");
+    const shared = readCss("src/lib/spinner.css");
+    expect(shared).toMatch(
+      /\.sb-spinner\s*\{[^}]*animation:\s*sb-spin calc\(var\(--motion-slow\) \* 4\) linear infinite;/
     );
     expect(css).not.toContain(".sb-screen-pair__source-fill");
-    // Only two animation declarations exist: the pairing progress fill and
-    // the spinner — nothing else animates.
-    expect([...css.matchAll(/animation\s*:/g)].length).toBe(2);
+    // Only one animation declaration is left here: the pairing progress fill.
+    expect([...css.matchAll(/animation\s*:/g)].length).toBe(1);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{\s*from\s*\{\s*transform:\s*translateX\(-100%\);/);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{[\s\S]*transform:\s*translateX\(0\);/);
-    expect(css).toMatch(/@keyframes sb-pair-spin\s*\{\s*to\s*\{\s*transform:\s*rotate\(360deg\);/);
     // A discovered tile shows no success dot; `Pair` is primary text, not an
     // accent text action (issue #19 frame-10).
     expect(css).toMatch(

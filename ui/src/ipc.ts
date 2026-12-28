@@ -1317,6 +1317,14 @@ export const leaveApp = () => invoke<void>("leave_app");
 export const clusterState = () => invoke<ClusterStateDto>("cluster_state");
 
 /**
+ * Start a fresh discovery window (`cluster_scan`): re-arms the 3 s settle
+ * window of the core and answers the full state. The Cluster screen's first
+ * read on mount and its `Retry` call this; the 1 Hz `cluster_state` poll does
+ * not re-arm the window (issue 499, CLU-01).
+ */
+export const clusterScan = () => invoke<ClusterStateDto>("cluster_scan");
+
+/**
  * Open the admitting side's pairing session (`cluster_start_pairing`): the
  * answer carries `pairing { code, validForMs, rollsInMs }`. Takes no arguments.
  */

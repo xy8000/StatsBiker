@@ -1177,6 +1177,10 @@ export const strings = {
         trust: "What trust means"
       },
       emptyNearby: "No other StatsBiker device on this WLAN yet.",
+      // The NEARBY status word while the discovery settle window runs (issue
+      // 499, CLU-01): one state, one word — the same word Pair uses for its
+      // scan window (`screens.pair.capability.scanning`).
+      scanning: "Scanning",
       words: {
         thisDevice: "this device",
         connected: "connected",

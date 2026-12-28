@@ -115,6 +115,7 @@ import {
 } from "../ipc";
 import { capabilityAvailable } from "../lib/capabilities";
 import { SbElement } from "../lib/element";
+import { createSpinner as createBusyRing } from "../lib/spinner";
 import { deviceStateLabel, deviceTone } from "./PreRideCheck";
 import type { RouteName, ScreenContext } from "./screen";
 
@@ -206,12 +207,14 @@ export function isConnectedRow(row: DeviceRowDto): boolean {
   return row.line.state === "ready" || row.line.state === "degraded";
 }
 
-/** The screen-local spinner box (`aria-hidden`, shared by all three slots). */
+/**
+ * The Pair slot of the shared busy ring (`ui/src/lib/spinner.ts`, issue 499):
+ * all three slots (the scanning row, the pairing tile and the sheet primary)
+ * carry the one ring and the Pair slot class that positions it; `aria-hidden`
+ * comes with the ring.
+ */
 function createSpinner(): HTMLSpanElement {
-  const spinner = document.createElement("span");
-  spinner.className = "sb-screen-pair__spinner";
-  spinner.setAttribute("aria-hidden", "true");
-  return spinner;
+  return createBusyRing("sb-screen-pair__spinner");
 }
 
 /** The catalogue label of a discovered kind word; an unknown word prints as-is. */

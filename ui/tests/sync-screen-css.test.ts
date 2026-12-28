@@ -135,8 +135,14 @@ describe("sync screen stylesheet", () => {
         `\\.${SCREEN}__destination\\[data-busy="true"\\] \\.${SCREEN}__destination-state::before\\s*\\{[^}]*content:\\s*none`
       )
     );
-    expect(css).toMatch(new RegExp(`\\.${SCREEN}__spinner\\s*\\{[^}]*animation:\\s*sb-sync-spin`));
-    expect(css).toMatch(/@keyframes\s+sb-sync-spin\s*\{[^}]*transform:\s*rotate\(360deg\)/);
+    // The ring itself is the shared `.sb-spinner` (ui/src/lib/spinner.css,
+    // issue 499): Sync keeps the slot class that slots and gates it.
+    expect(css).not.toContain("sb-sync-spin");
+    const shared = readCss("src/lib/spinner.css");
+    expect(shared).toMatch(
+      /\.sb-spinner\s*\{[^}]*animation:\s*sb-spin calc\(var\(--motion-slow\) \* 4\) linear infinite;/
+    );
+    expect(shared).toMatch(/@keyframes\s+sb-spin\s*\{[^}]*transform:\s*rotate\(360deg\)/);
   });
 
   it(`${PATH} draws the destination list and the Field mapping entry row (UI-48)`, () => {

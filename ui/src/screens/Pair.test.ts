@@ -650,10 +650,15 @@ describe("pair screen capability state and scan", () => {
     expect(screen.querySelectorAll(".sb-screen-pair__source-track")).toHaveLength(0);
   });
 
-  it("pins the scan-spinner and no-track CSS contract (ISSUE-268)", () => {
+  it("pins the scan-spinner slot and no-track CSS contract (ISSUE-268, issue 499)", () => {
     const css = readFileSync(resolve(process.cwd(), "src/screens/Pair.css"), "utf8");
     expect(css).toContain(".sb-screen-pair__spinner");
-    expect(css).toContain("@keyframes sb-pair-spin");
+    // The ring itself is the shared `.sb-spinner` (ui/src/lib/spinner.css): the
+    // Pair sheet keeps the slot class and the gate, never a second spinner.
+    expect(css).not.toContain("@keyframes sb-pair-spin");
+    const shared = readFileSync(resolve(process.cwd(), "src/lib/spinner.css"), "utf8");
+    expect(shared).toContain(".sb-spinner");
+    expect(shared).toContain("@keyframes sb-spin");
     expect(css).not.toContain(".sb-screen-pair__source-track");
     expect(css).not.toContain(".sb-screen-pair__source-fill");
     // The reduced-motion resting picture is the global base.css rule: the
