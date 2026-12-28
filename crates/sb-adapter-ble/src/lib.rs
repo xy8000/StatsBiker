@@ -724,6 +724,83 @@ pub fn classify_contention(error_text: &str) -> Option<&'static str> {
     None
 }
 
+/// Classify an OS/stack error text into the named failure vocabulary
+/// (DEV-01, PLT-19, F3): what the athlete is told instead of the raw error
+/// string. Every failure answers one word of [`sb_domain::DeviceFailure`];
+/// the order of the table matters — a full adapter (out of slots) is checked
+/// before the generic busy words, so a limit refusal is never worded as
+/// another program's fault (F4).
+pub fn classify_failure(error_text: &str) -> sb_domain::DeviceFailure {
+    use sb_domain::DeviceFailure;
+    const NEEDLES: [(&str, DeviceFailure); 38] = [
+        ("permission", DeviceFailure::PermissionDenied),
+        ("not permitted", DeviceFailure::PermissionDenied),
+        ("notpermitted", DeviceFailure::PermissionDenied),
+        ("not authorized", DeviceFailure::PermissionDenied),
+        ("notauthorized", DeviceFailure::PermissionDenied),
+        ("access denied", DeviceFailure::PermissionDenied),
+        (
+            "insufficient authentication",
+            DeviceFailure::PermissionDenied,
+        ),
+        ("connection slot", DeviceFailure::OutOfSlots),
+        ("no slot", DeviceFailure::OutOfSlots),
+        ("out of slots", DeviceFailure::OutOfSlots),
+        ("connection limit", DeviceFailure::OutOfSlots),
+        ("too many connections", DeviceFailure::OutOfSlots),
+        ("too many open files", DeviceFailure::OutOfSlots),
+        ("max connections", DeviceFailure::OutOfSlots),
+        ("maximum number of connections", DeviceFailure::OutOfSlots),
+        ("no bluetooth adapter", DeviceFailure::NoAdapter),
+        ("no adapter", DeviceFailure::NoAdapter),
+        ("adapter not available", DeviceFailure::NoAdapter),
+        ("noadapter", DeviceFailure::NoAdapter),
+        ("notavailable", DeviceFailure::NoAdapter),
+        ("not found", DeviceFailure::NotFound),
+        ("does not exist", DeviceFailure::NotFound),
+        ("unknown object", DeviceFailure::NotFound),
+        ("unknownobject", DeviceFailure::NotFound),
+        ("no such device", DeviceFailure::NotFound),
+        ("unknown device", DeviceFailure::NotFound),
+        ("no such object", DeviceFailure::NotFound),
+        ("timed out", DeviceFailure::Timeout),
+        ("timeout", DeviceFailure::Timeout),
+        ("etimedout", DeviceFailure::Timeout),
+        ("deadline", DeviceFailure::Timeout),
+        ("not supported", DeviceFailure::Unsupported),
+        ("unsupported", DeviceFailure::Unsupported),
+        ("not implemented", DeviceFailure::Unsupported),
+        ("rejected", DeviceFailure::DeviceRejected),
+        ("refused by the device", DeviceFailure::DeviceRejected),
+        ("device refused", DeviceFailure::DeviceRejected),
+        ("busy", DeviceFailure::BusyOtherProgram),
+    ];
+    let text = error_text.to_ascii_lowercase();
+    let contended = [
+        "operation already in progress",
+        "already in progress",
+        "inprogress",
+        "already connected",
+        "connection already exists",
+        "resource busy",
+        "ebusy",
+        "authenticationfail",
+        "authenticationcancel",
+        "authentication timeout",
+    ];
+    let found = NEEDLES
+        .iter()
+        .find(|(needle, _)| text.contains(needle))
+        .map(|(_, reason)| *reason);
+    match found {
+        Some(reason) => reason,
+        None if contended.iter().any(|needle| text.contains(needle)) => {
+            DeviceFailure::BusyOtherProgram
+        }
+        None => DeviceFailure::Unknown,
+    }
+}
+
 /// A build with no radio. It implements the same port and says so on every
 /// call, so a desktop build without Bluetooth is a labelled capability rather
 /// than a panic (PLT-12), and the shell wires it without a conditional graph.
@@ -1439,6 +1516,77 @@ mod tests {
         assert_eq!(classify_contention("timed out after 2000 ms"), None);
         assert_eq!(classify_contention("device not found"), None);
         assert_eq!(classify_contention("not connected"), None);
+    }
+
+    /// DEV-01 / PLT-19 (F3): a scan, connect or pair failure is classified
+    /// into one word of the shared vocabulary — every real OS/stack refusal
+    /// text has its word, and an unnamed one answers `unknown` instead of
+    /// leaking the text.
+    #[test]
+    fn dev01_a_connect_or_scan_failure_is_classified_into_the_shared_vocabulary() {
+        use sb_domain::DeviceFailure;
+        let cases = [
+            (
+                "org.bluez.Error.InProgress",
+                DeviceFailure::BusyOtherProgram,
+            ),
+            (
+                "Operation already in progress",
+                DeviceFailure::BusyOtherProgram,
+            ),
+            ("Resource busy", DeviceFailure::BusyOtherProgram),
+            ("AuthenticationFailed", DeviceFailure::BusyOtherProgram),
+            ("Device already connected", DeviceFailure::BusyOtherProgram),
+            ("PermissionDenied", DeviceFailure::PermissionDenied),
+            (
+                "org.bluez.Error.NotPermitted",
+                DeviceFailure::PermissionDenied,
+            ),
+            (
+                "org.bluez.Error.NotAuthorized",
+                DeviceFailure::PermissionDenied,
+            ),
+            ("No free connection slot", DeviceFailure::OutOfSlots),
+            ("Too many connections", DeviceFailure::OutOfSlots),
+            ("No Bluetooth adapter available", DeviceFailure::NoAdapter),
+            ("NoAdapterAvailable", DeviceFailure::NoAdapter),
+            ("Device not found", DeviceFailure::NotFound),
+            (
+                "org.freedesktop.DBus.Error.UnknownObject",
+                DeviceFailure::NotFound,
+            ),
+            ("Timed out after 30s", DeviceFailure::Timeout),
+            (
+                "The operation is not supported: bonding",
+                DeviceFailure::Unsupported,
+            ),
+            (
+                "The device rejected the connection",
+                DeviceFailure::DeviceRejected,
+            ),
+            (
+                "ble: D-Bus error: org.bluez.Error.Failed",
+                DeviceFailure::Unknown,
+            ),
+            ("", DeviceFailure::Unknown),
+        ];
+        for (text, reason) in cases {
+            assert_eq!(classify_failure(text), reason, "{text}");
+        }
+    }
+
+    /// F4: a slot-limit refusal is never worded as another program holding
+    /// the adapter, even when the stack adds the word "busy" to it.
+    #[test]
+    fn f4_a_slot_limit_refusal_is_never_classified_as_contention() {
+        use sb_domain::DeviceFailure;
+        let reason = classify_failure("Connection limit reached: resource busy");
+        assert_eq!(reason, DeviceFailure::OutOfSlots);
+        assert!(!reason.retryable());
+        assert_eq!(
+            classify_failure("No free connection slot"),
+            DeviceFailure::OutOfSlots
+        );
     }
 
     #[test]

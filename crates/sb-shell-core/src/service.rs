@@ -46,8 +46,9 @@ use sb_app::{
     preselect_workout, reconnect_order, record_last_ridden, upload_finalised_ride,
 };
 use sb_domain::{
-    CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
-    SourcePriority, external_id, projected_ride_sync_word, remote_check_due, summarize_ride,
+    CalendarDate, ControlMode, DeviceFailure, DeviceId, DeviceRole, ExportFormat, Metric,
+    NoticeAction, RideId, SourcePriority, external_id, projected_ride_sync_word, remote_check_due,
+    summarize_ride,
 };
 use sb_ipc::{
     AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, ClusterStateDto,
@@ -85,7 +86,7 @@ use crate::clock::{local_backup_stamp, local_date, local_stamp};
 #[cfg(test)]
 use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
-use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
+use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer, wait_answer};
 use crate::wire::{Runtime, SyncUploads, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -284,6 +285,8 @@ fn to_error(error: &AppError) -> ErrorDto {
         && message.starts_with("sample sequence ")
     {
         return ErrorDto {
+            reason: None,
+            copy_key: None,
                 message: "this ride is being recorded by another StatsBiker window — the sample was not written"
                     .to_owned(),
                 retryable: false,
@@ -305,6 +308,8 @@ fn parse_sync_destination(word: &str) -> Result<SyncDestination, ErrorDto> {
 
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
+        reason: None,
+        copy_key: None,
         message: message.into(),
         retryable: false,
     }
@@ -312,6 +317,18 @@ fn message_error(message: impl Into<String>) -> ErrorDto {
 
 fn port_error(error: PortError) -> ErrorDto {
     ErrorDto::from(&AppError::Port(error))
+}
+
+/// Record the adapter's own OS text of a failed pair or connect for the
+/// diagnostics (PLT-25, F3): the athlete reads the vocabulary's reason
+/// sentence, the raw text stays explainable without a terminal.
+fn record_device_failure(device_id: &str, error: &PortError) {
+    if let Some(detail) = error.diagnostic_detail() {
+        let reason = error
+            .failure_reason()
+            .map_or("unknown", DeviceFailure::word);
+        crate::error_hook::record_device_failure(device_id, reason, detail);
+    }
 }
 
 /// Borrow the three ports of one session call out of the runtime.
@@ -2599,6 +2616,8 @@ impl Lane {
         ErrorDto {
             message,
             retryable: true,
+            reason: None,
+            copy_key: None,
         }
     }
 
@@ -2607,6 +2626,8 @@ impl Lane {
     fn stopped_error(&self, name: &'static str) -> ErrorDto {
         let running = self.current_job();
         ErrorDto {
+            reason: None,
+            copy_key: None,
             message: format!(
                 "the session lane stopped while running job '{running}' (call '{name}')"
             ),
@@ -5307,6 +5328,8 @@ impl Shell {
             .cloned()
         else {
             return Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: format!("no trainer answered discovery within {timeout_ms} ms"),
                 retryable: true,
             });
@@ -5329,6 +5352,8 @@ impl Shell {
     pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
         let Some(_claim) = self.scan_slot.acquire() else {
             return Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: "a device scan is already running".to_owned(),
                 retryable: true,
             });
@@ -5384,10 +5409,24 @@ impl Shell {
         self.app_exit.leave_app()
     }
 
+    /// `pair_device { deviceId }` (BE-48, DEV-01, DEV-02, DEV-11, F3).
+    ///
+    /// The connect and the FTMS control request run on the device lane — never
+    /// on the caller's thread behind the trainer access mutex the poller and
+    /// the reconnects share — and both waits are bounded ([`io::PAIR_WAIT`]):
+    /// a pair the lane does not answer in time rejects with the named
+    /// `timeout` reason instead of an endless spinner. A failed connect
+    /// answers the vocabulary word the adapter classified (DEV-01, PLT-19) and
+    /// its raw OS text goes to the diagnostics report only (PLT-25).
     pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
         self.scan_cancel.cancel();
         let id = DeviceId::new(device_id);
-        let connected = self.io.access.with(|trainer| trainer.connect(&id));
+        let answer = self.io.submit_connect(id.clone());
+        let connected = wait_answer(&answer, self.io.pair_wait())
+            .ok_or_else(|| ErrorDto::from(DeviceFailure::Timeout))?;
+        if let Err(error) = &connected {
+            record_device_failure(device_id, error);
+        }
         let needs_control = {
             let id = id.clone();
             self.lane
@@ -5401,7 +5440,16 @@ impl Shell {
                 })??
         };
         let control = if needs_control {
-            self.io.access.with(|trainer| trainer.request_control())
+            let answer = self.io.submit_control();
+            match wait_answer(&answer, self.io.pair_wait()) {
+                Some(control) => {
+                    if let Err(error) = &control {
+                        record_device_failure(device_id, error);
+                    }
+                    control
+                }
+                None => return Err(ErrorDto::from(DeviceFailure::Timeout)),
+            }
         } else {
             Ok(())
         };
@@ -7237,6 +7285,115 @@ mod tests {
         }
         assert_eq!(shell.session_lane_job(), super::LANE_IDLE);
         shell.athlete_settings().expect("the lane answers again");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A trainer whose `connect` blocks until the test releases it (F3):
+    /// proves a pair that finds the device lane blocked answers the named
+    /// timeout instead of waiting behind the access mutex forever.
+    struct BlockedConnect {
+        inner: FakeTrainer,
+        entered: mpsc::Sender<()>,
+        release: Mutex<Option<mpsc::Receiver<()>>>,
+    }
+
+    impl TrainerPort for BlockedConnect {
+        fn scan(&mut self, timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+            self.inner.scan(timeout)
+        }
+
+        fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+            let _ = self.entered.send(());
+            if let Some(release) = self
+                .release
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                let _ = release.recv();
+            }
+            self.inner.connect(id)
+        }
+
+        fn request_control(&mut self) -> Result<(), PortError> {
+            self.inner.request_control()
+        }
+
+        fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
+            self.inner.set_target(target)
+        }
+
+        fn release(&mut self) -> Result<(), PortError> {
+            self.inner.release()
+        }
+
+        fn set_gear(&mut self, gear: GearLevel) -> Result<Ack, PortError> {
+            self.inner.set_gear(gear)
+        }
+
+        fn state(&self) -> sb_domain::DeviceState {
+            self.inner.state()
+        }
+
+        fn poll_sample(&mut self, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+            self.inner.poll_sample(wait)
+        }
+
+        fn disconnect(&mut self) -> Result<(), PortError> {
+            self.inner.disconnect()
+        }
+
+        fn linked_devices(&mut self) -> Vec<DeviceId> {
+            self.inner.linked_devices()
+        }
+    }
+
+    /// DEV-01 / F3: a pair whose connect does not answer within the bounded
+    /// wait rejects with the named `timeout` reason — the endless spinner of
+    /// device report F3 behind the trainer access mutex is gone.
+    #[test]
+    fn a_pair_that_outlives_the_bounded_wait_answers_the_named_timeout_reason() {
+        let dir = std::env::temp_dir().join(format!("sb-pair-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let trainer = BlockedConnect {
+            inner: FakeTrainer::new(Capabilities::default()),
+            entered: entered_tx,
+            release: Mutex::new(Some(release_rx)),
+        };
+        let runtime = issue_518_runtime(
+            &dir,
+            Box::new(trainer),
+            crate::wire::DEFAULT_UPLOAD_BASE_URL,
+        );
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        shell.io.set_pair_wait(Duration::from_millis(60));
+        let error = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _ = shell.pair_device("first");
+            });
+            entered_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the first connect holds the device lane");
+            let error = match shell.pair_device("second") {
+                Ok(_) => panic!("the pair past its bounded wait must reject"),
+                Err(error) => error,
+            };
+            release_tx
+                .send(())
+                .expect("the blocked connect is released");
+            error
+        });
+        assert_eq!(error.reason.as_deref(), Some("timeout"));
+        assert_eq!(
+            error.copy_key.as_deref(),
+            Some("screens.pair.reason.timeout")
+        );
+        assert!(error.retryable, "a timed-out pair is retried: {error:?}");
+        assert_eq!(error.message, sb_domain::DeviceFailure::Timeout.sentence());
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

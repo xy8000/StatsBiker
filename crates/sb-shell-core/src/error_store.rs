@@ -118,6 +118,8 @@ fn app_error(error: &sb_app::AppError) -> ErrorDto {
 
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
+        reason: None,
+        copy_key: None,
         message: message.into(),
         retryable: false,
     }

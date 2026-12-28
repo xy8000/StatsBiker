@@ -134,6 +134,8 @@ impl Startup {
             });
         if let Err(error) = spawned {
             return Startup::Failed(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: format!("the start worker could not be started: {error}"),
                 retryable: false,
             });
@@ -156,6 +158,8 @@ impl Startup {
                 Some(SlotOutcome::Ready(shell)) => Ok(shell),
                 Some(SlotOutcome::Failed(error)) => Err(error),
                 None => Err(ErrorDto {
+                    reason: None,
+                    copy_key: None,
                     message: STILL_OPENING_MESSAGE.to_owned(),
                     retryable: true,
                 }),

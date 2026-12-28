@@ -20,6 +20,7 @@ pub mod connection_log;
 pub mod content_hash;
 pub mod date;
 pub mod device;
+pub mod device_failure;
 pub mod error;
 pub mod execution;
 pub mod export;
@@ -61,6 +62,7 @@ pub use device::{
     DeviceId, DeviceState, Metric, SIGNAL_FAIR_MIN_DBM, SIGNAL_GOOD_MIN_DBM, SignalWord, SourceId,
     SourcePriority, resolve_source, signal_word,
 };
+pub use device_failure::DeviceFailure;
 pub use error::DomainError;
 pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy, ResumedExecution,

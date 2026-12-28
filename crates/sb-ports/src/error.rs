@@ -4,8 +4,14 @@
 //!
 //! `Display` is the message the connection log records (DEV-10) and the notice
 //! quotes; it is written in English (PLT-19).
+//!
+//! A connect, scan or pair failure answers one word of the shared
+//! [`DeviceFailure`] vocabulary (DEV-01, PLT-19, F3) — the adapter classifies
+//! the OS text at its edge and keeps that text to itself.
 
 use std::fmt;
+
+use sb_domain::DeviceFailure;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -50,6 +56,17 @@ pub enum PortError {
     /// the message it raises says another program **may** be using it.
     #[error("bluetooth busy: {0}")]
     Busy(&'static str),
+
+    /// A connect, scan or pair failed for a named reason (DEV-01, PLT-19, F3):
+    /// `reason` is the shared vocabulary word the notice and the error DTO
+    /// answer with. `detail` is the OS/stack's own text, kept for the
+    /// diagnostics (PLT-25) only and never part of `Display` or a message the
+    /// athlete reads.
+    #[error("{reason}")]
+    Device {
+        reason: DeviceFailure,
+        detail: Option<String>,
+    },
 
     /// The local store could not complete the operation: a corrupt stored
     /// value, a schema version newer than this build knows, or a write
@@ -102,6 +119,7 @@ impl PortError {
     pub fn is_permanent(&self) -> bool {
         match self {
             PortError::Rejected { permanent, .. } => *permanent,
+            PortError::Device { reason, .. } => !reason.retryable(),
             PortError::Unsupported(_)
             | PortError::Unavailable(_)
             | PortError::UnavailableReason(_)
@@ -115,10 +133,46 @@ impl PortError {
     }
 
     /// Whether the adapter classified this as Bluetooth contention (#286):
-    /// an OS busy/permission/authentication refusal while another program
-    /// may hold the adapter or the device.
+    /// another program may hold the adapter or the device.
     pub fn is_contention(&self) -> bool {
-        matches!(self, PortError::Busy(_))
+        matches!(self.failure_reason(), Some(DeviceFailure::BusyOtherProgram))
+    }
+
+    /// The named connect/scan/pair reason this error is (DEV-01, PLT-19, F3),
+    /// or `None` when the error is not a device failure at all (a store
+    /// failure, a broken sync read, …). Every device failure answers exactly
+    /// one vocabulary word — the DTO and the notice quote it, never an OS
+    /// text.
+    pub fn failure_reason(&self) -> Option<DeviceFailure> {
+        match self {
+            PortError::Device { reason, .. } => Some(*reason),
+            PortError::NotFound(_) => Some(DeviceFailure::NotFound),
+            PortError::Unavailable(_) => Some(DeviceFailure::NoAdapter),
+            PortError::Timeout(_) => Some(DeviceFailure::Timeout),
+            PortError::Rejected { .. } => Some(DeviceFailure::DeviceRejected),
+            PortError::Unsupported(_) => Some(DeviceFailure::Unsupported),
+            PortError::Busy(word) => Some(match *word {
+                "access denied" => DeviceFailure::PermissionDenied,
+                _ => DeviceFailure::BusyOtherProgram,
+            }),
+            PortError::Disconnected(_) => Some(DeviceFailure::Unknown),
+            PortError::UnavailableReason(_)
+            | PortError::Store(_)
+            | PortError::SecretUnavailable
+            | PortError::ExportWrite(_)
+            | PortError::BackupFile(_)
+            | PortError::RemoteRead(_)
+            | PortError::Cluster(_) => None,
+        }
+    }
+
+    /// The OS/stack text the adapter kept for the diagnostics (PLT-25, F3),
+    /// when it had one. Never shown in a message and never put in a DTO.
+    pub fn diagnostic_detail(&self) -> Option<&str> {
+        match self {
+            PortError::Device { detail, .. } => detail.as_deref(),
+            _ => None,
+        }
     }
 }
 
