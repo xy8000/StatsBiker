@@ -202,6 +202,7 @@ jobs:
           test -f apps/phone/src-tauri/gen/android/gradlew
           test -x apps/phone/src-tauri/gen/android/gradlew
           test -f apps/phone/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+          test -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/MainActivity.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Ble.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Secrets.kt
@@ -266,6 +267,11 @@ jobs:
             exit 1
           fi
 
+      # TEMPORARY (card t_e12114f8): drop the committed verification metadata so the
+      # build runs unverified and the next step can regenerate the full file.
+      - name: Drop the committed Gradle verification metadata (temporary, text:S8569)
+        run: rm -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
+
       # BE-95 (D-APK-4, D-APK-6, Q54 = a): the radio build — btleplug's Java/JNI
       # part in the app, initialised from MainActivity.onCreate. BE-97: the
       # release signing config signs it when keystore.properties is present;
@@ -275,6 +281,23 @@ jobs:
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
+
+      # TEMPORARY (card t_e12114f8): regenerate the Gradle dependency verification
+      # metadata from the real release build with every task rerun (buildSrc
+      # included), then upload it for committing to gen/android.
+      - name: Write Gradle dependency verification metadata (text:S8569)
+        working-directory: apps/phone/src-tauri/gen/android
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          rm -f gradle/verification-metadata.xml
+          ./gradlew --no-configuration-cache --rerun-tasks \
+            -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64 \
+            -x rustBuildArm64Release -x rustBuildUniversalRelease \
+            --write-verification-metadata sha256 assembleUniversalRelease
+          test -s gradle/verification-metadata.xml
+          ls -l gradle/verification-metadata.xml
 
       - name: Assert package, version, minSdk, permissions, foreground service, BLE feature, btleplug classes and the native library with aapt2/unzip
         run: |
@@ -443,6 +466,15 @@ jobs:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: ${{ runner.temp }}/${{ env.APK_ASSET }}
           if-no-files-found: error
+
+      # TEMPORARY (card t_e12114f8): upload the regenerated verification metadata.
+      - name: Upload the Gradle verification metadata (temporary, text:S8569)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-verification-metadata
+          path: apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
+          if-no-files-found: warn
 
       # No secret material is left behind in the workspace after the run.
       - name: Remove the decoded keystore and keystore.properties
