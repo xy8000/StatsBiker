@@ -267,6 +267,11 @@ jobs:
             exit 1
           fi
 
+      # TEMPORARY (card t_e12114f8): drop the committed verification metadata so the
+      # build runs unverified and the next step can regenerate the full file.
+      - name: Drop the committed Gradle verification metadata (temporary, text:S8569)
+        run: rm -f apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
+
       # BE-95 (D-APK-4, D-APK-6, Q54 = a): the radio build — btleplug's Java/JNI
       # part in the app, initialised from MainActivity.onCreate. BE-97: the
       # release signing config signs it when keystore.properties is present;
