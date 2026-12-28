@@ -102,6 +102,7 @@ pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
+pub use sb_domain::DeviceFailure;
 pub use sb_domain::Plan;
 pub use sb_domain::SyncCredentialState;
 pub use sb_domain::UploadOutcome;

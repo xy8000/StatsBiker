@@ -121,6 +121,8 @@ impl ClusterInner {
         let Some(opener_fn) = opener.as_mut() else {
             let reason = self.lock_state().reason.clone();
             return Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: reason,
                 retryable: true,
             });
@@ -139,6 +141,8 @@ impl ClusterInner {
                 state.reason = start_failure(&reason);
                 state.opener = opener;
                 Err(ErrorDto {
+                    reason: None,
+                    copy_key: None,
                     message: state.reason.clone(),
                     retryable: true,
                 })

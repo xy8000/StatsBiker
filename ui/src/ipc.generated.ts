@@ -105,7 +105,7 @@ export type RideStateDto = { rideId: string, elapsedMs: number, targetW: number 
  */
 setpoint: string, paused: boolean, enforcing: boolean, samples: number, };
 
-export type ErrorDto = { message: string, retryable: boolean, };
+export type ErrorDto = { message: string, retryable: boolean, reason?: string | null, copyKey?: string | null, };
 
 export type CapabilitiesDto = { ble: boolean, ant: boolean, platform: string, };
 

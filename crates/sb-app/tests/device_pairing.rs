@@ -421,3 +421,53 @@ fn a_sensor_link_loss_marks_the_strap_lost_on_the_next_ride_tick() {
         .finish(&mut SessionPorts::new(&mut trainer, &mut log, &clock))
         .expect("the ride finalises with the strap lost");
 }
+
+/// DEV-01 / PLT-19 (F3): a pair whose connect failed answers the named reason
+/// word of the shared vocabulary — the app error's message is the vocabulary
+/// sentence, and the OS text the adapter kept for the diagnostics is carried
+/// as a detail only, never in the message an athlete reads.
+#[test]
+fn dev01_a_failed_pair_answers_the_named_reason_and_never_the_os_text() {
+    let raw = "ble: D-Bus error: org.bluez.Error.InProgress";
+    let mut trainer = FakeTrainer::new(controllable());
+    trainer.connect_errors.push_back(PortError::Device {
+        reason: sb_domain::DeviceFailure::BusyOtherProgram,
+        detail: Some(raw.to_owned()),
+    });
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+
+    let error = host
+        .pair_device(&mut trainer, &mut log, &clock, &id("fake-kickr"))
+        .expect_err("the connect failed: the pair must reject");
+    let sb_app::AppError::Port(port) = &error else {
+        panic!("a port error answers the failure: {error:?}");
+    };
+    assert_eq!(
+        port.failure_reason(),
+        Some(sb_domain::DeviceFailure::BusyOtherProgram)
+    );
+    assert_eq!(
+        error.to_string(),
+        sb_domain::DeviceFailure::BusyOtherProgram.sentence()
+    );
+    assert!(
+        error.to_string().contains("may be using"),
+        "the contention suspicion keeps its honest wording: {error}"
+    );
+    assert!(!error.to_string().contains("D-Bus"), "{error}");
+    assert!(!error.to_string().contains("org.bluez"), "{error}");
+    assert_eq!(port.diagnostic_detail(), Some(raw));
+    assert!(
+        !host
+            .devices()
+            .get(&id("fake-kickr"))
+            .is_some_and(|entry| entry.ready()),
+        "a failed pair never leaves the device ready"
+    );
+    assert!(
+        host.devices().is_empty() || host.devices().get(&id("fake-kickr")).is_some(),
+        "the failed device is not registered as any other id"
+    );
+}

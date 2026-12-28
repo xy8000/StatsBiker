@@ -231,9 +231,23 @@ export function setTransport(next: Transport | null): void {
 /** Normalise any rejection into the ErrorDto the screens and fixtures read. */
 export function toErrorDto(error: unknown): ErrorDto {
   if (typeof error === "object" && error !== null) {
-    const candidate = error as { message?: unknown; retryable?: unknown };
+    const candidate = error as {
+      message?: unknown;
+      retryable?: unknown;
+      reason?: unknown;
+      copyKey?: unknown;
+    };
     if (typeof candidate.message === "string") {
-      return { message: candidate.message, retryable: candidate.retryable === true };
+      // F3: a connect/scan/pair failure carries the named reason word and the
+      // copy key of its reason line; every other error has neither.
+      const reason = typeof candidate.reason === "string" ? { reason: candidate.reason } : {};
+      const copyKey = typeof candidate.copyKey === "string" ? { copyKey: candidate.copyKey } : {};
+      return {
+        message: candidate.message,
+        retryable: candidate.retryable === true,
+        ...reason,
+        ...copyKey
+      };
     }
   }
   if (error instanceof Error) return { message: error.message, retryable: false };

@@ -53,6 +53,8 @@ where
         .await
         .unwrap_or_else(|_| {
             Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: "the command task did not finish".to_owned(),
                 retryable: true,
             })
@@ -1521,6 +1523,8 @@ pub async fn leave_app(state: State<'_, AppState>) -> Result<(), ErrorDto> {
             Ok(())
         } else {
             Err(ErrorDto {
+                reason: None,
+                copy_key: None,
                 message: "this platform has no Android system back to leave from".to_owned(),
                 retryable: false,
             })

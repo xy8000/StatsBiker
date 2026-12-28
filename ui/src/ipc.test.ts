@@ -146,6 +146,26 @@ describe("ipc transport seam", () => {
     expect(toErrorDto(new Error("boom"))).toEqual({ message: "boom", retryable: false });
     expect(toErrorDto("plain")).toEqual({ message: "plain", retryable: false });
   });
+
+  it("keeps the named failure reason and its copy key (F3)", () => {
+    const message =
+      "Bluetooth is busy — another program may be using this device. Close it and try again.";
+    expect(
+      toErrorDto({
+        message,
+        retryable: true,
+        reason: "busyOtherProgram",
+        copyKey: "screens.pair.reason.busyOtherProgram"
+      })
+    ).toEqual({
+      message,
+      retryable: true,
+      reason: "busyOtherProgram",
+      copyKey: "screens.pair.reason.busyOtherProgram"
+    });
+    // A plain error keeps no reason fields at all.
+    expect(toErrorDto({ message: "x", retryable: false })).not.toHaveProperty("reason");
+  });
 });
 
 describe("v0.2 command wrappers (UI-24)", () => {
