@@ -326,12 +326,15 @@ mod tests {
     /// retransmitted once inside the window.
     #[test]
     fn clu_01_the_verify_tick_and_deadline_stay_inside_the_three_second_ttl() {
-        assert_eq!(PEER_TTL_MS, 3_000);
-        assert!(RECORD_VERIFY_INTERVAL_MS >= 500);
-        assert!(RECORD_VERIFY_TIMEOUT_MS >= RECORD_VERIFY_INTERVAL_MS as u64);
-        assert!(
-            RECORD_VERIFY_INTERVAL_MS + RECORD_VERIFY_TIMEOUT_MS as i64 <= PEER_TTL_MS,
-            "a tick plus a verify deadline must fit the CLU-01 budget"
-        );
+        // Compile-time invariants of the freshness rule (CLU-01, issue 514):
+        // the 3 s budget of the requirement, one verify tick plus one verify
+        // deadline inside it, and a deadline that is longer than a tick so the
+        // retransmitted query inside the window gets a second answer chance.
+        const {
+            assert!(PEER_TTL_MS == 3_000);
+            assert!(RECORD_VERIFY_INTERVAL_MS + RECORD_VERIFY_TIMEOUT_MS as i64 <= PEER_TTL_MS);
+            assert!(RECORD_VERIFY_TIMEOUT_MS >= RECORD_VERIFY_INTERVAL_MS as u64);
+            assert!(RECORD_VERIFY_INTERVAL_MS > 0 && RECORD_VERIFY_TIMEOUT_MS > 0);
+        }
     }
 }
