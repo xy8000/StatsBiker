@@ -518,14 +518,26 @@ impl DeviceLane {
 
 /// Run one device-lane job against the real port and answer what the session
 /// lane must record (an explicit connect / control request answers its caller
-/// directly instead).
+/// directly instead). The port call finishes and the access is released
+/// **before** an explicit connect's answer is sent: the caller's read refresh
+/// right after it must never see the pre-connect cache.
 fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> Option<IoCompletion> {
-    access.with(|trainer| match job {
-        DeviceJob::Ride(job) => Some(IoCompletion::Reconnect {
+    match job {
+        DeviceJob::Connect { id, reply } => {
+            let result = access.with(|trainer| trainer.connect(id));
+            let _ = reply.send(result);
+            None
+        }
+        DeviceJob::RequestControl { reply } => {
+            let result = access.with(|trainer| trainer.request_control());
+            let _ = reply.send(result);
+            None
+        }
+        DeviceJob::Ride(job) => Some(access.with(|trainer| IoCompletion::Reconnect {
             job: job.clone(),
             result: run_reconnect_job(trainer, job),
-        }),
-        DeviceJob::Remembered(device) => {
+        })),
+        DeviceJob::Remembered(device) => Some(access.with(|trainer| {
             // A remembered connect looks for the device advertising before the
             // radio opens the link (DEV-11, device report F1).
             let connect = trainer.connect_remembered(&device.id);
@@ -535,21 +547,13 @@ fn run_device_job(access: &TrainerAccess, job: &DeviceJob) -> Option<IoCompletio
                 }
                 _ => None,
             };
-            Some(IoCompletion::Remembered {
+            IoCompletion::Remembered {
                 device: device.clone(),
                 connect,
                 control,
-            })
-        }
-        DeviceJob::Connect { id, reply } => {
-            let _ = reply.send(trainer.connect(id));
-            None
-        }
-        DeviceJob::RequestControl { reply } => {
-            let _ = reply.send(trainer.request_control());
-            None
-        }
-    })
+            }
+        })),
+    }
 }
 
 fn run_reconnect_job(trainer: &mut dyn TrainerPort, job: &ReconnectJob) -> ReconnectResult {
@@ -694,10 +698,26 @@ impl Io {
     pub fn connect_on_lane(&self, id: DeviceId) -> Result<Capabilities, PortError> {
         let (reply, answer) = mpsc::channel();
         self.device.submit_connect(id, reply);
-        match answer.recv_timeout(DEVICE_LANE_CALL_WAIT) {
+        let result = match answer.recv_timeout(DEVICE_LANE_CALL_WAIT) {
             Ok(result) => result,
             Err(_) => Err(PortError::Timeout(DEVICE_LANE_CALL_WAIT.as_millis() as u64)),
-        }
+        };
+        // The lane released the port before answering: refresh the read cache
+        // from the port so the surfaces right after a pair see the link that
+        // just connected (never the pre-connect list).
+        self.refresh_reads_from_port();
+        result
+    }
+
+    /// Refresh the cached state and linked devices, waiting for the port: the
+    /// explicit read right after a connect that was answered on the device
+    /// lane (the non-blocking [`Self::refresh_reads`] keeps the old cache
+    /// while a lane job holds the port).
+    fn refresh_reads_from_port(&self) {
+        let (state, linked) = self
+            .access
+            .with(|trainer| (trainer.state(), trainer.linked_devices()));
+        self.cache.set_reads(state, linked);
     }
 
     /// Run one FTMS control request on the device lane (the same owner).
