@@ -163,6 +163,11 @@ pub struct FakeTrainer {
     /// Every device id `connect` was called with, in call order: the proof
     /// that one connect owner connected a device once (device report F1).
     pub connect_calls: Vec<DeviceId>,
+    /// Remembered ids whose device now advertises under a different platform
+    /// address (DEV-11, report F5): old id -> new id. A remembered connect of
+    /// the old id answers under the new one, as the BLE adapter resolves it by
+    /// name and kind.
+    pub address_changes: Vec<(DeviceId, DeviceId)>,
 }
 
 /// The link signal the fake trainer and its sensors advertise (BE-46): a
@@ -289,6 +294,15 @@ impl FakeTrainer {
     /// when the app tries to reconnect it (DEV-11, BE-17).
     pub fn with_missing(mut self, id: impl Into<String>) -> Self {
         self.missing.push(DeviceId::new(id));
+        self
+    }
+
+    /// The remembered device `old` now advertises under the platform address
+    /// `new` (DEV-11, report F5): a remembered connect of `old` finds the
+    /// device under `new` and answers with the new id.
+    pub fn with_address_change(mut self, old: impl Into<String>, new: impl Into<String>) -> Self {
+        self.address_changes
+            .push((DeviceId::new(old), DeviceId::new(new)));
         self
     }
 }
@@ -421,6 +435,26 @@ impl TrainerPort for FakeTrainer {
 
     fn linked_devices(&mut self) -> Vec<DeviceId> {
         self.linked.clone()
+    }
+
+    /// DEV-11, DEV-13 (device report F5): the fake resolves a remembered
+    /// device's changed platform address the way the BLE adapter does — by its
+    /// remembered identity — and answers under the id it found.
+    fn connect_remembered(
+        &mut self,
+        remembered: &sb_ports::RememberedIdentity,
+    ) -> Result<sb_ports::RememberedConnect, PortError> {
+        let resolved = self
+            .address_changes
+            .iter()
+            .find(|(old, _)| old == &remembered.id)
+            .map(|(_, new)| new.clone())
+            .unwrap_or_else(|| remembered.id.clone());
+        let capabilities = self.connect(&resolved)?;
+        Ok(sb_ports::RememberedConnect {
+            id: resolved,
+            capabilities,
+        })
     }
 }
 
