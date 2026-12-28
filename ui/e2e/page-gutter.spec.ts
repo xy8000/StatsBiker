@@ -148,6 +148,16 @@ const ROUTES: readonly RouteCase[] = [
     compactBody: ".sb-screen-pair__body",
     wideBody: ".sb-screen-devices__body",
     wideCap: R2_CAP_PX
+  },
+  {
+    // Issue 495: the Cluster header carries the gutter on its own `__header`
+    // class (the fix card added it), so the route joins the header-gutter table.
+    route: "cluster",
+    compactScreen: "sb-screen-cluster",
+    wideScreen: "sb-screen-cluster",
+    compactBody: ".sb-screen-cluster__body",
+    wideBody: ".sb-screen-cluster__body",
+    wideCap: R2_CAP_PX
   }
 ];
 

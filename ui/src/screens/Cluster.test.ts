@@ -296,8 +296,16 @@ describe("Cluster mounting and states", () => {
   it("renders the header, the five sections and the DTO facts in compact", async () => {
     const { screen } = await mountReady();
     const header = screen.querySelector("sb-screen-header-phone");
-    expect(header?.querySelector(".sb-screen-header-phone__title")?.textContent).toBe("Cluster");
-    expect(header?.querySelector(".sb-screen-header-phone__subtitle")?.textContent).toBe(
+    expect(header?.classList.contains("sb-screen-cluster__header")).toBe(true);
+    // Issue 495: the subtitle sits in the shared header's title block, on its
+    // own line under the title — not beside it as a direct row child.
+    const titles = header?.querySelector(".sb-screen-header-phone__titles");
+    expect([...(titles?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-header-phone__title",
+      "sb-screen-header-phone__subtitle"
+    ]);
+    expect(titles?.querySelector(".sb-screen-header-phone__title")?.textContent).toBe("Cluster");
+    expect(titles?.querySelector(".sb-screen-header-phone__subtitle")?.textContent).toBe(
       "on WLAN via mDNS · no server, no internet"
     );
     expect(screen.getAttribute("data-layout")).toBe("compact");

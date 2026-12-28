@@ -97,6 +97,62 @@ test("the wide cluster screen shows the sections, the 56 px rows and the footer 
   expect(errors).toEqual([]);
 });
 
+test("the compact cluster header stacks the subtitle under the title inside the page gutter (issue 495)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=cluster&fixture=cluster");
+  const header = page.locator("sb-screen-header-phone");
+  await expect(header.locator("h1")).toHaveText("Cluster");
+  await expect(header.locator(".sb-screen-header-phone__subtitle")).toHaveText(
+    "on WLAN via mDNS · no server, no internet"
+  );
+
+  const box = await header.evaluate((el) => {
+    const title = el.querySelector(".sb-screen-header-phone__title");
+    const sub = el.querySelector(".sb-screen-header-phone__subtitle");
+    const titles = el.querySelector(".sb-screen-header-phone__titles");
+    if (title === null || sub === null || titles === null) return null;
+    const tr = title.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(sub);
+    const ink = range.getBoundingClientRect();
+    const hr = el.getBoundingClientRect();
+    const cr = titles.getBoundingClientRect();
+    return {
+      title: { x: tr.x, y: tr.y, height: tr.height },
+      subtitle: { x: sr.x, y: sr.y, right: sr.right, height: sr.height },
+      ink: { left: ink.left, right: ink.right, width: ink.width },
+      header: { left: hr.left, right: hr.right, height: hr.height },
+      titles: { left: cr.left, right: cr.right },
+      lines: Math.round(sr.height / parseFloat(getComputedStyle(sub).lineHeight))
+    };
+  });
+  expect(box).not.toBeNull();
+  if (box === null) return;
+
+  // 390 wide, G = 16, back control 56 + gap 8: the title block starts at 80 and
+  // ends on the right gutter line at 374.
+  expect(box.header.left).toBeCloseTo(0, 0);
+  expect(box.header.right).toBeCloseTo(390, 0);
+  expect(box.titles.left).toBeCloseTo(80, 0);
+  expect(box.titles.right).toBeCloseTo(374, 0);
+  // Subtitle on its own line under the title (space.1 = 4), same left edge.
+  expect(box.subtitle.x).toBeCloseTo(box.title.x, 0);
+  expect(box.subtitle.y).toBeGreaterThanOrEqual(box.title.y + box.title.height + 4);
+  // One line at 390 with back alone (281 px intrinsic inside a 294 px block),
+  // text ink 13 px inside the gutter line, nothing clipped.
+  expect(box.lines).toBe(1);
+  expect(box.subtitle.right).toBeCloseTo(374, 0);
+  expect(box.ink.left).toBeCloseTo(box.title.x, 0);
+  expect(box.ink.right).toBeLessThanOrEqual(374 - 12);
+  expect(box.header.height).toBeCloseTo(72, 0);
+  await assertLayout(page, "cluster compact header at 390 px");
+  expect(errors).toEqual([]);
+});
+
 test("the compact cluster screen pairs with the six-cell code dialog", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });

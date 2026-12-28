@@ -1,5 +1,6 @@
-// cmp / screen-header-phone DOM tests (UI-04): the four slots in fixed order
-// (back, title, subtitle, trailing action), props and attribute reflection,
+// cmp / screen-header-phone DOM tests (UI-04, issue 495): the three slots in
+// fixed order (back, title block, trailing action) with the title block
+// holding title over subtitle (style-guide §20), props and attribute reflection,
 // `sb-action` from the back and action slots, keyboard reachability of the
 // native slot buttons, and the stylesheet contract.
 
@@ -53,7 +54,7 @@ afterEach(() => {
 });
 
 describe("ScreenHeaderPhone slots", () => {
-  it("renders the master's slots in the fixed order back, title, subtitle, action", async () => {
+  it("renders back, the title block (title over subtitle) and the action in fixed order", async () => {
     const el = create(screenHeaderPhoneFixture);
     await flush();
 
@@ -61,9 +62,13 @@ describe("ScreenHeaderPhone slots", () => {
     const classes = [...el.children].map((child) => child.className);
     expect(classes).toEqual([
       "sb-icon-button sb-screen-header-phone__back",
-      "sb-screen-header-phone__title",
-      "sb-screen-header-phone__subtitle",
+      "sb-screen-header-phone__titles",
       "sb-icon-button sb-screen-header-phone__action"
+    ]);
+    const titles = el.querySelector(".sb-screen-header-phone__titles");
+    expect([...(titles?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-header-phone__title",
+      "sb-screen-header-phone__subtitle"
     ]);
   });
 
@@ -229,7 +234,8 @@ describe("ScreenHeaderPhone stylesheet", () => {
       "--type-body-small",
       "--type-body-small-line-height",
       "--space-7",
-      "--space-2"
+      "--space-2",
+      "--space-1"
     ]) {
       expect(css).toContain(`var(${token})`);
     }
@@ -237,6 +243,22 @@ describe("ScreenHeaderPhone stylesheet", () => {
     expect(css).not.toContain("background");
     expect(css).not.toContain("--color-bg-surface");
     expect(css).not.toContain("--color-border-subtle");
+  });
+
+  it("stacks title over subtitle in the title block and never truncates (issue 495)", () => {
+    expect(css).toMatch(
+      /\.sb-screen-header-phone__titles\s*\{[^}]*flex-direction:\s*column/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-header-phone__titles\s*\{[^}]*gap:\s*var\(--space-1\)/
+    );
+    expect(css).toMatch(/\.sb-screen-header-phone__titles\s*\{[^}]*flex:\s*1 1 auto/);
+    expect(css).toMatch(/\.sb-screen-header-phone__title\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-screen-header-phone__subtitle\s*\{[^}]*flex:\s*0 0 auto/);
+    // The subtitle wraps on its own line; it is never ellipsised or clamped.
+    expect(css).not.toContain("white-space");
+    expect(css).not.toContain("text-overflow");
+    expect(css).not.toContain("line-clamp");
   });
 
   it("sizes the slot controls from the NFR-63 density tokens", () => {
