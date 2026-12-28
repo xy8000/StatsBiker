@@ -112,7 +112,7 @@ impl DuplicatesPort for SqliteStore {
         }
         let merged_at = i64::try_from(merged_at_ms)
             .map_err(|_| corrupt("ride_merges.merged_at_ms", merged_at_ms))?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let is_finalised =
             |tx: &rusqlite::Transaction<'_>, ride: &RideId| -> Result<bool, PortError> {
                 let found: Option<i64> = tx

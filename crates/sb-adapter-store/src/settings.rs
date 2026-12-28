@@ -169,7 +169,7 @@ impl SettingsPort for SqliteStore {
         }
         let audio = patch.audio_categories;
         let stamp = self.next_local_hlc()?;
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
                 UPDATE_SETTINGS,
@@ -295,7 +295,7 @@ impl SettingsPort for SqliteStore {
             .set_order(metric, order.to_vec())
             .map_err(|error| PortError::Store(error.to_string()))?;
         let metric_word = metric_word(metric);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM source_priority WHERE metric = ?1",
             params![metric_word],
@@ -329,7 +329,7 @@ impl SettingsPort for SqliteStore {
     }
 
     fn mark_first_run_done(&mut self) -> Result<bool, PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute("UPDATE setup_state SET first_run_done = 1 WHERE id = 1", [])
             .map_err(db_error)?;

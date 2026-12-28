@@ -447,7 +447,7 @@ impl SqliteStore {
         let Some(hlc) = self.next_local_hlc()? else {
             return Ok(());
         };
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         record_local_change_in(&tx, EntityKind::Template, entity_id, &hlc, op)?;
         tx.commit().map_err(db_error)?;
         Ok(())
@@ -470,7 +470,7 @@ impl ClusterReplicationStorePort for SqliteStore {
         // row whose file vanished becomes a tombstone. The folder is read
         // before the transaction opens (the transaction borrows the store).
         let stems = template_stems(self);
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let mut written = 0u32;
         let existing_templates: BTreeSet<String> = {
             let mut stmt = tx
@@ -809,7 +809,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 if local == payload {
                     // The same ride bytes: nothing to write, the meta HLC
                     // still advances under the convergence rule.
-                    let tx = self.conn_mut().transaction().map_err(db_error)?;
+                    let tx = self.write_tx().map_err(db_error)?;
                     let seq = next_seq(&tx)?;
                     write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                     tx.commit().map_err(db_error)?;
@@ -819,7 +819,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 // another content keeps the local copy (plan §6 point 2).
                 return Ok(ApplyOutcome::KeptLocalConflict);
             }
-            let tx = self.conn_mut().transaction().map_err(db_error)?;
+            let tx = self.write_tx().map_err(db_error)?;
             write_ride_payload(&tx, &payload, &record.entity_id)?;
             let seq = next_seq(&tx)?;
             write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
@@ -840,7 +840,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 let column = validate_setting_column(&record.entity_id)?;
                 let value: Value = serde_json::from_slice(&payload)
                     .map_err(|error| corrupt("setting payload", error))?;
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 write_setting_value(&tx, column, &value)?;
                 if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
                     insert_replaced(
@@ -877,7 +877,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                         record.entity_id
                     ))
                 })?;
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
                     insert_replaced(
                         &tx,
@@ -909,7 +909,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                     .and_then(Value::as_str)
                     .ok_or_else(|| corrupt("planned payload", "plannedOn missing"))?
                     .to_string();
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 let present: Option<i64> = tx
                     .query_row(
                         "SELECT 1 FROM planned_entries WHERE workout_id = ?1 AND planned_on = ?2 LIMIT 1",
@@ -972,7 +972,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                     .read_record_for_payload(&change.entity_id)?
                     .map(|record| sb_domain::content_hash(&record))
                     .unwrap_or_default();
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 let already: Option<i64> = tx
                     .query_row(
                         "SELECT 1 FROM ride_deletions WHERE ride_id = ?1",
@@ -1019,7 +1019,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                         change.entity_id
                     )));
                 }
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 let seq = next_seq(&tx)?;
                 tx.execute(
                     "DELETE FROM cluster_replication_meta WHERE entity_kind = ?1 AND entity_id = ?2",
@@ -1041,7 +1041,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 let Some((workout_id, planned_on)) = planned_parts(&change.entity_id) else {
                     return Err(corrupt("planned entity id", &change.entity_id));
                 };
-                let tx = self.conn_mut().transaction().map_err(db_error)?;
+                let tx = self.write_tx().map_err(db_error)?;
                 tx.execute(
                     "DELETE FROM planned_entries WHERE workout_id = ?1 AND planned_on = ?2",
                     params![workout_id, planned_on],
@@ -1076,7 +1076,7 @@ impl ClusterReplicationStorePort for SqliteStore {
         hlc: &Hlc,
         op: ChangeOp,
     ) -> Result<u64, PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         let seq = record_local_change_in(&tx, kind, entity_id, hlc, op)?;
         tx.commit().map_err(db_error)?;
         Ok(seq)
@@ -1119,7 +1119,7 @@ impl ClusterReplicationStorePort for SqliteStore {
     }
 
     fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "INSERT INTO cluster_replication_cursors \
              (device_id, peer_applied_seq, peer_acked_local_seq, last_converged_at_ms, state) \

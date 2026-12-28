@@ -76,7 +76,7 @@ impl TrainerGearWattsPort for SqliteStore {
             ));
         }
         let updated_at_ms = now_ms();
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(DELETE_DEVICE_GEAR_WATTS, params![device_id.as_str()])
             .map_err(db_error)?;
         for (gear, watts) in model.entries() {
@@ -102,7 +102,7 @@ impl TrainerGearWattsPort for SqliteStore {
     }
 
     fn clear_trainer_gear_watts(&mut self, device_id: &DeviceId) -> Result<(), PortError> {
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        let tx = self.write_tx().map_err(db_error)?;
         tx.execute(DELETE_DEVICE_GEAR_WATTS, params![device_id.as_str()])
             .map_err(db_error)?;
         tx.commit().map_err(db_error)
