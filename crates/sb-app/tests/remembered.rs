@@ -530,3 +530,51 @@ fn forgetting_a_device_clears_its_remembered_retry() {
         "no attempt is due after forgetting the device"
     );
 }
+
+/// DEV-11 + BE-49 (device report F1): forgetting a remembered device that is
+/// still reconnecting — it holds no link of its own — never asks the port to
+/// disconnect, so the live trainer link stays up and ready.
+#[test]
+fn forgetting_a_reconnecting_device_does_not_disconnect_the_live_trainer() {
+    let mut trainer = FakeTrainer::new(controllable())
+        .with_sensor(
+            "fake-hr",
+            "Garmin HR",
+            Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        )
+        .with_missing("fake-hr");
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+    let kickr = DeviceId::new("fake-kickr");
+    let hr = RememberedDevice::new(DeviceId::new("fake-hr"), "Garmin HR", DeviceRole::HeartRate);
+    host.pair_device(&mut trainer, &mut log, &clock, &kickr)
+        .expect("the trainer pairs");
+    assert_eq!(trainer.state(), DeviceState::Ready);
+    assert!(trainer.linked.contains(&kickr));
+
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &hr)
+    })
+    .expect_err("the missing strap does not answer");
+    assert_eq!(
+        host.devices().get(&hr.id).expect("listed").state,
+        DeviceState::Reconnecting
+    );
+
+    host.forget_device(&mut trainer, &mut log, &clock, &hr.id)
+        .expect("the reconnecting strap is forgotten");
+    assert_eq!(
+        trainer.state(),
+        DeviceState::Ready,
+        "the live trainer link was not dropped by the forget"
+    );
+    assert!(trainer.linked.contains(&kickr));
+    assert_eq!(
+        host.devices().get(&kickr).expect("trainer listed").state,
+        DeviceState::Ready
+    );
+}

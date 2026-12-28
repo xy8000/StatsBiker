@@ -78,7 +78,17 @@ impl SessionHost {
         if entry.is_none() && !remembered.iter().any(|row| &row.id == device_id) {
             return Err(AppError::UnknownDevice(device_id.clone()));
         }
-        Ok(entry.as_ref().is_some_and(DeviceEntry::connected))
+        // Only a device that holds a live link right now is disconnected: the
+        // port's one `disconnect` drops every link, so a device waiting for
+        // its reconnect (`reconnecting`, no link of its own) — a remembered
+        // device that has not answered yet, or a lost sensor of a running ride
+        // — must never tear down another device's live link (device report F1).
+        Ok(entry.as_ref().is_some_and(|entry| {
+            matches!(
+                entry.state,
+                sb_domain::DeviceState::Ready | sb_domain::DeviceState::Degraded
+            )
+        }))
     }
 
     /// The commit half of `forget_device` (review #280, A5): the registry,
