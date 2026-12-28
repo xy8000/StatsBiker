@@ -2332,4 +2332,4 @@ export type ClusterRefusedPeerDto = { deviceId: string, name: string, platform: 
 
 export type ClusterPairingDto = { code: string, validForMs: number, rollsInMs: number, };
 
-export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, protocolVersion: number, dataVersion: number, };
+export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, protocolVersion: number, dataVersion: number, discovery: string, };

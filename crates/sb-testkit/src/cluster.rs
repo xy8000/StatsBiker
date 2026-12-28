@@ -13,10 +13,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sb_ports::{
-    CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterIdentityPort, ClusterLinkPort,
-    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    ClusterTrustStorePort, DialIntent, LinkOutcome, PairingCode, PeerAdvert, PeerReplicationState,
-    PortError, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
+    ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
+    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_SETTLE_MS, DialIntent, LinkOutcome,
+    PairingCode, PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer,
+    ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -331,6 +332,8 @@ struct FakePairing {
 #[derive(Debug)]
 struct ServiceData {
     clock: FakeClock,
+    /// When the discovery look last started; `scan_discovery` re-arms it.
+    discovery_look_at_ms: i64,
     nearby: Vec<PeerAdvert>,
     paired: Vec<TrustedPeer>,
     refused: Vec<RefusedPeer>,
@@ -357,6 +360,7 @@ impl FakeClusterService {
             this_device,
             data: Arc::new(Mutex::new(ServiceData {
                 clock: FakeClock::new(now_ms),
+                discovery_look_at_ms: now_ms,
                 nearby: Vec::new(),
                 paired: Vec::new(),
                 refused: Vec::new(),
@@ -442,6 +446,11 @@ impl FakeClusterService {
     fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
         data.snapshots += 1;
         let now_ms = data.clock.now_ms();
+        let discovery = if now_ms - data.discovery_look_at_ms < DISCOVERY_SETTLE_MS {
+            ClusterDiscoveryState::Scanning
+        } else {
+            ClusterDiscoveryState::Settled
+        };
         let pairing = data
             .pairing
             .as_ref()
@@ -460,6 +469,7 @@ impl FakeClusterService {
             protocol_version: CLUSTER_PROTOCOL_VERSION,
             data_version: 36,
             replication: data.replication.clone(),
+            discovery,
         }
     }
 
@@ -503,6 +513,7 @@ impl ClusterServicePort for FakeClusterService {
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
                 data_version: 36,
                 replication: Vec::new(),
+                discovery: ClusterDiscoveryState::Settled,
             },
         }
     }
@@ -510,6 +521,12 @@ impl ClusterServicePort for FakeClusterService {
     fn refresh_discovery(&self) {
         if let Ok(mut data) = self.data.lock() {
             data.snapshots += 1;
+        }
+    }
+
+    fn scan_discovery(&self) {
+        if let Ok(mut data) = self.data.lock() {
+            data.discovery_look_at_ms = data.clock.now_ms();
         }
     }
 

@@ -37,5 +37,6 @@
   ],
   "pairing": null,
   "protocolVersion": 2,
-  "dataVersion": 36
+  "dataVersion": 36,
+  "discovery": "settled"
 }

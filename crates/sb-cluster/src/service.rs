@@ -28,17 +28,18 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_ports::{
-    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterIdentityPort,
-    ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort, ClusterServicePort,
-    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, EntityKind, PairingCode,
-    PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState,
-    SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
+    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
+    ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
+    ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
+    DISCOVERY_SETTLE_MS, EntityKind, PairingCode, PeerAdvert, PeerReplicationState, PortError,
+    RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
+    is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -144,6 +145,10 @@ struct Inner {
     port: u16,
     stop: AtomicBool,
     next_link_id: AtomicU64,
+    /// When the discovery look last started (service start, or
+    /// `scan_discovery`); the snapshot reads `scanning` for the settle window
+    /// after it.
+    discovery_look_at_ms: AtomicI64,
 }
 
 impl Inner {
@@ -316,6 +321,12 @@ impl Inner {
 
     fn snapshot(&self) -> ClusterSnapshot {
         let now_ms = self.now_ms();
+        let discovery =
+            if now_ms - self.discovery_look_at_ms.load(Ordering::SeqCst) < DISCOVERY_SETTLE_MS {
+                ClusterDiscoveryState::Scanning
+            } else {
+                ClusterDiscoveryState::Settled
+            };
         let this_device = self.device();
         let mut nearby: Vec<PeerAdvert> = self
             .discovery
@@ -341,6 +352,7 @@ impl Inner {
                 protocol_version: self.config.proto_version,
                 data_version: self.config.data_version,
                 replication: Vec::new(),
+                discovery,
             };
         };
         let pairing = state
@@ -386,6 +398,7 @@ impl Inner {
             protocol_version: self.config.proto_version,
             data_version: self.config.data_version,
             replication,
+            discovery,
         }
     }
 
@@ -1176,6 +1189,7 @@ impl ClusterService {
             .local_addr()
             .map_err(|error| PortError::Cluster(format!("listener address: {error}")))?
             .port();
+        let discovery_look_at_ms = clock.epoch_millis() as i64;
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),
@@ -1196,6 +1210,7 @@ impl ClusterService {
             port,
             stop: AtomicBool::new(false),
             next_link_id: AtomicU64::new(1),
+            discovery_look_at_ms: AtomicI64::new(discovery_look_at_ms),
         });
         let advert = PeerAdvert {
             id: device.id.clone(),
@@ -1288,6 +1303,12 @@ impl ClusterServicePort for ClusterService {
         if let Ok(discovery) = self.inner.discovery.lock() {
             let _ = discovery.peers();
         }
+    }
+
+    fn scan_discovery(&self) {
+        self.inner
+            .discovery_look_at_ms
+            .store(self.inner.now_ms(), Ordering::SeqCst);
     }
 
     fn start_pairing(&self) -> ClusterSnapshot {
@@ -1446,6 +1467,57 @@ mod tests {
         assert!(service.frame_log().is_empty());
         assert_eq!(service.ensure_identity().unwrap().name, "LP-XPS 15");
         drop(service);
+    }
+
+    #[test]
+    fn the_discovery_state_settles_after_three_seconds_and_a_scan_rearms_it() {
+        let step = crate::test_support::StepClock::new(1_000_000);
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
+        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            &mut secrets,
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        assert_eq!(
+            service.snapshot().discovery,
+            ClusterDiscoveryState::Scanning,
+            "the browse starts with the service"
+        );
+        step.advance(2_999);
+        service.refresh_discovery();
+        assert_eq!(
+            service.snapshot().discovery,
+            ClusterDiscoveryState::Scanning,
+            "a passive refresh neither settles nor re-arms the window"
+        );
+        step.advance(1);
+        assert_eq!(
+            service.snapshot().discovery,
+            ClusterDiscoveryState::Settled,
+            "3 s after the look the window is over"
+        );
+        service.refresh_discovery();
+        assert_eq!(
+            service.snapshot().discovery,
+            ClusterDiscoveryState::Settled,
+            "refresh_discovery does not re-arm the window"
+        );
+        service.scan_discovery();
+        assert_eq!(
+            service.snapshot().discovery,
+            ClusterDiscoveryState::Scanning,
+            "scan_discovery re-arms the window"
+        );
+        step.advance(DISCOVERY_SETTLE_MS as u64);
+        assert_eq!(service.snapshot().discovery, ClusterDiscoveryState::Settled);
     }
 
     #[test]

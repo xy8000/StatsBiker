@@ -4267,6 +4267,12 @@ impl Shell {
         self.cluster.state()
     }
 
+    /// `cluster_scan {}`: re-arm the discovery settle window (the cluster page
+    /// opened or its Retry) and answer the full cluster state.
+    pub fn cluster_scan(&self) -> Result<ClusterStateDto, ErrorDto> {
+        self.cluster.scan_discovery()
+    }
+
     /// `cluster_start_pairing {}`: open the admitting side's pairing session
     /// (six-digit code, valid 120 s, rolling every 30 s, CLU-02).
     pub fn cluster_start_pairing(&self) -> Result<ClusterStateDto, ErrorDto> {

@@ -43,6 +43,40 @@ pub const PAIRING_CODE_LEN: usize = 6;
 /// (CLU-02: 120 s valid).
 pub const PAIRING_CODE_VALID_MS: i64 = 120_000;
 
+/// How long the discovery look counts as still scanning: from the first
+/// browse at service start, and again after a caller re-arms the window
+/// (`ClusterServicePort::scan_discovery`). CLU-01 guarantees a peer shows up
+/// and disappears within 3 s, so that is the window the contract reports
+/// (`discovery`: `scanning` | `settled`).
+pub const DISCOVERY_SETTLE_MS: i64 = 3_000;
+
+/// The discovery state word of the cluster contract (`discovery`):
+/// `scanning` while the settle window after a look runs, `settled` after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClusterDiscoveryState {
+    Scanning,
+    Settled,
+}
+
+impl ClusterDiscoveryState {
+    /// The contract word, lowercase.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Scanning => "scanning",
+            Self::Settled => "settled",
+        }
+    }
+
+    /// Parse the contract word; an unknown word is `None` (no fallback).
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "scanning" => Some(Self::Scanning),
+            "settled" => Some(Self::Settled),
+            _ => None,
+        }
+    }
+}
+
 /// How often the shown code rolls (CLU-02: rolls every 30 s).
 pub const PAIRING_ROLL_MS: i64 = 30_000;
 
@@ -282,6 +316,10 @@ pub struct ClusterSnapshot {
     /// One entry per paired peer: the replication status of the peer
     /// (replication plan §4.1, §4.6).
     pub replication: Vec<PeerReplicationState>,
+    /// Whether the discovery look is still settling (`scanning`) or has
+    /// settled (`settled`): `scanning` while less than [`DISCOVERY_SETTLE_MS`]
+    /// has passed since the browse started or a caller re-armed it.
+    pub discovery: ClusterDiscoveryState,
 }
 
 impl ClusterSnapshot {
@@ -455,6 +493,11 @@ pub trait ClusterServicePort {
     /// own as adverts arrive and expire).
     fn refresh_discovery(&self);
 
+    /// Re-arm the discovery settle window as of now (the cluster page opened
+    /// or its Retry): the snapshot reads `scanning` for the next
+    /// [`DISCOVERY_SETTLE_MS`]. A passive `refresh_discovery` does not re-arm.
+    fn scan_discovery(&self);
+
     /// Open a pairing session: a new 16-byte secret, the code shown now, valid
     /// 120 s, rolling every 30 s; five wrong codes invalidate it (CLU-02).
     fn start_pairing(&self) -> ClusterSnapshot;
@@ -538,6 +581,13 @@ mod tests {
             assert_eq!(RefusalReason::parse(reason.word()), Some(reason));
         }
         assert_eq!(RefusalReason::parse("other"), None);
+        for state in [
+            ClusterDiscoveryState::Scanning,
+            ClusterDiscoveryState::Settled,
+        ] {
+            assert_eq!(ClusterDiscoveryState::parse(state.word()), Some(state));
+        }
+        assert_eq!(ClusterDiscoveryState::parse("ready"), None);
     }
 
     #[test]
@@ -595,6 +645,7 @@ mod tests {
                 last_hlc: None,
                 last_replaced: None,
             }],
+            discovery: ClusterDiscoveryState::Settled,
         };
         assert!(snapshot.is_paired("p1"));
         assert_eq!(

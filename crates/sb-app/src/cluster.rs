@@ -24,10 +24,10 @@
 //! (`ClusterReplicationView`, replication plan §4.6).
 
 use sb_ports::{
-    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterIdentityPort, ClusterPeerLink, ClusterPlatform,
-    ClusterServicePort, ClusterSnapshot, ClusterTransportKind, PAIRING_CODE_VALID_MS,
-    PAIRING_ROLL_MS, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
-    is_pairing_code, pairing_view,
+    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryState, ClusterIdentityPort,
+    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    PAIRING_CODE_VALID_MS, PAIRING_ROLL_MS, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice,
+    TrustedPeer, is_pairing_code, pairing_view,
 };
 
 use crate::cluster_replication::{ClusterReplicationView, peer_replication_view};
@@ -76,6 +76,8 @@ pub struct ClusterStateView {
     pub pairing: Option<ClusterPairingView>,
     pub protocol_version: u16,
     pub data_version: u32,
+    /// Whether the discovery look is still settling (`scanning`) or settled.
+    pub discovery: ClusterDiscoveryState,
 }
 
 /// Load this device's identity, or create and persist it on first start (plan
@@ -102,6 +104,17 @@ pub fn refresh_discovery(
     clock: &dyn ClockPort,
 ) -> Result<ClusterStateView, AppError> {
     service.refresh_discovery();
+    cluster_state(service, clock)
+}
+
+/// Re-arm the discovery settle window (the cluster page mounted or its Retry)
+/// and answer the full state (`cluster_scan`). The 1 Hz `cluster_state` read
+/// does not re-arm it.
+pub fn scan_discovery(
+    service: &dyn ClusterServicePort,
+    clock: &dyn ClockPort,
+) -> Result<ClusterStateView, AppError> {
+    service.scan_discovery();
     cluster_state(service, clock)
 }
 
@@ -250,6 +263,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
             snapshot.protocol_version
         },
         data_version: snapshot.data_version,
+        discovery: snapshot.discovery,
     }
 }
 
@@ -559,6 +573,7 @@ mod tests {
             protocol_version: 2,
             data_version: 36,
             replication: Vec::new(),
+            discovery: ClusterDiscoveryState::Settled,
         };
         assert_eq!(link_class_word(&wired_snapshot), "wired");
         assert!(pairing_is_live(&wired_snapshot, 2_030_000));
@@ -609,10 +624,41 @@ mod tests {
             protocol_version: 0,
             data_version: 36,
             replication: Vec::new(),
+            discovery: ClusterDiscoveryState::Scanning,
         };
         assert_eq!(link_class_word(&snapshot), "wifi");
         assert_eq!(platform_word(&snapshot), "phone");
         let view = build_view(&snapshot, &clock);
         assert_eq!(view.protocol_version, CLUSTER_PROTOCOL_VERSION);
+        assert_eq!(view.discovery, ClusterDiscoveryState::Scanning);
+    }
+
+    #[test]
+    fn scan_discovery_rearms_the_settle_window_and_the_view_carries_the_word() {
+        let service = FakeClusterService::new(device(), 1_000_000);
+        let clock = service.clock();
+        assert_eq!(
+            cluster_state(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Scanning
+        );
+        clock.advance_ms(3_000);
+        assert_eq!(
+            cluster_state(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Settled
+        );
+        assert_eq!(
+            refresh_discovery(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Settled,
+            "refresh_discovery does not re-arm the window"
+        );
+        assert_eq!(
+            scan_discovery(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Scanning
+        );
+        clock.advance_ms(sb_ports::DISCOVERY_SETTLE_MS);
+        assert_eq!(
+            cluster_state(&service, &clock).unwrap().discovery,
+            ClusterDiscoveryState::Settled
+        );
     }
 }

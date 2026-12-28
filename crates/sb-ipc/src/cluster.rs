@@ -145,6 +145,7 @@ pub struct ClusterStateDto {
     pub pairing: Option<ClusterPairingDto>,
     pub protocol_version: u16,
     pub data_version: u32,
+    pub discovery: String,
 }
 
 /// Map the use-case view to the DTO.
@@ -222,5 +223,6 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
         }),
         protocol_version: view.protocol_version,
         data_version: view.data_version,
+        discovery: view.discovery.word().to_string(),
     }
 }
