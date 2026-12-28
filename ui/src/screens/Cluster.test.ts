@@ -381,6 +381,14 @@ describe("Cluster mounting and states", () => {
     expect(empty?.hidden).toBe(false);
     expect(empty?.textContent).toBe("No other StatsBiker device on this WLAN yet.");
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__nearby-list")?.hidden).toBe(true);
+    // issue 512: the note stays a child of the NEARBY section, after its list —
+    // not an item of the list slot.
+    const nearbySection = empty?.closest("section");
+    expect(nearbySection?.querySelector(".sb-screen-cluster__nearby-list")?.contains(empty ?? null)).toBe(
+      false
+    );
+    expect(empty?.parentElement).toBe(nearbySection ?? null);
+    expect(empty?.previousElementSibling?.className).toContain("sb-screen-cluster__nearby-list");
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
     );
@@ -403,6 +411,11 @@ describe("Cluster mounting and states", () => {
     const section = scan?.closest("section");
     expect(section?.querySelector(".sb-section-label__label")?.textContent).toBe("Nearby");
     expect(section?.querySelector(".sb-screen-cluster__scan")).toBe(scan);
+    // issue 512: the scanning line is the section's last child, after the
+    // hidden list — the same slot the empty note takes.
+    expect(scan?.parentElement).toBe(section ?? null);
+    expect(section?.querySelector(".sb-screen-cluster__nearby-list")?.contains(scan ?? null)).toBe(false);
+    expect(section?.lastElementChild).toBe(scan);
   });
 
   it("falls back from the scanning line to the quiet note only when discovery is settled (issue 499)", async () => {

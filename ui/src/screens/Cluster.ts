@@ -1097,6 +1097,9 @@ export class ScreenCluster extends SbElement {
       "screens.cluster.sections.nearby",
       "sb-screen-cluster__list sb-screen-cluster__nearby-list"
     );
+    // issue 512: both stay children of the NEARBY section after its list (the
+    // slot of DSN-10's empty note), never an item of the list; Cluster.css
+    // gives them the rows' padding-block so the line sits in the row rhythm.
     const nearbyEmpty = document.createElement("p");
     nearbyEmpty.className = "sb-screen-cluster__empty";
     nearbyEmpty.textContent = t("screens.cluster.emptyNearby");

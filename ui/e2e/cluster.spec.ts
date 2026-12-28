@@ -23,7 +23,7 @@
 // The harness sits outside ui/src, so the token lint does not scan it — it
 // carries no colour literal and no custom-property reference.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { assertLayout, assertRouteAtSixWidths } from "./layout";
 
 function watchErrors(page: Page): string[] {
@@ -35,6 +35,36 @@ function watchErrors(page: Page): string[] {
     errors.push(`pageerror: ${error.message}`);
   });
   return errors;
+}
+
+// issue 512: the NEARBY status line (the scanning line and the empty note it
+// replaces) is measured against its section rule and a rendered device row's
+// own padding, so the gate carries no spacing number of its own.
+async function nearbyLine(locator: Locator) {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const section = element.closest("section");
+    const rule = section?.querySelector(".sb-screen-cluster__rule")?.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const paddingTop = parseFloat(style.paddingTop);
+    const row = document.querySelector("sb-cluster-row-phone, sb-cluster-row-wide");
+    const rowStyle = row === null ? null : getComputedStyle(row);
+    const dot = row?.querySelector(".sb-cluster-row-phone__dot, .sb-cluster-row-wide__dot") ?? null;
+    return {
+      top: section === null ? box.top : box.top - section.getBoundingClientRect().top,
+      height: box.height,
+      left: box.left,
+      // The content box (padding excluded) below the 1 px rule: the inset the
+      // line's first ink row takes under its rule.
+      contentInset: rule === undefined ? 0 : box.top + paddingTop - rule.bottom,
+      ruleLeft: rule === undefined ? 0 : rule.left,
+      paddingTop,
+      paddingBottom: parseFloat(style.paddingBottom),
+      rowPaddingTop: rowStyle === null ? 0 : parseFloat(rowStyle.paddingTop),
+      rowPaddingBottom: rowStyle === null ? 0 : parseFloat(rowStyle.paddingBottom),
+      rowDotLeft: dot === null ? 0 : dot.getBoundingClientRect().left
+    };
+  });
 }
 
 const FIXTURES = [
@@ -220,29 +250,36 @@ test("the NEARBY scanning line shows the shared ring and the word and swaps to t
     expect(running).toEqual({ name: "sb-spin", moving: true });
 
     // Measured inside the NEARBY section, so the shell header above cannot
-    // shift the numbers between the two sets.
-    const scanBox = await scan.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const section = element.closest("section")?.getBoundingClientRect() ?? box;
-      return { top: box.top - section.top, height: box.height };
-    });
+    // shift the numbers between the two sets; the inset is compared with the
+    // row's own padding-block (issue 512).
+    const scanLine = await nearbyLine(scan);
 
     await page.goto("/?route=cluster&fixture=cluster-empty");
     const note = screen.locator(".sb-screen-cluster__empty");
     await expect(note).toBeVisible();
     await expect(note).toHaveText("No other StatsBiker device on this WLAN yet.");
     await expect(screen.locator(".sb-screen-cluster__scan")).toBeHidden();
-    const noteBox = await note.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const section = element.closest("section")?.getBoundingClientRect() ?? box;
-      return { top: box.top - section.top, height: box.height };
-    });
+    const noteLine = await nearbyLine(note);
 
-    // One line, 18 px, in the same slot in both states: the switch moves
-    // nothing (style-guide §11 rule 2).
-    expect(scanBox.height).toBeCloseTo(18, 0);
-    expect(noteBox.height).toBeCloseTo(18, 0);
-    expect(scanBox.top).toBeCloseTo(noteBox.top, 0);
+    // issue 512: the line sits in the row rhythm — the rows' padding-block,
+    // not 1 px under the rule; left edge on the section rule, which is the
+    // rows' dot column.
+    expect(scanLine.rowPaddingTop).toBeGreaterThan(0);
+    expect(scanLine.paddingTop).toBe(scanLine.rowPaddingTop);
+    expect(scanLine.paddingBottom).toBe(scanLine.rowPaddingBottom);
+    expect(scanLine.contentInset).toBeCloseTo(scanLine.rowPaddingTop, 0);
+    expect(scanLine.left).toBeCloseTo(scanLine.ruleLeft, 0);
+    expect(scanLine.left).toBeCloseTo(scanLine.rowDotLeft, 0);
+    expect(noteLine.paddingTop).toBe(noteLine.rowPaddingTop);
+    expect(noteLine.paddingBottom).toBe(noteLine.rowPaddingBottom);
+    expect(noteLine.contentInset).toBeCloseTo(noteLine.rowPaddingTop, 0);
+    expect(noteLine.left).toBeCloseTo(noteLine.ruleLeft, 0);
+
+    // One 18 px line inside that padding, in the same slot in both states:
+    // the switch moves nothing (style-guide §11 rule 2).
+    expect(scanLine.height).toBeCloseTo(18 + scanLine.paddingTop + scanLine.paddingBottom, 0);
+    expect(noteLine.height).toBeCloseTo(scanLine.height, 0);
+    expect(scanLine.top).toBeCloseTo(noteLine.top, 0);
     await assertLayout(page, `cluster empty set at ${width} px`);
   }
 
