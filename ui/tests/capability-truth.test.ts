@@ -51,6 +51,8 @@ describe("one capability truth (UI-46)", () => {
   it("finds the screens and the shared helpers it scans", () => {
     expect(screens).toContain("screens/Pair.ts");
     expect(screens).toContain("screens/Settings.ts");
+    // The Settings screen's concern modules are scanned with it.
+    expect(screens).toContain("screens/settings/cards.ts");
     expect(screens).toContain("screens/Diagnostics.ts");
     expect(all).toContain("lib/capabilities.ts");
   });
@@ -82,12 +84,15 @@ describe("one capability truth (UI-46)", () => {
   it("the pair surface and Settings state capabilities from the diagnostics read", () => {
     const pair = codeOnly(read("screens/Pair.ts"));
     const settings = codeOnly(read("screens/Settings.ts"));
+    // The Settings screen's Devices card copy lives in its concern module.
+    const settingsCards = codeOnly(read("screens/settings/cards.ts"));
     expect(pair).toMatch(/\bdiagnostics\s*\(\s*\)/);
     expect(pair).toMatch(/capabilityAvailable\(/);
     expect(settings).toMatch(/\bdiagnostics\s*\(\s*\)/);
-    expect(settings).toMatch(/capabilityAvailable\(/);
+    expect(settingsCards).toMatch(/capabilityAvailable\(/);
     // Neither screen reads the `devices_state` DTO's own capability copy.
     expect(settings).not.toMatch(/devices\s*\.\s*capabilities/);
+    expect(settingsCards).not.toMatch(/devices\s*\.\s*capabilities/);
     expect(pair).not.toMatch(/devices\s*\.\s*capabilities/);
   });
 
