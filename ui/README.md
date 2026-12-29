@@ -5976,3 +5976,57 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   REFUSED section, paired refusal note keeping state + `Unpair`, failed `Forget`
   line under its refused row, fixture transport forget), `e2e/cluster.spec.ts`
   (refused set actions at the layout gate).
+
+## One blue for the ride-graph power trace and the wide table header band (issue #547)
+
+Operator finding 2026-12-29 in v0.1.25 (item 2): "Ride graph (after Finishing &
+during workout) is using other blue than the table highlight. align please".
+
+- **The one blue is `color.accent.brand`** (`#5B8CFF` dark / `#1F5EFF` light):
+  it already carries the primary fill, the focus ring, the selection state and
+  the wide table header band (style-guide §2/§14/§19, operator decision
+  2026-12-21, ISSUE-260). `series.power` in `docs/design-system/tokens.json`
+  now carries that same value in both theme sets and both resolved views, so
+  the chart keeps its series identity token (§10, chart colours in the catalog,
+  §10 rule 8 / §12 rule 1) and the power curve reuses `series.power` by
+  construction. The reverse (repainting `color.accent.brand`) was rejected: it
+  would repaint every primary action, focus ring and selection in the app for a
+  chart complaint.
+- **`ui/src/theme/tokens.generated.css`** regenerated with
+  `python3 scripts/export-tokens.py` (`--check` green: 74 tokens per theme,
+  `--series-power: #5B8CFF` dark / `#1F5EFF` light). No screen or component
+  code changed: `uplot.ts` `plotTheme().power` already resolves
+  `--series-power` (the wide live graph and the L11/L04 finished-ride graph),
+  `RideGraph.css` draws both playhead markers with `var(--series-power)`,
+  `tableBand.css` draws History L12, the Devices header, the Summary wide zone
+  table and the interval table with `var(--color-accent-brand)`.
+- **Measured on the built page** (Chromium, 1440 × 900, computed styles):
+
+  | Theme | `.sb-table-band` (Summary wide zone table) | power marker fill (live graph) | resolved `--series-power` = `--color-accent-brand` |
+  |---|---|---|---|
+  | dark | `rgb(91, 140, 255)` | `rgb(91, 140, 255)` | `#5b8cff` |
+  | light | `rgb(31, 94, 255)` | `rgb(31, 94, 255)` | `#1f5eff` |
+
+- **Contrast / neighbours** (WCAG 2.1, measured from the token values):
+  series.power on `color.bg.surface` 5.47:1 dark / 5.12:1 light (the §10
+  4.48:1 floor), on `color.bg.canvas` 5.98:1 / 4.82:1; dashed `series.target`
+  on canvas 11.50:1 / 3.38:1 (§2 rule 2 graphical 3:1 floor). The two blues
+  of one chart separate further: CIEDE2000 power ↔ target 21.6 dark / 18.7
+  light (was 13.1 / 12.6); power ↔ heart rate stays far apart (47.9 / 51.4
+  normal, ≥ 53.3 under the Machado protan/deutan/tritan matrices). Zone fills
+  are untouched (`zone.z*.fill`, 35 % / 28 % alpha, §13 rule 6).
+- **Tests**: `ui/tests/power-blue-contract.test.ts` pins the equality in
+  `tokens.json` (sets and resolved), in `tokens.generated.css` (both theme
+  blocks), the consumer wiring (`uplot.ts` seam, `RideGraph.css` markers,
+  `tableBand.css` band) and the contrast/separation floors;
+  `ui/e2e/power-blue.spec.ts` reads the computed background of the band and of
+  the live power marker on the built page in dark and light and asserts they
+  are the same resolved blue.
+- **Style guide**: §2 (`color.accent.brand` use), §10 (series table value and
+  the accent alignment paragraph), §14 (accent usage list), §19 (band bullet),
+  §21 (series identity bullet) updated in the same PR. `docs/requirements.md`
+  untouched (no OpenProject CSV regeneration).
+- **Observed, recorded, not changed here**: style-guide §10 says every series
+  keeps ≥ 4.48:1 against `color.bg.surface`; light `series.target` `#2E8FC4`
+  already measures 3.59:1 on `#FFFFFF` before this change (it keeps its 3:1
+  graphical floor on canvas). Out of scope for #547.
