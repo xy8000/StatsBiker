@@ -1107,6 +1107,17 @@ mod tests {
                     "the error-report directory is unreadable".to_owned(),
                 ))
             }
+
+            fn write_report(
+                &self,
+                _stem: &str,
+                _epoch_ms: u64,
+                _text: &str,
+            ) -> Result<String, PortError> {
+                Err(PortError::Store(
+                    "the error-report directory is unreadable".to_owned(),
+                ))
+            }
         }
 
         let log = InMemoryLog::default();

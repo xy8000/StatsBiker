@@ -52,6 +52,7 @@ import {
   noticeAction,
   onSystemBack,
   pause,
+  recordBootFailure,
   reopenNotice,
   resume,
   resumeUnfinishedRide,
@@ -66,6 +67,7 @@ import {
   startFresh,
   stepScale,
   toErrorDto,
+  type BootPhaseDto,
   type ErrorDto,
   type GoControlMode,
   type SessionStateDto,
@@ -446,6 +448,16 @@ export class SbAppShell extends SbElement {
    * so a stuck boot says which read never answered.
    */
   #bootPendingCommand = "";
+  /**
+   * PLT-25, DSN-09: the boot phase trail of the start in flight — the phase
+   * name and monotonic ms of the shared UI clock (`performance.now()`,
+   * counted from the document's time origin, the earliest instant the shared
+   * JS can observe; the process spawn before the WebView is not visible here).
+   * `js-boot-entry`, each start read asked → answered/failed, `core-ready` and
+   * `deadline-fired`. Carried in the failed-start report and the Details
+   * block; dropped when the boot finishes.
+   */
+  #bootPhases: BootPhaseDto[] = [];
   // ISSUE-261: what the error details block reports about the failure — the
   // command/action that failed, the route in force and the failure time
   // (captured once in #fail so a re-render does not move it).
@@ -764,6 +776,8 @@ export class SbAppShell extends SbElement {
    */
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
+    this.#bootPhases = [];
+    this.#markBoot("js-boot-entry");
     this.#clearBootHint();
     // issue 281: if `boot()` takes longer than 300 ms (a second instance holding
     // the store, a cold disk), the shell root says `data-boot="pending"` and
@@ -802,13 +816,15 @@ export class SbAppShell extends SbElement {
         this.#bootReadTimer = null;
       }
       this.#bootPendingCommand = command;
+      this.#markBoot(`${command} asked`);
       if (this.getAttribute("data-boot") === "pending") {
         this.setAttribute("data-boot-step", command);
       }
       const budget = new Promise<null>((resolve) => {
         this.#bootReadTimer = setTimeout(() => {
           this.#bootReadTimer = null;
-          this.#fail(
+          this.#markBoot("deadline-fired");
+          this.#failBoot(
             {
               message: `the start did not finish within ${BOOT_READ_DEADLINE_MS} ms — ${command} did not answer`,
               retryable: true
@@ -837,7 +853,7 @@ export class SbAppShell extends SbElement {
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
-      this.#fail(error, BOOT_ACTION);
+      this.#failBoot(error, BOOT_ACTION);
       return;
     }
 
@@ -847,7 +863,7 @@ export class SbAppShell extends SbElement {
         setTransport(transport);
         this.#fixtureInstalled = true;
       } catch (error: unknown) {
-        this.#fail(toErrorDto(error), BOOT_ACTION);
+        this.#failBoot(toErrorDto(error), BOOT_ACTION);
         return;
       }
     }
@@ -860,8 +876,14 @@ export class SbAppShell extends SbElement {
         return true;
       });
       if (alive === null) return;
+      this.#markBoot("capabilities answered");
+      // `capabilities` is the shell's own readiness gate
+      // (`startup.shell(STARTUP_WAIT)` behind the command), so its answer is
+      // the first instant the shared UI can call the core shell ready.
+      this.#markBoot("core-ready");
     } catch (error: unknown) {
-      this.#fail(toErrorDto(error), "capabilities");
+      this.#markBoot("capabilities failed");
+      this.#failBoot(toErrorDto(error), "capabilities");
       return;
     }
 
@@ -873,10 +895,12 @@ export class SbAppShell extends SbElement {
     try {
       const settings = await step("athlete_settings", athleteSettings);
       if (settings === null) return;
+      this.#markBoot("athlete_settings answered");
       if (token === this.#bootToken && typeof settings.athleteName === "string") {
         this.#athleteName = settings.athleteName;
       }
     } catch {
+      this.#markBoot("athlete_settings failed");
       this.#athleteName = "";
     }
     // The first-run step (UI-47, PLT-21, §8.11; Q47 = a): `setup_state`
@@ -888,6 +912,7 @@ export class SbAppShell extends SbElement {
     try {
       const setup = await step("setup_state", setupState);
       if (setup === null) return;
+      this.#markBoot("setup_state answered");
       if (
         token === this.#bootToken &&
         this.#connected &&
@@ -897,8 +922,13 @@ export class SbAppShell extends SbElement {
         this.navigate("setup");
       }
     } catch {
+      this.#markBoot("setup_state failed");
       // A shell without `setup_state` boots on its requested route.
     }
+    // A start that finished leaves no error report (PLT-25): the phase trail
+    // belongs to a failed start only, so drop it — a later command error's
+    // Details block then carries no stale boot lines.
+    this.#bootPhases = [];
     this.#booted = true;
     this.#clearBootHint();
     this.reflectString("route", this.#route);
@@ -1306,6 +1336,14 @@ export class SbAppShell extends SbElement {
       `${t("app.error.detailVersion")}: ${APP_VERSION}`,
       `${t("app.error.detailTime")}: ${this.#errorTime}`
     ];
+    // PLT-25: the boot phase trail, the same marks the start-error report
+    // carries (name + monotonic ms of the shared UI clock).
+    if (this.#bootPhases.length > 0) {
+      lines.push(`${t("app.error.detailPhases")}:`);
+      for (const phase of this.#bootPhases) {
+        lines.push(`  ${phase.name}: ${phase.atMs} ms`);
+      }
+    }
     return lines.join("\n");
   }
 
@@ -1975,6 +2013,32 @@ export class SbAppShell extends SbElement {
   }
 
   // ---- error state -------------------------------------------------------
+
+  /** Push one boot phase mark at the current UI-clock millisecond (PLT-25). */
+  #markBoot(name: string): void {
+    this.#bootPhases.push({ name, atMs: Math.max(0, Math.round(performance.now())) });
+  }
+
+  /**
+   * Fail the boot into the existing error state and record that failed start
+   * as one error report (PLT-25, DSN-09): `record_boot_failure` writes
+   * `start-error-<epoch>.txt` with the message, the action (the pending
+   * read), the route, the version, the failure time and the boot phase trail,
+   * so the Error reports screen and the diagnostics export list it. The
+   * record is fire-and-forget: a broken report directory never changes the
+   * error state the athlete sees, and a start that finished calls nothing.
+   */
+  #failBoot(error: ErrorDto, action: string): void {
+    this.#fail(error, action);
+    void recordBootFailure({
+      message: error.message,
+      action: this.#errorAction,
+      route: this.#errorRoute,
+      version: APP_VERSION,
+      time: this.#errorTime,
+      phases: this.#bootPhases.map((phase) => ({ ...phase }))
+    }).catch(() => undefined);
+  }
 
   /**
    * Enter the error state (issue 507: the boot deadline lands here too). The callers

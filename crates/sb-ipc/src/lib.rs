@@ -4773,6 +4773,44 @@ pub fn error_reports_dto(reports: &[sb_app::ErrorReport]) -> ErrorReportsDto {
     }
 }
 
+/// One phase mark of the app shell's boot trail (`BootFailureDto.phases`,
+/// PLT-25, DSN-09): the phase name (`js-boot-entry`, `core-ready`,
+/// `capabilities asked`, …) and the monotonic milliseconds the shared UI clock
+/// (`performance.now()`, counted from the page's time origin) read when the
+/// phase happened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BootPhaseDto {
+    /// The phase name.
+    pub name: String,
+    /// Monotonic milliseconds of the UI clock.
+    pub at_ms: u64,
+}
+
+/// The failed app-shell start the `record_boot_failure { failure }` command
+/// writes as one `start-error-<epoch>.txt` report (PLT-25, DSN-09): the error
+/// message, the action (the start read that did not answer or failed), the
+/// route, the version, the failure time and the boot phase trail. No path, no
+/// secret and no ride data — what the process itself says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BootFailureDto {
+    /// The error message the shell showed.
+    pub message: String,
+    /// The action that failed — the pending start read (`capabilities`, …).
+    pub action: String,
+    /// The route in force when the start failed.
+    pub route: String,
+    /// The app version the build was cut from.
+    pub version: String,
+    /// The failure time, ISO 8601 UTC (`2026-12-29T10:58:06.370Z`).
+    pub time: String,
+    /// The boot phase trail, in the order the phases happened.
+    pub phases: Vec<BootPhaseDto>,
+}
+
 // --- Setup contract (RC-13: PLT-21) -----------------------------------------
 
 /// One permission row of the setup screen (`SetupDto.permissionRows`, RC-13,

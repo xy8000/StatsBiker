@@ -12,7 +12,9 @@
 //! * `rust-panic-<epoch>.txt` — the Rust panic hook of
 //!   `sb_shell_core::run` (thread, location, message, backtrace);
 //! * `start-error-<epoch>.txt` — the `Err` path of `sb_shell_core::run`
-//!   ("StatsBiker could not start: …").
+//!   ("StatsBiker could not start: …") and the app shell's failed start
+//!   (`boot()`'s error state: the pending read, action, route, version, time
+//!   and the boot phase trail).
 //!
 //! This module is the one place that owns that layout: the writer helpers
 //! (used by the Kotlin mirror's Rust counterparts — the panic hook and the
@@ -328,10 +330,19 @@ impl ErrorReportPort for ErrorReports {
         }
         Ok(())
     }
+
+    fn write_report(&self, stem: &str, epoch_ms: u64, text: &str) -> Result<String, PortError> {
+        let path = write_timestamped_report(&self.dir, stem, epoch_ms, text)?;
+        Ok(path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default())
+    }
 }
 
 /// The adapter of a build with no error-report directory (a store without a data
-/// dir): every read answers empty, the delete is a no-op, nothing panics.
+/// dir): every read answers empty, the delete is a no-op, a write answers the
+/// name it would have had without touching the file system, nothing panics.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NoErrorReports;
 
@@ -342,6 +353,11 @@ impl ErrorReportPort for NoErrorReports {
 
     fn clear(&self) -> Result<(), PortError> {
         Ok(())
+    }
+
+    fn write_report(&self, stem: &str, epoch_ms: u64, text: &str) -> Result<String, PortError> {
+        let _ = text;
+        Ok(format!("{stem}-{epoch_ms}.txt"))
     }
 }
 
@@ -559,6 +575,61 @@ mod tests {
     fn filetime_set(path: &Path, stamp: SystemTime) -> std::io::Result<()> {
         let file = fs::OpenOptions::new().write(true).open(path)?;
         file.set_modified(stamp)
+    }
+
+    /// PLT-25, DSN-09: the port's write lands `<stem>-<epoch>.txt` in the
+    /// error-report directory with the reader's kind and timestamp (the
+    /// failed-start report the boot path records), prunes the directory to the
+    /// cap, and refuses a blocked path. The no-directory adapter answers the
+    /// name without writing.
+    #[test]
+    fn the_port_writes_a_timestamped_report_the_reader_lists() {
+        let temp = TempDir::new("port-write");
+        let dir = temp.join("errors");
+        fs::create_dir_all(&dir).expect("the fixture directory exists");
+        for index in 0..11u64 {
+            fs::write(dir.join(format!("android-{}-main.txt", 1_000 + index)), "x")
+                .expect("the fixture writes");
+        }
+        let port = ErrorReports::new(&dir);
+        let name = port
+            .write_report(
+                "start-error",
+                1_798_544_286_370,
+                "kind: start-error\nmessage: the start did not finish\n",
+            )
+            .expect("the report writes");
+        assert_eq!(name, "start-error-1798544286370.txt");
+        // Twelve files went in: the cap left ten, the new report among them.
+        let reports = port.reports().expect("the reader answers");
+        assert_eq!(reports.len(), MAX_REPORT_FILES);
+        let written = reports
+            .iter()
+            .find(|report| report.file_name == "start-error-1798544286370.txt")
+            .expect("the written report is listed");
+        assert_eq!(written.kind, ERROR_KIND_START_ERROR);
+        assert_eq!(written.timestamp_ms, Some(1_798_544_286_370));
+        assert_eq!(
+            written.text,
+            "kind: start-error\nmessage: the start did not finish\n"
+        );
+
+        // A blocked path is a store error, never a panic.
+        let blocked = TempDir::new("port-blocked");
+        let file = blocked.join("errors");
+        fs::write(&file, b"not a directory").expect("the blocker writes");
+        let error = ErrorReports::new(&file)
+            .write_report("start-error", 1, "text")
+            .expect_err("the write fails");
+        assert!(format!("{error:?}").contains("could not write the error report"));
+
+        // With no directory the write is a no-op that still names the file.
+        assert_eq!(
+            NoErrorReports
+                .write_report("start-error", 5, "text")
+                .expect("the empty adapter answers"),
+            "start-error-5.txt"
+        );
     }
 
     #[test]

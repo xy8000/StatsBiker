@@ -20,7 +20,7 @@ export const strings = {
     // EmptyState action that re-runs the boot probe.
     error: {
       title: "Could not reach the app shell",
-      body: "The desktop bridge did not answer.",
+      body: "The app bridge did not answer.",
       retry: "Retry",
       // issue 463 (findings 12-13): the visible Close/Back action of the error
       // state — clears the error and returns to Home with a fresh boot (the
@@ -36,6 +36,10 @@ export const strings = {
       hideDetails: "Hide details",
       detailError: "Error",
       detailRetryable: "Retryable",
+      // PLT-25: label of the boot phase trail in the failed-start Details block
+      // (the same marks the start-error report carries: js-boot-entry,
+      // core-ready, each read asked → answered, deadline-fired).
+      detailPhases: "Phases",
       detailAction: "Action",
       detailRoute: "Route",
       detailVersion: "Version",
@@ -2423,7 +2427,7 @@ export const strings = {
       },
       empty: {
         title: "No error reports",
-        body: "Nothing has died on this device yet. A failed launch, a crash or a start error leaves a report here."
+        body: "Nothing has been recorded on this device yet. A launch, a crash or a failed start leaves a report here."
       },
       kind: {
         launch: "Launch",

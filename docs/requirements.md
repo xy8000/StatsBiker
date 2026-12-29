@@ -1658,7 +1658,8 @@ athlete cannot report. PLT-25 therefore makes the capture and its screen one pro
 **every platform** (phone and laptop share the shell and the `ui/`).
 
 **Capture — what leaves a report.** Every writer lands one small text file in
-`<app-data-dir>/errors/` (`<filesDir>/errors/` on Android):
+`<app-data-dir>/errors/` (on Android `Context.getDataDir()` = Tauri's `app_data_dir()`,
+`/data/user/0/<pkg>/errors/`):
 
 | file | written by | when |
 |---|---|---|
@@ -1666,7 +1667,7 @@ athlete cannot report. PLT-25 therefore makes the capture and its screen one pro
 | `android-<epoch>-<thread>.txt` | Kotlin `SbApplication`'s `Thread.setDefaultUncaughtExceptionHandler` via `ErrorFiles.androidCrashReport` | any uncaught exception; the handler then delegates to the previous handler (never swallows) |
 | `kotlin-init-<epoch>.txt` | `MainActivity.onCreate`'s `try/catch` around `super.onCreate` via `ErrorFiles.kotlinInitReport`, then the throwable is rethrown | a death before the first frame (the native library load fails / dlopen); the library is never loaded a second time |
 | `rust-panic-<epoch>.txt` | `std::panic::set_hook` installed at the top of `sb_shell_core::run` | any Rust panic; the previous hook still runs; backtrace only when `RUST_BACKTRACE` is set |
-| `start-error-<epoch>.txt` | the `Err` path of `sb_shell_core::run` in each app root, before `exit(1)` | "StatsBiker could not start: …" |
+| `start-error-<epoch>.txt` | the `Err` path of `sb_shell_core::run` in each app root, before `exit(1)`; and `record_boot_failure { failure }` when the app shell's `boot()` lands in the error state (the per-read deadline or a failed start read) | "StatsBiker could not start: …"; a failed start records the error message, the action (the pending read), the route, the version, the time and the boot phase trail (`js-boot-entry`, `core-ready`, each start read asked → answered/failed, `deadline-fired`, monotonic ms of the UI clock). A start that finished writes nothing |
 
 The Android crash and Kotlin-init reports carry the exception class, message, full stack, thread
 name, timestamp, `Build.MODEL`, `Build.VERSION.RELEASE`/`SDK_INT`, `Build.SUPPORTED_ABIS`,
@@ -1683,7 +1684,8 @@ carries a secret, credential or ride datum.
 through its Diagnostics entry in the `App` section (no second Settings entry). The screen's three commands
 (`error_reports`, `clear_error_reports`, `export_error_reports`) read the `errors/` directory
 through their own port and **do not wait for the store**, so the screen opens while
-`Startup::Failed`.
+`Startup::Failed`; `record_boot_failure { failure }` writes the one failed-start report into the
+same directory under the same caps, so the screen and the diagnostics export carry it.
 
 **List, detail, actions.** Newest first: kind word — `Launch`, `Android crash`, `Rust panic` or
 `Start error` (both the `start-error` and `kotlin-init` files read `Start error`; an unknown name

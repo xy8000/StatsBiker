@@ -7,7 +7,10 @@
 //! are read with `include_str!`.
 
 use sb_app::ErrorReport;
-use sb_ipc::{ErrorReportDto, ErrorReportsDto, error_report_dto, error_reports_dto};
+use sb_ipc::{
+    BootFailureDto, BootPhaseDto, ErrorReportDto, ErrorReportsDto, error_report_dto,
+    error_reports_dto,
+};
 
 const REPORT_GOLDEN: &str = include_str!("golden/error_report_dto.json");
 const REPORTS_GOLDEN: &str = include_str!("golden/error_reports_dto.json");
@@ -72,6 +75,36 @@ fn error_reports_dto_golden() {
         serde_json::to_value(&dto).expect("the DTO serialises"),
         REPORTS_GOLDEN,
     );
+}
+
+/// PLT-25, DSN-09: the failed-start payload the app shell's `boot()` sends to
+/// `record_boot_failure` travels camelCase and round-trips unchanged — the
+/// command's argument is exactly this JSON shape.
+#[test]
+fn boot_failure_dto_travels_camel_case_from_the_ui() {
+    let wire = serde_json::json!({
+        "message": "the start did not finish within 20000 ms — capabilities did not answer",
+        "action": "capabilities",
+        "route": "home",
+        "version": "0.1.25",
+        "time": "2026-12-29T10:58:06.370Z",
+        "phases": [
+            { "name": "js-boot-entry", "atMs": 420 },
+            { "name": "capabilities asked", "atMs": 440 },
+            { "name": "deadline-fired", "atMs": 20440 }
+        ]
+    });
+    let dto: BootFailureDto =
+        serde_json::from_value(wire.clone()).expect("the UI payload deserialises");
+    assert_eq!(dto.action, "capabilities");
+    assert_eq!(
+        dto.phases[2],
+        BootPhaseDto {
+            name: "deadline-fired".to_owned(),
+            at_ms: 20_440,
+        }
+    );
+    assert_eq!(serde_json::to_value(&dto).expect("serialises"), wire);
 }
 
 #[test]

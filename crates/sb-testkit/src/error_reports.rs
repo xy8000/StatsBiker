@@ -14,6 +14,7 @@ use sb_ports::{ErrorReportFile, ErrorReportPort, PortError};
 struct State {
     reports: Vec<ErrorReportFile>,
     clear_calls: u64,
+    write_calls: u64,
     failing: bool,
 }
 
@@ -58,6 +59,11 @@ impl InMemoryErrorReports {
     pub fn reads(&self) -> u64 {
         self.reads.load(Ordering::Relaxed)
     }
+
+    /// How many times the port's `write_report()` was called.
+    pub fn write_calls(&self) -> u64 {
+        self.locked().write_calls
+    }
 }
 
 impl ErrorReportPort for InMemoryErrorReports {
@@ -82,6 +88,33 @@ impl ErrorReportPort for InMemoryErrorReports {
         }
         state.reports.clear();
         Ok(())
+    }
+
+    /// The double mirrors the adapter's name rule: `<stem>-<epoch>.txt`, with
+    /// the kind word the stem names.
+    fn write_report(&self, stem: &str, epoch_ms: u64, text: &str) -> Result<String, PortError> {
+        let mut state = self.locked();
+        state.write_calls += 1;
+        if state.failing {
+            return Err(PortError::Store(
+                "the error-report directory is unreadable".to_owned(),
+            ));
+        }
+        let file_name = format!("{stem}-{epoch_ms}.txt");
+        let kind = match stem {
+            "start-error" => sb_ports::ERROR_KIND_START_ERROR,
+            "rust-panic" => sb_ports::ERROR_KIND_RUST_PANIC,
+            "kotlin-init" => sb_ports::ERROR_KIND_KOTLIN_INIT,
+            "android" => sb_ports::ERROR_KIND_ANDROID,
+            _ => sb_ports::ERROR_KIND_REPORT,
+        };
+        state.reports.push(ErrorReportFile {
+            file_name: file_name.clone(),
+            kind,
+            timestamp_ms: Some(epoch_ms),
+            text: text.to_owned(),
+        });
+        Ok(file_name)
     }
 }
 
@@ -108,6 +141,49 @@ mod tests {
         port.clear().expect("clears");
         assert_eq!(handle.clear_calls(), 1);
         assert!(handle.reports().expect("answers").is_empty());
+    }
+
+    #[test]
+    fn the_double_records_a_written_report_with_the_adapters_name_rule() {
+        let double = InMemoryErrorReports::new(vec![]);
+        let name = double
+            .write_report("start-error", 2_000, "kind: start-error\n")
+            .expect("the double writes");
+        assert_eq!(name, "start-error-2000.txt");
+        assert_eq!(double.write_calls(), 1);
+        let reports = double.reports().expect("answers");
+        assert_eq!(reports[0].file_name, "start-error-2000.txt");
+        assert_eq!(reports[0].kind, sb_ports::ERROR_KIND_START_ERROR);
+        assert_eq!(reports[0].timestamp_ms, Some(2_000));
+        assert_eq!(reports[0].text, "kind: start-error\n");
+
+        // Every stem the crash capturers write maps to its kind word; an
+        // unknown stem reads as the generic report.
+        for (stem, kind) in [
+            ("rust-panic", sb_ports::ERROR_KIND_RUST_PANIC),
+            ("kotlin-init", sb_ports::ERROR_KIND_KOTLIN_INIT),
+            ("android", sb_ports::ERROR_KIND_ANDROID),
+            ("other", sb_ports::ERROR_KIND_REPORT),
+        ] {
+            double
+                .write_report(stem, 3, "x")
+                .expect("the double writes");
+            let written = double.reports().expect("answers");
+            assert_eq!(
+                written
+                    .iter()
+                    .find(|report| report.file_name == format!("{stem}-3.txt"))
+                    .map(|report| report.kind),
+                Some(kind),
+                "{stem}"
+            );
+        }
+
+        double.set_failing(true);
+        let calls = double.write_calls();
+        assert!(double.write_report("start-error", 1, "x").is_err());
+        assert_eq!(double.write_calls(), calls + 1);
+        assert!(double.reports().is_err());
     }
 
     #[test]

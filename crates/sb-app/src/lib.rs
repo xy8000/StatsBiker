@@ -105,8 +105,9 @@ pub use diagnostics::{
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
 pub use error_reports::{
-    ERROR_REPORTS_EXPORT_VERSION, ErrorReport, MAX_ERROR_REPORT_BYTES, MAX_ERROR_REPORTS,
-    clear_error_reports, error_reports, error_reports_export_text, order_reports,
+    BootFailure, BootPhase, ERROR_REPORTS_EXPORT_VERSION, ErrorReport, MAX_ERROR_REPORT_BYTES,
+    MAX_ERROR_REPORTS, boot_failure_report, clear_error_reports, error_reports,
+    error_reports_export_text, order_reports, record_boot_failure,
 };
 pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,

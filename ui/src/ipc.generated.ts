@@ -2263,6 +2263,42 @@ export type ErrorReportsDto = {
  */
 reports: Array<ErrorReportDto>, };
 
+export type BootPhaseDto = { 
+/**
+ * The phase name.
+ */
+name: string, 
+/**
+ * Monotonic milliseconds of the UI clock.
+ */
+atMs: number, };
+
+export type BootFailureDto = { 
+/**
+ * The error message the shell showed.
+ */
+message: string, 
+/**
+ * The action that failed — the pending start read (`capabilities`, …).
+ */
+action: string, 
+/**
+ * The route in force when the start failed.
+ */
+route: string, 
+/**
+ * The app version the build was cut from.
+ */
+version: string, 
+/**
+ * The failure time, ISO 8601 UTC (`2026-12-29T10:58:06.370Z`).
+ */
+time: string, 
+/**
+ * The boot phase trail, in the order the phases happened.
+ */
+phases: Array<BootPhaseDto>, };
+
 export type SetupPermissionRowDto = { 
 /**
  * The permission row word: `bluetoothScan`, `location`, `notifications`,

@@ -16,8 +16,9 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::SystemTime;
 
-use sb_ipc::{DiagnosticsReportDto, ErrorDto, ErrorReportsDto, error_reports_dto};
+use sb_ipc::{BootFailureDto, DiagnosticsReportDto, ErrorDto, ErrorReportsDto, error_reports_dto};
 use sb_ports::ErrorReportPort;
 
 use crate::error_hook::error_dir;
@@ -66,6 +67,36 @@ impl ErrorReportsState {
     pub fn clear(&self) -> Result<ErrorReportsDto, ErrorDto> {
         sb_app::clear_error_reports(self.port.as_ref()).map_err(|error| app_error(&error))?;
         self.read()
+    }
+
+    /// `record_boot_failure { failure }`: one failed app-shell start leaves one
+    /// error report (PLT-25, DSN-09) — `start-error-<epoch>.txt` carrying the
+    /// error message, the action (the start read that did not answer or
+    /// failed), the route, the version, the failure time and the boot phase
+    /// trail, under the same ten-file / 256 KB cap as every other report. The
+    /// report is the one the `error_reports` read and the diagnostics export
+    /// carry; a start that finished calls nothing here. A port failure is a
+    /// loud, non-retryable error (the shell's error state stays on screen).
+    pub fn record_boot_failure(&self, failure: &BootFailureDto) -> Result<(), ErrorDto> {
+        let boot = sb_app::BootFailure {
+            message: failure.message.clone(),
+            action: failure.action.clone(),
+            route: failure.route.clone(),
+            version: failure.version.clone(),
+            time: failure.time.clone(),
+            phases: failure
+                .phases
+                .iter()
+                .map(|phase| sb_app::BootPhase {
+                    name: phase.name.clone(),
+                    at_ms: phase.at_ms,
+                })
+                .collect(),
+        };
+        let epoch = sb_adapter_export::error_reports::epoch_ms(SystemTime::now());
+        sb_app::record_boot_failure(self.port.as_ref(), epoch, &boot)
+            .map(|_| ())
+            .map_err(|error| app_error(&error))
     }
 
     /// `export_error_reports { reportFileName, destinationPath }`: render one
@@ -128,7 +159,8 @@ fn message_error(message: impl Into<String>) -> ErrorDto {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{ERROR_KIND_RUST_PANIC, ErrorReportFile};
+    use sb_ipc::BootPhaseDto;
+    use sb_ports::{ERROR_KIND_RUST_PANIC, ERROR_KIND_START_ERROR, ErrorReportFile};
     use sb_testkit::InMemoryErrorReports;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -235,6 +267,66 @@ mod tests {
             .export(None, &temp.path().to_string_lossy())
             .expect_err("a directory target is refused");
         assert!(!directory.message.is_empty());
+    }
+
+    /// PLT-25, DSN-09: a boot failure recorded through the store is the report
+    /// the read answers (and the diagnostics export carries) — kind
+    /// `start-error`, the pending read and the boot phase trail in its text —
+    /// and a failing port stays a loud, non-retryable error.
+    #[test]
+    fn a_boot_failure_is_recorded_and_read_back_as_a_start_error_report() {
+        let port = InMemoryErrorReports::new(vec![]);
+        let state = ErrorReportsState::new(Arc::new(port.clone()));
+        let failure = BootFailureDto {
+            message: "the start did not finish within 20000 ms — capabilities did not answer"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.25".to_owned(),
+            time: "2026-12-29T10:58:06.370Z".to_owned(),
+            phases: vec![
+                BootPhaseDto {
+                    name: "js-boot-entry".to_owned(),
+                    at_ms: 420,
+                },
+                BootPhaseDto {
+                    name: "capabilities asked".to_owned(),
+                    at_ms: 440,
+                },
+                BootPhaseDto {
+                    name: "deadline-fired".to_owned(),
+                    at_ms: 20_440,
+                },
+            ],
+        };
+        state
+            .record_boot_failure(&failure)
+            .expect("the failed start records");
+        assert_eq!(port.write_calls(), 1);
+
+        let answer = state.read().expect("the read answers");
+        assert_eq!(answer.reports.len(), 1);
+        assert_eq!(answer.reports[0].kind, ERROR_KIND_START_ERROR);
+        assert!(answer.reports[0].file_name.starts_with("start-error-"));
+        assert!(answer.reports[0].text.contains("action: capabilities\n"));
+        assert!(answer.reports[0].text.contains("  js-boot-entry: 420 ms\n"));
+        assert!(
+            answer.reports[0]
+                .text
+                .contains("  capabilities asked: 440 ms\n")
+        );
+        assert!(
+            answer.reports[0]
+                .text
+                .contains("  deadline-fired: 20440 ms\n")
+        );
+
+        port.set_failing(true);
+        let error = state
+            .record_boot_failure(&failure)
+            .expect_err("the write fails");
+        assert!(error.message.contains("unreadable"));
+        assert!(!error.retryable);
     }
 
     #[test]

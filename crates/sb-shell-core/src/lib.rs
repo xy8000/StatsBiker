@@ -166,6 +166,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::error_reports,
             commands::clear_error_reports,
             commands::export_error_reports,
+            commands::record_boot_failure,
             commands::setup_state,
             commands::ask_permission,
             commands::open_permission_settings,

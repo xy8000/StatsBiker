@@ -1,12 +1,13 @@
-//! The error-report read and delete use cases (PLT-25, DSN-09 diagnostics
-//! error-report surface).
+//! The error-report read, failed-start and delete use cases (PLT-25, DSN-09
+//! diagnostics error-report surface).
 //!
 //! The app's crash capturers write into `<data-dir>/errors/`; this is the
 //! inside of the hexagon that reads them back for the Diagnostics screen and
-//! the report export, and deletes them on the explicit operator action. It
-//! knows no path and no file system: [`ErrorReportPort`] answers the files,
-//! this module orders them newest first, caps the answer and hands the
-//! view-shaped [`ErrorReport`] rows on.
+//! the report export, records one report for a failed app-shell start, and
+//! deletes them on the explicit operator action. It knows no path and no file
+//! system: [`ErrorReportPort`] answers, writes and deletes the files, this
+//! module orders them newest first, caps the answer, formats the failed-start
+//! report and hands the view-shaped [`ErrorReport`] rows on.
 //!
 //! * **Ordering.** Newest first by the timestamp the file name (or the
 //!   `launch.log` breadcrumb) carries; a report without a timestamp sorts
@@ -17,10 +18,15 @@
 //!   carried (its text runs to the budget); further reports follow while the
 //!   budget lasts, and a report that does not fit whole is dropped rather than
 //!   handed over half.
+//! * **Failed start.** A `boot()` that ends in the error state (the start read
+//!   that did not answer or failed) leaves one `start-error-<epoch>.txt`
+//!   report: what the error said, the action (the pending read), the route,
+//!   the version, the time and the boot phase trail ([`boot_failure_report`]).
+//!   A start that finished writes nothing.
 //! * **Delete.** An explicit action clears the directory; the read after it
 //!   answers empty.
 
-use sb_ports::{ErrorReportFile, ErrorReportPort};
+use sb_ports::{ERROR_KIND_START_ERROR, ErrorReportFile, ErrorReportPort};
 
 use crate::error::AppError;
 
@@ -111,6 +117,83 @@ pub fn clear_error_reports(port: &dyn ErrorReportPort) -> Result<(), AppError> {
     port.clear().map_err(AppError::Port)
 }
 
+/// One phase mark of the app shell's boot trail: the phase name (`js-boot-entry`,
+/// `core-ready`, `capabilities asked`, …) and the monotonic milliseconds the
+/// shared UI clock (`performance.now()`) read when the phase happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootPhase {
+    pub name: String,
+    pub at_ms: u64,
+}
+
+/// The failed start the app shell's `boot()` landed in (PLT-25, DSN-09): what
+/// the error said, the action (the start read that did not answer or failed),
+/// the route, the version, the failure time and the boot phase trail. No path,
+/// no secret, no ride data — what the process itself says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BootFailure {
+    pub message: String,
+    pub action: String,
+    pub route: String,
+    pub version: String,
+    pub time: String,
+    pub phases: Vec<BootPhase>,
+}
+
+/// Collapse a field onto one line so a value can never forge a report line of
+/// its own: every control character becomes a space, whitespace runs collapse.
+fn one_line(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The text of one failed-start report (`start-error-<epoch>.txt`, PLT-25,
+/// DSN-09): the error message, the action (the pending read), the route, the
+/// version, the failure time and — when the trail recorded any — the boot
+/// phases, one per line, in monotonic ms of the UI clock.
+pub fn boot_failure_report(epoch_ms: u64, failure: &BootFailure) -> String {
+    let mut out = format!(
+        "kind: {ERROR_KIND_START_ERROR}\ntimestamp: {epoch_ms}\nmessage: {}\n\
+         action: {}\nroute: {}\nversion: {}\ntime: {}\n",
+        one_line(&failure.message),
+        one_line(&failure.action),
+        one_line(&failure.route),
+        one_line(&failure.version),
+        one_line(&failure.time)
+    );
+    if !failure.phases.is_empty() {
+        out.push_str("phases:\n");
+        for phase in &failure.phases {
+            out.push_str(&format!(
+                "  {}: {} ms\n",
+                one_line(&phase.name),
+                phase.at_ms
+            ));
+        }
+    }
+    out
+}
+
+/// Record one failed app-shell start as an error report (PLT-25, DSN-09):
+/// format [`boot_failure_report`] and write it through the port as
+/// `start-error-<epoch_ms>.txt`, so the Error reports screen and the
+/// Diagnostics export carry the very same report. Answers the file's name. A
+/// start that finished calls nothing here.
+pub fn record_boot_failure(
+    port: &dyn ErrorReportPort,
+    epoch_ms: u64,
+    failure: &BootFailure,
+) -> Result<String, AppError> {
+    let text = boot_failure_report(epoch_ms, failure);
+    port.write_report(ERROR_KIND_START_ERROR, epoch_ms, &text)
+        .map_err(AppError::Port)
+}
+
 /// The version line of the plain-text error-report export and the header of
 /// an empty list.
 pub const ERROR_REPORTS_EXPORT_VERSION: u32 = 1;
@@ -148,7 +231,10 @@ pub fn error_reports_export_text(reports: &[ErrorReport]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{ERROR_KIND_ANDROID, ERROR_KIND_LAUNCH, ERROR_KIND_RUST_PANIC, PortError};
+    use sb_ports::{
+        ERROR_KIND_ANDROID, ERROR_KIND_LAUNCH, ERROR_KIND_RUST_PANIC, ERROR_KIND_START_ERROR,
+        PortError,
+    };
     use sb_testkit::InMemoryErrorReports;
 
     fn file(name: &str, kind: &'static str, timestamp: Option<u64>, text: &str) -> ErrorReportFile {
@@ -170,6 +256,17 @@ mod tests {
         }
 
         fn clear(&self) -> Result<(), PortError> {
+            Err(PortError::Store(
+                "the error-report directory is unreadable".to_owned(),
+            ))
+        }
+
+        fn write_report(
+            &self,
+            _stem: &str,
+            _epoch_ms: u64,
+            _text: &str,
+        ) -> Result<String, PortError> {
             Err(PortError::Store(
                 "the error-report directory is unreadable".to_owned(),
             ))
@@ -291,6 +388,150 @@ mod tests {
         assert!(error.to_string().contains("unreadable"));
         let clear_error = clear_error_reports(&Refusing).expect_err("the delete fails");
         assert!(matches!(clear_error, AppError::Port(PortError::Store(_))));
+    }
+
+    /// PLT-25, DSN-09: one failed app-shell start leaves one report. The text
+    /// names the pending read (the action) beside the error message, the
+    /// route, the version, the time and the boot phase trail, and reads as
+    /// kind `start-error`; without a trail there is no phases block.
+    #[test]
+    fn plt25_a_boot_failure_report_names_the_pending_read_and_carries_the_phases() {
+        let failure = BootFailure {
+            message: "the start did not finish within 20000 ms — capabilities did not answer"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.25".to_owned(),
+            time: "2026-12-29T10:58:06.370Z".to_owned(),
+            phases: vec![
+                BootPhase {
+                    name: "js-boot-entry".to_owned(),
+                    at_ms: 420,
+                },
+                BootPhase {
+                    name: "capabilities asked".to_owned(),
+                    at_ms: 440,
+                },
+                BootPhase {
+                    name: "deadline-fired".to_owned(),
+                    at_ms: 20_440,
+                },
+            ],
+        };
+        let expected = [
+            "kind: start-error",
+            "timestamp: 1798544286370",
+            "message: the start did not finish within 20000 ms — capabilities did not answer",
+            "action: capabilities",
+            "route: home",
+            "version: 0.1.25",
+            "time: 2026-12-29T10:58:06.370Z",
+            "phases:",
+            "  js-boot-entry: 420 ms",
+            "  capabilities asked: 440 ms",
+            "  deadline-fired: 20440 ms",
+            "",
+        ]
+        .join("\n");
+        assert_eq!(boot_failure_report(1_798_544_286_370, &failure), expected);
+
+        let bare = BootFailure {
+            phases: Vec::new(),
+            ..failure
+        };
+        let text = boot_failure_report(2, &bare);
+        assert!(text.ends_with("time: 2026-12-29T10:58:06.370Z\n"));
+        assert!(!text.contains("phases:"));
+    }
+
+    /// PLT-25, DSN-09: the recorded failed start is the report the Error
+    /// reports read and the diagnostics export carry — newest first, kind
+    /// `start-error`, the same text verbatim, one file per failure. A port
+    /// failure is a loud error, never an empty success.
+    #[test]
+    fn plt25_a_recorded_boot_failure_is_the_report_the_read_and_export_carry() {
+        let port = InMemoryErrorReports::new(vec![file(
+            "launch.log",
+            ERROR_KIND_LAUNCH,
+            Some(1_000),
+            "1000 launch pid=1 version=0.1.25\n",
+        )]);
+        let failure = BootFailure {
+            message: "the start did not finish within 20000 ms — capabilities did not answer"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.25".to_owned(),
+            time: "2026-12-29T10:58:06.370Z".to_owned(),
+            phases: vec![
+                BootPhase {
+                    name: "js-boot-entry".to_owned(),
+                    at_ms: 420,
+                },
+                BootPhase {
+                    name: "capabilities asked".to_owned(),
+                    at_ms: 440,
+                },
+                BootPhase {
+                    name: "deadline-fired".to_owned(),
+                    at_ms: 20_440,
+                },
+            ],
+        };
+        let name = record_boot_failure(&port, 1_798_544_286_370, &failure)
+            .expect("the failed start is recorded");
+        assert_eq!(name, "start-error-1798544286370.txt");
+        assert_eq!(port.write_calls(), 1);
+
+        let reports = error_reports(&port).expect("the read answers");
+        assert_eq!(reports[0].file_name, "start-error-1798544286370.txt");
+        assert_eq!(reports[0].kind, ERROR_KIND_START_ERROR);
+        assert_eq!(reports[0].timestamp_ms, Some(1_798_544_286_370));
+        assert_eq!(
+            reports[0].text,
+            boot_failure_report(1_798_544_286_370, &failure)
+        );
+        assert_eq!(reports[1].file_name, "launch.log");
+
+        let export = error_reports_export_text(&reports);
+        assert!(export.contains(
+            "kind: start-error\nfile: start-error-1798544286370.txt\n\
+             timestamp: 1798544286370\n"
+        ));
+        assert!(export.contains("action: capabilities\n"));
+        assert!(export.contains("capabilities asked: 440 ms\n"));
+
+        port.set_failing(true);
+        let error = record_boot_failure(&port, 1, &failure).expect_err("the write fails");
+        assert!(matches!(error, AppError::Port(PortError::Store(_))));
+    }
+
+    /// PLT-25, DSN-09: a value carrying a newline cannot forge a report line
+    /// of its own — every single-line field collapses onto its own line.
+    #[test]
+    fn plt25_a_boot_failure_field_cannot_forge_a_report_line() {
+        let failure = BootFailure {
+            message: "first line\nkind: rust-panic\r\nsecond\tline".to_owned(),
+            action: "capabilities\nroute: home".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.25".to_owned(),
+            time: "2026-12-29T10:58:06.370Z".to_owned(),
+            phases: vec![BootPhase {
+                name: "capabilities\tasked\nx".to_owned(),
+                at_ms: 5,
+            }],
+        };
+        let text = boot_failure_report(7, &failure);
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("kind: "))
+                .count(),
+            1
+        );
+        assert!(text.contains("message: first line kind: rust-panic second line\n"));
+        assert!(text.contains("action: capabilities route: home\n"));
+        assert!(text.contains("\n  capabilities asked x: 5 ms\n"));
+        assert!(text.starts_with("kind: start-error\ntimestamp: 7\n"));
     }
 
     /// The plain-text export carries every report's header and full text

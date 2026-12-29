@@ -15,6 +15,7 @@ import type {
   AthleteValuesDto,
   BackupPreviewDto,
   BackupResultDto,
+  BootFailureDto,
   CapabilitiesDto,
   ClusterStateDto,
   ConnectionLogExportDto,
@@ -92,6 +93,8 @@ export type {
 
 export type {
   BlockDto,
+  BootFailureDto,
+  BootPhaseDto,
   CapabilitiesDto,
   CapabilityRowDto,
   // Cluster-Sync-MVP (RC-14 / plan §5.5): the seven-command cluster read.
@@ -1160,6 +1163,20 @@ export const clearErrorReports = () => invoke<ErrorReportsDto>("clear_error_repo
  */
 export const exportErrorReports = (reportFileName: string | null, destinationPath: string) =>
   invoke<DiagnosticsReportDto>("export_error_reports", { reportFileName, destinationPath });
+
+/**
+ * Record one failed app-shell start as an error report (`record_boot_failure
+ * { failure }`, PLT-25, DSN-09): the shell's `boot()` calls it once when the
+ * start lands in the error state (a start read that never answered or failed)
+ * with the error message, the action (the pending read), the route, the
+ * version, the failure time and the boot phase trail. The core writes one
+ * `start-error-<epoch>.txt` into the error-report directory under the same
+ * caps as every other report, so the Error reports screen and the diagnostics
+ * export carry it; nothing is uploaded. A start that finished calls it not at
+ * all.
+ */
+export const recordBootFailure = (failure: BootFailureDto) =>
+  invoke<void>("record_boot_failure", { failure });
 
 // ---- Setup wrappers (UI-47; RC-13, BE-79, PLT-21, DSN-08, Q47 = a) --------
 //
