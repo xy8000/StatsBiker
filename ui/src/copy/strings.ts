@@ -1306,7 +1306,6 @@ export const strings = {
       rows: {
         pairedDevices: "Paired devices",
         cluster: "Cluster",
-        connectionLog: "Connection log",
         retention: "Retention",
         diagnostics: "Diagnostics",
         setup: "Setup"
@@ -1378,17 +1377,6 @@ export const strings = {
           join: " · ",
           bleAvailable: "BLE available",
           bleUnavailable: "BLE not available on this device"
-        },
-        // UI-35 (DSN-09 item 6): the `Connection log` row value from
-        // `connection_log_preview("json")` — `<N> entries · <DD Mon>` (the
-        // 358 px row carries label + value on one line) or `No ride logged yet`.
-        connectionLog: {
-          empty: "No ride logged yet",
-          entry: {
-            one: "entry",
-            other: "entries"
-          },
-          join: " · "
         },
         // Cluster-Sync-MVP (DSN-10 entry, plan §4.3): the `Cluster` row value
         // from `cluster_state()` — `N paired · M connected` or `No paired
@@ -1480,24 +1468,6 @@ export const strings = {
         previewFailed: "Could not count the old rides",
         deleteFailed: "Could not delete the old rides"
       },
-      // UI-35 (BLE plan order 13, DEV-10 / PLT-10): the Connection log export
-      // dialog. The two export actions and their one-line captions follow
-      // DSN-09 item 3 (the export adds the raw payload and device ID; the text
-      // file is the same lines as the screen). No Share, no Show in folder and
-      // no progress percentage exist (Q32 = c).
-      connectionLogDialog: {
-        title: "Connection log",
-        // DSN-09 decision 8: the rule line under the dialog's summary — the
-        // same sentence the hub card carried as its caption.
-        rule: "written where you choose · nothing is uploaded",
-        json: "Export JSON",
-        jsonCaption: "every entry with its raw payload and device id",
-        text: "Export text",
-        textCaption: "the same lines as the screen, readable without tooling",
-        sizeUnit: "KB",
-        done: "Done",
-        retry: "Retry"
-      }
     },
     // The backup and restore flow (UI-44, DATA-10, DSN-08, Q32 = c): one
     // shared dialog mounted from the Settings `Backup & restore` card

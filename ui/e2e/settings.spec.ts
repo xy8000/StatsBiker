@@ -6,17 +6,18 @@
 // Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
 // harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands, no
 // athlete name, FTP 200 W):
-//   - compact at 390 px: the nine read-only cards of one template — Athlete
-//     name (`Not set`, muted, `Edit`), FTP (`200 W`, `defaults to 200 W`,
-//     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Power zones (seven
-//     ANA-11 rows + the Sweet Spot band line), Heart-rate zones (`Set max
-//     heart rate first`, no band), Devices, Connection log, Sync
-//     (`Intervals.icu · ••••` / `Strava · ••••` / `Garmin Connect · ••••` — one
-//     line per destination, issue 456 —, `nothing is uploaded until you
-//     connect`, `Manage…` — the entry into the Sync screen, issue 344),
-//     Privacy & data
-//     (`Retention · Keep raw forever`, `Change…`); no Scale row and no
-//     control-mode row; the version line closes the screen;
+//   - compact at 390 px: five labelled sections — ATHLETE with the five
+//     read-only cards of one template: Athlete name (`Not set`, muted,
+//     `Edit`), FTP (`200 W`, `defaults to 200 W`, `Edit`), Max heart rate
+//     (`Not set`, muted, `Edit`), Power zones (seven ANA-11 rows + the Sweet
+//     Spot band line), Heart-rate zones (`Set max heart rate first`, no band);
+//     DEVICES (`Paired devices`, `Cluster` — #411: no Connection log row, the
+//     log lives under Diagnostics), SYNC (`Intervals.icu · ••••` /
+//     `Strava · ••••` / `Garmin Connect · ••••` — one line per destination,
+//     issue 456 —, `nothing is uploaded until you connect`, the entry into the
+//     Sync screen, issue 344), PRIVACY & DATA (`Retention · Keep raw forever`
+//     over `Backup & restore`) and APP (`Diagnostics`, `Setup`); no Scale row
+//     and no control-mode row; the version line closes the screen;
 //   - the Athlete-name dialog: text field (empty by default), Save through
 //     save_athlete_name re-rendering the card and the wide rail foot (the
 //     name line appears only while a name is set), Cancel / Escape close;
@@ -61,14 +62,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows five sections with six cards and nine pref rows: no inline edit, no Scale row", async ({
+test("the compact Settings shows five sections with six cards and eight pref rows: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   await expect(page.locator("sb-settings-card")).toHaveCount(6);
-  await expect(page.locator("sb-pref-row-phone")).toHaveCount(9);
+  await expect(page.locator("sb-pref-row-phone")).toHaveCount(8);
   await expect(page.locator("sb-pref-row-wide")).toHaveCount(0);
 
   // Issue 497: five labelled sections in the drawn order; each SectionLabel is
@@ -199,22 +200,21 @@ test("the compact Settings shows five sections with six cards and nine pref rows
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
   await expect(zones.locator(".sb-settings-card__action")).toBeHidden();
 
-  // DEVICES: three pref rows — Paired devices, Cluster, Connection log. The
-  // row itself is the control (`role="button"`, its own action name): no
-  // button inside, no caption.
+  // DEVICES: two pref rows — Paired devices and Cluster (#411: the Connection
+  // log left Settings, it is one entry under Diagnostics). The row itself is
+  // the control (`role="button"`, its own action name): no button inside, no
+  // caption.
   const devicesSection = page.locator(
     'section.sb-screen-settings__section[data-section="devices"]'
   );
-  await expect(devicesSection.locator("sb-pref-row-phone")).toHaveCount(3);
+  await expect(devicesSection.locator("sb-pref-row-phone")).toHaveCount(2);
   await expect(devicesSection.locator(".sb-pref-row-phone__label")).toHaveText([
     "Paired devices",
-    "Cluster",
-    "Connection log"
+    "Cluster"
   ]);
   await expect(devicesSection.locator(".sb-pref-row-phone__value")).toHaveText([
     "3 paired · BLE available",
-    "1 paired · 1 connected",
-    "14 entries · 16 Dec"
+    "1 paired · 1 connected"
   ]);
   const devices = page.locator(".sb-screen-settings__paired-devices");
   await expect(devices).toHaveAttribute("action", "openDevices");
@@ -225,14 +225,15 @@ test("the compact Settings shows five sections with six cards and nine pref rows
     "action",
     "openCluster"
   );
-  const connectionLog = page.locator(".sb-screen-settings__connection-log");
-  await expect(connectionLog).toHaveAttribute("action", "openConnectionLog");
+  // #411: no Connection log row and no connection-log wording in the hub.
+  await expect(page.locator(".sb-screen-settings__connection-log")).toHaveCount(0);
+  expect(bodyText).not.toContain("connection log");
   // Only the last visible row of a group carries no divider.
   expect(
     await devicesSection
       .locator("sb-pref-row-phone")
       .evaluateAll((elements) => elements.map((element) => element.hasAttribute("data-last")))
-  ).toEqual([false, false, true]);
+  ).toEqual([false, true]);
 
   // Row geometry at 390: every phone row is the content column (390 - 2 x 16 =
   // 358) and the 48 px master box; no row overflows or clips its text.
@@ -245,7 +246,7 @@ test("the compact Settings shows five sections with six cards and nine pref rows
       return { width: Math.round(box.width), height: Math.round(box.height), clipped };
     })
   );
-  expect(rowBoxes).toHaveLength(9);
+  expect(rowBoxes).toHaveLength(8);
   for (const box of rowBoxes) {
     expect(box.width).toBe(358);
     expect(box.height).toBe(48);
@@ -701,7 +702,6 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
       zones: pick(".sb-screen-settings__zones"),
       paired: pick(".sb-screen-settings__paired-devices"),
       cluster: pick(".sb-screen-settings__cluster"),
-      connectionLog: pick(".sb-screen-settings__connection-log"),
       syncRow: pick('.sb-screen-settings__sync-row[data-destination="intervals"]'),
       retention: pick(".sb-screen-settings__retention"),
       backup: pick(".sb-screen-settings__backup"),
@@ -739,7 +739,6 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   for (const box of [
     boxes.paired,
     boxes.cluster,
-    boxes.connectionLog,
     boxes.syncRow,
     boxes.retention,
     boxes.diagnostics,
@@ -751,10 +750,7 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   expect(Math.abs(boxes.backup.width - fullWidth)).toBeLessThanOrEqual(1);
   expect(boxes.paired.top).toBeGreaterThanOrEqual(boxes.power.top + boxes.power.height);
   expect(boxes.cluster.top).toBeGreaterThanOrEqual(boxes.paired.top + boxes.paired.height);
-  expect(boxes.connectionLog.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
-  expect(boxes.syncRow.top).toBeGreaterThanOrEqual(
-    boxes.connectionLog.top + boxes.connectionLog.height
-  );
+  expect(boxes.syncRow.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
   expect(boxes.retention.top).toBeGreaterThanOrEqual(boxes.syncRow.top + boxes.syncRow.height);
   expect(boxes.backup.top).toBeGreaterThanOrEqual(boxes.retention.top + boxes.retention.height);
   expect(boxes.diagnostics.top).toBeGreaterThanOrEqual(boxes.backup.top + boxes.backup.height);
@@ -1130,86 +1126,22 @@ test("the Retention dialog option rows share one geometry and the destructive ro
   }
 });
 
-// ---- UI-35: Devices card and Connection log export ---------------------------
+// ---- UI-35: the Devices row; #411 removed the Connection log entry ----------
 
-test("the Connection log export dialog: Export JSON through the save dialog, written state, Done at 390 px", async ({
+test("Settings carries no Connection log entry in either width — the log lives under Diagnostics (#411)", async ({
   page
 }) => {
   await openSettings(page, 390);
-  await page.locator(".sb-screen-settings__connection-log").click();
+  await expect(page.locator(".sb-screen-settings__connection-log")).toHaveCount(0);
+  expect((await page.locator("sb-screen-settings").innerText()).toLowerCase()).not.toContain(
+    "connection log"
+  );
 
-  const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
-  await expect(form).toBeVisible();
-  await expect(form.locator(".sb-dialog-form__title")).toHaveText("Connection log");
-  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · 16 Dec");
-
-  const options = form.locator(".sb-screen-settings__export-option");
-  await expect(options).toHaveCount(2);
-  await expect(form.locator('.sb-screen-settings__export-option[data-format="json"]')).toContainText(
-    "Export JSON"
-  );
-  await expect(form.locator('.sb-screen-settings__export-option[data-format="text"]')).toContainText(
-    "Export text"
-  );
-  // Choice state: the two option rows are the export actions, Cancel is the
-  // lone dialog footer action (no primary).
-  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toBeHidden();
-  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
-    "label",
-    "Cancel"
-  );
-  const openViolations = await collectLayoutViolations(page);
-  expect(
-    openViolations,
-    formatViolations("Settings connection log dialog at 390", openViolations)
-  ).toEqual([]);
-
-  await form.locator('.sb-screen-settings__export-option[data-format="json"]').click();
-  await expect(form.locator(".sb-screen-settings__export-result")).toBeVisible();
-  await expect(form.locator(".sb-screen-settings__export-file")).toHaveText(
-    "2026-12-16_1800_connection-log.json"
-  );
-  await expect(form.locator(".sb-screen-settings__export-result .sb-screen-settings__hint")).toHaveText(
-    "2 KB · 14 entries"
-  );
-  await expect(form.locator(".sb-screen-settings__export-place")).toHaveText(
-    "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
-  );
-  await expect(form.locator(".sb-screen-settings__export-options")).toBeHidden();
-  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
-    "label",
-    "Done"
-  );
-  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toBeHidden();
-  // No Share, no Show in folder, no progress percentage in the dialog.
-  const dialogText = (await form.innerText()).toLowerCase();
-  expect(dialogText).not.toContain("share");
-  expect(dialogText).not.toContain("show in folder");
-  expect(dialogText).not.toContain("%");
-  const writtenViolations = await collectLayoutViolations(page);
-  expect(
-    writtenViolations,
-    formatViolations("Settings connection log written at 390", writtenViolations)
-  ).toEqual([]);
-
-  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
-  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
-  // Focus returns to the card's action button.
-  const focused = await page.evaluate(() => document.activeElement?.getAttribute("action"));
-  expect(focused).toBe("openConnectionLog");
-});
-
-test("the wide Settings carries the Connection log dialog at 1440 px", async ({ page }) => {
   await openSettings(page, 1440);
-  await page.locator(".sb-screen-settings__connection-log").click();
-  const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
-  await expect(form).toBeVisible();
-  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · 16 Dec");
-  const violations = await collectLayoutViolations(page);
+  await expect(page.locator(".sb-screen-settings__connection-log")).toHaveCount(0);
   expect(
-    violations,
-    formatViolations("Settings connection log dialog wide at 1440", violations)
-  ).toEqual([]);
+    (await page.locator("sb-laptop-shell sb-screen-settings").innerText()).toLowerCase()
+  ).not.toContain("connection log");
 });
 
 test("the Devices card opens the Pair device screen compact and the Devices screen wide (UI-35)", async ({
