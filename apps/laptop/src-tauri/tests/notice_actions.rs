@@ -154,14 +154,21 @@ fn sim_action_releases_the_simulator_once_writes_no_further_setpoint_and_records
     assert_eq!(trainer.writes(), &[watts(200)]);
     assert_eq!(trainer.target(), None, "nothing is enforced in SIM");
 
-    // A second Sim tap is a no-op: no release, no second intervention row.
+    // A second Sim tap is refused: the ride is already in SIM, so Sim is no
+    // longer one of the slots the notice offers (NTC-04) — no release, no
+    // second intervention row.
     let releases_before = log.interventions.len();
     let again = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.notice_action(ports, &id, NoticeAction::Sim)
-    })
-    .unwrap();
+    });
+    assert_eq!(
+        again.unwrap_err(),
+        sb_app::AppError::NoticeNotActionable(id.clone())
+    );
     assert_eq!(trainer.writes(), &[watts(200)]);
-    assert_eq!(again.written_target_w, None);
+    let after_refusal = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(after_refusal.written_target_w, None);
+    assert_eq!(after_refusal.control_mode, ControlMode::Sim);
     assert_eq!(log.interventions.len(), releases_before);
 }
 
