@@ -27,7 +27,7 @@
   },
   "pairingOutcome": {
     "state": "wrong code",
-    "attemptsLeft": 4,
+    "attemptsLeft": 9,
     "reason": null
   },
   "protocolVersion": 2,

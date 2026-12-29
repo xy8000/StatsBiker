@@ -75,7 +75,7 @@ pub fn derive_code(secret: &[u8; 16], roll_index: u32) -> String {
 ///
 /// The window is 120 s from `issued_at_ms`; the shown code rolls every 30 s
 /// and the currently shown code plus the three previous roll codes are the
-/// valid codes (at most four). The fifth wrong code invalidates the session.
+/// valid codes (at most four). The tenth wrong code invalidates the session.
 #[derive(Debug, Clone)]
 pub struct PairingSession {
     secret: [u8; 16],
@@ -362,12 +362,17 @@ mod tests {
     }
 
     #[test]
-    fn five_wrong_attempts_invalidate_the_session() {
+    fn ten_wrong_attempts_invalidate_the_session() {
         let mut session = PairingSession::start(0).unwrap();
-        assert_eq!(session.attempts_left(), 5);
-        for expected in [4u8, 3, 2, 1, 0] {
+        assert_eq!(session.attempts_left(), PAIRING_MAX_ATTEMPTS);
+        assert_eq!(
+            PAIRING_MAX_ATTEMPTS, 10,
+            "CLU-02: ten wrong attempts per code"
+        );
+        for expected in (0..PAIRING_MAX_ATTEMPTS).rev() {
             assert_eq!(session.record_wrong_attempt(), expected);
         }
+        assert_eq!(session.attempts_left(), 0);
     }
 
     #[test]

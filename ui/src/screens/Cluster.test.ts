@@ -1336,7 +1336,7 @@ describe("Cluster pairing outcome (admitting side, issue 515)", () => {
     click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
     await flush();
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
-    // The session ended meanwhile (the other device's fifth wrong code).
+    // The session ended meanwhile (the other device's tenth wrong code).
     screen.applyState({ ...pairingState(), pairing: null, pairingOutcome: null });
     await flush();
     pending.reject({ message: "cancel refused", retryable: false });
@@ -1380,7 +1380,7 @@ describe("Cluster enter-the-code dialog", () => {
     );
     expect(hints).toEqual([
       "Ask the other device for the code it shows.",
-      "Five wrong attempts cancel the code.",
+      "Ten wrong attempts cancel the code.",
       "Both devices pin each other's key."
     ]);
     const primary = form?.querySelector("sb-button-primary");
@@ -1865,25 +1865,25 @@ describe("Cluster fixture session", () => {
     });
 
     // issue 515: the harness mirrors the contract outcome — a wrong code keeps
-    // the session and counts the remaining attempts, the fifth cancels it.
+    // the session and counts the remaining attempts, the tenth cancels it.
     const wrong = (await transport("cluster_pair_with_code", {
       deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
       code: "000000"
     })) as ClusterStateDto;
-    expect(wrong.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 4, reason: null });
+    expect(wrong.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 9, reason: null });
     expect(wrong.paired).toHaveLength(1);
     const noCode = (await transport("cluster_pair_with_code", {
       deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
     })) as ClusterStateDto;
-    expect(noCode.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 3, reason: null });
-    for (let index = 0; index < 2; index += 1) {
+    expect(noCode.pairingOutcome).toEqual({ state: "wrong code", attemptsLeft: 8, reason: null });
+    for (let index = 0; index < 7; index += 1) {
       await transport("cluster_pair_with_code", { deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", code: "000000" });
     }
-    const fifth = (await transport("cluster_pair_with_code", {
+    const tenth = (await transport("cluster_pair_with_code", {
       deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
       code: "000000"
     })) as ClusterStateDto;
-    expect(fifth.pairingOutcome).toEqual({ state: "cancelled", attemptsLeft: null, reason: null });
+    expect(tenth.pairingOutcome).toEqual({ state: "cancelled", attemptsLeft: null, reason: null });
 
     const paired = (await transport("cluster_pair_with_code", {
       deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",

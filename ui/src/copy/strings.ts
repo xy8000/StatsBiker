@@ -1338,7 +1338,7 @@ export const strings = {
         title: "Enter the code",
         shownOn: "shown on",
         ask: "Ask the other device for the code it shows.",
-        attempts: "Five wrong attempts cancel the code.",
+        attempts: "Ten wrong attempts cancel the code.",
         pin: "Both devices pin each other's key.",
         digitLabel: "Code digit",
         wrong: "Wrong code — try again.",
