@@ -163,7 +163,7 @@ export class ScreenHome extends SbElement {
     const contention = contentionNote(dto.devices);
     parts.contention.hidden = contention === null;
     parts.contention.textContent = contention?.label ?? "";
-    parts.contention.setAttribute("data-contention", contention?.word ?? "");
+    parts.contention.dataset.contention = contention?.word ?? "";
 
     parts.deviceList.replaceChildren(
       ...dto.devices.map((device) => this.createDeviceLine(device))
@@ -233,9 +233,9 @@ export class ScreenHome extends SbElement {
   private createDeviceLine(device: DeviceLineDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-home__device";
-    item.setAttribute("data-role", device.role);
-    item.setAttribute("data-state", device.state);
-    item.setAttribute("data-ready", device.ready ? "true" : "false");
+    item.dataset.role = device.role;
+    item.dataset.state = device.state;
+    item.dataset.ready = device.ready ? "true" : "false";
 
     const tile = document.createElement("sb-list-tile") as ListTile;
     tile.applyProps({
@@ -417,7 +417,7 @@ function load(screen: ScreenHome): void {
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-home") as ScreenHome;
   screen.className = "sb-screen sb-screen-home";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.retry = () => load(screen);
   active = screen;
   root.replaceChildren(screen);

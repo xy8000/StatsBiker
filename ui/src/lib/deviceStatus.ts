@@ -107,9 +107,9 @@ export function createDeviceStatus(view: DeviceStatusView): HTMLSpanElement {
   const word = view.word ?? deviceStateLabel(state);
   const host = document.createElement("span");
   host.className = "sb-device-status";
-  if (state !== "") host.setAttribute("data-state", state);
+  if (state !== "") host.dataset.state = state;
   if (busy) {
-    host.setAttribute("data-busy", "true");
+    host.dataset.busy = "true";
     host.append(createSpinner("sb-device-status__ring"));
   }
   const label = document.createElement("span");

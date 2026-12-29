@@ -18,7 +18,7 @@ import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 
 export class SectionLabel extends SbElement {
-  static observedAttributes = ["label"];
+  static readonly observedAttributes = ["label"];
 
   #label = "";
   #text: HTMLHeadingElement | null = null;

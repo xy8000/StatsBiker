@@ -5,7 +5,6 @@ import type { ButtonPrimary } from "../../components/ButtonPrimary";
 import type { ButtonSecondary } from "../../components/ButtonSecondary";
 import type { ChartPanel } from "../../components/ChartPanel";
 import type { CurrentBlock } from "../../components/CurrentBlock";
-import type { ControlMode } from "../../components/SegmentedControl";
 import type { DialogDanger } from "../../components/DialogDanger";
 import type { DialogForm } from "../../components/DialogForm";
 import type { DialogShell } from "../../components/DialogShell";
@@ -15,7 +14,7 @@ import type { NoticeDialog } from "../../components/NoticeDialog";
 import type { OverviewStrip } from "../../components/OverviewStrip";
 import type { RideTopbar } from "../../components/RideTopbar";
 import type { ScaleStepper } from "../../components/ScaleStepper";
-import type { SegmentedControl } from "../../components/SegmentedControl";
+import type { ControlMode, SegmentedControl } from "../../components/SegmentedControl";
 import type { StatPower } from "../../components/StatPower";
 import type { StatTarget } from "../../components/StatTarget";
 import type { StatTrio } from "../../components/StatTrio";
@@ -134,7 +133,7 @@ export function makeFigure(className: string): FigureParts {
 export function makeMetricRow(metric: string, labelText: string): MetricRowParts {
   const row = document.createElement("div");
   row.className = "sb-screen-workout__row";
-  row.setAttribute("data-metric", metric);
+  row.dataset.metric = metric;
 
   const label = document.createElement("span");
   label.className = "sb-screen-workout__label";
@@ -154,7 +153,7 @@ export function makeMetricRow(metric: string, labelText: string): MetricRowParts
 export function makeTimeRow(metric: string, labelText: string): TimeRowParts {
   const row = document.createElement("div");
   row.className = "sb-screen-workout__row sb-screen-workout__row-time";
-  row.setAttribute("data-metric", metric);
+  row.dataset.metric = metric;
 
   const label = document.createElement("span");
   label.className = "sb-screen-workout__label";

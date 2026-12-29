@@ -35,7 +35,7 @@ import { SbElement } from "../lib/element";
 const DEFAULT_DISMISS_NAME = "dismiss";
 
 export class DialogShell extends SbElement {
-  static observedAttributes = ["dismiss-name"];
+  static readonly observedAttributes = ["dismiss-name"];
 
   #dismissName = "";
   #card: HTMLDivElement | null = null;

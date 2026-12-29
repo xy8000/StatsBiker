@@ -293,8 +293,8 @@ interface ChooseParts {
 }
 
 export class ScreenChooseWorkout extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: WorkoutLibraryDto | null = null;
   #error: ErrorDto | null = null;
@@ -437,7 +437,7 @@ export class ScreenChooseWorkout extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-choose-workout");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     const blocked = this.#unfinishedRideId !== null;
     if (this.#unfinishedRideId !== null) parts.offer.rideId = this.#unfinishedRideId;
@@ -594,9 +594,9 @@ export class ScreenChooseWorkout extends SbElement {
     const preselected = preselectedId !== null && summary.id === preselectedId;
     const item = document.createElement("li");
     item.className = "sb-screen-choose-workout__row";
-    item.setAttribute("data-workout-id", summary.id);
-    item.setAttribute("data-preselected", preselected ? "true" : "false");
-    item.setAttribute("data-open", "false");
+    item.dataset.workoutId = summary.id;
+    item.dataset.preselected = preselected ? "true" : "false";
+    item.dataset.open = "false";
 
     if (this.#wide) {
       item.append(this.createWideRow(summary, preselected));
@@ -646,9 +646,9 @@ export class ScreenChooseWorkout extends SbElement {
     if (source === "") return null;
     const box = document.createElement("div");
     box.className = "sb-screen-choose-workout__provenance";
-    box.setAttribute("data-import-source", source);
+    box.dataset.importSource = source;
     const removed = summary.sourceRemoved === true;
-    box.setAttribute("data-source-removed", removed ? "true" : "false");
+    box.dataset.sourceRemoved = removed ? "true" : "false";
     const from = document.createElement("span");
     from.className = "sb-screen-choose-workout__source";
     from.textContent = importSourceLabel(source);
@@ -793,7 +793,7 @@ export class ScreenChooseWorkout extends SbElement {
     if (this.#wide) {
       detail.choose.remove();
       const wide = this.ensureWideParts();
-      wide.layout.setAttribute("data-detail", "true");
+      wide.layout.dataset.detail = "true";
       wide.detail.hidden = false;
       wide.detail.append(detail.root);
       return;
@@ -806,7 +806,7 @@ export class ScreenChooseWorkout extends SbElement {
   private detachDetail(detail: DetailParts): void {
     detail.root.remove();
     if (this.#wideParts !== null) {
-      this.#wideParts.layout.setAttribute("data-detail", "false");
+      this.#wideParts.layout.dataset.detail = "false";
       this.#wideParts.detail.hidden = true;
     }
   }
@@ -825,8 +825,8 @@ export class ScreenChooseWorkout extends SbElement {
       ".sb-screen-choose-workout__row"
     )) {
       const open =
-        activeId !== null && row.getAttribute("data-workout-id") === activeId;
-      row.setAttribute("data-open", open ? "true" : "false");
+        activeId !== null && row.dataset.workoutId === activeId;
+      row.dataset.open = open ? "true" : "false";
       if (!this.#wide) this.syncThumb(row, open);
     }
   }
@@ -838,8 +838,8 @@ export class ScreenChooseWorkout extends SbElement {
    * row gets its thumbnail appended back after the tile.
    */
   private syncThumb(row: HTMLElement, open: boolean): void {
-    const id = row.getAttribute("data-workout-id");
-    const thumb = id === null ? undefined : this.#thumbs.get(id);
+    const id = row.dataset.workoutId;
+    const thumb = id === undefined ? undefined : this.#thumbs.get(id);
     if (thumb === undefined) return;
     if (open) {
       thumb.remove();
@@ -854,7 +854,7 @@ export class ScreenChooseWorkout extends SbElement {
     for (const row of parts.library.querySelectorAll<HTMLElement>(
       ".sb-screen-choose-workout__row"
     )) {
-      if (row.getAttribute("data-workout-id") === activeId) return row;
+      if (row.dataset.workoutId === activeId) return row;
     }
     return null;
   }
@@ -1037,7 +1037,7 @@ export class ScreenChooseWorkout extends SbElement {
 
     const yourGroup = document.createElement("section");
     yourGroup.className = "sb-screen-choose-workout__group";
-    yourGroup.setAttribute("data-group", "your-workouts");
+    yourGroup.dataset.group = "your-workouts";
     const yourLabel = document.createElement("sb-section-label") as SectionLabel;
     yourLabel.applyProps({ label: t("screens.chooseWorkout.yourWorkouts") });
     const yourRows = document.createElement("ul");
@@ -1052,7 +1052,7 @@ export class ScreenChooseWorkout extends SbElement {
     for (const minutes of SLOT_MINUTES) {
       const root = document.createElement("section");
       root.className = "sb-screen-choose-workout__group";
-      root.setAttribute("data-slot", String(minutes));
+      root.dataset.slot = String(minutes);
       const label = document.createElement("sb-section-label") as SectionLabel;
       label.applyProps({ label: slotHeading(minutes) });
       const rows = document.createElement("ul");
@@ -1162,7 +1162,7 @@ export class ScreenChooseWorkout extends SbElement {
 
     const durationCell = document.createElement("div");
     durationCell.className = "sb-screen-choose-workout__estimate-cell";
-    durationCell.setAttribute("data-estimate", "duration");
+    durationCell.dataset.estimate = "duration";
     const durationName = document.createElement("span");
     durationName.className = "sb-screen-choose-workout__estimate-label";
     durationName.textContent = t("screens.chooseWorkout.estimateDuration");
@@ -1172,7 +1172,7 @@ export class ScreenChooseWorkout extends SbElement {
 
     const workCell = document.createElement("div");
     workCell.className = "sb-screen-choose-workout__estimate-cell";
-    workCell.setAttribute("data-estimate", "work");
+    workCell.dataset.estimate = "work";
     const workName = document.createElement("span");
     workName.className = "sb-screen-choose-workout__estimate-label";
     workName.textContent = t("screens.chooseWorkout.estimateWork");
@@ -1224,7 +1224,7 @@ export class ScreenChooseWorkout extends SbElement {
     if (this.#wideParts !== null) return this.#wideParts;
     const layout = document.createElement("div");
     layout.className = "sb-screen-choose-workout__wide-layout";
-    layout.setAttribute("data-detail", "false");
+    layout.dataset.detail = "false";
     const list = document.createElement("div");
     list.className = "sb-screen-choose-workout__wide-list";
     const detail = document.createElement("aside");
@@ -1301,7 +1301,7 @@ export class ScreenChooseWorkout extends SbElement {
     if (blocked) return;
     const target = event.target as HTMLElement | null;
     const row = target?.closest<HTMLElement>("[data-workout-id]") ?? null;
-    const id = row?.getAttribute("data-workout-id") ?? null;
+    const id = row?.dataset.workoutId ?? null;
     if (id !== null) this.toggleRow(id);
   }
 
@@ -1357,7 +1357,7 @@ function load(screen: ScreenChooseWorkout): void {
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-choose-workout") as ScreenChooseWorkout;
   screen.className = "sb-screen sb-screen-choose-workout";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.retry = () => load(screen);
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;

@@ -605,7 +605,7 @@ export function remoteDeleteAvailable(dto: Pick<SummaryDto, "sync" | "uploads">)
   const entry = sync.find(
     (row) => rideLogDestination(String(row.destination ?? "")) === intervals
   );
-  if (entry === undefined || entry.state !== "synced") return false;
+  if (entry?.state !== "synced") return false;
   const upload = uploads.find(
     (row) => rideLogDestination(String(row.destination ?? "")) === intervals
   );
@@ -1109,8 +1109,8 @@ function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): vo
 }
 
 export class ScreenSummary extends SbElement {
-  static observedAttributes = ["wide", "historical"];
-  static override booleanAttributes = ["wide", "historical"];
+  static readonly observedAttributes = ["wide", "historical"];
+  static override readonly booleanAttributes = ["wide", "historical"];
 
   #dto: SummaryDto | null = null;
   #error: ErrorDto | null = null;
@@ -1207,7 +1207,7 @@ export class ScreenSummary extends SbElement {
     const next = value ?? "";
     if (next === this.#rideId) return;
     this.#rideId = next;
-    if (next === "") this.removeAttribute("data-ride-id");
+    if (next === "") delete this.dataset.rideId;
     else this.reflectString("data-ride-id", next);
     this.requestRender();
   }
@@ -1254,8 +1254,8 @@ export class ScreenSummary extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-summary");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
-    this.setAttribute("data-mode", this.#historical ? "historical" : "live");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
+    this.dataset.mode = this.#historical ? "historical" : "live";
     const parts = this.ensureParts();
     // The interval table is ONE element in both compositions: the shared 40 px
     // accent header band (`.sb-table-band`, ui/src/lib/tableBand.css, ISSUE-260,
@@ -1421,7 +1421,7 @@ export class ScreenSummary extends SbElement {
   private syncRideIdAttribute(rideId: string): void {
     if (rideId === "") return;
     if (this.#rideId !== "") return;
-    this.setAttribute("data-ride-id", rideId);
+    this.dataset.rideId = rideId;
   }
 
   /** The six statistics one under another (WKT-23). */
@@ -1783,7 +1783,7 @@ export class ScreenSummary extends SbElement {
   private createStat(stat: SummaryStat): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-summary__stat";
-    item.setAttribute("data-stat", stat.key);
+    item.dataset.stat = stat.key;
 
     const label = document.createElement("span");
     label.className = "sb-screen-summary__stat-label";
@@ -1843,7 +1843,7 @@ export class ScreenSummary extends SbElement {
     for (const column of WIDE_ZONE_COLUMNS) {
       const th = document.createElement("th");
       th.setAttribute("scope", "col");
-      th.setAttribute("data-column", column.key);
+      th.dataset.column = column.key;
       th.textContent = t(column.labelKey);
       headRow.append(th);
     }
@@ -1853,13 +1853,13 @@ export class ScreenSummary extends SbElement {
     for (const zone of zones) {
       const row = document.createElement("tr");
       row.className = "sb-screen-summary__wide-zone-row";
-      row.setAttribute("data-zone", zone.zone);
+      row.dataset.zone = zone.zone;
       const cells = wideZoneCells(zone);
       for (const column of WIDE_ZONE_COLUMNS) {
         const cell: HTMLTableCellElement = document.createElement(
           column.key === "zone" ? "th" : "td"
         );
-        cell.setAttribute("data-column", column.key);
+        cell.dataset.column = column.key;
         if (column.key === "zone") cell.setAttribute("scope", "row");
         cell.textContent = cells[column.key];
         row.append(cell);
@@ -1874,14 +1874,14 @@ export class ScreenSummary extends SbElement {
   private createIntervalRow(interval: SummaryIntervalDto): HTMLTableRowElement {
     const row = document.createElement("tr");
     row.className = "sb-screen-summary__interval-row";
-    row.setAttribute("data-interval", String(interval.index));
+    row.dataset.interval = String(interval.index);
 
     const cells = intervalCells(interval);
     for (const column of INTERVAL_COLUMNS) {
       const cell: HTMLTableCellElement = document.createElement(
         column.key === "block" ? "th" : "td"
       );
-      cell.setAttribute("data-column", column.key);
+      cell.dataset.column = column.key;
       if (column.key === "block") cell.setAttribute("scope", "row");
       cell.textContent = cells[column.key];
       row.append(cell);
@@ -1923,7 +1923,7 @@ export class ScreenSummary extends SbElement {
     for (const column of WIDE_HR_ZONE_COLUMNS) {
       const th = document.createElement("th");
       th.setAttribute("scope", "col");
-      th.setAttribute("data-column", column.key);
+      th.dataset.column = column.key;
       th.textContent = t(column.labelKey);
       headRow.append(th);
     }
@@ -1933,13 +1933,13 @@ export class ScreenSummary extends SbElement {
     for (const band of bands) {
       const row = document.createElement("tr");
       row.className = "sb-screen-summary__wide-zone-row";
-      row.setAttribute("data-zone", hrZoneKey(band));
+      row.dataset.zone = hrZoneKey(band);
       const cells = wideHrZoneCells(band);
       for (const column of WIDE_HR_ZONE_COLUMNS) {
         const cell: HTMLTableCellElement = document.createElement(
           column.key === "band" ? "th" : "td"
         );
-        cell.setAttribute("data-column", column.key);
+        cell.dataset.column = column.key;
         if (column.key === "band") cell.setAttribute("scope", "row");
         cell.textContent = cells[column.key];
         row.append(cell);
@@ -1955,7 +1955,7 @@ export class ScreenSummary extends SbElement {
   private createHrZoneRow(zone: HrZoneTimeDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-summary__zone-item";
-    item.setAttribute("data-zone-index", String(zone.index));
+    item.dataset.zoneIndex = String(zone.index);
 
     const row = document.createElement("sb-zone-row") as ZoneRow;
     row.applyProps({ ...hrZoneRowView(zone) });
@@ -1966,8 +1966,8 @@ export class ScreenSummary extends SbElement {
   private createDeviceItem(device: DeviceLineDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-summary__device";
-    item.setAttribute("data-device", device.id);
-    item.setAttribute("data-role", device.role);
+    item.dataset.device = device.id;
+    item.dataset.role = device.role;
 
     const chip = document.createElement("sb-device-chip") as DeviceChip;
     chip.applyProps({ label: deviceChipLabel(device) });
@@ -1985,8 +1985,8 @@ export class ScreenSummary extends SbElement {
   private createRideLogRow(entry: SummaryRideLogRow, rideId: string): HTMLLIElement {
     const row = document.createElement("li");
     row.className = "sb-screen-summary__ride-log-row";
-    row.setAttribute("data-destination", entry.destination);
-    row.setAttribute("data-state", entry.state);
+    row.dataset.destination = entry.destination;
+    row.dataset.state = entry.state;
 
     const destination = document.createElement("span");
     destination.className = "sb-screen-summary__ride-log-destination";
@@ -2031,7 +2031,7 @@ export class ScreenSummary extends SbElement {
     const traces: string[] = [];
     if (presence.power) traces.push("power");
     if (presence.heartRate) traces.push("hr");
-    parts.plot.setAttribute("data-series", traces.join(" "));
+    parts.plot.dataset.series = traces.join(" ");
     parts.plot.setAttribute("aria-label", t("screens.summary.graph.label"));
 
     this.#plot = createPlot(parts.plot, options, summaryGraphData(graph));
@@ -2060,7 +2060,7 @@ export class ScreenSummary extends SbElement {
       ? POWER_CURVE_WIDE_FALLBACK_WIDTH
       : SUMMARY_GRAPH_FALLBACK_WIDTH;
     const measured = target.clientWidth > 0 ? Math.floor(target.clientWidth) : fallback;
-    target.setAttribute("data-series", "power");
+    target.dataset.series = "power";
 
     this.#powerPlot = createPlot(target, powerCurveOptions(points, measured, height), powerCurveData(points));
 
@@ -2150,7 +2150,7 @@ export class ScreenSummary extends SbElement {
 
     const sweetSpot = document.createElement("p");
     sweetSpot.className = "sb-screen-summary__sweet-spot";
-    sweetSpot.setAttribute("data-band", "ss");
+    sweetSpot.dataset.band = "ss";
     const sweetSpotKey = document.createElement("span");
     sweetSpotKey.className = "sb-screen-summary__sweet-spot-key";
     sweetSpotKey.setAttribute("aria-hidden", "true");
@@ -2186,7 +2186,7 @@ export class ScreenSummary extends SbElement {
     for (const column of INTERVAL_COLUMNS) {
       const th = document.createElement("th");
       th.setAttribute("scope", "col");
-      th.setAttribute("data-column", column.key);
+      th.dataset.column = column.key;
       th.setAttribute("aria-label", t(column.nameKey));
       th.textContent = t(column.labelKey);
       headRow.append(th);
@@ -2647,7 +2647,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const rideId = typeof ctx.rideId === "string" ? ctx.rideId : "";
   const screen = document.createElement("sb-screen-summary") as ScreenSummary;
   screen.className = "sb-screen sb-screen-summary";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.retry = () => load(screen);
   screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   screen.setHeaderAction = ctx.setHeaderAction ?? null;

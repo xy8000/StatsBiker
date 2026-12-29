@@ -22,7 +22,6 @@
 // action.
 
 import "./QueueRow.css";
-import "./SyncStateChip";
 import { SyncStateChip } from "./SyncStateChip";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
@@ -35,7 +34,7 @@ interface QueueRowParts {
 }
 
 export class QueueRow extends SbElement {
-  static observedAttributes = ["label", "meta", "state", "action"];
+  static readonly observedAttributes = ["label", "meta", "state", "action"];
 
   #label = t("components.queueRow.label");
   #meta = t("components.queueRow.meta");
@@ -114,7 +113,7 @@ export class QueueRow extends SbElement {
       this.setAttribute("role", "button");
       this.setAttribute("tabindex", "0");
     }
-    parts.text.setAttribute("data-activatable", this.activatable ? "true" : "false");
+    parts.text.dataset.activatable = this.activatable ? "true" : "false";
 
     const hidden = this.#meta === "";
     parts.meta.hidden = hidden;

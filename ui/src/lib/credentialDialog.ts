@@ -157,8 +157,8 @@ interface CredentialDialogParts {
 }
 
 export class CredentialDialog extends SbElement {
-  static observedAttributes = ["state", "entry", "saving", "refusal", "destination"];
-  static override booleanAttributes = ["entry", "saving"];
+  static readonly observedAttributes = ["state", "entry", "saving", "refusal", "destination"];
+  static override readonly booleanAttributes = ["entry", "saving"];
 
   #state: CredentialWord = "none";
   #entry = false;

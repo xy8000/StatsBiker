@@ -70,8 +70,8 @@ interface NoticeBadgeParts {
 }
 
 export class NoticeBadge extends SbElement {
-  static observedAttributes = ["tone", "count", "cleared", "cleared-count", "action", "label"];
-  static override booleanAttributes = ["cleared"];
+  static readonly observedAttributes = ["tone", "count", "cleared", "cleared-count", "action", "label"];
+  static override readonly booleanAttributes = ["cleared"];
 
   #tone: NoticeTone = "warning";
   #count: number | null = null;
@@ -169,8 +169,8 @@ export class NoticeBadge extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-notice-badge");
-    this.setAttribute("data-tone", this.#tone);
-    this.setAttribute("data-state", this.#cleared ? "cleared" : "active");
+    this.dataset.tone = this.#tone;
+    this.dataset.state = this.#cleared ? "cleared" : "active";
     const parts = this.ensureParts();
 
     parts.button.setAttribute("aria-label", this.displayLabel);

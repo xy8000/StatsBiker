@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import rampFixture from "../../../tests/fixtures/session-state-ramp.json";
 import { t } from "../../copy/strings";
-import type { SessionStateDto } from "../../ipc";
+import type { OverviewBlockDto, SessionStateDto } from "../../ipc";
 import {
   LEAD_IN_SEGMENTS,
   leadInLit
@@ -14,6 +14,7 @@ import {
   GEAR_MAX,
   GEAR_MIN,
   GEAR_STEP,
+  freeRideElapsedText,
   freeRideSubtitle,
   headerBlockName,
   headerTargetLabel,
@@ -24,8 +25,10 @@ import {
   modeOf,
   pauseContext,
   powerDeltaLine,
+  rampEndpoints,
   resumeSeconds,
   targetReadoutW,
+  wideBaseName,
   wideBlockSub,
   wideTargetLabel
 } from "./readouts";
@@ -300,4 +303,68 @@ afterEach(() => {
   Workout.unmount();
   document.body.replaceChildren();
   vi.useRealTimers();
+});
+
+describe("04 Workout screen — ramp, elapsed and base-name fallbacks", () => {
+  const block: OverviewBlockDto = {
+    label: "Warm-up",
+    kind: "warmup",
+    durationS: 600,
+    zone: "z2",
+    heightPermille: 625,
+    fromPermille: 550,
+    toPermille: 700,
+    targetW: 140,
+    fromW: 124,
+    toW: 158
+  };
+
+  it("reads a ramp only from two finite per-mille endpoints that differ", () => {
+    expect(rampEndpoints(block)).toEqual({
+      fromPermille: 550,
+      toPermille: 700,
+      fromW: 124,
+      toW: 158
+    });
+    expect(rampEndpoints(undefined)).toBeNull();
+    expect(rampEndpoints({ ...block, fromPermille: Number.NaN })).toBeNull();
+    expect(rampEndpoints({ ...block, toPermille: Number.NaN })).toBeNull();
+    expect(rampEndpoints({ ...block, fromPermille: 700 })).toBeNull();
+  });
+
+  it("falls back to the block target when an endpoint watt is not finite", () => {
+    expect(rampEndpoints({ ...block, fromW: Number.NaN })).toEqual({
+      fromPermille: 550,
+      toPermille: 700,
+      fromW: 140,
+      toW: 158
+    });
+    expect(rampEndpoints({ ...block, toW: Number.NaN })).toEqual({
+      fromPermille: 550,
+      toPermille: 700,
+      fromW: 124,
+      toW: 140
+    });
+  });
+
+  it("reads the free ride's elapsed row as the not-available word without a time", () => {
+    const dto = fixtureDto();
+    expect(freeRideElapsedText(null)).toBe(t("common.notAvailable"));
+    expect(
+      freeRideElapsedText({ ...dto, elapsedMs: undefined } as unknown as SessionStateDto)
+    ).toBe(t("common.notAvailable"));
+    expect(freeRideElapsedText({ ...dto, elapsedMs: Number.NaN })).toBe(
+      t("common.notAvailable")
+    );
+    expect(freeRideElapsedText(dto)).not.toBe(t("common.notAvailable"));
+  });
+
+  it("names the wide topbar after the block or the free ride word without a ride name", () => {
+    const dto = fixtureDto();
+    const unnamed = { ...dto, name: "" };
+    expect(wideBaseName(unnamed, false)).toBe(headerBlockName(unnamed));
+    expect(wideBaseName({ ...dto, name: "  Sweet spot  " }, false)).toBe("Sweet spot");
+    expect(wideBaseName(null, true)).toBe(t("screens.workout.freeRide"));
+    expect(wideBaseName(null, false)).toBe("");
+  });
 });

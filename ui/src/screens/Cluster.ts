@@ -570,7 +570,7 @@ export function refusalForOutcome(
   peerName: string,
   outcome: ClusterPairingOutcomeDto | null
 ): { title: string; body: string } | null {
-  if (outcome === null || outcome.state !== PAIRING_STATES.refused) return null;
+  if (outcome?.state !== PAIRING_STATES.refused) return null;
   const data = outcome.reason === "data version";
   if (!data && outcome.reason !== "protocol version") return null;
   const version = data ? dto?.dataVersion ?? 0 : dto?.protocolVersion ?? 0;
@@ -637,11 +637,11 @@ interface ClusterParts {
  * `data-device-id`. No row at all (a stray action on the screen) is null.
  */
 function rowTargetFrom(event: Event): { kind: string; deviceId: string } | null {
-  const row = (event.target as Element).closest("[data-kind]");
+  const row = (event.target as Element).closest<HTMLElement>("[data-kind]");
   if (row === null) return null;
   return {
-    kind: row.getAttribute("data-kind") as string,
-    deviceId: row.getAttribute("data-device-id") as string
+    kind: row.dataset.kind as string,
+    deviceId: row.dataset.deviceId as string
   };
 }
 
@@ -651,8 +651,8 @@ interface RowActionSpec {
 }
 
 export class ScreenCluster extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #appliedWide: boolean | null = null;
@@ -818,12 +818,12 @@ export class ScreenCluster extends SbElement {
   protected render(): void {
     this.classList.add("sb-screen-cluster");
     const wide = this.#wide;
-    this.setAttribute("data-layout", wide ? "wide" : "compact");
+    this.dataset.layout = wide ? "wide" : "compact";
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
     const phase = this.#error !== null ? "error" : this.#dto === null ? "loading" : "ready";
-    this.setAttribute("data-phase", phase);
+    this.dataset.phase = phase;
 
     parts.loading.hidden = phase !== "loading";
     parts.errorBlock.hidden = phase !== "error";
@@ -916,8 +916,8 @@ export class ScreenCluster extends SbElement {
       dev.platform,
       dev.transport
     ].join("|");
-    if (parts.thisList.getAttribute("data-signature") === signature) return;
-    parts.thisList.setAttribute("data-signature", signature);
+    if (parts.thisList.dataset.signature === signature) return;
+    parts.thisList.dataset.signature = signature;
     const state = t("screens.cluster.words.thisDevice");
     const transport = transportWord(dev.transport);
     const id = shortIdText(dev.shortId);
@@ -963,8 +963,8 @@ export class ScreenCluster extends SbElement {
       ),
       this.rowErrorSignature("nearby")
     ].join("\n");
-    if (parts.nearbyList.getAttribute("data-signature") === signature) return;
-    parts.nearbyList.setAttribute("data-signature", signature);
+    if (parts.nearbyList.dataset.signature === signature) return;
+    parts.nearbyList.dataset.signature = signature;
     const items: HTMLLIElement[] = [];
     for (const peer of peers) {
       items.push(this.createNearbyRow(peer));
@@ -1020,8 +1020,8 @@ export class ScreenCluster extends SbElement {
       }),
       this.rowErrorSignature("paired")
     ].join("\n");
-    if (parts.pairedList.getAttribute("data-signature") === signature) return;
-    parts.pairedList.setAttribute("data-signature", signature);
+    if (parts.pairedList.dataset.signature === signature) return;
+    parts.pairedList.dataset.signature = signature;
     const items: HTMLLIElement[] = [];
     for (const peer of peers) {
       items.push(this.createPairedRow(peer, refusalNoteFor(dto, peer.deviceId)));
@@ -1040,7 +1040,7 @@ export class ScreenCluster extends SbElement {
   /** The inline failure line under the row whose control failed (issue 515). */
   private rowFailure(kind: string, deviceId: string): HTMLLIElement | null {
     const error = this.#rowError;
-    if (error === null || error.kind !== kind || error.deviceId !== deviceId) return null;
+    if (error?.kind !== kind || error.deviceId !== deviceId) return null;
     const item = document.createElement("li");
     item.className = "sb-screen-cluster__action-error";
     item.setAttribute("role", "alert");
@@ -1127,8 +1127,8 @@ export class ScreenCluster extends SbElement {
         ].join("|");
       })
     ].join("\n");
-    if (parts.replicationList.getAttribute("data-signature") === signature) return;
-    parts.replicationList.setAttribute("data-signature", signature);
+    if (parts.replicationList.dataset.signature === signature) return;
+    parts.replicationList.dataset.signature = signature;
     parts.replicationList.replaceChildren(
       ...peers.map((peer) => this.createReplicationRow(peer))
     );
@@ -1182,8 +1182,8 @@ export class ScreenCluster extends SbElement {
       ),
       this.rowErrorSignature("refused")
     ].join("\n");
-    if (parts.refusedList.getAttribute("data-signature") === signature) return;
-    parts.refusedList.setAttribute("data-signature", signature);
+    if (parts.refusedList.dataset.signature === signature) return;
+    parts.refusedList.dataset.signature = signature;
     const items: HTMLLIElement[] = [];
     for (const peer of peers) {
       items.push(this.createRefusedRow(peer, nearbyIds.has(peer.deviceId)));
@@ -1235,8 +1235,8 @@ export class ScreenCluster extends SbElement {
   }): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-cluster__row";
-    item.setAttribute("data-kind", spec.kind);
-    if (spec.deviceId !== "") item.setAttribute("data-device-id", spec.deviceId);
+    item.dataset.kind = spec.kind;
+    if (spec.deviceId !== "") item.dataset.deviceId = spec.deviceId;
     // issue 513: the action buttons live in the row component's own action
     // slot (the trailing end of the row, beside the state word). A sibling bar
     // under the row wrapped onto a second line — the row was `flex: 1 1 100%`
@@ -2131,7 +2131,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const wide = ctx.wide === true;
   const screen = document.createElement("sb-screen-cluster") as ScreenCluster;
   screen.className = "sb-screen sb-screen-cluster";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.setHeader = wide ? ctx.setHeader ?? null : null;
   screen.setFooterAction = wide ? ctx.setFooterAction ?? null : null;
   screen.wide = wide;

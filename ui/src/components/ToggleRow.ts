@@ -32,8 +32,8 @@ interface ToggleRowParts {
 }
 
 export class ToggleRow extends SbElement {
-  static observedAttributes = ["label", "meta", "state", "checked", "action"];
-  static override booleanAttributes = ["checked"];
+  static readonly observedAttributes = ["label", "meta", "state", "checked", "action"];
+  static override readonly booleanAttributes = ["checked"];
 
   #label = t("components.toggleRow.label");
   #meta = "";

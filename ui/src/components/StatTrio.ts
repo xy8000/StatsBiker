@@ -43,7 +43,7 @@ const ATTRIBUTES: Record<CellIndex, Record<CellField, string>> = {
 };
 
 export class StatTrio extends SbElement {
-  static observedAttributes = CELL_INDEXES.flatMap((index) => [
+  static readonly observedAttributes = CELL_INDEXES.flatMap((index) => [
     ATTRIBUTES[index].label,
     ATTRIBUTES[index].value,
     ATTRIBUTES[index].sub
@@ -171,7 +171,7 @@ export class StatTrio extends SbElement {
     const build = (index: CellIndex): TrioCellParts => {
       const root = document.createElement("div");
       root.className = "sb-stat-trio__cell";
-      root.setAttribute("data-cell", String(index));
+      root.dataset.cell = String(index);
 
       const label = document.createElement("span");
       label.className = "sb-stat-trio__label";

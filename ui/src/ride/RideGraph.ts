@@ -358,8 +358,8 @@ export function planRuns(segments: readonly PlanSegment[]): PlanRun[] {
   const runs: PlanRun[] = [];
   for (const segment of segments) {
     if (!(segment.tEndMs > segment.tStartMs)) continue;
-    const last = runs[runs.length - 1];
-    if (last !== undefined && last.zone === segment.zone && last.tEndMs === segment.tStartMs) {
+    const last = runs.at(-1);
+    if (last?.zone === segment.zone && last.tEndMs === segment.tStartMs) {
       runs[runs.length - 1] = {
         zone: last.zone,
         tStartMs: last.tStartMs,
@@ -593,10 +593,7 @@ export function liveGraphScene(
 
   const columns: Array<Array<number | null>> = [];
   for (const run of runs) columns.push(xsMs.map((xMs) => runValueAt(run, xMs)));
-  columns.push(series.power);
-  columns.push(series.heartRate);
-  columns.push(series.powerStale);
-  columns.push(series.heartRateStale);
+  columns.push(series.power, series.heartRate, series.powerStale, series.heartRateStale);
 
   const data = [xs, ...columns] as PlotData;
 
@@ -612,36 +609,38 @@ export function liveGraphScene(
       points: { show: false }
     });
   }
-  plotSeries.push({
-    label: t("screens.summary.graph.powerAxis"),
-    scale: "power",
-    stroke: theme.power,
-    width: 2,
-    points: { show: false }
-  });
-  plotSeries.push({
-    label: t("screens.summary.graph.heartRateAxis"),
-    scale: "hr",
-    stroke: theme.heartRate,
-    width: 1.5,
-    points: { show: false }
-  });
-  // The stale continuation is the same series colour and width, dashed 4-4
-  // (style-guide §10; `series.target` keeps 6-4 and is never recycled).
-  plotSeries.push({
-    scale: "power",
-    stroke: theme.power,
-    width: 2,
-    dash: [4, 4],
-    points: { show: false }
-  });
-  plotSeries.push({
-    scale: "hr",
-    stroke: theme.heartRate,
-    width: 1.5,
-    dash: [4, 4],
-    points: { show: false }
-  });
+  plotSeries.push(
+    {
+      label: t("screens.summary.graph.powerAxis"),
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      points: { show: false }
+    },
+    {
+      label: t("screens.summary.graph.heartRateAxis"),
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      points: { show: false }
+    },
+    // The stale continuation is the same series colour and width, dashed 4-4
+    // (style-guide §10; `series.target` keeps 6-4 and is never recycled).
+    {
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      dash: [4, 4],
+      points: { show: false }
+    },
+    {
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      dash: [4, 4],
+      points: { show: false }
+    }
+  );
 
   const scales: PlotScales = {
     x: { time: false, range: [minS, maxS] },
@@ -929,7 +928,7 @@ export type PlottedColumns = ReadonlyArray<ReadonlyArray<number | null>>;
 /** True when two aligned data bodies carry the same numbers column for column. */
 export function samePlotData(left: PlottedColumns | null, right: PlotData): boolean {
   const columns = right as unknown as PlottedColumns;
-  if (left === null || left.length !== columns.length) return false;
+  if (left?.length !== columns.length) return false;
   for (let column = 0; column < columns.length; column += 1) {
     const previous = left[column] as ReadonlyArray<number | null>;
     const next = columns[column] as ReadonlyArray<number | null>;
@@ -942,8 +941,8 @@ export function samePlotData(left: PlottedColumns | null, right: PlotData): bool
 }
 
 export class RideGraph extends SbElement {
-  static observedAttributes = ["mode", "rail-state", "variant", "free"];
-  static override booleanAttributes = ["free"];
+  static readonly observedAttributes = ["mode", "rail-state", "variant", "free"];
+  static override readonly booleanAttributes = ["free"];
 
   #mode: GraphWindowMode = "whole";
   #railState: RailState = "empty";
@@ -1448,7 +1447,7 @@ export class RideGraph extends SbElement {
     if (marker === null) {
       marker = document.createElement("span");
       marker.className = "sb-ride-graph__marker";
-      marker.setAttribute("data-marker", kind);
+      marker.dataset.marker = kind;
       marker.setAttribute("aria-hidden", "true");
       over.append(marker);
     }
@@ -1527,12 +1526,12 @@ export class RideGraph extends SbElement {
     const btn10 = document.createElement("button");
     btn10.type = "button";
     btn10.className = "sb-ride-graph__window-button";
-    btn10.setAttribute("data-mode", "10min");
+    btn10.dataset.mode = "10min";
 
     const btnWhole = document.createElement("button");
     btnWhole.type = "button";
     btnWhole.className = "sb-ride-graph__window-button";
-    btnWhole.setAttribute("data-mode", "whole");
+    btnWhole.dataset.mode = "whole";
 
     switchHost.append(btn10, btnWhole);
     band.append(rail, switchHost);

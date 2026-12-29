@@ -440,13 +440,13 @@ export class ScreenSettings extends SbElement {
 
   /** True when the wide (laptop) composition is in force. */
   get wideMode(): boolean {
-    return this.getAttribute("data-layout") === "wide";
+    return this.dataset.layout === "wide";
   }
 
   protected render(): void {
     this.classList.add("sb-screen-settings");
     const wide = this.wideMode;
-    this.setAttribute("data-layout", wide ? "wide" : "compact");
+    this.dataset.layout = wide ? "wide" : "compact";
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
@@ -565,8 +565,8 @@ export class ScreenSettings extends SbElement {
       const row = parts.syncRows[index] as PrefRowBase;
       row.hidden = !shown;
       row.applyProps({ value: status === null ? "" : credentialSummaryText(status, destination) });
-      if (status === null) row.removeAttribute("data-credential-state");
-      else row.setAttribute("data-credential-state", credentialStateOf(status, destination));
+      if (status === null) delete row.dataset.credentialState;
+      else row.dataset.credentialState = credentialStateOf(status, destination);
     });
   }
 
@@ -585,10 +585,10 @@ export class ScreenSettings extends SbElement {
       let last: HTMLElement | null = null;
       for (const child of [...host.children]) {
         const row = child as HTMLElement;
-        row.removeAttribute("data-last");
+        delete row.dataset.last;
         if (!row.hidden) last = row;
       }
-      if (last !== null) last.setAttribute("data-last", "");
+      if (last !== null) last.dataset.last = "";
     }
   }
 
@@ -631,14 +631,8 @@ export class ScreenSettings extends SbElement {
     const status = answer === null ? "" : starterRestoreText(answer);
     parts.starterStatus.textContent = status;
     parts.starterStatus.hidden = status === "";
-    parts.starterStatus.setAttribute(
-      "data-added",
-      String(answer !== null && Array.isArray(answer.added) ? answer.added.length : 0)
-    );
-    parts.starterStatus.setAttribute(
-      "data-kept",
-      String(answer !== null && Array.isArray(answer.kept) ? answer.kept.length : 0)
-    );
+    parts.starterStatus.dataset.added = String(answer !== null && Array.isArray(answer.added) ? answer.added.length : 0);
+    parts.starterStatus.dataset.kept = String(answer !== null && Array.isArray(answer.kept) ? answer.kept.length : 0);
     parts.starterError.textContent = this.#starterError ?? "";
     parts.starterError.hidden = this.#starterError === null;
   }
@@ -657,8 +651,8 @@ export class ScreenSettings extends SbElement {
     const signature = `${zones
       .map((zone) => `${zone.zone}:${zone.name}:${zone.percentRange}:${zone.wattRange}`)
       .join("|")}|${band === null ? "" : `${band.name}:${band.percentRange}:${band.wattRange}`}`;
-    if (parts.powerList.getAttribute("data-signature") !== signature) {
-      parts.powerList.setAttribute("data-signature", signature);
+    if (parts.powerList.dataset.signature !== signature) {
+      parts.powerList.dataset.signature = signature;
       parts.powerList.replaceChildren(...zones.map((zone) => this.createPowerRow(zone)));
     }
 
@@ -670,7 +664,7 @@ export class ScreenSettings extends SbElement {
   private createPowerRow(zone: PowerZoneDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-settings__power-row";
-    item.setAttribute("data-zone", zone.zone);
+    item.dataset.zone = zone.zone;
 
     const chip = document.createElement("span");
     chip.className = "sb-screen-settings__power-chip";
@@ -708,8 +702,8 @@ export class ScreenSettings extends SbElement {
           `${zone.index}:${zone.lowPercent}:${zone.highPercent}:${zone.lowBpm}:${zone.highBpm}`
       )
       .join("|");
-    if (parts.zonesHost.getAttribute("data-signature") === signature) return;
-    parts.zonesHost.setAttribute("data-signature", signature);
+    if (parts.zonesHost.dataset.signature === signature) return;
+    parts.zonesHost.dataset.signature = signature;
 
     if (zones.length === 0) {
       parts.zonesHost.replaceChildren();
@@ -878,7 +872,7 @@ export class ScreenSettings extends SbElement {
       if (row === undefined || policy === undefined) continue;
       const selected = policy === this.#selectedPolicy;
       row.setAttribute("aria-checked", selected ? "true" : "false");
-      row.setAttribute("data-selected", selected ? "true" : "false");
+      row.dataset.selected = selected ? "true" : "false";
       row.disabled = locked;
     }
 
@@ -886,8 +880,8 @@ export class ScreenSettings extends SbElement {
     parts.consequence.textContent =
       preview === null ? "" : retentionConsequence(this.#selectedPolicy, preview.rideCount);
     parts.consequence.hidden = preview === null;
-    parts.consequence.setAttribute("data-policy", this.#selectedPolicy);
-    parts.consequence.setAttribute("data-count", String(preview?.rideCount ?? 0));
+    parts.consequence.dataset.policy = this.#selectedPolicy;
+    parts.consequence.dataset.count = String(preview?.rideCount ?? 0);
     parts.retentionRule.textContent = t("screens.settings.retentionDialog.rule");
 
     const deleteDisabled =
@@ -1228,7 +1222,7 @@ export class ScreenSettings extends SbElement {
         !(element as HTMLButtonElement).disabled
     );
     const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const last = focusable.at(-1);
     if (first === undefined || last === undefined) return;
     const active = document.activeElement;
     const inside = active !== null && card.contains(active);
@@ -1558,7 +1552,7 @@ export class ScreenSettings extends SbElement {
     if (target === null || typeof target.closest !== "function") return;
     const row = target.closest<HTMLElement>(".sb-screen-settings__policy-row");
     if (row === null) return;
-    const policy = row.getAttribute("data-policy");
+    const policy = row.dataset.policy;
     if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
     this.selectPolicy(policy);
   };
@@ -1796,8 +1790,8 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const wide = ctx.wide === true;
   const screen = document.createElement("sb-screen-settings") as ScreenSettings;
   screen.className = "sb-screen sb-screen-settings";
-  screen.setAttribute("data-route", ctx.route);
-  screen.setAttribute("data-layout", wide ? "wide" : "compact");
+  screen.dataset.route = ctx.route;
+  screen.dataset.layout = wide ? "wide" : "compact";
   screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   screen.retry = () => load(screen);
   active = screen;

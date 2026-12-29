@@ -38,7 +38,7 @@ const SLOTS: readonly BarSlotSpec[] = [
 ];
 
 export class BottomBarTwoAction extends SbBottomBar {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "secondary-label",
     "secondary-action",
     "secondary-disabled",
@@ -46,7 +46,7 @@ export class BottomBarTwoAction extends SbBottomBar {
     "primary-action",
     "primary-disabled"
   ];
-  static override booleanAttributes = ["secondary-disabled", "primary-disabled"];
+  static override readonly booleanAttributes = ["secondary-disabled", "primary-disabled"];
 
   readonly baseClass = "sb-bottom-bar-two-action";
   readonly slotSpecs = SLOTS;

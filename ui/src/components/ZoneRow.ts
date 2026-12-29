@@ -62,7 +62,7 @@ interface ZoneRowParts {
 }
 
 export class ZoneRow extends SbElement {
-  static observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
+  static readonly observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
 
   #zone = "z1";
   #name = t("components.zoneRow.name");
@@ -148,7 +148,7 @@ export class ZoneRow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-zone-row");
-    this.setAttribute("data-zone", this.#zone);
+    this.dataset.zone = this.#zone;
     const parts = this.ensureParts();
 
     parts.name.hidden = this.#name === "";

@@ -35,7 +35,7 @@ interface StatTargetParts {
 }
 
 export class StatTarget extends SbElement {
-  static observedAttributes = ["label", "value", "zone"];
+  static readonly observedAttributes = ["label", "value", "zone"];
 
   #label = t("components.statTarget.label");
   #value = t("components.statTarget.value");
@@ -86,7 +86,7 @@ export class StatTarget extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-stat-target");
-    this.setAttribute("data-zone", this.#zone.trim().toLowerCase());
+    this.dataset.zone = this.#zone.trim().toLowerCase();
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

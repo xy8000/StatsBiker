@@ -56,7 +56,7 @@ export class ClusterRowWide extends SbElement {
   // `role` is deliberately not an observed/reflected ARIA attribute: the
   // contract's `role` prop is the role word (e.g. the platform), mirrored to
   // `data-role` instead so the host never carries a bogus `role="phone"`.
-  static observedAttributes = ["name", "owns", "controls", "fence", "state"];
+  static readonly observedAttributes = ["name", "owns", "controls", "fence", "state"];
 
   #name = t("components.clusterRowWide.name");
   #role = t("components.clusterRowWide.role");

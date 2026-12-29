@@ -17,7 +17,7 @@ import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 
 export class DeviceChip extends SbElement {
-  static observedAttributes = ["label"];
+  static readonly observedAttributes = ["label"];
 
   #label = "";
   #text: HTMLSpanElement | null = null;

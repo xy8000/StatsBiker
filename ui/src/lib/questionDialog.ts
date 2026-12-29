@@ -43,7 +43,7 @@ interface QuestionDialogParts {
 }
 
 export class QuestionDialog extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "body",
     "confirm-label",

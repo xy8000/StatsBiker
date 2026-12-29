@@ -60,7 +60,7 @@ export function normaliseMode(value: string | null | undefined): ControlMode {
 }
 
 export class SegmentedControl extends SbElement {
-  static observedAttributes = ["mode", "erg-label", "sim-label", "action", "label"];
+  static readonly observedAttributes = ["mode", "erg-label", "sim-label", "action", "label"];
 
   #mode: ControlMode = "erg";
   #ergLabel = "";
@@ -198,7 +198,7 @@ export class SegmentedControl extends SbElement {
     const option = document.createElement("button");
     option.type = "button";
     option.className = `sb-segmented-control__option sb-segmented-control__option-${mode}`;
-    option.setAttribute("data-option", mode);
+    option.dataset.option = mode;
 
     const label = document.createElement("span");
     label.className = "sb-segmented-control__label";

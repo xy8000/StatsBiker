@@ -119,8 +119,8 @@ interface DisconnectSheetParts {
 }
 
 export class DisconnectSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #queuedCount = 0;
   #conflictCount = 0;
