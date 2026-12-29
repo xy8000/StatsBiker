@@ -80,6 +80,7 @@ describe("fixture transport", () => {
       "cluster-pairing",
       "cluster-wrong-code",
       "cluster-connected",
+      "cluster-replication",
       "cluster-refused",
       "cluster-scanning",
       "cluster-permission",

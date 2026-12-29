@@ -6326,6 +6326,64 @@ the overline and block order), `wide.spec.ts` (the power panel: label, meta,
 axis unit, 726 × 260 plot, two axes, ≈322 px panel, 16 px gap under the graph
 panel).
 
+## Cluster-Sync replication status — REPLICATION table, reconverged line, HLC line (CLU-23, DSN-10 approved 2026-12-29)
+
+- **`ui/src/screens/Cluster.ts` / `Cluster.css`** — a `REPLICATION` section (the
+  replication part of DSN-10 only; the session frames MEMBERS/QUORUM/LEASES,
+  read-only, take-over, failover, proposal and claim conflict stay unbuilt because
+  there is no session — cluster-sync plan §2 and §6 point 6). One row per paired
+  peer: the state word (`current` / `pending` / `stale` / `blocked`, unknown word
+  printed unchanged), the `<n> pending` count and the last convergence. Wide rows
+  print the bare 24-hour clock (`10:42:07`, `—` when never converged) under the
+  section's column caption `LAST CONVERGED · PENDING · STATE`; compact rows carry
+  the meta line `LAST CONVERGED 10:42:07 · n pending` (self-describing, one line
+  at 390 px). With no paired peer the section shows the honest note `No paired
+  device yet — replication runs only between paired devices.` in the slot of the
+  list.
+- **Reconverged line** — while any peer carries `lastReplaced`, the screen states
+  `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`: wide puts it in
+  the shell header subtitle (replacing the discovery sentence for that state),
+  compact renders it above the sections. The age comes from `formatAge(now -
+  (lastConvergedAtMs ?? lastReplaced.atMs))` + `ago`; the sentence, the ten
+  `lastReplaced.key` label words, the units (`W`, `%`, `bpm`) and the device name
+  all come from `strings.ts` (`screens.cluster.replication.*`); the replaced side
+  prints only the unit (DSN-10 repeats no label).
+- **HLC line** — in the reconverged state, one line under the table: `Rides
+  append-only, never merged · deletions are tombstones · HLC 10:42:07.318,
+  tie-break 8f3c` (from `lastHlc`; the HLC clause is omitted without a stamp).
+- **`WHAT TRUST MEANS`** — the MVP sentence `Rides and settings do not move yet —
+  this is the trust and connection surface.` (`screens.cluster.trust.mvp`) is
+  gone; the sixth statement is the DSN-10 / coverage-matrix scope sentence
+  `screens.cluster.trust.replication`.
+- **`ui/src/lib/format.ts`** — `formatClockTimeSeconds` (`HH:MM:SS`) and
+  `formatClockTimeMillis` (`HH:MM:SS.mmm`) for the convergence clock and the HLC
+  stamp.
+- **`ui/src/ipc.ts`** — re-exports `ClusterHlcDto`, `ClusterReplacedValueDto`,
+  `ClusterReplicationDto` from `ipc.generated.ts` (the generated contract and the
+  Rust crates are untouched).
+- **Fixtures** — the default `cluster-state.json` keeps `lastReplaced` (reconverged
+  state); `cluster-state-connected.json` carries `current` + `stale`; the new
+  `cluster-replication` set (`?route=cluster&fixture=cluster-replication`) carries
+  `pending` with 3 pending and `blocked` with 2 pending and no convergence yet;
+  empty / refused / pairing / wrong-code have no paired peer and stay unchanged.
+- **Recorded deviations** — (1) DSN-10 draws relative times (`0.2 s ago`,
+  `reconverged 2 s ago`); the DTO carries `lastConvergedAtMs`, so the table
+  prints the 24-hour clock (card wording) and only the reconverged sentence
+  carries the age. (2) The wide convergence cell is the bare clock under a
+  caption line rather than `LAST CONVERGED 10:42:07` inside the cell: the
+  `cmp / cluster-row-wide` `owns` track is ~150 px at 1440 (141 px at 1200) and
+  the labelled form wrapped the row to 61 px, failing the issue-513 56 px row
+  rhythm gate. (3) `ClusterReplicationDto.state` is the contract's four-word
+  enum; DSN-10's session-era `sending` / `68 %` words do not occur.
+- **Tests**: `src/screens/Cluster.test.ts` (the four state words, pending count,
+  LAST CONVERGED clock / dash, replaced-value sentence across keys and units,
+  reconverged sentence + age, HLC line, newest replacement wins, per-state rows,
+  compact meta, wide header subtitle + column caption, empty note, row rebuild on
+  state change, trust copy), `src/lib/format.test.ts`, `src/fixtures/transport.test.ts`
+  (the new set), `e2e/cluster.spec.ts` (six-width gate over the new
+  `cluster-replication` set, reconverged wide subtitle + compact line, HLC line,
+  empty state).
+
 ## Cold start paints first; the shell state exists before the window (issue 563, supersedes #507/#508/#543)
 
 - **The finding (v0.1.26, Pixel 9, ADB)**: the page ran ~100 ms after the

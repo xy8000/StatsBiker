@@ -1147,6 +1147,9 @@ export const strings = {
         thisDevice: "This device",
         nearby: "Nearby",
         paired: "Paired devices",
+        // CLU-23 / DSN-10 REPLICATION table (replication part only — the
+        // session frames MEMBERS/QUORUM/LEASES stay unbuilt, plan §6 point 6).
+        replication: "Replication",
         refused: "Refused",
         trust: "What trust means"
       },
@@ -1168,6 +1171,63 @@ export const strings = {
         asked: "asked",
         id: "id",
         join: " · "
+      },
+      // CLU-23 / DSN-10 REPLICATION block (replication frames only; approved
+      // with DSN-10 on 2026-12-29). Every state word, count, clock and
+      // sentence is composed from these keys — the DTO supplies the machine
+      // words (`current` | `pending` | `stale` | `blocked`, the replaced-value
+      // key) and the numbers, never the prose.
+      replication: {
+        // DSN-10 REPLICATION captions.
+        lastConverged: "LAST CONVERGED",
+        // `<n> pending` — the count is the DTO's `pendingCount`, a number and
+        // never an error (PLT-05).
+        pending: "pending",
+        // No convergence recorded yet (`lastConvergedAtMs: null`, DSN-10 `—`).
+        never: "—",
+        // `2 s ago` — the reconverged header's age word (DSN-10 `Cluster —
+        // reconverged`); `formatAge` supplies the `2 s` part.
+        ago: "ago",
+        // Honest empty state: replication runs only between paired devices
+        // (CLU-22); nothing else is paired yet.
+        empty: "No paired device yet — replication runs only between paired devices.",
+        states: {
+          current: "current",
+          pending: "pending",
+          stale: "stale",
+          blocked: "blocked"
+        },
+        // DSN-10's REPLICATION column caption (wide table; the compact meta
+        // line carries the same words inline).
+        caption: "LAST CONVERGED · PENDING · STATE",
+        // `reconverged <time> · FTP 292 W replaced 285 W from Pixel 8`
+        reconverged: "reconverged",
+        replaced: "replaced",
+        from: "from",
+        // One line under the table (DSN-10 `Cluster — reconverged`).
+        appendOnly: "Rides append-only, never merged",
+        tombstones: "deletions are tombstones",
+        hlc: "HLC",
+        tieBreak: "tie-break",
+        units: {
+          watt: "W",
+          percent: "%",
+          bpm: "bpm"
+        },
+        // The machine word of `lastReplaced.key` (plan §4.6) -> the words the
+        // sentence prints.
+        replaceKeys: {
+          ftp: "FTP",
+          ftpIsDefault: "FTP default",
+          startScaleN: "Start scale",
+          controlMode: "Control mode",
+          audioCountdown: "Countdown sounds",
+          audioWorkoutEnd: "End sound",
+          audioNotice: "Notice sounds",
+          maxHrBpm: "Max HR",
+          maxHrSource: "Max HR source",
+          athleteName: "Athlete name"
+        }
       },
       transport: {
         wired: "Wired",
@@ -1269,7 +1329,12 @@ export const strings = {
         pin: "Both devices pin each other's key the first time a code is accepted.",
         unpair: "Unpairing stops the connection; the other device keeps its own data.",
         lan: "No server, no account, no internet — both devices are on the same local network.",
-        mvp: "Rides and settings do not move yet — this is the trust and connection surface."
+        // CLU-23: the MVP sentence (`Rides and settings do not move yet — this
+        // is the trust and connection surface.`) is gone — DSN-10 is approved
+        // and replication carries the store. The wording is the trust block's
+        // own scope sentence (coverage-matrix CLU-20/PLT-06, DSN-13).
+        replication:
+          "Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone."
       }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):
