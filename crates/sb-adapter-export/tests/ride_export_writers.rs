@@ -894,6 +894,12 @@ mod xml {
         Ok(Document { root })
     }
 
+    /// How a start tag ended: self-closing (`/>`) or open (`>`).
+    enum ElementHead {
+        Empty(Vec<(String, String)>),
+        Open(Vec<(String, String)>),
+    }
+
     struct Parser<'a> {
         input: &'a str,
         pos: usize,
@@ -947,10 +953,8 @@ mod xml {
                 return Err(format!("expected '<' at byte {}", self.pos));
             }
             let name = self.name()?;
-            let mut attrs = Vec::new();
-            loop {
-                self.skip_ws();
-                if self.bump("/>") {
+            let attrs = match self.parse_attributes()? {
+                ElementHead::Empty(attrs) => {
                     return Ok(Node {
                         name,
                         attrs,
@@ -958,40 +962,68 @@ mod xml {
                         text: String::new(),
                     });
                 }
+                ElementHead::Open(attrs) => attrs,
+            };
+            self.parse_children(name, attrs)
+        }
+
+        /// Read the attributes of a start tag up to `/>` or `>`.
+        fn parse_attributes(&mut self) -> Result<ElementHead, String> {
+            let mut attrs = Vec::new();
+            loop {
+                self.skip_ws();
+                if self.bump("/>") {
+                    return Ok(ElementHead::Empty(attrs));
+                }
                 if self.bump(">") {
-                    break;
+                    return Ok(ElementHead::Open(attrs));
                 }
-                let attr_name = self.name()?;
-                self.skip_ws();
-                if !self.bump("=") {
-                    return Err(format!("expected '=' after attribute {attr_name}"));
-                }
-                self.skip_ws();
-                let quote = match self.rest().chars().next() {
-                    Some(ch @ ('"' | '\'')) => ch,
-                    _ => return Err(format!("attribute {attr_name} needs a quoted value")),
-                };
-                self.pos += quote.len_utf8();
-                let start = self.pos;
-                while let Some(ch) = self.rest().chars().next() {
-                    if ch == quote {
-                        break;
-                    }
-                    if ch == '<' {
-                        return Err(format!("unescaped '<' in attribute {attr_name}"));
-                    }
-                    self.pos += ch.len_utf8();
-                }
-                let raw = &self.input[start..self.pos];
-                if !self.bump(&quote.to_string()) {
-                    return Err(format!("unclosed attribute {attr_name}"));
-                }
+                let (attr_name, raw) = self.parse_attribute()?;
                 if attrs.iter().any(|(known, _)| known == &attr_name) {
                     return Err(format!("duplicate attribute {attr_name}"));
                 }
-                attrs.push((attr_name, decode(raw)?));
+                attrs.push((attr_name, decode(&raw)?));
             }
+        }
 
+        /// Read one `name="value"` attribute up to its closing quote; the
+        /// value stays raw, the caller decodes its entities.
+        fn parse_attribute(&mut self) -> Result<(String, String), String> {
+            let attr_name = self.name()?;
+            self.skip_ws();
+            if !self.bump("=") {
+                return Err(format!("expected '=' after attribute {attr_name}"));
+            }
+            self.skip_ws();
+            let quote = match self.rest().chars().next() {
+                Some(ch @ ('"' | '\'')) => ch,
+                _ => return Err(format!("attribute {attr_name} needs a quoted value")),
+            };
+            self.pos += quote.len_utf8();
+            let start = self.pos;
+            while let Some(ch) = self.rest().chars().next() {
+                if ch == quote {
+                    break;
+                }
+                if ch == '<' {
+                    return Err(format!("unescaped '<' in attribute {attr_name}"));
+                }
+                self.pos += ch.len_utf8();
+            }
+            let raw = self.input[start..self.pos].to_owned();
+            if !self.bump(&quote.to_string()) {
+                return Err(format!("unclosed attribute {attr_name}"));
+            }
+            Ok((attr_name, raw))
+        }
+
+        /// Read the children and text of an open element up to its own
+        /// closing tag.
+        fn parse_children(
+            &mut self,
+            name: String,
+            attrs: Vec<(String, String)>,
+        ) -> Result<Node, String> {
             let mut children = Vec::new();
             let mut text = String::new();
             loop {
@@ -999,14 +1031,7 @@ mod xml {
                     return Err(format!("unclosed element <{name}>"));
                 }
                 if self.bump("</") {
-                    let close = self.name()?;
-                    self.skip_ws();
-                    if !self.bump(">") {
-                        return Err(format!("expected '>' after </{close}>"));
-                    }
-                    if close != name {
-                        return Err(format!("mismatched closing tag </{close}> for <{name}>"));
-                    }
+                    self.close_tag(&name)?;
                     return Ok(Node {
                         name,
                         attrs,
@@ -1015,27 +1040,53 @@ mod xml {
                     });
                 }
                 if self.bump("<!--") {
-                    match self.rest().find("-->") {
-                        Some(end) => {
-                            self.pos += end + 3;
-                            continue;
-                        }
-                        None => return Err("unclosed comment".into()),
-                    }
+                    self.skip_comment()?;
+                    continue;
                 }
                 if self.starts_with("<") {
                     children.push(self.element()?);
                     continue;
                 }
-                let start = self.pos;
-                while let Some(ch) = self.rest().chars().next() {
-                    if ch == '<' {
-                        break;
-                    }
-                    self.pos += ch.len_utf8();
-                }
-                text.push_str(&decode(&self.input[start..self.pos])?);
+                text.push_str(&self.read_text()?);
             }
+        }
+
+        /// Check the closing tag already opened by `</`: a name, optional
+        /// whitespace, `>` and the element's own name.
+        fn close_tag(&mut self, name: &str) -> Result<(), String> {
+            let close = self.name()?;
+            self.skip_ws();
+            if !self.bump(">") {
+                return Err(format!("expected '>' after </{close}>"));
+            }
+            if close != name {
+                return Err(format!("mismatched closing tag </{close}> for <{name}>"));
+            }
+            Ok(())
+        }
+
+        /// Skip the body of a comment after its `<!--` opener.
+        fn skip_comment(&mut self) -> Result<(), String> {
+            match self.rest().find("-->") {
+                Some(end) => {
+                    self.pos += end + 3;
+                    Ok(())
+                }
+                None => Err("unclosed comment".into()),
+            }
+        }
+
+        /// Read the character data up to the next `<` and decode its
+        /// entities.
+        fn read_text(&mut self) -> Result<String, String> {
+            let start = self.pos;
+            while let Some(ch) = self.rest().chars().next() {
+                if ch == '<' {
+                    break;
+                }
+                self.pos += ch.len_utf8();
+            }
+            decode(&self.input[start..self.pos])
         }
     }
 

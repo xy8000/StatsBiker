@@ -620,20 +620,54 @@ export function summaryGraphData(graph: RideGraphDto): PlotData {
  * null. A flat range is widened by one bpm so uPlot has a positive span.
  */
 export function summaryHeartRateRange(graph: RideGraphDto): PlotRange {
-  let lo = finiteOrNull(graph.minHeartRateBpm);
-  let hi = finiteOrNull(graph.maxHeartRateBpm);
-  if (lo === null || hi === null) {
-    const points = Array.isArray(graph.points) ? graph.points : [];
-    for (const point of points) {
-      const value = finiteOrNull(point.heartRateBpm);
-      if (value === null) continue;
-      lo = lo === null ? value : Math.min(lo, value);
-      hi = hi === null ? value : Math.max(hi, value);
-    }
-  }
-  if (lo === null || hi === null) return [0, 1];
+  const bounds = heartRateBounds(graph);
+  if (bounds === null) return [0, 1];
+  const [lo, hi] = bounds;
   if (hi > lo) return [lo, hi];
   return [lo - 1, lo + 1];
+}
+
+/** The observed heart-rate bounds of the graph: the DTO's, else the points'. */
+function heartRateBounds(graph: RideGraphDto): [number, number] | null {
+  const lo = finiteOrNull(graph.minHeartRateBpm);
+  const hi = finiteOrNull(graph.maxHeartRateBpm);
+  if (lo !== null && hi !== null) return [lo, hi];
+  return observedHeartRateBounds(graph, lo, hi);
+}
+
+/**
+ * The heart-rate bounds from the points: fills whichever side the DTO left
+ * null and widens a given side with the points' range.
+ */
+function observedHeartRateBounds(
+  graph: RideGraphDto,
+  initialLo: number | null,
+  initialHi: number | null
+): [number, number] | null {
+  let lo = initialLo;
+  let hi = initialHi;
+  const points = Array.isArray(graph.points) ? graph.points : [];
+  for (const point of points) {
+    const value = finiteOrNull(point.heartRateBpm);
+    if (value === null) continue;
+    const widened = widenHeartRateBounds(lo, hi, value);
+    lo = widened.lo;
+    hi = widened.hi;
+  }
+  if (lo === null || hi === null) return null;
+  return [lo, hi];
+}
+
+/** One point folded into the bounds: a null side takes the point's value. */
+function widenHeartRateBounds(
+  lo: number | null,
+  hi: number | null,
+  value: number
+): { lo: number; hi: number } {
+  return {
+    lo: lo === null ? value : Math.min(lo, value),
+    hi: hi === null ? value : Math.max(hi, value)
+  };
 }
 
 /**
@@ -746,6 +780,78 @@ export function intervalCells(interval: SummaryIntervalDto): Record<IntervalColu
     avgCadence: formatMetricValue(interval.avgCadenceRpm),
     avgHr: formatMetricValue(interval.avgHeartRateBpm)
   };
+}
+
+/** The counts of the device, sync and upload rows for the body blocks. */
+interface SourceCounts {
+  readonly devices: number;
+  readonly sync: number;
+  readonly uploads: number;
+}
+
+/**
+ * The `detail` of an `sb-action` event, or null when the screen ignores it.
+ *
+ * Our own re-emit (the route-carrying done / quit / deleted action)
+ * bubbles back to the host; ignore it so the screen never answers itself.
+ * An action the shell hands over from the wide header (Quit, no route
+ * yet) arrives on this element and is answered like a child component's
+ * action.
+ */
+function summaryActionDetail(event: Event, host: EventTarget): object | null {
+  const detail = (event as CustomEvent<unknown>).detail;
+  if (typeof detail !== "object") return null;
+  if (detail === null) return null;
+  if (event.target === host && "route" in detail) return null;
+  return detail;
+}
+
+/** Whether the ride graph carries a trace that is worth mounting. */
+function summaryGraphAvailable(graph: RideGraphDto | null): boolean {
+  if (graph === null) return false;
+  const presence = summaryGraphPresence(graph);
+  return presence.power || presence.heartRate;
+}
+
+/** The footer controls of the historical and the finalised ride (UI-27, UI-28). */
+function summaryFooterChildren(
+  parts: SummaryParts,
+  historical: boolean,
+  finalised: boolean,
+  wide: boolean
+): HTMLElement[] {
+  const children: HTMLElement[] = [];
+  if (historical) {
+    if (wide) children.push(parts.deleteButton, parts.exportButton);
+    else children.push(parts.back);
+    return children;
+  }
+  if (!finalised) return children;
+  if (wide) children.push(parts.deleteButton, parts.exportButton);
+  children.push(parts.done);
+  return children;
+}
+
+/**
+ * The compact body's blocks in order. The ride-details block follows the
+ * graph, as on the wide screen and in the L11 master (lines under the chart);
+ * the devices and sync rows close the phone body.
+ */
+function summaryBodyBlocks(
+  parts: SummaryParts,
+  freeRide: boolean,
+  intervalCount: number,
+  graphAvailable: boolean,
+  counts: SourceCounts
+): HTMLElement[] {
+  const bodyBlocks: HTMLElement[] = [parts.stats];
+  if (!freeRide) bodyBlocks.push(parts.zones);
+  if (intervalCount > 0) bodyBlocks.push(parts.intervals);
+  if (graphAvailable) bodyBlocks.push(parts.graph);
+  bodyBlocks.push(parts.details);
+  if (counts.devices > 0) bodyBlocks.push(parts.devices);
+  if (counts.sync > 0 || counts.uploads > 0) bodyBlocks.push(parts.sync);
+  return bodyBlocks;
 }
 
 interface SummaryParts {
@@ -1036,8 +1142,6 @@ export class ScreenSummary extends SbElement {
 
   private renderDto(parts: SummaryParts, dto: SummaryDto): void {
     const freeRide = dto.freeRide === true;
-    const zones = !freeRide && Array.isArray(dto.zones) ? dto.zones : [];
-    const intervals = Array.isArray(dto.intervals) ? dto.intervals : [];
     const historical = this.#historical;
     const finalised = dto.finalised === true;
 
@@ -1045,14 +1149,70 @@ export class ScreenSummary extends SbElement {
     //    and `Quit` on the live finalised ride only (the wide header is the
     //    LaptopShell's).
     this.reportHeader(formatRideDetailMeta(dto));
-    if (dto.rideId !== "" && this.#rideId === "") this.setAttribute("data-ride-id", dto.rideId);
+    this.syncRideIdAttribute(dto.rideId);
 
     // 1. The six statistics one under another (WKT-23).
-    parts.stats.replaceChildren(...summaryStats(dto).map((stat) => this.createStat(stat)));
+    this.renderStats(parts, dto);
 
     // 2. The zone distribution: one stacked bar (static mode), the key of the
     //    bar, the table and — when the ride had power to zone — the Sweet
     //    Spot "of which" line under the table.
+    this.renderZones(parts, dto, freeRide);
+
+    // 3. The interval table; a free ride has no intervals and no interval
+    //    block is attached.
+    const intervalCount = this.renderIntervalRows(parts, dto);
+
+    // 4. The ride-details block (L11, UI-27): the merged sources line, the
+    //    RC-05 snapshot line, the ANA-10 rule and the five-band HR-zone times.
+    this.renderDetailsBlock(parts, dto, historical);
+
+    // 5. The ride graph (UI-16): attached only when it carries a trace, and
+    //    mounted after the block is in the DOM so it can measure its width.
+    const graph = dto.graph ?? null;
+    const graphAvailable = summaryGraphAvailable(graph);
+
+    // 6. The devices used line and the sync state rows (UI-16): each block is
+    //    attached only when the summary carries an entry, never as an empty
+    //    list.
+    const counts = this.renderSourceRows(parts, dto);
+
+    // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
+    //    one primary and — on the laptop — `Delete…` and `Export` beside it
+    //    (the L11 actions, UI-27). Historical: the laptop offers `Delete…` and
+    //    `Export`, the phone's footer holds the one `Back` control (UI-28).
+    this.renderFooterActions(parts, finalised);
+
+    this.renderBody(parts, dto, freeRide, intervalCount, graph, graphAvailable, counts);
+
+    this.disposePlot();
+    if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
+
+    // The phone header's `⋯` menu (UI-28): only a finalised ride has an
+    // export, and the wide L04 has no `⋯` menu (the LaptopShell header owns
+    // that surface).
+    this.renderMenu(finalised);
+  }
+
+  /** Mirror the DTO's ride id on the root once (`data-ride-id`). */
+  private syncRideIdAttribute(rideId: string): void {
+    if (rideId === "") return;
+    if (this.#rideId !== "") return;
+    this.setAttribute("data-ride-id", rideId);
+  }
+
+  /** The six statistics one under another (WKT-23). */
+  private renderStats(parts: SummaryParts, dto: SummaryDto): void {
+    parts.stats.replaceChildren(...summaryStats(dto).map((stat) => this.createStat(stat)));
+  }
+
+  /**
+   * The zone distribution: one stacked bar (static mode), the key of the bar,
+   * the table and — when the ride had power to zone — the Sweet Spot "of
+   * which" line under the table.
+   */
+  private renderZones(parts: SummaryParts, dto: SummaryDto, freeRide: boolean): void {
+    const zones = !freeRide && Array.isArray(dto.zones) ? dto.zones : [];
     parts.bar.applyProps({
       segments: zoneBarSegments(zones),
       progressPermille: 0,
@@ -1070,98 +1230,114 @@ export class ScreenSummary extends SbElement {
       ? this.buildWideZoneTable(zones)
       : parts.zoneTable;
     const zoneBlocks: HTMLElement[] = [parts.zonesLabel, parts.bar, parts.legend, zoneTableEl];
-    const band = dto.sweetSpot ?? null;
-    if (band !== null) {
-      parts.sweetSpotText.textContent = sweetSpotLine(band);
-      zoneBlocks.push(parts.sweetSpot);
-    }
+    this.appendSweetSpot(parts, dto, zoneBlocks);
     parts.zones.replaceChildren(...zoneBlocks);
+  }
 
-    // 3. The interval table; a free ride has no intervals and no interval
-    //    block is attached.
+  /** The Sweet Spot "of which" line under the zone table, when the ride has one. */
+  private appendSweetSpot(
+    parts: SummaryParts,
+    dto: SummaryDto,
+    zoneBlocks: HTMLElement[]
+  ): void {
+    const band = dto.sweetSpot ?? null;
+    if (band === null) return;
+    parts.sweetSpotText.textContent = sweetSpotLine(band);
+    zoneBlocks.push(parts.sweetSpot);
+  }
+
+  /** The interval table rows (WKT-23); returns the interval count. */
+  private renderIntervalRows(parts: SummaryParts, dto: SummaryDto): number {
+    const intervals = Array.isArray(dto.intervals) ? dto.intervals : [];
     parts.intervalBody.replaceChildren(
       ...intervals.map((interval) => this.createIntervalRow(interval))
     );
+    return intervals.length;
+  }
 
-    // 4. The ride-details block (L11, UI-27): the merged sources line, the
-    //    RC-05 snapshot line, the ANA-10 rule and the five-band HR-zone times.
-    //    The live `ride_summary` read carries no bands (BE-40 fills them for
-    //    `ride_detail` only), so the HR-zone block is attached there only
-    //    when the read actually carries them; the stored ride always shows it
-    //    — rows, or `HR max not set` when the list is empty (Q35 = b).
+  /**
+   * The ride-details block (L11, UI-27): the merged sources line, the RC-05
+   * snapshot line, the ANA-10 rule and the five-band HR-zone times. The live
+   * `ride_summary` read carries no bands (BE-40 fills them for `ride_detail`
+   * only), so the HR-zone block is attached there only when the read actually
+   * carries them; the stored ride always shows it — rows, or `HR max not set`
+   * when the list is empty (Q35 = b).
+   */
+  private renderDetailsBlock(parts: SummaryParts, dto: SummaryDto, historical: boolean): void {
     const sourcesText = formatRideDetailSources(dto.rideId ?? "", this.#mergedFrom);
     parts.sources.textContent = sourcesText;
     parts.sources.hidden = sourcesText === "";
     parts.snapshot.textContent = formatRideDetailSnapshot(dto);
     parts.rule.textContent = t("screens.rideDetail.rule");
+    const hrBandCount = this.renderHrZoneRows(parts, dto);
+    const detailBlocks: HTMLElement[] = [parts.sources, parts.snapshot, parts.rule];
+    if (hrBandCount > 0 || historical) detailBlocks.push(parts.hrZones);
+    ensureChildren(parts.details, detailBlocks);
+  }
+
+  /** The five-band HR-zone rows, or the `HR max not set` block; returns the band count. */
+  private renderHrZoneRows(parts: SummaryParts, dto: SummaryDto): number {
     const hrBands = Array.isArray(dto.hrZoneTimes) ? dto.hrZoneTimes : [];
     if (hrBands.length === 0) {
       parts.hrList.replaceChildren();
       parts.hrList.hidden = true;
       parts.hrEmpty.textContent = t("screens.rideDetail.hrZones.empty");
       parts.hrEmpty.hidden = false;
-    } else {
-      parts.hrList.replaceChildren(...hrBands.map((zone) => this.createHrZoneRow(zone)));
-      parts.hrList.hidden = false;
-      parts.hrEmpty.hidden = true;
-      parts.hrEmpty.textContent = "";
+      return 0;
     }
-    const detailBlocks: HTMLElement[] = [parts.sources, parts.snapshot, parts.rule];
-    if (hrBands.length > 0 || historical) detailBlocks.push(parts.hrZones);
-    ensureChildren(parts.details, detailBlocks);
+    parts.hrList.replaceChildren(...hrBands.map((zone) => this.createHrZoneRow(zone)));
+    parts.hrList.hidden = false;
+    parts.hrEmpty.hidden = true;
+    parts.hrEmpty.textContent = "";
+    return hrBands.length;
+  }
 
-    // 5. The ride graph (UI-16): attached only when it carries a trace, and
-    //    mounted after the block is in the DOM so it can measure its width.
-    const graph = dto.graph ?? null;
-    const graphPresence = summaryGraphPresence(graph);
-    const graphAvailable = graph !== null && (graphPresence.power || graphPresence.heartRate);
+  /** The device, sync and upload rows; returns their counts for the body blocks. */
+  private renderSourceRows(parts: SummaryParts, dto: SummaryDto): SourceCounts {
+    return {
+      devices: this.renderDeviceRows(parts, dto),
+      sync: this.renderSyncRows(parts, dto),
+      uploads: this.renderUploadRows(parts, dto)
+    };
+  }
 
-    // 6. The devices used line and the sync state rows (UI-16): each block is
-    //    attached only when the summary carries an entry, never as an empty
-    //    list.
+  /** The devices used list (UI-16); returns the device count. */
+  private renderDeviceRows(parts: SummaryParts, dto: SummaryDto): number {
     const devices = Array.isArray(dto.devices) ? dto.devices : [];
     if (devices.length > 0) {
       parts.devicesList.replaceChildren(...devices.map((device) => this.createDeviceItem(device)));
     }
+    return devices.length;
+  }
+
+  /** The sync state rows (UI-16); returns the sync entry count. */
+  private renderSyncRows(parts: SummaryParts, dto: SummaryDto): number {
     const sync = Array.isArray(dto.sync) ? dto.sync : [];
     if (sync.length > 0) {
       parts.syncList.replaceChildren(...sync.map((entry) => this.createSyncRow(entry)));
     }
-    // The ride's upload facts (UI-39, SYNC-01): destination, remote id and
-    // upload time per destination, each with the per-ride `Audit log ›` link.
-    const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
     parts.syncList.hidden = sync.length === 0;
+    return sync.length;
+  }
+
+  /**
+   * The ride's upload facts (UI-39, SYNC-01): destination, remote id and
+   * upload time per destination, each with the per-ride `Audit log ›` link.
+   */
+  private renderUploadRows(parts: SummaryParts, dto: SummaryDto): number {
+    const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
     parts.uploadsList.hidden = uploads.length === 0;
-    if (uploads.length > 0) {
-      const rideId = typeof dto.rideId === "string" ? dto.rideId : "";
-      parts.uploadsList.replaceChildren(
-        ...uploads.map((upload) => this.createUploadRow(upload, rideId))
-      );
-    }
+    if (uploads.length === 0) return 0;
+    const rideId = typeof dto.rideId === "string" ? dto.rideId : "";
+    parts.uploadsList.replaceChildren(
+      ...uploads.map((upload) => this.createUploadRow(upload, rideId))
+    );
+    return uploads.length;
+  }
 
-    const bodyBlocks: HTMLElement[] = [parts.stats];
-    if (!freeRide) bodyBlocks.push(parts.zones);
-    if (intervals.length > 0) bodyBlocks.push(parts.intervals);
-    if (graphAvailable) bodyBlocks.push(parts.graph);
-    // The ride-details block follows the graph, as on the wide screen and in
-    // the L11 master (lines under the chart); the devices and sync rows close
-    // the phone body.
-    bodyBlocks.push(parts.details);
-    if (devices.length > 0) bodyBlocks.push(parts.devices);
-    if (sync.length > 0 || uploads.length > 0) bodyBlocks.push(parts.sync);
-
-    // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
-    //    one primary and — on the laptop — `Delete…` and `Export` beside it
-    //    (the L11 actions, UI-27). Historical: the laptop offers `Delete…` and
-    //    `Export`, the phone's footer holds the one `Back` control (UI-28).
-    const footerChildren: HTMLElement[] = [];
-    if (historical) {
-      if (this.#wide) footerChildren.push(parts.deleteButton, parts.exportButton);
-      else footerChildren.push(parts.back);
-    } else if (finalised) {
-      if (this.#wide) footerChildren.push(parts.deleteButton, parts.exportButton);
-      footerChildren.push(parts.done);
-    }
+  /** The footer actions of the historical and the finalised ride (UI-27, UI-28). */
+  private renderFooterActions(parts: SummaryParts, finalised: boolean): void {
+    const footerChildren = summaryFooterChildren(parts, this.#historical, finalised, this.#wide);
     ensureChildren(parts.footer, footerChildren);
     parts.footer.hidden = footerChildren.length === 0;
     parts.exportButton.applyProps({
@@ -1169,48 +1345,77 @@ export class ScreenSummary extends SbElement {
       action: SUMMARY_ACTIONS.export
     });
     parts.deleteButton.textContent = t("screens.rideDetail.deleteAction");
+  }
 
+  /** Compose the compact body or the wide L04 two-column body. */
+  private renderBody(
+    parts: SummaryParts,
+    dto: SummaryDto,
+    freeRide: boolean,
+    intervalCount: number,
+    graph: RideGraphDto | null,
+    graphAvailable: boolean,
+    counts: SourceCounts
+  ): void {
     if (this.#wide) {
-      // Wide L04 Summary (UI-21): the same blocks in two columns — the stats
-      // column (six tiles, devices, sync) and the content column (graph, the
-      // ride-details block, zones, intervals). The compact graph card is
-      // never mounted.
-      const wide = this.ensureWideParts();
-      const sideBlocks: HTMLElement[] = [parts.stats];
-      if (devices.length > 0) sideBlocks.push(parts.devices);
-      if (sync.length > 0 || uploads.length > 0) sideBlocks.push(parts.sync);
-      ensureChildren(wide.side, sideBlocks);
-
-      const mainBlocks: HTMLElement[] = [];
-      if (graphAvailable && graph !== null) {
-        const totalMs = summaryGraphTotalMs(graph, dto.durationMs);
-        wide.graph.applyProps({
-          variant: "detail",
-          samples: summaryGraphSamples(graph),
-          totalMs
-        });
-        wide.panel.applyProps({
-          bp: "wide",
-          label: t("screens.summary.graph.label"),
-          meta: summaryGraphSpanText(totalMs),
-          axisUnit: t("screens.summary.graph.powerAxis")
-        });
-        mainBlocks.push(wide.chart);
-      }
-      mainBlocks.push(parts.details);
-      if (!freeRide) mainBlocks.push(parts.zones);
-      if (intervals.length > 0) mainBlocks.push(parts.intervals);
-      ensureChildren(wide.main, mainBlocks);
-    } else {
-      parts.body.replaceChildren(...bodyBlocks);
+      this.renderWideBody(parts, dto, freeRide, intervalCount, graph, graphAvailable, counts);
+      return;
     }
+    parts.body.replaceChildren(
+      ...summaryBodyBlocks(parts, freeRide, intervalCount, graphAvailable, counts)
+    );
+  }
 
-    this.disposePlot();
-    if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
+  /**
+   * Wide L04 Summary (UI-21): the same blocks in two columns — the stats
+   * column (six tiles, devices, sync) and the content column (graph, the
+   * ride-details block, zones, intervals). The compact graph card is never
+   * mounted.
+   */
+  private renderWideBody(
+    parts: SummaryParts,
+    dto: SummaryDto,
+    freeRide: boolean,
+    intervalCount: number,
+    graph: RideGraphDto | null,
+    graphAvailable: boolean,
+    counts: SourceCounts
+  ): void {
+    const wide = this.ensureWideParts();
+    this.renderWideSide(wide, parts, counts);
 
-    // The phone header's `⋯` menu (UI-28): only a finalised ride has an
-    // export, and the wide L04 has no `⋯` menu (the LaptopShell header owns
-    // that surface).
+    const mainBlocks: HTMLElement[] = [];
+    if (graphAvailable && graph !== null) {
+      const totalMs = summaryGraphTotalMs(graph, dto.durationMs);
+      wide.graph.applyProps({
+        variant: "detail",
+        samples: summaryGraphSamples(graph),
+        totalMs
+      });
+      wide.panel.applyProps({
+        bp: "wide",
+        label: t("screens.summary.graph.label"),
+        meta: summaryGraphSpanText(totalMs),
+        axisUnit: t("screens.summary.graph.powerAxis")
+      });
+      mainBlocks.push(wide.chart);
+    }
+    mainBlocks.push(parts.details);
+    if (!freeRide) mainBlocks.push(parts.zones);
+    if (intervalCount > 0) mainBlocks.push(parts.intervals);
+    ensureChildren(wide.main, mainBlocks);
+  }
+
+  /** The wide L04 side column: stats, devices and sync. */
+  private renderWideSide(wide: WideParts, parts: SummaryParts, counts: SourceCounts): void {
+    const sideBlocks: HTMLElement[] = [parts.stats];
+    if (counts.devices > 0) sideBlocks.push(parts.devices);
+    if (counts.sync > 0 || counts.uploads > 0) sideBlocks.push(parts.sync);
+    ensureChildren(wide.side, sideBlocks);
+  }
+
+  /** The phone header's `⋯` menu (UI-28): finalised rides only, never wide. */
+  private renderMenu(finalised: boolean): void {
     const menuAvailable = finalised && !this.#wide;
     this.applyMenu(menuAvailable && this.#menuOpen, menuAvailable);
   }
@@ -1862,82 +2067,130 @@ export class ScreenSummary extends SbElement {
   }
 
   private readonly onAction = (event: Event): void => {
-    const detail = (event as CustomEvent<unknown>).detail;
-    if (typeof detail !== "object" || detail === null) return;
-    // Our own re-emit (the route-carrying done / quit / deleted action)
-    // bubbles back to the host; ignore it so the screen never answers itself.
-    // An action the shell hands over from the wide header (Quit, no route
-    // yet) arrives on this element and is answered like a child component's
-    // action.
-    if (event.target === this && "route" in detail) return;
+    const detail = summaryActionDetail(event, this);
+    if (detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    if (this.handleMenuAction(event, name)) return;
+    if (this.handleExportAction(event, name)) return;
+    if (this.handleNavigationAction(event, name)) return;
+    if (this.handleDeleteAction(event, name)) return;
+    // Unknown actions and `back` are not the summary's to handle; retry is
+    // the screen's own reload hook.
+    this.handleRetryAction(name);
+  };
 
+  /** The phone `⋯` menu and its close action (UI-28). */
+  private handleMenuAction(event: Event, name: unknown): boolean {
     switch (name) {
       case SUMMARY_ACTIONS.menu:
         // The phone header's `⋯` (UI-28): toggles the overflow menu surface.
-        if (event.target === this) break;
-        if (this.#wide || this.#dto?.finalised !== true) break;
+        if (event.target === this) return true;
+        if (!this.menuAvailable()) return true;
         this.#menuOpen = !this.#menuOpen;
         this.requestRender();
-        break;
+        return true;
       case MENU_CLOSE_ACTION:
         // Scrim tap or Escape: the owner closes the menu (nothing navigates).
-        if (!this.#menuOpen) break;
+        if (!this.#menuOpen) return true;
         this.#menuOpen = false;
         this.requestRender();
-        break;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** Whether the phone header's `⋯` menu exists: a finalised ride on the phone. */
+  private menuAvailable(): boolean {
+    if (this.#wide) return false;
+    return this.#dto?.finalised === true;
+  }
+
+  /** The export action and the export flow's close action (DATA-05, UI-29). */
+  private handleExportAction(event: Event, name: unknown): boolean {
+    switch (name) {
       case SUMMARY_ACTIONS.export: {
         // The phone `⋯` row and the laptop `Export` button (DATA-05, Q32 = c):
         // re-emit with the ride id so UI-29's export flow can open the native
         // save dialog through ipc.ts.
-        if (event.target === this) break;
-        if (this.#dto?.finalised !== true) break;
-        const rideId =
-          this.#historical && this.#rideId !== "" ? this.#rideId : this.#dto.rideId ?? "";
-        if (rideId === "") break;
+        if (event.target === this) return true;
+        if (this.#dto?.finalised !== true) return true;
+        const rideId = this.exportRideId();
+        if (rideId === "") return true;
         this.#menuOpen = false;
         this.requestRender();
         this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
         // The export flow (UI-29, DSN-11): the shared surface as the phone's
         // bottom sheet or the laptop's dialog over the ride screen.
         this.openExportFlow(rideId);
-        break;
+        return true;
       }
       case EXPORT_FLOW_ACTIONS.close:
         this.#exportFlow = null;
-        break;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The ride id the export action carries: the historical one, else the DTO's. */
+  private exportRideId(): string {
+    if (this.#historical && this.#rideId !== "") return this.#rideId;
+    return this.#dto?.rideId ?? "";
+  }
+
+  /** The back, done and quit navigation actions (UI-27, UI-28). */
+  private handleNavigationAction(event: Event, name: unknown): boolean {
+    switch (name) {
       case SUMMARY_ACTIONS.backControl:
         // Historical mode's one control (UI-28): back to 13 History. The
         // routed re-emit is the only `back` that reaches the shell.
-        if (event.target === this) break;
-        if (!this.#historical) break;
+        if (event.target === this) return true;
+        if (!this.#historical) return true;
         this.emit("sb-action", { name: SUMMARY_ACTIONS.back, route: "history" });
-        break;
-      case SUMMARY_ACTIONS.deleteConfirm:
-        if (event.target === this) break;
-        this.confirmDelete();
-        break;
-      case SUMMARY_ACTIONS.deleteCancel:
-        if (event.target === this) break;
-        this.cancelDelete();
-        break;
+        return true;
       case SUMMARY_ACTIONS.done:
       case SUMMARY_ACTIONS.quit:
         // Both close the summary and route home without discarding anything
         // (WKT-23): the ride is already saved. They exist only once the ride
         // is finalised (PLT-16, DATA-02) and never in historical mode, where
         // `Back` is the one control (UI-28).
-        if (this.#historical || this.#dto?.finalised !== true) break;
+        if (!this.canCloseRide()) return true;
         this.emit("sb-action", { name, route: "home" });
-        break;
-      case SUMMARY_ACTIONS.retry:
-        this.retry?.();
-        break;
+        return true;
       default:
-        // Unknown actions and `back` are not the summary's to handle.
-        break;
+        return false;
     }
-  };
+  }
+
+  /** Whether Done / Quit may close the summary: a finalised, live ride only. */
+  private canCloseRide(): boolean {
+    if (this.#historical) return false;
+    return this.#dto?.finalised === true;
+  }
+
+  /** The delete confirmation and cancel actions (DATA-02). */
+  private handleDeleteAction(event: Event, name: unknown): boolean {
+    switch (name) {
+      case SUMMARY_ACTIONS.deleteConfirm:
+        if (event.target === this) return true;
+        this.confirmDelete();
+        return true;
+      case SUMMARY_ACTIONS.deleteCancel:
+        if (event.target === this) return true;
+        this.cancelDelete();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The retry action: the screen's own reload hook. */
+  private handleRetryAction(name: unknown): boolean {
+    if (name !== SUMMARY_ACTIONS.retry) return false;
+    this.retry?.();
+    return true;
+  }
 }
 
 if (!customElements.get("sb-screen-summary")) {

@@ -784,7 +784,15 @@ export class ScreenPreRideCheck extends SbElement {
     }
     const delta = (detail as { delta?: unknown }).delta;
     const blocked = this.#unfinishedRideId !== null;
+    this.dispatchAction(name, detail, delta, blocked);
+  };
 
+  private dispatchAction(
+    name: unknown,
+    detail: object,
+    delta: unknown,
+    blocked: boolean
+  ): void {
     switch (name) {
       case UNFINISHED_OFFER_ACTIONS.resume:
         // While an unfinished ride waits the offer is the one start path
@@ -798,43 +806,19 @@ export class ScreenPreRideCheck extends SbElement {
       case UNFINISHED_OFFER_ACTIONS.startFresh:
         this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
         break;
-      case PRE_RIDE_ACTIONS.mode: {
-        if (blocked) break;
-        const requested = (detail as { mode?: unknown }).mode;
-        if (requested !== "erg" && requested !== "sim") break;
-        const next: ControlMode = requested;
-        this.#modeOverride = next;
-        this.requestRender();
-        // The change is announced without a route: the toggle never navigates.
-        this.emit("sb-action", { name: PRE_RIDE_ACTIONS.mode, mode: next, controlMode: next });
+      case PRE_RIDE_ACTIONS.mode:
+        this.handleModeChange(detail as { mode?: unknown }, blocked);
         break;
-      }
       case PRE_RIDE_ACTIONS.ftpDecrease:
-      case PRE_RIDE_ACTIONS.ftpIncrease: {
-        if (blocked) break;
-        if (typeof delta !== "number" || !Number.isFinite(delta)) break;
-        this.changeFtp(delta);
+      case PRE_RIDE_ACTIONS.ftpIncrease:
+        this.handleFtpDelta(delta, blocked);
         break;
-      }
       case PRE_RIDE_ACTIONS.cancel:
         this.cancelEdits();
         break;
-      case PRE_RIDE_ACTIONS.go: {
-        // No GO while an unfinished ride waits (issue 462 finding 11): the core's
-        // refusal stays the backstop, the screen never emits the command.
-        if (blocked) break;
-        const dto = this.#dto;
-        if (dto === null) break;
-        // Tap 3 (PLT-15): one tap emits one routed go action carrying the
-        // workout and the control mode in force.
-        this.emit("sb-action", {
-          name: PRE_RIDE_ACTIONS.go,
-          route: "workout",
-          workoutId: dto.workoutId,
-          controlMode: this.controlMode
-        });
+      case PRE_RIDE_ACTIONS.go:
+        this.handleGo(blocked);
         break;
-      }
       case PRE_RIDE_ACTIONS.retry:
         this.retry?.();
         break;
@@ -842,7 +826,40 @@ export class ScreenPreRideCheck extends SbElement {
         // `back` and unknown actions: the shell's route table answers back.
         break;
     }
-  };
+  }
+
+  private handleModeChange(detail: { mode?: unknown }, blocked: boolean): void {
+    if (blocked) return;
+    const requested = detail.mode;
+    if (requested !== "erg" && requested !== "sim") return;
+    const next: ControlMode = requested;
+    this.#modeOverride = next;
+    this.requestRender();
+    // The change is announced without a route: the toggle never navigates.
+    this.emit("sb-action", { name: PRE_RIDE_ACTIONS.mode, mode: next, controlMode: next });
+  }
+
+  private handleFtpDelta(delta: unknown, blocked: boolean): void {
+    if (blocked) return;
+    if (typeof delta !== "number" || !Number.isFinite(delta)) return;
+    this.changeFtp(delta);
+  }
+
+  private handleGo(blocked: boolean): void {
+    // No GO while an unfinished ride waits (issue 462 finding 11): the core's
+    // refusal stays the backstop, the screen never emits the command.
+    if (blocked) return;
+    const dto = this.#dto;
+    if (dto === null) return;
+    // Tap 3 (PLT-15): one tap emits one routed go action carrying the
+    // workout and the control mode in force.
+    this.emit("sb-action", {
+      name: PRE_RIDE_ACTIONS.go,
+      route: "workout",
+      workoutId: dto.workoutId,
+      controlMode: this.controlMode
+    });
+  }
 }
 
 if (!customElements.get("sb-screen-pre-ride-check")) {

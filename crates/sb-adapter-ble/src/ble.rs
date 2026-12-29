@@ -491,16 +491,7 @@ async fn handle(
     shutdown: &AtomicBool,
 ) -> Reply {
     match command {
-        Command::Scan(wait, cancel) => match discover(worker.radio.as_ref(), wait, &cancel).await {
-            Ok(found) => {
-                set_state(state, DeviceState::Idle);
-                Reply::Trainers(found)
-            }
-            Err(e) => {
-                set_state(state, DeviceState::Lost);
-                Reply::Err(e)
-            }
-        },
+        Command::Scan(wait, cancel) => handle_scan(worker, state, wait, cancel).await,
         Command::Connect(id) => handle_connect(worker, state, &id, None, shutdown).await,
         Command::RememberedConnect(remembered) => {
             handle_connect(
@@ -512,94 +503,150 @@ async fn handle(
             )
             .await
         }
-        Command::RequestControl => match worker.trainer_link() {
-            Some(link) => {
-                // DEV-01: a trainer without Control Point is read-only; `write`
-                // refuses with the labelled reason before any wire write.
-                match write(link, worker.radio.as_ref(), ftms::OP_REQUEST_CONTROL, &[]).await {
-                    Ok(()) => Reply::Unit,
-                    Err(e) => {
-                        set_state(state, DeviceState::Degraded);
-                        Reply::Err(e)
-                    }
-                }
-            }
-            None => Reply::Err(no_trainer()),
-        },
-        Command::SetTarget(watts) => match worker.trainer_link() {
-            Some(link) => {
-                let payload = crate::encode_target_power(watts.value());
-                match write_payload(link, worker.radio.as_ref(), &payload).await {
-                    Ok(()) => Reply::Ack,
-                    Err(e) => {
-                        set_state(state, DeviceState::Degraded);
-                        Reply::Err(e)
-                    }
-                }
-            }
-            None => Reply::Err(no_trainer()),
-        },
-        Command::Release => match worker.trainer_link() {
-            Some(link) => match write(link, worker.radio.as_ref(), ftms::OP_STOP, &[0x01]).await {
-                Ok(()) => Reply::Unit,
-                Err(e) => Reply::Err(e),
-            },
-            // No trainer link (never paired, sensor-only or a lost link):
-            // there is nothing holding a setpoint to release, so the call
-            // succeeds without a wire write — the ERG → SIM switch works
-            // with the trainer away (WKT-18, DEV-08).
-            None => Reply::Unit,
-        },
-        Command::SetGear(gear) => match worker.trainer_link() {
-            Some(link) => {
-                let payload = crate::encode_target_resistance_level(gear, link.resistance_range);
-                match write_payload(link, worker.radio.as_ref(), &payload).await {
-                    Ok(()) => Reply::Ack,
-                    Err(e) => {
-                        set_state(state, DeviceState::Degraded);
-                        Reply::Err(e)
-                    }
-                }
-            }
-            None => Reply::Err(no_trainer()),
-        },
-        Command::Poll(wait) => match poll(worker, wait, state).await {
-            Ok(sample) => Reply::Sample(sample),
-            Err(e) => Reply::Err(e),
-        },
-        Command::Linked => Reply::Devices(
-            worker
-                .links
-                .iter()
-                .map(|link| link.id.clone())
-                .collect::<Vec<_>>(),
-        ),
-        Command::Disconnect | Command::Shutdown => {
-            for link in worker.links.drain(..) {
-                let _ = worker.radio.disconnect(link.id.as_str()).await;
-            }
-            worker.latest.clear();
-            set_state(state, DeviceState::Closed);
-            Reply::Unit
+        Command::RequestControl => handle_request_control(worker, state).await,
+        Command::SetTarget(watts) => handle_set_target(worker, state, watts).await,
+        Command::Release => handle_release(worker).await,
+        Command::SetGear(gear) => handle_set_gear(worker, state, gear).await,
+        Command::Poll(wait) => handle_poll(worker, wait, state).await,
+        Command::Linked => handle_linked(worker),
+        Command::Disconnect | Command::Shutdown => handle_disconnect_all(worker, state).await,
+        Command::DisconnectDevice(device) => handle_disconnect_device(worker, state, device).await,
+    }
+}
+
+async fn handle_scan(
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    wait: Duration,
+    cancel: ScanCancel,
+) -> Reply {
+    match discover(worker.radio.as_ref(), wait, &cancel).await {
+        Ok(found) => {
+            set_state(state, DeviceState::Idle);
+            Reply::Trainers(found)
         }
-        Command::DisconnectDevice(device) => {
-            // DEV-11, DEV-04: a per-device disconnect drops that one link and
-            // leaves the others streaming. A queued reading of the gone device
-            // is discarded with its link; the port moves to `Closed` only when
-            // the last link is gone, because a ready sensor keeps the port
-            // ready (DEV-02).
-            if let Some(index) = worker.links.iter().position(|link| link.id == device) {
-                let link = worker.links.remove(index);
-                let _ = worker.radio.disconnect(link.id.as_str()).await;
-            }
-            worker.latest.retain(|tick| tick.source.device != device);
-            if worker.links.is_empty() {
-                worker.latest.clear();
-                set_state(state, DeviceState::Closed);
-            }
-            Reply::Unit
+        Err(e) => {
+            set_state(state, DeviceState::Lost);
+            Reply::Err(e)
         }
     }
+}
+
+async fn handle_request_control(worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Reply {
+    let Some(link) = worker.trainer_link() else {
+        return Reply::Err(no_trainer());
+    };
+    // DEV-01: a trainer without Control Point is read-only; `write`
+    // refuses with the labelled reason before any wire write.
+    match write(link, worker.radio.as_ref(), ftms::OP_REQUEST_CONTROL, &[]).await {
+        Ok(()) => Reply::Unit,
+        Err(e) => {
+            set_state(state, DeviceState::Degraded);
+            Reply::Err(e)
+        }
+    }
+}
+
+async fn handle_set_target(
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    watts: Watt,
+) -> Reply {
+    let Some(link) = worker.trainer_link() else {
+        return Reply::Err(no_trainer());
+    };
+    let payload = crate::encode_target_power(watts.value());
+    match write_payload(link, worker.radio.as_ref(), &payload).await {
+        Ok(()) => Reply::Ack,
+        Err(e) => {
+            set_state(state, DeviceState::Degraded);
+            Reply::Err(e)
+        }
+    }
+}
+
+async fn handle_release(worker: &mut Worker) -> Reply {
+    let Some(link) = worker.trainer_link() else {
+        // No trainer link (never paired, sensor-only or a lost link):
+        // there is nothing holding a setpoint to release, so the call
+        // succeeds without a wire write — the ERG → SIM switch works
+        // with the trainer away (WKT-18, DEV-08).
+        return Reply::Unit;
+    };
+    match write(link, worker.radio.as_ref(), ftms::OP_STOP, &[0x01]).await {
+        Ok(()) => Reply::Unit,
+        Err(e) => Reply::Err(e),
+    }
+}
+
+async fn handle_set_gear(
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    gear: sb_domain::GearLevel,
+) -> Reply {
+    let Some(link) = worker.trainer_link() else {
+        return Reply::Err(no_trainer());
+    };
+    let payload = crate::encode_target_resistance_level(gear, link.resistance_range);
+    match write_payload(link, worker.radio.as_ref(), &payload).await {
+        Ok(()) => Reply::Ack,
+        Err(e) => {
+            set_state(state, DeviceState::Degraded);
+            Reply::Err(e)
+        }
+    }
+}
+
+async fn handle_poll(
+    worker: &mut Worker,
+    wait: Duration,
+    state: &Arc<Mutex<DeviceState>>,
+) -> Reply {
+    match poll(worker, wait, state).await {
+        Ok(sample) => Reply::Sample(sample),
+        Err(e) => Reply::Err(e),
+    }
+}
+
+fn handle_linked(worker: &Worker) -> Reply {
+    Reply::Devices(
+        worker
+            .links
+            .iter()
+            .map(|link| link.id.clone())
+            .collect::<Vec<_>>(),
+    )
+}
+
+async fn handle_disconnect_all(worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Reply {
+    for link in worker.links.drain(..) {
+        let _ = worker.radio.disconnect(link.id.as_str()).await;
+    }
+    worker.latest.clear();
+    set_state(state, DeviceState::Closed);
+    Reply::Unit
+}
+
+async fn handle_disconnect_device(
+    worker: &mut Worker,
+    state: &Arc<Mutex<DeviceState>>,
+    device: DeviceId,
+) -> Reply {
+    // DEV-11, DEV-04: a per-device disconnect drops that one link and
+    // leaves the others streaming. A queued reading of the gone device
+    // is discarded with its link; the port moves to `Closed` only when
+    // the last link is gone, because a ready sensor keeps the port
+    // ready (DEV-02).
+    if let Some(index) = worker.links.iter().position(|link| link.id == device) {
+        let link = worker.links.remove(index);
+        let _ = worker.radio.disconnect(link.id.as_str()).await;
+    }
+    worker.latest.retain(|tick| tick.source.device != device);
+    if worker.links.is_empty() {
+        worker.latest.clear();
+        set_state(state, DeviceState::Closed);
+    }
+    Reply::Unit
 }
 
 fn no_trainer() -> PortError {

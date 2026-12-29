@@ -1279,44 +1279,70 @@ export class ScreenCluster extends SbElement {
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
-      if (this.#enterCode !== null) {
-        event.preventDefault();
-        this.closeEnterCode();
-      } else if (this.#refusal !== null) {
-        event.preventDefault();
-        this.#refusal = null;
-        this.requestRender();
-      } else if (this.#admittingOpen) {
-        event.preventDefault();
-        if (this.#admittingEnded !== "") this.closeAdmitting();
-        else this.cancelAdmitting();
-      }
+      this.handleKeydownEscape(event);
       return;
     }
+    this.handleCodeInputKeydown(event);
+  };
+
+  private handleKeydownEscape(event: KeyboardEvent): void {
+    if (this.#enterCode !== null) {
+      event.preventDefault();
+      this.closeEnterCode();
+    } else if (this.#refusal !== null) {
+      event.preventDefault();
+      this.#refusal = null;
+      this.requestRender();
+    } else if (this.#admittingOpen) {
+      event.preventDefault();
+      if (this.#admittingEnded !== "") this.closeAdmitting();
+      else this.cancelAdmitting();
+    }
+  }
+
+  private handleCodeInputKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLInputElement;
     const inputs = this.ensureParts().codeInputs;
     const index = inputs.indexOf(target);
     if (index < 0) return;
-    if (event.key === "Backspace" && target.value === "" && index > 0) {
-      event.preventDefault();
-      const previous = inputs[index - 1] as HTMLInputElement;
-      previous.value = "";
-      previous.focus();
-      this.requestRender();
-      return;
-    }
+    if (this.handleCodeInputEditKey(event, inputs, index, target)) return;
+    if (event.key.length === 1 && /\D/.test(event.key)) event.preventDefault();
+  }
+
+  private handleCodeInputEditKey(
+    event: KeyboardEvent,
+    inputs: readonly HTMLInputElement[],
+    index: number,
+    target: HTMLInputElement
+  ): boolean {
+    if (this.handleBackspaceKey(event, inputs, index, target)) return true;
     if (event.key === "ArrowLeft" && index > 0) {
       event.preventDefault();
       inputs[index - 1]?.focus();
-      return;
+      return true;
     }
     if (event.key === "ArrowRight" && index < inputs.length - 1) {
       event.preventDefault();
       inputs[index + 1]?.focus();
-      return;
+      return true;
     }
-    if (event.key.length === 1 && /\D/.test(event.key)) event.preventDefault();
-  };
+    return false;
+  }
+
+  private handleBackspaceKey(
+    event: KeyboardEvent,
+    inputs: readonly HTMLInputElement[],
+    index: number,
+    target: HTMLInputElement
+  ): boolean {
+    if (event.key !== "Backspace" || target.value !== "" || index <= 0) return false;
+    event.preventDefault();
+    const previous = inputs[index - 1] as HTMLInputElement;
+    previous.value = "";
+    previous.focus();
+    this.requestRender();
+    return true;
+  }
 
   private retryRead(): void {
     this.#error = null;
