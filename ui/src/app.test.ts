@@ -1608,6 +1608,9 @@ describe("app shell error details (ISSUE-261)", () => {
     expect(text).toContain(`${t("app.error.detailRetryable")}: ${t("app.error.retryableYes")}`);
     expect(text).toContain(`${t("app.error.detailAction")}: go`);
     expect(text).toContain(`${t("app.error.detailRoute")}: preRide`);
+    // PLT-25: a command error after a finished boot carries no stale boot
+    // phase lines — the phase trail belongs to a failed start only.
+    expect(text).not.toContain(t("app.error.detailPhases"));
   });
 
   it("closes the details state when the boot is retried", async () => {

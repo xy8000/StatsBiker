@@ -9,7 +9,7 @@
 //! the file names.
 //!
 //! The port speaks no path and no file system: it answers the reports the
-//! error-report directory holds and deletes them.
+//! error-report directory holds, writes one report and deletes them.
 
 use crate::error::PortError;
 
@@ -61,4 +61,12 @@ pub trait ErrorReportPort {
     /// `ErrorReports löschen` operator action). Idempotent; a missing
     /// directory is a no-op.
     fn clear(&self) -> Result<(), PortError>;
+
+    /// Write one report file `<stem>-<epoch_ms>.txt` holding `text` into the
+    /// error-report directory — the writer the crash capturers and the
+    /// failed-start record share — prune the directory to the ten-file /
+    /// 256 KB cap (oldest first) and answer the file's name. `stem` is the
+    /// report kind word (`start-error`, `rust-panic`, …); the adapter owns the
+    /// file-name shape and the directory layout.
+    fn write_report(&self, stem: &str, epoch_ms: u64, text: &str) -> Result<String, PortError>;
 }

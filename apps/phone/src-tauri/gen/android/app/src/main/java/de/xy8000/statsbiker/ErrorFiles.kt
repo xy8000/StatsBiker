@@ -10,9 +10,12 @@ import java.io.FileOutputStream
 /**
  * The Kotlin half of the on-device error capture (PLT-25, DSN-09).
  *
- * Every file lands in `<filesDir>/errors/`, the same directory the Rust panic
- * hook and the start-error path write to (`<app-data-dir>/errors/` maps to
- * `filesDir` on Android):
+ * Every file lands in `<getDataDir()>/errors/`, the same directory the Rust
+ * panic hook and the start-error path write to: Tauri's `app_data_dir()` is
+ * Android's `Context.getDataDir()` (`/data/user/0/<pkg>`), NOT `filesDir`
+ * (`/data/user/0/<pkg>/files`). Writing to `filesDir/errors` kept every
+ * Kotlin report — `launch.log` included — out of the Error reports screen,
+ * which reads `<getDataDir()>/errors`.
  *
  *  * `launch.log` — one breadcrumb line per process start
  *    (`<epoch-ms> launch pid=<pid> version=<versionName>`), so a death before
@@ -34,7 +37,7 @@ import java.io.FileOutputStream
  * credential or ride data.
  */
 object ErrorFiles {
-    /** The directory name inside `filesDir` (the Rust side's `ERROR_DIR_NAME`). */
+    /** The directory name inside the app data dir (the Rust side's `ERROR_DIR_NAME`). */
     const val DIR = "errors"
     /** The launch breadcrumb's file name. */
     const val LAUNCH_LOG = "launch.log"
@@ -46,9 +49,14 @@ object ErrorFiles {
     private const val KIND_ANDROID = "android-crash"
     private const val KIND_KOTLIN_INIT = "kotlin-init"
 
-    /** `filesDir/errors` (created lazily by the writers). */
+    /**
+     * `<getDataDir()>/errors` (created lazily by the writers) — the directory
+     * the Rust side reads (`app_data_dir()/errors` = `getDataDir()/errors` on
+     * Android; `filesDir` is `<data-dir>/files` and was invisible to the
+     * Error reports screen).
+     */
     @JvmStatic
-    fun dir(context: Context): File = File(context.filesDir, DIR)
+    fun dir(context: Context): File = File(context.dataDir, DIR)
 
     /** Append one launch breadcrumb line; a no-op on any failure. */
     @JvmStatic

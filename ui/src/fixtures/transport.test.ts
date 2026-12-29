@@ -351,6 +351,7 @@ describe("fixture transport", () => {
       "error_reports",
       "clear_error_reports",
       "export_error_reports",
+      "record_boot_failure",
       "setup_state",
       "ask_permission",
       "complete_setup",

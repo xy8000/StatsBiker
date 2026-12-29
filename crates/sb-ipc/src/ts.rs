@@ -35,8 +35,8 @@ use crate::{
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 use crate::{
-    CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto, ErrorReportDto, ErrorReportsDto,
-    StorageDto,
+    BootFailureDto, BootPhaseDto, CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto,
+    ErrorReportDto, ErrorReportsDto, StorageDto,
 };
 use crate::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
@@ -185,6 +185,8 @@ pub fn typescript() -> String {
         DiagnosticsReportDto::decl(&cfg),
         ErrorReportDto::decl(&cfg),
         ErrorReportsDto::decl(&cfg),
+        BootPhaseDto::decl(&cfg),
+        BootFailureDto::decl(&cfg),
         SetupPermissionRowDto::decl(&cfg),
         SetupAthleteDto::decl(&cfg),
         SetupDto::decl(&cfg),

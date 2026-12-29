@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SbAppShell } from "./app";
 import { t } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
-import { setTransport } from "./ipc";
+import { setTransport, type BootFailureDto } from "./ipc";
+import { APP_VERSION } from "./version.generated";
 
 const flush = async (turns = 25): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -504,5 +505,150 @@ describe("issue 508 the start surface (brand plate, name, Starting…)", () => {
     } finally {
       (window as unknown as { innerWidth: number }).innerWidth = 1024;
     }
+  });
+});
+
+// PLT-25, DSN-09: a boot that lands in the error state (the per-read deadline
+// or a failed start read) leaves one error report — the pending read, action,
+// route, version, time and the boot phase trail — so the Error reports screen
+// and the diagnostics export carry the failed launch the empty state promised.
+// A normal cold start writes nothing, and a broken report directory never
+// changes the error state on screen.
+describe("PLT-25 a failed start is recorded as one error report", () => {
+  interface RecordedCall {
+    readonly command: string;
+    readonly args: Record<string, unknown> | undefined;
+  }
+
+  it("records the deadline failure with the pending read and the phase marks", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    const calls: RecordedCall[] = [];
+    let athleteCalls = 0;
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      if (command === "athlete_settings") {
+        athleteCalls += 1;
+        if (athleteCalls === 1) return never();
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(19_700);
+    await flush();
+
+    const recorded = calls.filter((call) => call.command === "record_boot_failure");
+    expect(recorded).toHaveLength(1);
+    const failure = recorded[0]?.args?.failure as BootFailureDto;
+    expect(failure.action).toBe("athlete_settings");
+    expect(failure.route).toBe("home");
+    expect(failure.message).toContain("athlete_settings did not answer");
+    expect(failure.version).toBe(APP_VERSION);
+    expect(failure.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(failure.phases.map((phase) => phase.name)).toEqual([
+      "js-boot-entry",
+      "capabilities asked",
+      "capabilities answered",
+      "core-ready",
+      "athlete_settings asked",
+      "deadline-fired"
+    ]);
+    for (let index = 0; index < failure.phases.length; index += 1) {
+      const at = failure.phases[index]?.atMs ?? -1;
+      expect(Number.isInteger(at)).toBe(true);
+      expect(at).toBeGreaterThanOrEqual(0);
+      if (index > 0) {
+        expect(at).toBeGreaterThanOrEqual(failure.phases[index - 1]?.atMs ?? 0);
+      }
+    }
+
+    // The Details block carries the same phase lines as the report.
+    click(shell.querySelector(".sb-app-shell__details-toggle"));
+    const text = shell.querySelector(".sb-app-shell__details-text")?.textContent ?? "";
+    expect(text).toContain(`${t("app.error.detailPhases")}:`);
+    expect(text).toContain("  js-boot-entry: ");
+    expect(text).toContain("  athlete_settings asked: ");
+    expect(text).toContain("  deadline-fired: ");
+  });
+
+  it("records a failed start read with the read named and a failed mark", async () => {
+    const calls: RecordedCall[] = [];
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      if (command === "capabilities") {
+        return Promise.reject({ message: "the store could not open", retryable: false });
+      }
+      if (command === "record_boot_failure") return Promise.resolve(null);
+      return Promise.reject(new Error("unexpected"));
+    });
+    const shell = createShell();
+    await flush();
+    expect(shell.error).toEqual({ message: "the store could not open", retryable: false });
+
+    const recorded = calls.filter((call) => call.command === "record_boot_failure");
+    expect(recorded).toHaveLength(1);
+    const failure = recorded[0]?.args?.failure as BootFailureDto;
+    expect(failure.action).toBe("capabilities");
+    expect(failure.route).toBe("home");
+    expect(failure.message).toBe("the store could not open");
+    expect(failure.version).toBe(APP_VERSION);
+    expect(failure.phases.map((phase) => phase.name)).toEqual([
+      "js-boot-entry",
+      "capabilities asked",
+      "capabilities failed"
+    ]);
+  });
+
+  it("writes nothing on a normal cold start", async () => {
+    const fixture = createFixtureTransport("default");
+    const recorded: string[] = [];
+    setTransport((command, args) => {
+      if (command === "record_boot_failure") recorded.push(command);
+      return fixture(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+    expect(recorded).toEqual([]);
+  });
+
+  it("writes nothing when a non-fatal start read fails", async () => {
+    const fixture = createFixtureTransport("default");
+    const recorded: string[] = [];
+    setTransport((command, args) => {
+      if (command === "record_boot_failure") recorded.push(command);
+      if (command === "athlete_settings" || command === "setup_state") {
+        return Promise.reject({ message: "no such read on this shell", retryable: false });
+      }
+      return fixture(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    // These two reads never fail the boot: the shell still reaches Home and
+    // records no failed start.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
+    expect(recorded).toEqual([]);
+  });
+
+  it("keeps the error state when the report write itself fails", async () => {
+    setTransport((command) => {
+      if (command === "capabilities") {
+        return Promise.reject({ message: "the store could not open", retryable: false });
+      }
+      return Promise.reject(new Error("the error-report directory is unreadable"));
+    });
+    const shell = createShell();
+    await flush();
+
+    expect(shell.error).toEqual({ message: "the store could not open", retryable: false });
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error-reports")?.hidden).toBe(false);
   });
 });

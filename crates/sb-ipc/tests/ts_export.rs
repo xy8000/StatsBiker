@@ -123,6 +123,8 @@ fn every_dto_is_present() {
         "DiagnosticsReportDto",
         "ErrorReportDto",
         "ErrorReportsDto",
+        "BootPhaseDto",
+        "BootFailureDto",
         "SetupPermissionRowDto",
         "SetupAthleteDto",
         "SetupDto",

@@ -91,4 +91,17 @@ describe("string catalogue", () => {
     expect(() => t("screens.home.nope" as StringKey)).toThrow(/unknown string key/);
     expect(() => t("screens.home" as StringKey)).toThrow(/group, not a string/);
   });
+
+  it("keeps the start-error body platform-neutral (no desktop wording)", () => {
+    expect(t("app.error.body")).not.toMatch(/desktop/i);
+    expect(t("app.error.body")).toContain("app bridge");
+  });
+
+  it("states the error reports empty state in the terms the capturers write", () => {
+    const body = t("screens.errorReports.empty.body");
+    expect(body).toContain("launch");
+    expect(body).toContain("crash");
+    expect(body).toContain("failed start");
+    expect(body).not.toContain("died");
+  });
 });

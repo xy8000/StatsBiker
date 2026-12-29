@@ -17,16 +17,17 @@
 
 use sb_ipc::{
     AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
-    CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
-    DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto,
-    DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
-    MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto,
-    SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
-    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutImportRunDto, WorkoutLibraryDto, athlete_value_run_dto, workout_import_run_dto,
+    BootFailureDto, CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto,
+    ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
+    DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto,
+    ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto,
+    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto,
+    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
+    SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto, WorkoutLibraryDto, athlete_value_run_dto,
+    workout_import_run_dto,
 };
 use tauri::State;
 
@@ -1416,6 +1417,24 @@ pub async fn export_error_reports(
 ) -> Result<DiagnosticsReportDto, ErrorDto> {
     let reports = state.inner().clone();
     run_blocking(move || reports.export(report_file_name.as_deref(), &destination_path)).await
+}
+
+/// Record one failed app-shell start as an error report (PLT-25, DSN-09): the
+/// JS payload is `{ failure: BootFailureDto }` — the error message, the action
+/// (the start read that did not answer or failed), the route, the version, the
+/// failure time and the boot phase trail. The core writes one
+/// `start-error-<epoch>.txt` into the error-report directory under the same
+/// ten-file / 256 KB cap as every other report, so the Error reports screen
+/// and the diagnostics export carry it. Nothing is uploaded and no report
+/// carries a credential or ride data; the write does not wait for the store,
+/// like [`error_reports`].
+#[tauri::command]
+pub async fn record_boot_failure(
+    state: State<'_, ErrorReportsState>,
+    failure: BootFailureDto,
+) -> Result<(), ErrorDto> {
+    let reports = state.inner().clone();
+    run_blocking(move || reports.record_boot_failure(&failure)).await
 }
 
 /// The setup screen read (BE-79, RC-13, PLT-21, §8.11, Q47 = a): the

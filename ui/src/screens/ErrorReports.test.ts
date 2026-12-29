@@ -167,6 +167,7 @@ describe("the Error reports screen", () => {
     const empty = screen.querySelector<HTMLElement>(".sb-screen-error-reports__empty");
     expect(empty?.hidden).toBe(false);
     expect(screen.textContent).toContain(t("screens.errorReports.empty.title"));
+    expect(screen.textContent).toContain(t("screens.errorReports.empty.body"));
     expect(screen.querySelectorAll(".sb-screen-error-reports__row")).toHaveLength(0);
   });
 

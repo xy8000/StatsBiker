@@ -379,6 +379,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   error_reports: errorReportsFixture,
   clear_error_reports: { reports: [] },
   export_error_reports: errorReportExportFixture,
+  // PLT-25: the failed-start record answers `null` (`Result<(), ErrorDto>`)
+  // and writes nothing in the harness.
+  record_boot_failure: null,
   sync_switches: syncSwitchesFixture,
   set_sync_switch: syncSwitchesFixture,
   // UI-48 (SYNC-12): the Strava field mapping — the static answer is the

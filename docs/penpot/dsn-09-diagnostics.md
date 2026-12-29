@@ -99,8 +99,9 @@ drawn; this written record is the design source** (with `docs/requirements.md` �
 `docs/style-guide.md`). The open design record for a later frame is stated in §1's matrix row.
 
 **Decision 9 — its own screen, not a third list inside Diagnostics.** The Error reports screen
-opens when the store failed (`Startup::Failed`): its three commands (`error_reports`,
-`clear_error_reports`, `export_error_reports`) read the error-report directory through their own
+opens when the store failed (`Startup::Failed`): its commands (`error_reports`,
+`clear_error_reports`, `export_error_reports`, and the writer `record_boot_failure` the failed
+start calls) read and write the error-report directory through their own
 port and never wait for the shell. Diagnostics therefore carries one **entry row**
 `Error reports · <count>` under `LOGS`, and the startup-failure state (the shell's error view)
 carries an `Error reports` button beside `Retry` and `Details`. Settings reaches the screen through

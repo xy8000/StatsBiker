@@ -465,7 +465,9 @@ features need no system libraries); `--features shell` needs webkit2gtk.
 ## Error reports — what to do when the app dies at launch (PLT-25, DSN-09)
 
 The APK writes what killed it to its own storage and shows it on the next start:
-`<filesDir>/errors/` (`launch.log` breadcrumbs one line per process start;
+`<getDataDir()>/errors/` (not `filesDir`: Tauri's `app_data_dir()` is
+`Context.getDataDir()`, so Kotlin and Rust must write the same directory;
+`launch.log` breadcrumbs one line per process start;
 `android-<epoch>-<thread>.txt` for an uncaught exception; `kotlin-init-<epoch>.txt`
 when `MainActivity.onCreate` dies before the first frame — written by the
 `SbApplication` `Application` subclass, declared `android:name=".SbApplication"`
