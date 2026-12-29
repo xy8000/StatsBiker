@@ -339,8 +339,8 @@ export type { ModeHint } from "./workout/readouts";
 export type { WorkoutClock } from "./workout/clock";
 
 export class ScreenWorkout extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: SessionStateDto | null = null;
   #parts: WorkoutParts | null = null;
@@ -804,8 +804,7 @@ export class ScreenWorkout extends SbElement {
 
     const statsChildren: HTMLElement[] = [wide.power];
     if (!freeRide || hasTarget) statsChildren.push(wide.target);
-    statsChildren.push(wide.trio);
-    statsChildren.push(wide.current);
+    statsChildren.push(wide.trio, wide.current);
     ensureChildren(wide.stats, statsChildren);
 
     if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);
@@ -1365,7 +1364,7 @@ export class ScreenWorkout extends SbElement {
     if (name !== WORKOUT_ACTIONS.pause && name !== WORKOUT_ACTIONS.sim) return null;
     if (target === null) return null;
     const parts = this.#parts;
-    if (parts !== null && parts.noticeShell.contains(target)) {
+    if (parts?.noticeShell.contains(target)) {
       return this.currentAnnouncement()?.id ?? null;
     }
     const wide = this.#wideParts;
@@ -1405,7 +1404,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   tones.reset();
   const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
   screen.className = "sb-screen sb-screen-workout";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

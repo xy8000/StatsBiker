@@ -665,8 +665,8 @@ interface SyncParts {
 }
 
 export class ScreenSync extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: SyncParts | null = null;
@@ -919,7 +919,7 @@ export class ScreenSync extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-sync");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     if (this.#wide) {
       // The LaptopShell owns the header and the rail; the phone header is
@@ -1837,7 +1837,7 @@ export class ScreenSync extends SbElement {
   private createQueueRow(row: SyncQueueRowDto): QueueRow {
     const el = document.createElement("sb-queue-row") as QueueRow;
     el.classList.add("sb-screen-sync__row");
-    el.setAttribute("data-ride-id", row.rideId);
+    el.dataset.rideId = row.rideId;
     const action =
       row.state === "conflict"
         ? SYNC_ACTIONS.openConflict
@@ -2020,20 +2020,17 @@ export class ScreenSync extends SbElement {
     );
     const state = displayedDestinationState(dto, destination, this.probeState(destination));
     parts.state.textContent = visible ? stateWordLabel(state) : "";
-    if (visible) parts.state.setAttribute("data-state", state);
-    else parts.state.removeAttribute("data-state");
+    if (visible) parts.state.dataset.state = state;
+    else delete parts.state.dataset.state;
     // The Devices pattern's bubble tone (Operator finding V17-4): synced is
     // the success bubble, queued/conflict the waiting tone, failed the danger
     // tone; `uploading`/`notConfigured` keep the state dot with no tone. The
     // spinner beside the state marks running background work and steps the
     // dot aside.
     const tone = syncStateTone(state);
-    if (tone === "" || !visible) parts.state.removeAttribute("data-tone");
-    else parts.state.setAttribute("data-tone", tone);
-    parts.row.setAttribute(
-      "data-busy",
-      visible && this.providerBusy(dto, destination) ? "true" : "false"
-    );
+    if (tone === "" || !visible) delete parts.state.dataset.tone;
+    else parts.state.dataset.tone = tone;
+    parts.row.dataset.busy = visible && this.providerBusy(dto, destination) ? "true" : "false";
     const identity = visible ? this.providerIdentityText(dto, destination) : "";
     parts.identity.hidden = identity === "";
     parts.identity.textContent = identity;
@@ -2041,14 +2038,14 @@ export class ScreenSync extends SbElement {
     const credentialState = credentialStateOf(dto, destination);
     parts.credentialLabel.textContent = credentialLineLabel(destination);
     parts.credentialValue.textContent = visible ? credentialSummaryText(dto, destination) : "";
-    parts.credentialValue.setAttribute("data-credential-state", credentialState);
+    parts.credentialValue.dataset.credentialState = credentialState;
     parts.credentialAction.hidden = !visible;
     parts.credentialAction.textContent = visible ? credentialActionLabel(dto, destination) : "";
-    parts.credentialAction.setAttribute("data-credential-state", credentialState);
+    parts.credentialAction.dataset.credentialState = credentialState;
     parts.disconnect.hidden = !visible || credentialState === "none";
     parts.disconnect.disabled = this.#disconnectBusy;
     parts.disconnect.textContent = visible ? disconnectLabel(dto, destination) : "";
-    parts.disconnect.setAttribute("data-credential-state", credentialState);
+    parts.disconnect.dataset.credentialState = credentialState;
   }
 
   /** Feed the open Field mapping sheet the status's mapping record. */
@@ -2134,7 +2131,7 @@ export class ScreenSync extends SbElement {
     const makeProvider = (destination: SyncProvider): ProviderParts => {
       const section = document.createElement("section");
       section.className = "sb-screen-sync__provider";
-      section.setAttribute("data-destination", destination);
+      section.dataset.destination = destination;
 
       const row = document.createElement("div");
       row.className = "sb-screen-sync__destination";
@@ -2369,8 +2366,8 @@ export class ScreenSync extends SbElement {
 
   /** The provider of the section the click target sits in (`intervals` fallback). */
   private destinationOfEvent(event: Event): SyncProvider {
-    const section = (event.currentTarget as Element).closest("[data-destination]");
-    return providerOf(section === null ? "" : section.getAttribute("data-destination"));
+    const section = (event.currentTarget as Element).closest<HTMLElement>("[data-destination]");
+    return providerOf(section?.dataset.destination ?? "");
   }
 
   /** The provider an `sb-action` detail names (`intervals` when it carries none). */
@@ -2503,14 +2500,14 @@ export class ScreenSync extends SbElement {
   private rideIdOfEvent(event: Event): string {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return "";
-    return target.closest("[data-ride-id]")?.getAttribute("data-ride-id") ?? "";
+    return target.closest<HTMLElement>("[data-ride-id]")?.dataset.rideId ?? "";
   }
 
   /** The `data-field` of the mapping row whose switch raised the event, or "". */
   private fieldOfEvent(event: Event): string {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return "";
-    return target.closest("[data-field]")?.getAttribute("data-field") ?? "";
+    return target.closest<HTMLElement>("[data-field]")?.dataset.field ?? "";
   }
 }
 
@@ -2526,7 +2523,7 @@ let active: ScreenSync | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-sync") as ScreenSync;
   screen.className = "sb-screen sb-screen-sync";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;

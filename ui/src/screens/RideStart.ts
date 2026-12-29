@@ -114,8 +114,8 @@ interface RideStartParts {
 }
 
 export class ScreenRideStart extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: RideStartParts | null = null;
@@ -163,7 +163,7 @@ export class ScreenRideStart extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-ride-start");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     const blocked = this.#unfinishedRideId !== null;
     parts.offer.rideId = this.#unfinishedRideId ?? "";
@@ -232,7 +232,7 @@ export class ScreenRideStart extends SbElement {
   private createOption(option: RideStartOption): RideStartOptionParts {
     const root = document.createElement("section");
     root.className = "sb-option-card sb-screen-ride-start__option";
-    root.setAttribute("data-option", option.id);
+    root.dataset.option = option.id;
 
     const title = document.createElement("h2");
     title.className = "sb-option-card__title";
@@ -315,7 +315,7 @@ function load(screen: ScreenRideStart): void {
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-ride-start") as ScreenRideStart;
   screen.className = "sb-screen sb-screen-ride-start";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.setHeader = ctx.setHeader ?? null;
   screen.wide = ctx.wide === true;
   active = screen;

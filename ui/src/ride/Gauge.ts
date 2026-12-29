@@ -292,8 +292,8 @@ function toNumberOrNull(input: number | string | null | undefined): number | nul
 
 /** <sb-gauge> — the light-DOM host of one rendered gauge scene. */
 export class Gauge extends SbElement {
-  static observedAttributes = ["power-w", "target-w", "tolerance-w", "effective-ftp-w", "greyed"];
-  static override booleanAttributes = ["greyed"];
+  static readonly observedAttributes = ["power-w", "target-w", "tolerance-w", "effective-ftp-w", "greyed"];
+  static override readonly booleanAttributes = ["greyed"];
 
   #powerW: number | null = null;
   #targetW: number | null = null;
@@ -368,9 +368,9 @@ export class Gauge extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-gauge");
-    this.setAttribute("data-state", this.#greyed ? "greyed" : "live");
+    this.dataset.state = this.#greyed ? "greyed" : "live";
     const scene = renderGauge(this.input());
-    this.setAttribute("data-dot", scene.dotAngleDeg === null ? "hidden" : "shown");
+    this.dataset.dot = scene.dotAngleDeg === null ? "hidden" : "shown";
     this.innerHTML = scene.svg;
   }
 

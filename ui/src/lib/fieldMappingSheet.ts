@@ -79,8 +79,8 @@ interface FieldMappingSheetParts {
 }
 
 export class FieldMappingSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #busy = false;
   #failure = "";
@@ -169,7 +169,7 @@ export class FieldMappingSheet extends SbElement {
         ...fields.map((field) => {
           const row = document.createElement("sb-toggle-row") as ToggleRow;
           row.classList.add("sb-field-mapping-sheet__row");
-          row.setAttribute("data-field", field.field);
+          row.dataset.field = field.field;
           return row;
         })
       );

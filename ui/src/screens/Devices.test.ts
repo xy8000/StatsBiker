@@ -37,6 +37,7 @@ import {
   roleCaption,
   roleLabel,
   roleOptions,
+  readingsSignature,
   roleRefusalKey,
   roleRefusalText,
   secondaryPowerText,
@@ -47,6 +48,7 @@ import {
   signalBarsLit,
   signalWordLabel,
   staleMarkerText,
+  stateSignature,
   targetSourceText,
   targetUnitText,
   valueTileState
@@ -297,6 +299,40 @@ afterEach(() => {
 });
 
 describe("Devices helpers (UI-34)", () => {
+  it("reads every list of a malformed state and readings answer defensively", () => {
+    const malformed = {
+      capabilities: { ble: false, ant: false, platform: null },
+      devices: null,
+      priorities: null,
+      resolved: null,
+      values: null,
+      ergRegulatesOn: null
+    } as unknown as DevicesDto & DeviceReadingsDto;
+    expect(stateSignature(malformed)).toBe("false:false:|||");
+    expect(readingsSignature(malformed)).toBe("||");
+  });
+
+  it("falls back to the empty list inside a row whose own lists are not arrays", () => {
+    const base = devicesDto();
+    const first = base.devices[0]!;
+    const broken = {
+      ...base,
+      devices: [{ ...first, line: { ...first.line, missingCharacteristics: null } }],
+      priorities: [{ metric: "power", deviceIds: null }]
+    } as unknown as DevicesDto;
+    expect(stateSignature(broken)).toContain("power=");
+
+    const readings = {
+      devices: [
+        { deviceId: "d1", state: "ready", readings: null },
+        { deviceId: "d2", state: "ready", readings: [{ metric: "power", value: null, stale: true, ageMs: null }] }
+      ],
+      values: null,
+      ergRegulatesOn: null
+    } as unknown as DeviceReadingsDto;
+    expect(readingsSignature(readings)).toBe("|d1:ready:;d2:ready:power=stale@0|");
+  });
+
   it("maps role, signal and label words with an as-is fallback", () => {
     expect(roleLabel("control")).toBe("Control");
     expect(roleLabel("heartRate")).toBe("Heart rate");

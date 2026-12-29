@@ -506,7 +506,7 @@ export class ScreenHistory extends SbElement {
 
   /** True when the wide (laptop) composition is in force. */
   get wideMode(): boolean {
-    return this.getAttribute("data-layout") === "wide";
+    return this.dataset.layout === "wide";
   }
 
   /** True while the template listbox is open. */
@@ -594,7 +594,7 @@ export class ScreenHistory extends SbElement {
     // The filter applies first: the selection only ever holds ids of the
     // current read (issue 419).
     this.pruneSelection();
-    if (this.getAttribute("data-layout") === "wide") {
+    if (this.dataset.layout === "wide") {
       this.renderWide();
       return;
     }
@@ -699,7 +699,7 @@ export class ScreenHistory extends SbElement {
         ? "screens.history.wide.sortNewest"
         : "screens.history.wide.sortOldest"
     );
-    wide.sortChip.setAttribute("data-sort", this.#sort);
+    wide.sortChip.dataset.sort = this.#sort;
     wide.clear.hidden = !this.narrowed;
   }
 
@@ -752,13 +752,13 @@ export class ScreenHistory extends SbElement {
     const sortChip = document.createElement("button");
     sortChip.type = "button";
     sortChip.className = "sb-screen-history__sort-chip";
-    sortChip.setAttribute("data-sort", SORT_NEWEST);
+    sortChip.dataset.sort = SORT_NEWEST;
     sortChip.textContent = t("screens.history.wide.sortNewest");
 
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "sb-screen-history__clear";
-    clear.setAttribute("data-role", "clear");
+    clear.dataset.role = "clear";
     clear.textContent = t("screens.history.clearFilters");
     clear.hidden = true;
 
@@ -771,7 +771,7 @@ export class ScreenHistory extends SbElement {
     const clearSelection = document.createElement("button");
     clearSelection.type = "button";
     clearSelection.className = "sb-screen-history__clear-selection";
-    clearSelection.setAttribute("data-role", "clear-selection");
+    clearSelection.dataset.role = "clear-selection";
     clearSelection.textContent = t("screens.history.selection.clear");
     selection.append(count, clearSelection);
     selection.hidden = true;
@@ -820,8 +820,8 @@ export class ScreenHistory extends SbElement {
     this.#selectedRideId = rideId;
     const rows = this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row");
     for (const row of rows) {
-      const selected = row.getAttribute("data-ride-id") === rideId;
-      row.setAttribute("data-selected", selected ? "true" : "false");
+      const selected = row.dataset.rideId === rideId;
+      row.dataset.selected = selected ? "true" : "false";
       if (selected && moveFocus) row.focus();
     }
   }
@@ -832,7 +832,7 @@ export class ScreenHistory extends SbElement {
       ".sb-screen-history__wide-row"
     );
     if (row === null) return;
-    const rideId = row.getAttribute("data-ride-id") as string;
+    const rideId = row.dataset.rideId as string;
     if (rideId !== this.#selectedRideId) this.selectWideRide(rideId, false);
   };
 
@@ -849,7 +849,7 @@ export class ScreenHistory extends SbElement {
     if (this.#selectedRideId === null) return;
     this.#selectedRideId = null;
     for (const row of this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row")) {
-      row.setAttribute("data-selected", "false");
+      row.dataset.selected = "false";
     }
   }
 
@@ -898,7 +898,7 @@ export class ScreenHistory extends SbElement {
     for (const column of WIDE_COLUMNS) {
       const th = document.createElement("th");
       th.scope = "col";
-      th.setAttribute("data-column", column.key);
+      th.dataset.column = column.key;
       if (column.key === "checkbox") {
         // The header checkbox `Select all` (issue 419): checked when every
         // filtered ride is checked, indeterminate on a partial selection.
@@ -918,17 +918,17 @@ export class ScreenHistory extends SbElement {
       const row = document.createElement("tr");
       row.className = "sb-screen-history__wide-row";
       row.setAttribute("tabindex", "0");
-      row.setAttribute("data-ride-id", ride.rideId);
-      row.setAttribute("data-sync", ride.syncState);
+      row.dataset.rideId = ride.rideId;
+      row.dataset.sync = ride.syncState;
       // Focus (`data-selected`, the 1 px brand rim) and selection
       // (`data-checked`, color.bg.subtle) are two different states (issue 419).
-      row.setAttribute("data-selected", "false");
+      row.dataset.selected = "false";
       const checked = this.#checkedIds.has(ride.rideId);
-      row.setAttribute("data-checked", checked ? "true" : "false");
+      row.dataset.checked = checked ? "true" : "false";
 
       const checkCell = document.createElement("td");
       checkCell.className = "sb-screen-history__wide-cell sb-screen-history__wide-check";
-      checkCell.setAttribute("data-column", "checkbox");
+      checkCell.dataset.column = "checkbox";
       const box = this.createCheckInput("row-check", t("screens.history.selection.selectRide"));
       box.checked = checked;
       checkCell.append(box);
@@ -942,7 +942,7 @@ export class ScreenHistory extends SbElement {
 
       const spacer = document.createElement("td");
       spacer.className = "sb-screen-history__wide-cell sb-screen-history__wide-spacer";
-      spacer.setAttribute("data-column", "spacer");
+      spacer.dataset.column = "spacer";
       spacer.setAttribute("aria-hidden", "true");
       row.append(spacer);
 
@@ -950,7 +950,7 @@ export class ScreenHistory extends SbElement {
 
       const chevron = document.createElement("td");
       chevron.className = "sb-screen-history__wide-cell sb-screen-history__wide-chevron";
-      chevron.setAttribute("data-column", "chevron");
+      chevron.dataset.column = "chevron";
       chevron.setAttribute("aria-hidden", "true");
       chevron.textContent = t("screens.history.chevron");
       row.append(chevron);
@@ -967,7 +967,7 @@ export class ScreenHistory extends SbElement {
   ): HTMLTableCellElement {
     const cell = document.createElement("td");
     cell.className = "sb-screen-history__wide-cell";
-    cell.setAttribute("data-column", column);
+    cell.dataset.column = column;
     cell.textContent = text;
     return cell;
   }
@@ -975,7 +975,7 @@ export class ScreenHistory extends SbElement {
   private createWideWorkoutCell(ride: HistoryRideDto): HTMLTableCellElement {
     const cell = document.createElement("td");
     cell.className = "sb-screen-history__wide-cell";
-    cell.setAttribute("data-column", "workout");
+    cell.dataset.column = "workout";
 
     const name = document.createElement("span");
     name.className = "sb-screen-history__wide-workout";
@@ -995,7 +995,7 @@ export class ScreenHistory extends SbElement {
   private createWideSyncCell(ride: HistoryRideDto): HTMLTableCellElement {
     const cell = document.createElement("td");
     cell.className = "sb-screen-history__wide-cell";
-    cell.setAttribute("data-column", "sync");
+    cell.dataset.column = "sync";
 
     const wrap = document.createElement("span");
     wrap.className = "sb-screen-history__wide-sync";
@@ -1073,7 +1073,7 @@ export class ScreenHistory extends SbElement {
     option.type = "button";
     option.className = "sb-screen-history__template-option";
     option.setAttribute("role", "option");
-    option.setAttribute("data-workout-id", workoutId ?? "");
+    option.dataset.workoutId = workoutId ?? "";
     option.setAttribute("aria-selected", workoutId === this.#workoutId ? "true" : "false");
     option.textContent = label;
     return option;
@@ -1110,7 +1110,7 @@ export class ScreenHistory extends SbElement {
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "sb-screen-history__clear";
-      clear.setAttribute("data-role", "clear");
+      clear.dataset.role = "clear";
       clear.textContent = t("screens.history.clearFilters");
       clear.hidden = !this.narrowed;
       line.append(clear);
@@ -1131,7 +1131,7 @@ export class ScreenHistory extends SbElement {
     // column the review measured (issue 419).
     const item = document.createElement("div");
     item.className = "sb-screen-history__item";
-    item.setAttribute("data-ride-id", ride.rideId);
+    item.dataset.rideId = ride.rideId;
 
     const box = this.createCheckInput("row-check", t("screens.history.selection.selectRide"));
     box.checked = this.#checkedIds.has(ride.rideId);
@@ -1139,9 +1139,9 @@ export class ScreenHistory extends SbElement {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "sb-screen-history__row";
-    row.setAttribute("data-ride-id", ride.rideId);
-    row.setAttribute("data-sync", ride.syncState);
-    row.setAttribute("data-checked", this.#checkedIds.has(ride.rideId) ? "true" : "false");
+    row.dataset.rideId = ride.rideId;
+    row.dataset.sync = ride.syncState;
+    row.dataset.checked = this.#checkedIds.has(ride.rideId) ? "true" : "false";
 
     const when = document.createElement("span");
     when.className = "sb-screen-history__when";
@@ -1183,7 +1183,7 @@ export class ScreenHistory extends SbElement {
       role === "select-all"
         ? "sb-screen-history__check-input sb-screen-history__head-check"
         : "sb-screen-history__check-input";
-    input.setAttribute("data-role", role);
+    input.dataset.role = role;
     input.setAttribute("aria-label", label);
     return input;
   }
@@ -1338,14 +1338,14 @@ export class ScreenHistory extends SbElement {
     const selectAll = document.createElement("button");
     selectAll.type = "button";
     selectAll.className = "sb-screen-history__select-all";
-    selectAll.setAttribute("data-role", "select-all");
+    selectAll.dataset.role = "select-all";
     selectAll.textContent = t("screens.history.selection.selectAll");
     const count = document.createElement("span");
     count.className = "sb-screen-history__count";
     const clearSelection = document.createElement("button");
     clearSelection.type = "button";
     clearSelection.className = "sb-screen-history__clear-selection";
-    clearSelection.setAttribute("data-role", "clear-selection");
+    clearSelection.dataset.role = "clear-selection";
     clearSelection.textContent = t("screens.history.selection.clear");
     selection.append(selectAll, count, clearSelection);
     selection.hidden = true;
@@ -1829,7 +1829,7 @@ export class ScreenHistory extends SbElement {
     const result = this.#result;
     element.hidden = result === null;
     element.textContent = result?.text ?? "";
-    element.setAttribute("data-tone", result?.tone ?? "info");
+    element.dataset.tone = result?.tone ?? "info";
   }
 
   /**
@@ -1844,9 +1844,9 @@ export class ScreenHistory extends SbElement {
     const count = selected.length;
 
     for (const row of this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row")) {
-      const id = row.getAttribute("data-ride-id") as string;
+      const id = row.dataset.rideId as string;
       const checked = this.#checkedIds.has(id);
-      row.setAttribute("data-checked", checked ? "true" : "false");
+      row.dataset.checked = checked ? "true" : "false";
       const box = row.querySelector(".sb-screen-history__check-input") as HTMLInputElement;
       box.checked = checked;
     }
@@ -1856,10 +1856,10 @@ export class ScreenHistory extends SbElement {
       head.indeterminate = count > 0 && count < visible.length;
     }
     for (const item of this.querySelectorAll<HTMLElement>(".sb-screen-history__item")) {
-      const id = item.getAttribute("data-ride-id") as string;
+      const id = item.dataset.rideId as string;
       const checked = this.#checkedIds.has(id);
       const row = item.querySelector(".sb-screen-history__row") as HTMLElement;
-      row.setAttribute("data-checked", checked ? "true" : "false");
+      row.dataset.checked = checked ? "true" : "false";
       const box = item.querySelector(".sb-screen-history__check-input") as HTMLInputElement;
       box.checked = checked;
     }
@@ -1958,7 +1958,7 @@ export class ScreenHistory extends SbElement {
 
     const option = target.closest<HTMLElement>(".sb-screen-history__template-option");
     if (option !== null) {
-      const id = option.getAttribute("data-workout-id") ?? "";
+      const id = option.dataset.workoutId ?? "";
       this.setTemplate(id === "" ? null : id);
       return true;
     }
@@ -1994,15 +1994,15 @@ export class ScreenHistory extends SbElement {
       return true;
     }
     const holder = box.closest(".sb-screen-history__wide-row, .sb-screen-history__item") as HTMLElement;
-    this.toggleChecked(holder.getAttribute("data-ride-id") as string);
+    this.toggleChecked(holder.dataset.rideId as string);
     return true;
   }
 
   private handleRowClick(target: Element, event: MouseEvent): boolean {
     const additive = event.ctrlKey || event.metaKey;
-    const wideRow = target.closest(".sb-screen-history__wide-row");
+    const wideRow = target.closest<HTMLElement>(".sb-screen-history__wide-row");
     if (wideRow !== null) {
-      const rideId = wideRow.getAttribute("data-ride-id") as string;
+      const rideId = wideRow.dataset.rideId as string;
       // Shift = range from the anchor (replaces), Ctrl/Cmd = additive range;
       // Ctrl/Cmd on a row toggles it without opening; plain click opens.
       if (event.shiftKey) {
@@ -2019,7 +2019,7 @@ export class ScreenHistory extends SbElement {
 
     const row = this.rowOf(target);
     if (row === null) return false;
-    const rideId = row.getAttribute("data-ride-id") as string;
+    const rideId = row.dataset.rideId as string;
     if (event.shiftKey) {
       this.selectRange(rideId, additive);
       return true;
@@ -2064,14 +2064,14 @@ export class ScreenHistory extends SbElement {
     event.preventDefault();
     this.cancelLongPress();
     this.#suppressClick = false;
-    this.openSheet(row.getAttribute("data-ride-id"));
+    this.openSheet(row.dataset.rideId ?? null);
   };
 
   private readonly onPointerDown = (event: Event): void => {
     const row = this.rowOf(event.target);
     if (row === null) return;
     this.cancelLongPress();
-    const rideId = row.getAttribute("data-ride-id");
+    const rideId = row.dataset.rideId ?? null;
     this.#longPressTimer = setTimeout(() => {
       this.#longPressTimer = null;
       this.#suppressClick = true;
@@ -2165,7 +2165,7 @@ export class ScreenHistory extends SbElement {
     if (target.closest(".sb-screen-history__wide-filters") !== null) return false;
     // A native checkbox toggles itself; its click lands in handleCheckClick.
     if (target.closest(".sb-screen-history__check-input") !== null) return false;
-    const row = target.closest(".sb-screen-history__wide-row, .sb-screen-history__row");
+    const row = target.closest<HTMLElement>(".sb-screen-history__wide-row, .sb-screen-history__row");
     if (row === null) return false;
     if (
       this.#menuOpen ||
@@ -2176,7 +2176,7 @@ export class ScreenHistory extends SbElement {
       return false;
     }
     event.preventDefault();
-    this.toggleChecked(row.getAttribute("data-ride-id") as string);
+    this.toggleChecked(row.dataset.rideId as string);
     return true;
   }
 
@@ -2262,8 +2262,8 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const wide = ctx.wide === true;
   const screen = document.createElement("sb-screen-history") as ScreenHistory;
   screen.className = "sb-screen sb-screen-history";
-  screen.setAttribute("data-route", ctx.route);
-  screen.setAttribute("data-layout", wide ? "wide" : "compact");
+  screen.dataset.route = ctx.route;
+  screen.dataset.layout = wide ? "wide" : "compact";
   screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   screen.setFooterAction = wide ? (ctx.setFooterAction ?? null) : null;
   active = screen;

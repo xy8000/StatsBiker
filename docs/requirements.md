@@ -2313,7 +2313,7 @@ pinned keys on both sides, **ten wrong attempts per code**, then the code is inv
 connections for that code are blocked until a new code is shown (blocking the cluster as a whole
 meanwhile is fine; the block is per code).
 CLU-02 specifies the home case: a six-digit code shown on the admitting device,
-pinned keys on both sides, 120 s validity, five attempts, and no code again after
+pinned keys on both sides, 120 s validity, ten attempts, and no code again after
 the first join. On a shared WLAN — a gym, a flat — that code is the only secret.
 Options: (a) the code as written; (b) the code plus a physical confirmation on
 both devices within 60 s; (c) a pre-shared cluster key the operator copies once

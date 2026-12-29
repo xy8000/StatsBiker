@@ -57,7 +57,7 @@ interface ScreenHeaderParts {
 const DEFAULT_LINK_NAME = "link";
 
 export class ScreenHeader extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "subtitle",
     "back",
@@ -67,7 +67,7 @@ export class ScreenHeader extends SbElement {
     "action-name",
     "menu"
   ];
-  static booleanAttributes = ["back"];
+  static readonly booleanAttributes = ["back"];
 
   #title = "";
   #subtitle = "";

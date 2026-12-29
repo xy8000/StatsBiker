@@ -38,8 +38,6 @@
 // `sb-action { name }`.
 
 import "./DialogDanger.css";
-import "./ButtonPrimary";
-import "./ButtonSecondary";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";
@@ -62,7 +60,7 @@ interface DialogDangerParts {
 }
 
 export class DialogDanger extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "body",
     "primary-label",

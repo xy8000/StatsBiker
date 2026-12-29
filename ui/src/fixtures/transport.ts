@@ -1148,9 +1148,9 @@ export function createFixtureTransport(name: string): Transport {
   };
   // issue 515: the harness answers the pairing result in the contract — the
   // code the pairing fixture shows (`418907`) pairs, every other code is a
-  // `wrong code` with the remaining attempts (the fifth cancels the session).
+  // `wrong code` with the remaining attempts (the tenth cancels the session).
   const FIXTURE_PAIRING_CODE = "418907";
-  let fixtureAttemptsLeft = 5;
+  let fixtureAttemptsLeft = 10;
   const clusterCode = (args: Record<string, unknown> | undefined): string =>
     typeof args?.code === "string" ? args.code : "";
   const clusterPair = (deviceId: string, code: string): void => {
@@ -1162,7 +1162,7 @@ export function createFixtureTransport(name: string): Transport {
           : { state: "wrong code", attemptsLeft: fixtureAttemptsLeft, reason: null };
       return;
     }
-    fixtureAttemptsLeft = 5;
+    fixtureAttemptsLeft = 10;
     clusterSnapshot.pairingOutcome = { state: "paired", attemptsLeft: null, reason: null };
     const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
     const name = nearby?.name ?? deviceId;

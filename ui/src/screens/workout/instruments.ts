@@ -160,7 +160,7 @@ export function renderMetric(
   stale: boolean,
   ageMs: number | null
 ): void {
-  row.row.setAttribute("data-stale", stale ? "true" : "false");
+  row.row.dataset.stale = stale ? "true" : "false";
   row.label.textContent = metricLabel(label, stale, ageMs);
   renderFigure(row.current, current, unit);
   renderFigure(row.average, average, unit);

@@ -30,7 +30,7 @@ export interface PrefRowSlots {
 }
 
 export abstract class PrefRowBase extends SbElement {
-  static observedAttributes = ["label", "value", "action"];
+  static readonly observedAttributes = ["label", "value", "action"];
 
   #label: string;
   #value: string;

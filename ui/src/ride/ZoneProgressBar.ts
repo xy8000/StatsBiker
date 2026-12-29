@@ -166,8 +166,8 @@ function segmentSignature(segments: ReadonlyArray<ZoneSegmentInput>): string {
 
 /** <sb-zone-progress-bar> — the light-DOM host of the bar. */
 export class ZoneProgressBar extends SbElement {
-  static observedAttributes = ["progress-permille", "static"];
-  static override booleanAttributes = ["static"];
+  static readonly observedAttributes = ["progress-permille", "static"];
+  static override readonly booleanAttributes = ["static"];
 
   #segments: ReadonlyArray<ZoneSegmentInput> = [];
   #signature = "";
@@ -226,7 +226,7 @@ export class ZoneProgressBar extends SbElement {
     this.classList.add("sb-zone-progress-bar");
     this.setAttribute("role", "img");
     this.setAttribute("aria-label", t("components.zoneProgressBar.label"));
-    this.setAttribute("data-state", this.#static ? "static" : "workout");
+    this.dataset.state = this.#static ? "static" : "workout";
     const geometry = barGeometry(this.input());
 
     this.replaceChildren(
@@ -245,8 +245,8 @@ export class ZoneProgressBar extends SbElement {
   private segmentChild(segment: ZoneSegmentGeometry, distribution: boolean): HTMLSpanElement {
     const element = document.createElement("span");
     element.className = "sb-zone-progress-bar__segment";
-    element.setAttribute("data-zone", segment.zone);
-    element.setAttribute("data-index", String(segment.index));
+    element.dataset.zone = segment.zone;
+    element.dataset.index = String(segment.index);
     // Time-proportional width (LIVE-11): flex-grow is the block's duration in
     // seconds; the segments share the row in those proportions.
     element.style.setProperty("flex-grow", String(segment.durationS));

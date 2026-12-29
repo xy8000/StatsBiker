@@ -119,7 +119,7 @@ export function powerCurveDurationText(seconds: number): string {
  */
 export function powerCurveSpanText(points: readonly PowerCurvePointDto[]): string {
   const first = points[0];
-  const last = points[points.length - 1];
+  const last = points.at(-1);
   if (first === undefined || last === undefined) return "";
   return `${powerCurveDurationText(first.durationS)}${t("screens.summary.graph.spanDash")}${powerCurveDurationText(last.durationS)}`;
 }

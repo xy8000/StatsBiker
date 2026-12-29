@@ -46,7 +46,7 @@ interface ClusterRowPhoneParts {
 }
 
 export class ClusterRowPhone extends SbElement {
-  static observedAttributes = ["name", "meta", "state"];
+  static readonly observedAttributes = ["name", "meta", "state"];
 
   #name = t("components.clusterRowPhone.name");
   #meta = t("components.clusterRowPhone.meta");

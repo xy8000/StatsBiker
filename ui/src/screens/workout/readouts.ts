@@ -124,7 +124,7 @@ export function headerTargetLabel(
     Partial<Pick<SessionStateDto, "blockIndex">> | null,
   live?: LiveReadoutDto | null
 ): string {
-  if (dto === null || dto.targetW === null) return "";
+  if (dto?.targetW == null) return "";
   const base = t("screens.workout.target");
   const state = targetStateLabel(dto);
   const ramp = rampEndpoints(currentOverviewBlock(dto, live));
@@ -141,7 +141,7 @@ export function headerTargetLabel(
 export function targetReadoutW(
   dto: Pick<SessionStateDto, "targetW" | "writtenTargetW" | "paused"> | null
 ): number | null {
-  if (dto === null || dto.targetW === null) return null;
+  if (dto?.targetW == null) return null;
   if (dto.paused && typeof dto.writtenTargetW === "number" && Number.isFinite(dto.writtenTargetW)) {
     return dto.writtenTargetW;
   }
@@ -164,7 +164,7 @@ export function wideTargetLabel(
     | null,
   live: LiveReadoutDto | null | undefined
 ): string {
-  if (dto === null || dto.targetW === null) return "";
+  if (dto?.targetW == null) return "";
   const base = t("screens.workout.target");
   const zone = formatZoneLabel(live?.targetZone ?? "");
   const state = targetStateLabel(dto);
@@ -215,8 +215,8 @@ export function wideBlockSub(
   const block = currentOverviewBlock(dto, live);
   const ramp = rampEndpoints(block);
   if (ramp !== null) {
-    parts.push(formatRampWatts(ramp.fromW, ramp.toW));
     parts.push(
+      formatRampWatts(ramp.fromW, ramp.toW),
       `${formatRampPercent(ramp.fromPermille, ramp.toPermille)} ${t("screens.workout.wide.ftpSuffix")}`
     );
     return parts.join(" · ");

@@ -386,13 +386,13 @@ interface PairParts {
 
 /** The device id a tile action carries: the nearest `[data-device-id]` row. */
 function deviceIdFrom(event: Event): string | null {
-  const row = (event.target as Element).closest("[data-device-id]");
-  return row === null ? null : row.getAttribute("data-device-id");
+  const row = (event.target as Element).closest<HTMLElement>("[data-device-id]");
+  return row === null ? null : row.dataset.deviceId ?? null;
 }
 
 export class ScreenPair extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #arrangement = "";
@@ -527,7 +527,7 @@ export class ScreenPair extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-pair");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
 
     parts.header.applyProps({ title: t("screens.pair.title"), back: true });
@@ -823,7 +823,7 @@ export class ScreenPair extends SbElement {
   private applyPairAnswer(dto: DevicesDto, id: string): void {
     const rows = Array.isArray(dto.devices) ? dto.devices : [];
     const row = rows.find((candidate) => candidate.line.id === id) ?? null;
-    const ready = row !== null && row.line.ready;
+    const ready = row?.line.ready ?? false;
     this.#devices = this.#devices.map((device) =>
       device.id === id ? { ...device, paired: true, ready } : device
     );
@@ -864,7 +864,7 @@ export class ScreenPair extends SbElement {
     scanning: boolean
   ): void {
     const state = sourceRowState(available, scanning);
-    source.item.setAttribute("data-state", state);
+    source.item.dataset.state = state;
     source.row.applyProps({ label: t(labelKey), value: sourceStateLabel(state) });
   }
 
@@ -883,7 +883,7 @@ export class ScreenPair extends SbElement {
     // guidance has to be there when it does (HR-Tracker, ISSUE-236).
     parts.hint.hidden = this.#phase !== "scanning" && this.#phase !== "nothing";
     if (text === "") return;
-    parts.progress.setAttribute("data-mode", mode);
+    parts.progress.dataset.mode = mode;
     parts.progress.setAttribute("aria-label", text);
     parts.progressLabel.textContent = text;
   }
@@ -906,8 +906,8 @@ export class ScreenPair extends SbElement {
           }|${device.controllable ? 1 : 0}|${this.#pairingId === device.id ? 1 : 0}`
       )
       .join("\n");
-    if (parts.deviceList.getAttribute("data-signature") === signature) return;
-    parts.deviceList.setAttribute("data-signature", signature);
+    if (parts.deviceList.dataset.signature === signature) return;
+    parts.deviceList.dataset.signature = signature;
     parts.deviceList.replaceChildren(
       ...this.#devices.map((device) => this.createDeviceRow(device))
     );
@@ -916,19 +916,19 @@ export class ScreenPair extends SbElement {
   private createDeviceRow(device: DiscoveredDeviceDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-pair__device";
-    item.setAttribute("data-device-id", device.id);
-    item.setAttribute("data-kind", device.kind);
-    item.setAttribute("data-paired", device.paired ? "true" : "false");
-    item.setAttribute("data-ready", device.ready ? "true" : "false");
+    item.dataset.deviceId = device.id;
+    item.dataset.kind = device.kind;
+    item.dataset.paired = device.paired ? "true" : "false";
+    item.dataset.ready = device.ready ? "true" : "false";
     // ISSUE-272: the tile whose `pair_device` is in flight announces the busy
     // state and carries the spinner in its row; the state word stays in the
     // progress line, so this tile's status is cleared while it pairs.
     const pairing = device.id === this.#pairingId;
     if (pairing) {
-      item.setAttribute("data-pairing", "true");
+      item.dataset.pairing = "true";
       item.setAttribute("aria-busy", "true");
     } else {
-      item.removeAttribute("data-pairing");
+      delete item.dataset.pairing;
       item.removeAttribute("aria-busy");
     }
     const state = tileState(device);
@@ -957,8 +957,8 @@ export class ScreenPair extends SbElement {
           }`
       )
       .join("\n");
-    if (parts.connectedList.getAttribute("data-signature") === signature) return;
-    parts.connectedList.setAttribute("data-signature", signature);
+    if (parts.connectedList.dataset.signature === signature) return;
+    parts.connectedList.dataset.signature = signature;
     parts.connectedList.replaceChildren(
       ...rows.map((row) => this.createConnectedRow(row))
     );
@@ -967,8 +967,8 @@ export class ScreenPair extends SbElement {
   private createConnectedRow(row: DeviceRowDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-pair__connected-row";
-    item.setAttribute("data-device-id", row.line.id);
-    item.setAttribute("data-ready", row.line.ready ? "true" : "false");
+    item.dataset.deviceId = row.line.id;
+    item.dataset.ready = row.line.ready ? "true" : "false";
 
     const deviceRow = document.createElement("sb-device-row") as DeviceRow;
     deviceRow.applyProps({
@@ -1149,8 +1149,8 @@ export class ScreenPair extends SbElement {
     const createSource = (capability: "ble" | "ant", labelKey: StringKey): SourceRowParts => {
       const item = document.createElement("li");
       item.className = "sb-screen-pair__source";
-      item.setAttribute("data-capability", capability);
-      item.setAttribute("data-state", "unavailable");
+      item.dataset.capability = capability;
+      item.dataset.state = "unavailable";
       const row = document.createElement("sb-pref-row") as PrefRow;
       row.classList.add("sb-screen-pair__capability");
       row.applyProps({
@@ -1327,7 +1327,7 @@ let active: ScreenPair | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-pair") as ScreenPair;
   screen.className = "sb-screen sb-screen-pair";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;
   screen.wide = ctx.wide === true;
