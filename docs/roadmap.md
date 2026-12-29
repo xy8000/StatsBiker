@@ -1,7 +1,7 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases and 153 feature rows — 150 in a release, three in
+`statsbiker` (id 135). **Six releases and 154 feature rows — 150 in a release, four in
 `Backlog`** — each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
@@ -15,22 +15,28 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 
 ## Basis
 
-Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**152 rows: 96 High (`must`), 41 Normal (`should`) and 15 Low — the 4 `could` rows and the 11
+Every feature counted once, grouped by capability and by priority, with the release it lands in —
+re-derived from one listing of project 135 (`filters=[{"status":{"operator":"*","values":[""]}}]`,
+410 rows) read **2026-12-29T19:24:42+01:00**.
+**154 rows: 98 High (`must`), 40 Normal (`should`) and 16 Low — the 5 `could` rows and the 11
 withdrawn ones.** A withdrawn row is counted where it was withdrawn, as a tombstone, never as work;
-the three rows the tracker defers to `Backlog` (145) are counted in that column and in no release.
+the four rows the tracker defers to `Backlog` (145) are counted in that column and in no release.
+The 154 are the tracker's 154 implementation feature rows: 153 carry a requirement id and one is the
+umbrella **#843 `[CAP-07] Design system maintenance`** (High, v0.1), counted in CAP-07 so the table
+matches the listing. Three requirement rows are not cut in the tracker yet — `DEV-14`, `DATA-15`
+and `PLT-25` — and the ten `DSN-xx` design features are excluded here as everywhere in this table.
 
 | Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 | `Backlog` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 2 | 0 | 0 | 0 | 2 |
-| CAP-02 | 17 | 13 | 0 | 4 | 13 | 0 | 3 | 0 | 0 | 0 | 0 |
+| CAP-01 | 17 | 11 | 2 | 4 | 9 | 0 | 5 | 0 | 0 | 0 | 3 |
+| CAP-02 | 17 | 13 | 0 | 4 | 14 | 0 | 3 | 0 | 0 | 0 | 0 |
 | CAP-03 | 28 | 25 | 2 | 1 | 27 | 0 | 0 | 1 | 0 | 0 | 0 |
 | CAP-04 | 15 | 12 | 2 | 1 | 7 | 7 | 0 | 1 | 0 | 0 | 0 |
-| CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
-| CAP-07 | 25 | 21 | 2 | 2 | 6 | 2 | 0 | 11 | 6 | 0 | 0 |
+| CAP-06 | 18 | 12 | 4 | 2 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
+| CAP-07 | 25 | 22 | 1 | 2 | 6 | 2 | 4 | 7 | 6 | 0 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 | 0 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 10 | 1 |
-| **Total** | **153** | **97** | **41** | **15** | **66** | **9** | **5** | **30** | **29** | **10** | **3** |
+| **Total** | **154** | **98** | **40** | **16** | **63** | **9** | **12** | **27** | **29** | **10** | **4** |
 
 The eleven withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
 from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metric picker) in v0.3,
@@ -39,8 +45,8 @@ networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2
 control) and LIVE-05 (manual split, withdrawn 2026-12-14: an athlete can never split a block) in
 v0.1. No release claims their story points; LIVE-05's two stories (#595, #611, 3 points each) were
 rejected with the feature on 2026-12-14 and are in no total. Story points are in `storyPoints` on
-the stories: **215 stories, 901 points** — 212 stories and 886 points in the six releases, 3
-stories and 15 points in `Backlog`.
+the stories: **218 stories, 901 points** — 215 stories and 886 points in the six releases, 3
+stories and 15 points in `Backlog`; 13 further stories are `Rejected` and sit in no total.
 
 ## How the assignment was made
 
@@ -121,7 +127,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 104 stories, 369 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **63 features, 106 stories, 369 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -130,12 +136,12 @@ finalised once at the end. No network, no account, no second device.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-01 | DEV-01, DEV-02, DEV-04…DEV-08, DEV-10, DEV-11, ERG-01…ERG-04 | 13 of 17 |
-| CAP-02 | LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04, ANA-11 | 13 of 17 |
-| CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-29, ACT-02 | 27 of 28 |
+| CAP-01 | DEV-05…DEV-08, DEV-11, ERG-01…ERG-04 | 9 of 17 |
+| CAP-02 | ANA-11, LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04 (LIVE-05 withdrawn) | 14 of 17 |
+| CAP-03 | ACT-02, WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-29 (WKT-28 withdrawn) | 27 of 28 |
 | CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
-| CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
-| **Total** | | **66** |
+| CAP-07 | PLT-02, PLT-14, PLT-16, PLT-17, PLT-19, 843 (umbrella) | 6 of 25 |
+| **Total** | | **63** |
 
 **Ships when these hold.**
 
@@ -173,15 +179,16 @@ finalised once at the end. No network, no account, no second device.
 - Analysis — not in the product: CAP-05 is closed (2026-12-07) and analysis runs in Intervals.icu.
   ANA-10 (CAP-04) and ANA-12 (CAP-07) are v0.2 data and athlete rules; ANA-11 is the v0.1 zone
   model above.
-- Every trainer and every radio — DEV-13 (v0.3); DEV-03 and DEV-12 are `Backlog` rows, and
-  LIVE-07 is withdrawn.
+- Device discovery, roles, the connection log and the single device port — DEV-01, DEV-02,
+  DEV-04, DEV-10 and PLT-18 moved to **v0.3** in the tracker on 2026-12-20, with PLT-10, PLT-12
+  and PLT-15. DEV-03, DEV-12 and DEV-13 are `Backlog` rows, and LIVE-07 is withdrawn.
 - Intervals.icu upload, queue, conflicts, credentials, athlete-value sync, Garmin and Strava
   import, workout import, the four switches — CAP-06 (v0.4).
 - Backup and restore — DATA-10 (v0.4).
 - Installable Android and Windows builds, the local-only ride and its state line, schema
-  migrations, the setup screen, background recording, capability detection, the no-telemetry
-  claim, local diagnostics, three-tap start, pre-ride editing — PLT-01, PLT-05, PLT-09…PLT-12,
-  PLT-15, PLT-21, PLT-22, PLT-24 (v0.4).
+  migrations, the setup screen, background recording, the no-telemetry claim, pre-ride editing —
+  PLT-01, PLT-05, PLT-09, PLT-11, PLT-21, PLT-22, PLT-24 (v0.4); capability detection, local
+  diagnostics and the three-tap start — PLT-10, PLT-12, PLT-15 (v0.3).
 - Pairing, replication between devices, client parity and the trainer lease — PLT-03,
   PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
@@ -199,8 +206,8 @@ analysis runs in Intervals.icu.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09, ANA-10 | 7 of 15 |
-| CAP-07 | ANA-12, PLT-04 (withdrawn) | 2 of 24 |
+| CAP-04 | ANA-10, DATA-03…DATA-05, DATA-07…DATA-09 (DATA-08 withdrawn) | 7 of 15 |
+| CAP-07 | ANA-12, PLT-04 (PLT-04 withdrawn) | 2 of 25 |
 | **Total** | | **9** |
 
 **Ships when these hold.**
@@ -238,30 +245,34 @@ analysis runs in Intervals.icu.
 
 ## v0.3 — Every trainer
 
-OpenProject version **143**, 2027-09-30 → 2028-01-31. **5 features (1 live, 4 withdrawn),
-1 story, 3 points.**
+OpenProject version **143**, 2027-09-30 → 2028-01-31. **12 features (8 live, 4 withdrawn),
+2 stories, 3 points.**
 
-**Theme.** The second transport, and nothing else: one peripheral reachable over BLE and ANT+ that
-the operator assigns to one device instead of choosing between two. The trainer and radio breadth
-this release was named for — ANT+ FE-C (DEV-03) and the vendor trainer services (DEV-12) — moved to
-`Backlog` on 2026-12-12, and the metric and layout picker (LIVE-07) was withdrawn the same day, so
-DEV-13 is the only live feature here. Nothing in it needs a peer, a server or an account.
+**Theme.** The trainer and sensor work beyond v0.1's FTMS pair: how a trainer and its sensors are
+discovered and paired (DEV-01, DEV-02), how roles are assigned (DEV-04), the per-ride connection log
+(DEV-10), the single device port (PLT-18), capability detection (PLT-12), local diagnostics
+(PLT-10) and the three-tap cold start (PLT-15). Eight rows were re-assigned here from v0.1 and v0.4
+in the tracker on 2026-12-20, and DEV-13 (multi-transport identity) left the release for `Backlog`
+the same day, so the ANT+ adapter (DEV-03) and the vendor trainer services (DEV-12) sit in
+`Backlog` and no ANT+ acceptance is owed here.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-01 | DEV-13 (+ DEV-09, withdrawn; DEV-03 and DEV-12 are in `Backlog`) | 2 of 17 |
+| CAP-01 | DEV-01, DEV-02, DEV-04, DEV-09, DEV-10 (DEV-09 withdrawn) | 5 of 17 |
 | CAP-02 | LIVE-07, LIVE-08, LIVE-09 (all withdrawn) | 3 of 17 |
-| **Total** | | **5** |
+| CAP-07 | PLT-10, PLT-12, PLT-15, PLT-18 | 4 of 25 |
+| **Total** | | **12** |
 
 **Ships when these hold.**
 
-- **CAP-01 AC9** — a peripheral reachable over BLE and ANT+ is one entry the operator assigns to
-  one device, not two devices to choose between.
-
-**Not shipped from this release.** DEV-03 (ANT+ FE-C) and DEV-12 (vendor trainer services) sit in
-`Backlog` (2026-12-12) and LIVE-07 (metric and layout picker) is withdrawn (2026-12-12), so DEV-13
-is the release's only live feature — and the ANT+ half of its own acceptance still depends on the
-adapter DEV-03 describes.
+- **CAP-01 AC1–AC8** — the device criteria the v0.1 section names: FTMS discovery and pairing with
+  read-only labelling, independent sensors per metric, role assignment and source priority, three
+  recorded gaps for three dropped messages, reconnect backoff with the target re-applied, six
+  setpoint writes per target, ERG↔SIM in both directions with no sample dropped, a notice resolved
+  within 2 s, and the per-ride connection log in JSON and text.
+- **CAP-07 AC1 (three-tap clause)** — the phone path from cold start to controlling the trainer in
+  at most three taps (PLT-15), plus the diagnostics (PLT-10) and the capability statement (PLT-12)
+  those rows own.
 
 **Not in v0.3.**
 
@@ -271,28 +282,31 @@ adapter DEV-03 describes.
   PLT-09, PLT-01, PLT-05 (v0.4).
 - The cluster and its prerequisites — CAP-08, PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
 - The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6.
-- DEV-09 (calibration), LIVE-08 (deviation alarm) and LIVE-09 are withdrawn: no work, no points.
+- DEV-09 (calibration), LIVE-07 (metric and layout picker), LIVE-08 (deviation alarm) and LIVE-09
+  are withdrawn: no work, no points. DEV-13 sits in `Backlog` with DEV-03 and DEV-12.
 
 ## v0.4 — Connect
 
-OpenProject version **140**, 2028-01-31 → 2028-05-31. **30 features, 40 stories, 173 points** —
-**PLT-25** (the Error reports screen, 2026-12-26) joins v0.4 with the diagnostics work; the
-story count follows in the tracker sync (`follow-up:` in the PR body).
+OpenProject version **140**, 2028-01-31 → 2028-05-31. **27 features, 40 stories, 173 points.**
 
 **Theme.** The ride leaves the machine and workouts come back in. Intervals.icu upload with a
 persistent queue and an explicit conflict policy, Strava upload, Garmin activity import,
 structured-workout **import** from Garmin and Intervals.icu, credentials encrypted at rest,
-opt-in athlete-value sync — plus the platform work a beta needs: Android and Windows builds,
-the local-only ride, schema migration with a backup, the permission setup screen, recording with
-the screen off, local diagnostics and — added 2026-12-26 — the Error reports screen (PLT-25).
+opt-in athlete-value sync — with **SYNC-18** (2026-12-29): a ride under five minutes asks
+`Discard` or `Save` on the explicit end, and `Discard` leaves no record and queues nothing —
+plus the platform work a beta needs: Android and Windows builds, the local-only ride, schema
+migration with a backup, the permission setup screen, recording with the screen off and
+pre-ride editing. Capability detection, the diagnostics screen and the three-tap start
+(PLT-10, PLT-12, PLT-15) left this release for v0.3 in the tracker's 2026-12-20 re-plan, and
+PLT-25 (the Error reports screen, 2026-12-26) is not cut in the tracker yet.
 
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-03 | WKT-25 | 1 of 28 |
 | CAP-04 | DATA-10 | 1 of 15 |
-| CAP-06 | SYNC-01…SYNC-17 | 17 of 17 |
-| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24, PLT-25 | 11 of 25 |
-| **Total** | | **30** |
+| CAP-06 | SYNC-01…SYNC-18 (SYNC-14 withdrawn) | 18 of 18 |
+| CAP-07 | PLT-01, PLT-05, PLT-09, PLT-11, PLT-21, PLT-22, PLT-24 (PLT-24 withdrawn) | 7 of 25 |
+| **Total** | | **27** |
 
 **Ships when these hold.**
 
@@ -345,7 +359,7 @@ being killed mid-interval. There is no server anywhere in the product.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 | 6 of 24 |
+| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 | 6 of 25 |
 | CAP-08 | CLU-01…CLU-23 (CLU-14 withdrawn) | 23 of 23 |
 | **Total** | | **29** |
 
@@ -425,23 +439,27 @@ include. There is no milestone for this release: one capability with one client 
 
 ## `Backlog` — no release
 
-OpenProject version **145**. **3 features, 3 stories, 15 points**, all `could`, one five-point story
-each — DEV-03 S1, DEV-12 S1 and TV-10 S1.
+OpenProject version **145**. **4 features, 3 stories, 15 points**, all `could` — one five-point
+story for DEV-03, DEV-12 and TV-10 (S1 each); DEV-13's story (#718, 3 points) still carries
+v0.3.
 
 - **DEV-03** (ANT+ FE-C) and **DEV-12** (vendor trainer services) left v0.3 on 2026-12-12: neither
   is committed to v1, and neither owes a design.
+- **DEV-13** (multi-transport identity) left v0.3 on 2026-12-20: without the ANT+ adapter (DEV-03)
+  there is no second transport to choose between. The tracker holds it `Low`, while the requirement
+  row still reads `must` — a priority drift to reconcile.
 - **TV-10** (the store-installable Google TV build) left v0.6 on 2026-12-12: the nine client
   behaviours are v0.6, the store listing is not. Its design (TV-11) stays in v0.6.
 
 A `Backlog` row is `could` in the requirements document (§1.1: `could` is the word for backlog), so
-nothing in a release depends on it. `SYNC-17` is the fourth `could` row and the only one outside this
+nothing in a release depends on it. `SYNC-17` is the fifth `could` row and the only one outside this
 version — Q2 lands the workout import in v0.4 with the rest of the sync work.
 
 ## Milestones
 
 Checkpoints, not releases. Each closes only when the acceptance criteria it names hold; the
-release it belongs to may continue afterwards. v0.3 and v0.6 carry none: v0.3 is one hardware
-feature (DEV-13) whose acceptance is the device matrix, and v0.6 is one capability with one client.
+release it belongs to may continue afterwards. v0.3 and v0.6 carry none: v0.6 is one capability
+with one client, and v0.3's hardware row (DEV-13) moved to `Backlog` on 2026-12-20.
 
 | ID | Milestone | Release | Due | Parent | Features gated |
 |---|---|---|---|---|---|
@@ -451,9 +469,12 @@ feature (DEV-13) whose acceptance is the device matrix, and v0.6 is one capabili
 | 788 | M4 — Local cluster usable | v0.5 | 2028-11-30 | none — linked to every v0.5 feature | 30 |
 
 The gated column counts every feature row of the release, `Rejected` ones included, since the link
-describes what the checkpoint gates rather than the row's status; the ten `DSN-xx` design features
-and the three features added last (LIVE-12, SYNC-17, WKT-29) were linked through 2026-12-14, so
-each milestone now covers its whole release (read back 2026-12-14; WKT-29 relation 677).
+describes what the checkpoint gates rather than the row's status. **The links lag the 2026-12-20
+re-plan** (read back 2026-12-29T19:24:42+01:00): M1 still holds five rows that moved to v0.3
+(DEV-01, DEV-02, DEV-04, DEV-10, PLT-18) and does not link the umbrella #843, so it covers 69 of
+v0.1's 70 feature rows; M3 still holds PLT-10, PLT-12 and PLT-15 and does not link SYNC-18
+(#847), so it covers 27 of v0.4's 28. M2 (10 of 10) and M4 (30 of 30) cover their releases
+exactly. Repairing the eight stale links is a tracker decision, not a document edit.
 
 M4 is not parented to a capability: it is linked with `relates` to all 30 feature rows of v0.5, so it
 does not appear inside any capability's child list. It closes when two devices run one session
