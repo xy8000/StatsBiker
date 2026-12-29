@@ -77,8 +77,9 @@ describe("issue 281 the quiet start hint (data-boot=pending)", () => {
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(hint().hidden).toBe(true);
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
-    // issue 507: the finished boot took its deadline with it — nothing fails later.
-    await vi.advanceTimersByTimeAsync(9_000);
+    // issue 507/543: the finished boot took its read budget with it — nothing
+    // fails later, not even past the whole per-read budget.
+    await vi.advanceTimersByTimeAsync(21_000);
     expect(shell.error).toBeNull();
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(shell.getAttribute("data-boot-step")).toBeNull();
@@ -180,12 +181,13 @@ describe("issue 282 a failed start is shown, not silent", () => {
   });
 });
 
-// issue 507 (F1): the start can hang on `Starting…`. The three start reads
-// (`capabilities` → `athlete_settings` → `setup_state`) run under one boot
-// deadline: past it the existing error state shows (with Retry, and the read
-// that never answered named), and the quiet line comes off the root. A boot a
-// newer boot took over leaves the newer one in charge.
-describe("issue 507 the boot deadline ends a start that cannot finish", () => {
+// issue 507 (F1) / issue 543 (F2): the start can hang on `Starting…`. Each of
+// the three start reads (`capabilities` → `athlete_settings` → `setup_state`)
+// runs under its own budget: past it the existing error state shows (with
+// Retry, and the read that never answered named), and the quiet line comes off
+// the root. One read's budget is its own — a slow read does not spend the one
+// after it. A boot a newer boot took over leaves the newer one in charge.
+describe("issue 507/543 the boot budget ends a start that cannot finish", () => {
   it("fails the boot at the deadline, names the pending read and offers Retry", async () => {
     vi.useFakeTimers();
     const fixture = createFixtureTransport("default");
@@ -209,17 +211,17 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
     expect(shell.getAttribute("data-boot-step")).toBe("athlete_settings");
     expect(hint().hidden).toBe(false);
 
-    // Just inside the deadline the boot is still waiting silently.
-    await vi.advanceTimersByTimeAsync(7_699);
+    // Just inside the budget the boot is still waiting silently.
+    await vi.advanceTimersByTimeAsync(19_699);
     expect(shell.error).toBeNull();
     expect(hint().hidden).toBe(false);
 
-    // At the deadline: the existing error state, the read named, Retry offered.
+    // At the budget: the existing error state, the read named, Retry offered.
     await vi.advanceTimersByTimeAsync(1);
     await flush();
     expect(shell.error?.retryable).toBe(true);
     expect(shell.error?.message).toContain("athlete_settings");
-    expect(shell.error?.message).toContain("8000 ms");
+    expect(shell.error?.message).toContain("20000 ms");
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(shell.getAttribute("data-boot-step")).toBeNull();
     expect(hint().hidden).toBe(true);
@@ -247,13 +249,95 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(shell.getAttribute("data-boot-step")).toBe("setup_state");
 
-    await vi.advanceTimersByTimeAsync(7_700);
+    await vi.advanceTimersByTimeAsync(19_700);
     await flush();
     expect(shell.error?.retryable).toBe(true);
     expect(shell.error?.message).toContain("setup_state");
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__start")?.hidden).toBe(true);
     expect(shell.querySelector(".sb-screen-home")).toBeNull();
+  });
+
+  // issue 543 (F2): the measured cold start hangs on the FIRST read
+  // (`capabilities`), which the old shared 8 000 ms window killed although the
+  // read answered. The budget is per read and sits above the 8 000 ms the
+  // measurement and below the core's own bound for one read.
+  it("counts the budget per read: a slow first read leaves the next read its own", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    setTransport(async (command, args) => {
+      if (command === "capabilities") {
+        // Slower than the old 8 000 ms window, inside this read's own budget.
+        await new Promise<void>((resolve) => setTimeout(resolve, 15_000));
+        return fixture(command, args);
+      }
+      if (command === "athlete_settings") return never();
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.getAttribute("data-boot-step")).toBe("capabilities");
+
+    // Past the old window the boot is still waiting, not failed: the read is
+    // inside its own 20 s budget.
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(shell.error).toBeNull();
+    expect(shell.getAttribute("data-boot")).toBe("pending");
+    expect(shell.getAttribute("data-boot-step")).toBe("capabilities");
+
+    // The slow first read answers at 15 s; the next read takes over the hint.
+    await vi.advanceTimersByTimeAsync(6_700);
+    await flush();
+    expect(shell.error).toBeNull();
+    expect(shell.getAttribute("data-boot-step")).toBe("athlete_settings");
+
+    // The next read gets its own 20 s, counted from its own start (15 s).
+    await vi.advanceTimersByTimeAsync(19_999);
+    await flush();
+    expect(shell.error).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(shell.error?.retryable).toBe(true);
+    expect(shell.error?.message).toContain("athlete_settings");
+    expect(shell.error?.message).toContain("20000 ms");
+    expect(shell.querySelector(".sb-screen-home")).toBeNull();
+  });
+
+  // issue 543 (F2): a first read that truly never answers still ends in the
+  // error state naming it, with Retry, exactly as issue 507 asked.
+  it("still fails a first read that never answers, named, with Retry", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    let capabilitiesCalls = 0;
+    setTransport(async (command, args) => {
+      if (command === "capabilities") {
+        capabilitiesCalls += 1;
+        if (capabilitiesCalls === 1) return never();
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell();
+    await flush();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.getAttribute("data-boot-step")).toBe("capabilities");
+
+    await vi.advanceTimersByTimeAsync(19_700);
+    await flush();
+    expect(shell.error?.retryable).toBe(true);
+    expect(shell.error?.message).toContain("capabilities");
+    expect(shell.error?.message).toContain("20000 ms");
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__start")?.hidden).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(false);
+    expect(shell.querySelector(".sb-screen-home")).toBeNull();
+
+    click(shell.querySelector(".sb-empty-state__action"));
+    await flush();
+    expect(capabilitiesCalls).toBe(2);
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
   });
 
   it("a boot superseded by a newer boot leaves the newer one in charge", async () => {
@@ -289,7 +373,7 @@ describe("issue 507 the boot deadline ends a start that cannot finish", () => {
     // never fires: the newer boot stays in charge, not an error.
     release();
     await flush();
-    await vi.advanceTimersByTimeAsync(9_000);
+    await vi.advanceTimersByTimeAsync(21_000);
     expect(shell.getAttribute("data-boot")).toBeNull();
     expect(shell.error).toBeNull();
     expect(shell.querySelector(".sb-screen-home")).not.toBeNull();
@@ -357,8 +441,8 @@ describe("issue 508 the start surface (brand plate, name, Starting…)", () => {
     const start = shell.querySelector<HTMLElement>(".sb-app-shell__start") as HTMLElement;
     expect(start.hidden).toBe(false);
 
-    // issue 507 deadline: the error view takes the stage, the surface is hidden.
-    await vi.advanceTimersByTimeAsync(7_700);
+    // issue 507/543 budget: the error view takes the stage, the surface is hidden.
+    await vi.advanceTimersByTimeAsync(19_700);
     await flush();
     expect(shell.error).not.toBeNull();
     expect(start.hidden).toBe(true);
