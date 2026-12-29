@@ -247,11 +247,11 @@ test("the compact code dialog words a wrong code with the remaining attempts (is
   }
   await shell.locator("sb-button-primary").click();
 
-  // The outcome comes from the contract: wrong code, four attempts left; the
+  // The outcome comes from the contract: wrong code, nine attempts left; the
   // dialog stays open and the primary is a plain `Pair` again.
   const error = shell.locator(".sb-screen-cluster__dialog-error");
   await expect(error).toBeVisible();
-  await expect(error).toHaveText("Wrong code — try again. 4 attempts left.");
+  await expect(error).toHaveText("Wrong code — try again. 9 attempts left.");
   await expect(cells).toHaveCount(6);
   await expect(shell.locator("sb-button-primary")).toHaveText("Pair");
   await expect(shell.locator("sb-button-primary")).toBeEnabled();
@@ -268,7 +268,7 @@ test("the admitting dialog shows a wrong code with the remaining attempts under 
   const shell = page.locator("sb-screen-cluster sb-dialog-shell");
   await expect(shell.locator(".sb-screen-cluster__pairing-code")).toHaveText("418 907");
   await expect(shell.locator(".sb-screen-cluster__pairing-outcome")).toHaveText(
-    "Wrong code — try again. 4 attempts left."
+    "Wrong code — try again. 9 attempts left."
   );
   await assertLayout(page, "cluster admitting dialog with a wrong code at 390 px");
   expect(errors).toEqual([]);
