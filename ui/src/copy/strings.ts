@@ -1211,7 +1211,30 @@ export const strings = {
         // address the device that types the code.
         endedCancelled: "The code was cancelled — start a new code to pair.",
         endedExpired: "The code expired — start a new code to pair.",
-        endedRefused: "Refused"
+        endedRefused: "Refused",
+        // issue 542: one athlete-language sentence per word of the core's
+        // pairing-failure vocabulary (`PairingFailure`; the DTO carries the
+        // word in `pairingOutcome.reason`). No wire words, no raw OS text; the
+        // `unknown` bucket states explicitly that the cause is unknown and
+        // what to do next.
+        reason: {
+          hostNotFound:
+            "The other device was not found on this network. Check that both devices are on the same network, then start a new code and try again.",
+          invalidCode:
+            "That code is not valid. Ask the other device for the code it shows and enter it again.",
+          unreachable:
+            "The other device could not be reached. Check that both devices are on the same network, then try again.",
+          noAnswer:
+            "The other device did not answer. Keep both devices awake and close, then start a new code and try again.",
+          badReply:
+            "The other device answered in a way this version cannot use. Update both devices, then try again.",
+          refused:
+            "The other device refused the pairing. Start a new code on it and try again.",
+          linkDropped:
+            "The connection dropped before pairing finished. Check the network connection on both devices and try again.",
+          unknown:
+            "The cause is unknown. Start a new code on the other device and try again — if it still fails, check that both devices are on the same network."
+        }
       },
       enterCode: {
         title: "Enter the code",
@@ -1237,7 +1260,21 @@ export const strings = {
         protocolBody: "This device speaks protocol version",
         bodyMiddle: ";",
         bodySuffix: "will not merge it. Neither is changed.",
-        footer: "Nothing was written · your store stays usable"
+        footer: "Nothing was written · your store stays usable",
+        // issue 542: one athlete-language sentence per refusal reason word
+        // (`RefusalReason`), so a joining-side refusal never falls back to a
+        // bare `Pairing failed`.
+        reason: {
+          notInTrust:
+            "This device is not in the other device's trust list. Ask the other device to start a new code and pair again.",
+          protocolVersion:
+            "The other device speaks another protocol version. Update both devices, then try again.",
+          dataVersion:
+            "The other device stores another data version. Update both devices, then try again.",
+          codeExpired: "The code expired — ask the other device for a new code.",
+          codeCancelled:
+            "The code is no longer valid — ask the other device for a new code."
+        }
       },
       trust: {
         grant: "Pairing grants trust · unpair revokes it.",
