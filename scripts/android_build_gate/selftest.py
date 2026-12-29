@@ -40,9 +40,9 @@ def self_test() -> list[str]:
     # 3: the android (apk, aarch64) job
     plant("apk job missing", lambda s: s.__setitem__("platforms", s["platforms"].replace("  android-apk:", "  android-old:")), "not found")
     plant("wrong apk job name", lambda s: s.__setitem__("platforms", s["platforms"].replace("name: android (apk, aarch64)", "name: android (apk)")), APK_JOB_NAME)
-    plant("no setup-java", lambda s: s.__setitem__("platforms", s["platforms"].replace("actions/setup-java@v4", "actions/setup-java@v3")), "JDK setup action")
+    plant("no setup-java", lambda s: s.__setitem__("platforms", s["platforms"].replace("actions/setup-java@v5", "actions/setup-java@v4")), "JDK setup action")
     plant("jdk 21", lambda s: s.__setitem__("platforms", s["platforms"].replace("java-version: '17'", "java-version: '21'")), "JDK 17")
-    plant("no setup-android", lambda s: s.__setitem__("platforms", s["platforms"].replace("android-actions/setup-android@v3", "actions/setup-android@v1")), "Android SDK command-line tools setup")
+    plant("no setup-android", lambda s: s.__setitem__("platforms", s["platforms"].replace("android-actions/setup-android@v4", "actions/setup-android@v1")), "Android SDK command-line tools setup")
     plant("no platform package", lambda s: s.__setitem__("platforms", s["platforms"].replace('sdkmanager "platform-tools" "platforms;android-37.0"', 'sdkmanager "platform-tools"')), "platforms;android-")
     plant("no build-tools", lambda s: s.__setitem__("platforms", s["platforms"].replace("build-tools;${BUILD_TOOLS}", "extra")), "build-tools;")
     plant("no NDK_HOME", lambda s: s.__setitem__("platforms", s["platforms"].replace("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "FOO: bar")), "NDK_HOME")
@@ -233,7 +233,7 @@ def self_test() -> list[str]:
         start = platforms.index(
             "      - name: Assert the release signer with apksigner (BE-97, D-APK-8)"
         )
-        end = platforms.index("      - uses: actions/upload-artifact@v4", start)
+        end = platforms.index("      - uses: actions/upload-artifact@v6", start)
         step = platforms[start:end]
         platforms = platforms[:start] + platforms[end:]
         platforms = platforms.replace(
@@ -1331,8 +1331,8 @@ def self_test() -> list[str]:
     )
     release_plant(
         "release android JDK setup lost",
+        "      - uses: actions/setup-java@v5",
         "      - uses: actions/setup-java@v4",
-        "      - uses: actions/setup-java@v3",
         "JDK setup action",
     )
     release_plant(
@@ -1343,7 +1343,7 @@ def self_test() -> list[str]:
     )
     release_plant(
         "release android Android SDK setup lost",
-        "      - uses: android-actions/setup-android@v3",
+        "      - uses: android-actions/setup-android@v4",
         "      - uses: actions/setup-android@v1",
         "Android SDK command-line tools setup",
     )
@@ -1568,7 +1568,7 @@ def self_test() -> list[str]:
         "release android uploads before the signer assertion",
         "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n",
         "        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci\n"
-        "      - uses: actions/upload-artifact@v4\n"
+        "      - uses: actions/upload-artifact@v6\n"
         "        with:\n"
         "          name: release-assets-early\n",
         "before the Android release-asset upload",
