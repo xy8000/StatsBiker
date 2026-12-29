@@ -1238,13 +1238,85 @@ describe("wide shell composition (UI-18)", () => {
     // The compact graph card is not attached.
     expect(screen?.querySelector(".sb-screen-summary__plot")).toBeNull();
 
-    // Done routes home; the ride summary is still intact until the shell navigates.
-    const done = screen?.querySelector("sb-button-primary");
+    // Done routes home from the shared shell footer (issue 416); the screen itself
+    // carries no action row any more.
+    expect(screen?.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    expect(screen?.querySelector("sb-button-primary")).toBeNull();
+    const done = shell.querySelector(
+      "sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary"
+    );
     expect(done?.textContent?.trim()).toBe("Done");
     click(done ?? null);
     await flush();
     expect(shell.route).toBe("home");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+  });
+
+  it("puts Delete… · Export · Done in the shared shell footer on the wide summary and Delete… · Export on the stored ride (issue 416)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "summary" });
+    await flush();
+    await flush();
+
+    // Live, finalised: the shared footer carries the three actions in order.
+    const footer = shell.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    expect(footer?.hidden).toBe(false);
+    expect(shell.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    const leading = footer?.querySelector<HTMLElement>(".sb-laptop-shell__footer-leading");
+    expect(leading?.hidden).toBe(false);
+    const controls = [...(footer?.querySelectorAll("button, sb-button-secondary, sb-button-primary") ?? [])];
+    expect(controls.map((el) => el.textContent?.trim())).toEqual(["Delete…", "Export", "Done"]);
+    expect(footer?.querySelector(".sb-screen-summary__delete")?.textContent).toBe("Delete…");
+    expect(footer?.querySelector(".sb-screen-summary__export")?.textContent?.trim()).toBe("Export");
+    expect(footer?.querySelector(".sb-screen-summary__delete")?.className).toContain(
+      "sb-wide-action-bar__footer-danger"
+    );
+    expect(footer?.querySelector("sb-button-secondary.sb-screen-summary__export")).not.toBeNull();
+    // The order in the DOM is the left-to-right order of the bar.
+    const [deleteEl, exportEl, doneEl] = controls;
+    expect(deleteEl?.compareDocumentPosition(exportEl as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(exportEl?.compareDocumentPosition(doneEl as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    // Delete… is forwarded from the shell footer to the screen: dialog opens.
+    click(deleteEl ?? null);
+    await flush();
+    expect(shell.querySelector("sb-dialog-danger")?.textContent).toContain(
+      "export in the ride detail first"
+    );
+    click(shell.querySelector("sb-dialog-danger .sb-button-secondary"));
+    await flush();
+    expect(shell.querySelector("sb-dialog-danger")).toBeNull();
+
+    // Export opens the shared export flow as the laptop dialog.
+    click(exportEl ?? null);
+    await flush();
+    await flush();
+    const flow = shell.querySelector("sb-export-flow");
+    expect(flow?.getAttribute("data-layout")).toBe("dialog");
+    click(flow?.querySelector(".sb-export-flow__cancel") ?? null);
+    await flush();
+    expect(shell.querySelector("sb-export-flow")).toBeNull();
+
+    // The stored ride (Ride details): the same footer with Delete… · Export
+    // and no primary — the header chevron is the way back.
+    const stored = createShell({ fixture: "default", route: "history" });
+    await flush();
+    click(stored.querySelector(".sb-screen-history__wide-row[data-ride-id='ride-7f3a']"));
+    await flush();
+    await flush();
+    const detailsFooter = stored.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    expect(detailsFooter?.hidden).toBe(false);
+    expect(stored.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    const storedControls = [
+      ...(detailsFooter?.querySelectorAll("button, sb-button-secondary, sb-button-primary") ?? [])
+    ];
+    expect(
+      storedControls.filter((el) => !(el as HTMLElement).hidden).map((el) => el.textContent?.trim())
+    ).toEqual(["Delete…", "Export"]);
+    expect(detailsFooter?.querySelector<HTMLElement>("sb-button-primary")?.hidden).toBe(true);
+    expect(
+      stored.querySelector<HTMLElement>(".sb-laptop-shell .sb-screen-header__back")?.hidden
+    ).toBe(false);
   });
 
   it("hands a wide header action (Quit) to the mounted summary screen, which routes home", async () => {

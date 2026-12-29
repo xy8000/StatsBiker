@@ -104,3 +104,22 @@
   inline-size: 200px;
   min-block-size: var(--density-target-min);
 }
+
+/* The optional leading actions (issue 416, style-guide §19): secondary and
+ * destructive controls come BEFORE the one primary, in the caller's order, in
+ * a flex group that keeps the bar's 16 px gap (`.sb-wide-action-bar`). A
+ * leading secondary keeps the contract button's 200 px width at the 44 px
+ * target floor of the wide footer (the analysis box is 40). The group is
+ * hidden while the caller passes no leading action; the danger text action
+ * lives in `ui/src/lib/wideActionBar.css`. */
+.sb-laptop-shell__footer-leading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-laptop-shell__footer-leading > sb-button-secondary {
+  inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}

@@ -48,6 +48,14 @@
 //                `footer`).
 //   footerDisabled disables the footer primary (e.g. Pair while a scan is
 //                cancelling or pairing is in flight).
+//   footerLeading optional leading actions of the footer bar (issue 416): an ordered
+//                list of `{ label, action, variant?, className? }` drawn to the
+//                LEFT of the one primary, in the caller's order — secondary
+//                (contract button-secondary, 200 x 44) or danger (the
+//                destructive text action of style-guide §19). The footer is
+//                visible while it has a primary label or at least one leading
+//                action; each control emits its own `sb-action { name }` from
+//                the footer, which the shell hands to the mounted screen.
 //
 // The rail's 240 → 64 px icon collapse between 1200 and 1440 (responsive.md
 // §3 R4) is decided by the `(min-width: 1440px)` media query and lands on the
@@ -60,16 +68,33 @@
 import "./LaptopShell.css";
 import "../lib/wideActionBar.css";
 import "./ButtonPrimary";
+import "./ButtonSecondary";
 import "./NavRail";
 import "./ScreenHeader";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 import { ButtonPrimary } from "./ButtonPrimary";
+import { ButtonSecondary } from "./ButtonSecondary";
 import { NavRail, type NavRailDeviceRow } from "./NavRail";
 import { ScreenHeader } from "./ScreenHeader";
 
 const EXPANDED_QUERY = "(min-width: 1440px)";
 const DEFAULT_FOOTER_ACTION = "footer";
+
+/** Emphasis of one leading footer action: contract secondary or danger text. */
+export type LaptopFooterActionVariant = "secondary" | "danger";
+
+/** One optional leading action of the wide shell footer (issue 416). */
+export interface LaptopFooterAction {
+  /** Visible label (an empty label drops the entry). */
+  readonly label: string;
+  /** The sb-action name the control emits. */
+  readonly action: string;
+  /** "secondary" (the default) draws button-secondary; "danger" the text action. */
+  readonly variant?: LaptopFooterActionVariant;
+  /** Optional screen styling hook (e.g. the L11 action's own class). */
+  readonly className?: string;
+}
 
 interface LaptopShellParts {
   readonly nav: NavRail;
@@ -77,7 +102,10 @@ interface LaptopShellParts {
   readonly header: ScreenHeader;
   readonly content: HTMLElement;
   readonly footer: HTMLDivElement;
+  readonly footerLeading: HTMLDivElement;
   readonly footerPrimary: ButtonPrimary;
+  /** Serialised leading list of the buttons currently in the footer. */
+  leadingKey: string;
 }
 
 export class LaptopShell extends SbElement {
@@ -112,6 +140,7 @@ export class LaptopShell extends SbElement {
   #footerLabel = "";
   #footerAction = "";
   #footerDisabled = false;
+  #footerLeading: LaptopFooterAction[] = [];
   #expanded = true;
   #parts: LaptopShellParts | null = null;
 
@@ -252,6 +281,17 @@ export class LaptopShell extends SbElement {
   }
 
   /** The wide footer primary's label; "" hides the footer (ISSUE-249). */
+  get footerLeading(): readonly LaptopFooterAction[] {
+    return this.#footerLeading;
+  }
+
+  set footerLeading(value: readonly LaptopFooterAction[]) {
+    const next = normalizeFooterActions(value);
+    if (sameFooterActions(next, this.#footerLeading)) return;
+    this.#footerLeading = next;
+    this.requestRender();
+  }
+
   get footerLabel(): string {
     return this.#footerLabel;
   }
@@ -348,11 +388,14 @@ export class LaptopShell extends SbElement {
       actionName: this.#actionName,
       menu: this.#menu
     });
-    // The wide footer action bar (ISSUE-249): hidden while no label is set,
-    // one contract primary at the right edge of the 1152 column.
-    const showFooter = this.#footerLabel !== "";
-    parts.footer.hidden = !showFooter;
-    if (showFooter) {
+    // The wide footer action bar (ISSUE-249, issue 416): hidden while it has neither
+    // a primary label nor a leading action; the leading actions sit left of
+    // the one contract primary at the right edge of the 1152 column.
+    this.renderFooterLeading(parts);
+    const showPrimary = this.#footerLabel !== "";
+    parts.footerPrimary.hidden = !showPrimary;
+    parts.footer.hidden = !showPrimary && this.#footerLeading.length === 0;
+    if (showPrimary) {
       parts.footerPrimary.applyProps({
         label: this.#footerLabel,
         action: this.#footerAction || DEFAULT_FOOTER_ACTION,
@@ -385,14 +428,63 @@ export class LaptopShell extends SbElement {
     const footer = document.createElement("div");
     footer.className = "sb-laptop-shell__footer sb-wide-action-bar";
     footer.hidden = true;
+    const footerLeading = document.createElement("div");
+    footerLeading.className = "sb-laptop-shell__footer-leading";
+    footerLeading.hidden = true;
     const footerPrimary = document.createElement("sb-button-primary") as ButtonPrimary;
     footerPrimary.classList.add("sb-laptop-shell__footer-primary");
-    footer.append(footerPrimary);
+    footer.append(footerLeading, footerPrimary);
 
     main.append(header, content, footer);
     this.replaceChildren(nav, main);
-    this.#parts = { nav, main, header, content, footer, footerPrimary };
+    this.#parts = {
+      nav,
+      main,
+      header,
+      content,
+      footer,
+      footerLeading,
+      footerPrimary,
+      leadingKey: ""
+    };
     return this.#parts;
+  }
+
+  /** Rebuild the leading footer controls only when the list really changed. */
+  private renderFooterLeading(parts: LaptopShellParts): void {
+    const key = this.#footerLeading
+      .map((item) =>
+        [item.variant ?? "secondary", item.className ?? "", item.action, item.label].join("\u0001")
+      )
+      .join("\u0002");
+    if (key === parts.leadingKey) return;
+    parts.leadingKey = key;
+    const controls = this.#footerLeading.map((item) => this.createFooterAction(item));
+    parts.footerLeading.replaceChildren(...controls);
+    parts.footerLeading.hidden = controls.length === 0;
+  }
+
+  /** Build one leading footer control: a danger text button or a secondary. */
+  private createFooterAction(item: LaptopFooterAction): HTMLElement {
+    const extra = item.className;
+    if ((item.variant ?? "secondary") === "danger") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sb-wide-action-bar__footer-danger";
+      if (extra !== undefined && extra !== "") button.classList.add(extra);
+      button.textContent = item.label;
+      const action = item.action;
+      button.addEventListener("click", () => {
+        button.dispatchEvent(
+          new CustomEvent("sb-action", { detail: { name: action }, bubbles: true, composed: true })
+        );
+      });
+      return button;
+    }
+    const button = document.createElement("sb-button-secondary") as ButtonSecondary;
+    if (extra !== undefined && extra !== "") button.classList.add(extra);
+    button.applyProps({ label: item.label, action: item.action });
+    return button;
   }
 
   /** Read the media query (never a layout width) and re-render on a change. */
@@ -406,6 +498,42 @@ export class LaptopShell extends SbElement {
   private readonly onResize = (): void => {
     this.#syncExpanded();
   };
+}
+
+/** Drop empty entries and copy the list so a caller's array cannot mutate it. */
+export function normalizeFooterActions(
+  value: readonly LaptopFooterAction[] | null | undefined
+): LaptopFooterAction[] {
+  if (!Array.isArray(value)) return [];
+  const next: LaptopFooterAction[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const label = typeof entry.label === "string" ? entry.label : "";
+    if (label === "") continue;
+    const action = typeof entry.action === "string" ? entry.action : "";
+    const variant: LaptopFooterActionVariant = entry.variant === "danger" ? "danger" : "secondary";
+    const className = typeof entry.className === "string" ? entry.className : "";
+    next.push(className === "" ? { label, action, variant } : { label, action, variant, className });
+  }
+  return next;
+}
+
+/** True when two leading lists render the same controls in the same order. */
+export function sameFooterActions(
+  next: readonly LaptopFooterAction[],
+  current: readonly LaptopFooterAction[]
+): boolean {
+  if (next.length !== current.length) return false;
+  return next.every((item, index) => {
+    const other = current[index];
+    return (
+      other !== undefined &&
+      item.label === other.label &&
+      item.action === other.action &&
+      (item.variant ?? "secondary") === (other.variant ?? "secondary") &&
+      (item.className ?? "") === (other.className ?? "")
+    );
+  });
 }
 
 if (!customElements.get("sb-laptop-shell")) {

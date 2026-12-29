@@ -523,6 +523,112 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
   expect(errors).toEqual([]);
 });
 
+test("the wide ride actions sit in the shared shell footer — Delete… · Export · Done (issue 416)", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+
+  for (const width of [1440, 1200]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=summary&fixture=default");
+    const screen = page.locator(SCREEN);
+    await screen.waitFor({ state: "visible" });
+    await expect(screen.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
+
+    // One bar, one component: the LaptopShell footer, not a screen action row.
+    expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+    const footer = page.locator(".sb-laptop-shell__footer");
+    await expect(footer).toBeVisible();
+    const del = footer.locator(".sb-screen-summary__delete");
+    const exp = footer.locator(".sb-screen-summary__export");
+    const done = footer.locator("sb-button-primary");
+    await expect(del).toHaveText("Delete…");
+    await expect(exp).toHaveText("Export");
+    await expect(done).toHaveText("Done");
+
+    const delBox = await del.boundingBox();
+    const expBox = await exp.boundingBox();
+    const doneBox = await done.boundingBox();
+    if (delBox === null || expBox === null || doneBox === null) {
+      throw new Error(`summary footer box missing at ${width}`);
+    }
+    // Inside the 900 px viewport, all at the 44 px floor, in x order.
+    for (const [name, box] of [
+      ["Delete…", delBox],
+      ["Export", expBox],
+      ["Done", doneBox]
+    ] as const) {
+      expect(box.y, `${name} top`).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, `${name} bottom`).toBeLessThanOrEqual(900);
+      expect(box.x, `${name} left`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${name} right`).toBeLessThanOrEqual(width);
+      expect(box.height, `${name} height`).toBeGreaterThanOrEqual(43.5);
+    }
+    expect(delBox.x + delBox.width).toBeLessThanOrEqual(expBox.x);
+    expect(expBox.x + expBox.width).toBeLessThanOrEqual(doneBox.x);
+    expect(Math.round(expBox.width)).toBe(200);
+    expect(Math.round(doneBox.width)).toBe(200);
+    // The primary sits on the 24 px page gutter at the window edge.
+    expect(Math.round(width - (doneBox.x + doneBox.width))).toBe(24);
+
+    // The footer controls reach the screen: dialog and export flow open.
+    await del.click();
+    await expect(page.locator("sb-dialog-danger")).toBeVisible();
+    await page.locator("sb-dialog-danger .sb-button-secondary").click();
+    await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+
+    await exp.click();
+    const flow = page.locator("sb-export-flow");
+    await expect(flow).toHaveAttribute("data-layout", "dialog");
+    await flow.locator(".sb-export-flow__cancel").click();
+    await expect(flow).toHaveCount(0);
+
+    const violations = await collectLayoutViolations(page);
+    expect(violations, formatViolations(`L04 summary footer at ${width}`, violations)).toEqual([]);
+  }
+
+  // The stored ride (Ride details, L11) at 1440: the same footer carries
+  // Delete… · Export and no primary; the header chevron is the way back.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=history&fixture=default");
+  const row = page.locator("sb-screen-history .sb-screen-history__wide-row").first();
+  await row.waitFor({ state: "visible" });
+  await row.click();
+  const screen = page.locator(SCREEN);
+  await expect(screen).toHaveAttribute("data-mode", "historical");
+  expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+  const footer = page.locator(".sb-laptop-shell__footer");
+  await expect(footer).toBeVisible();
+  await expect(footer.locator(".sb-screen-summary__delete")).toHaveText("Delete…");
+  await expect(footer.locator(".sb-screen-summary__export")).toHaveText("Export");
+  await expect(footer.locator("sb-button-primary")).toBeHidden();
+  const back = page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back");
+  await expect(back).toBeVisible();
+  const backBox = await back.boundingBox();
+  if (backBox === null) throw new Error("back chevron has no box");
+  expect(backBox.height).toBeGreaterThanOrEqual(44);
+
+  const storedDel = await footer.locator(".sb-screen-summary__delete").boundingBox();
+  const storedExp = await footer.locator(".sb-screen-summary__export").boundingBox();
+  if (storedDel === null || storedExp === null) throw new Error("stored ride footer box missing");
+  expect(storedDel.y + storedDel.height).toBeLessThanOrEqual(900);
+  expect(storedExp.y + storedExp.height).toBeLessThanOrEqual(900);
+  expect(storedDel.x).toBeLessThan(storedExp.x);
+
+  await footer.locator(".sb-screen-summary__delete").click();
+  await expect(page.locator("sb-dialog-danger")).toBeVisible();
+  await page.locator("sb-dialog-danger .sb-button-secondary").click();
+  const wideViolations = await collectLayoutViolations(page);
+  expect(wideViolations, formatViolations("L11 ride details footer at 1440", wideViolations)).toEqual(
+    []
+  );
+  expect(errors).toEqual([]);
+});
+
 /** Resolve a token to its computed `rgb(...)` value in the live page. */
 async function tokenColor(page: Page, token: string): Promise<string> {
   return page.evaluate((name: string) => {

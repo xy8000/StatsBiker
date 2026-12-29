@@ -28,7 +28,7 @@ import {
   hrZoneTime
 } from "./Summary";
 import * as Summary from "./Summary";
-import type { ScreenContext } from "./screen";
+import type { LaptopFooterAction, ScreenContext } from "./screen";
 
 const flush = async (turns = 30): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -45,6 +45,11 @@ function withDto(overrides: Partial<SummaryDto>): SummaryDto {
 function click(element: Element | null | undefined): void {
   if (element === null || element === undefined) throw new Error("click target missing");
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+/** Deliver a wide shell footer action the way app.ts forwards a footer click (issue 416). */
+function footerAction(screen: ScreenSummary, name: string): void {
+  screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
 }
 
 interface CapturedPlot {
@@ -72,11 +77,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+interface FooterWrite {
+  label: string;
+  actionName: string;
+  disabled: boolean;
+  leading: readonly LaptopFooterAction[];
+}
+
 interface Mounted {
   root: HTMLElement;
   screen: ScreenSummary;
   own: Array<Record<string, unknown>>;
   calls: Array<{ command: string; args: Record<string, unknown> | undefined }>;
+  footerWrites: FooterWrite[];
 }
 
 function mountScreen(
@@ -96,13 +109,26 @@ function mountScreen(
     return inner(command, args);
   };
   setTransport(transport);
+  const footerWrites: FooterWrite[] = [];
   const ctx: ScreenContext = {
     route: "summary",
     navigate: vi.fn(),
     wide: options.wide === true,
     ...(options.rideId === undefined ? {} : { rideId: options.rideId }),
     ...(options.mergedFrom === undefined ? {} : { mergedFrom: options.mergedFrom }),
-    ...(options.setHeader === undefined ? {} : { setHeader: options.setHeader })
+    ...(options.setHeader === undefined ? {} : { setHeader: options.setHeader }),
+    ...(options.wide === true
+      ? {
+          setFooterAction: (
+            label: string,
+            actionName: string,
+            disabled?: boolean,
+            leading?: readonly LaptopFooterAction[]
+          ) => {
+            footerWrites.push({ label, actionName, disabled: disabled === true, leading: leading ?? [] });
+          }
+        }
+      : {})
   };
   Summary.mount(root, ctx);
   const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
@@ -112,7 +138,7 @@ function mountScreen(
     if (detail === null || typeof detail !== "object") return;
     own.push({ ...detail, target: event.target });
   });
-  return { root, screen, own, calls };
+  return { root, screen, own, calls, footerWrites };
 }
 
 describe("ride-details formatting helpers (UI-27)", () => {
@@ -285,12 +311,32 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
   });
 
   it("emits Export with the ride id and opens the delete confirmation with its wording", async () => {
-    const { screen, own } = mountScreen({ rideId: "ride-7f3a", wide: true });
+    const { screen, own, footerWrites } = mountScreen({ rideId: "ride-7f3a", wide: true });
     await flush();
 
-    const exportButton = screen.querySelector(".sb-screen-summary__export");
-    expect(exportButton?.textContent?.trim()).toBe("Export");
-    click(exportButton);
+    // The stored ride hands Delete… and Export to the shared shell footer
+    // (issue 416) and appends no action row to the body.
+    expect(screen.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    expect(footerWrites[footerWrites.length - 1]).toEqual({
+      label: "",
+      actionName: "",
+      disabled: false,
+      leading: [
+        {
+          label: "Delete…",
+          action: SUMMARY_ACTIONS.footerDelete,
+          variant: "danger",
+          className: "sb-screen-summary__delete"
+        },
+        {
+          label: "Export",
+          action: SUMMARY_ACTIONS.footerExport,
+          variant: "secondary",
+          className: "sb-screen-summary__export"
+        }
+      ]
+    });
+    footerAction(screen, SUMMARY_ACTIONS.footerExport);
     await flush();
     expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.export);
     expect(own.find((event) => event.name === SUMMARY_ACTIONS.export)).toMatchObject({
@@ -302,7 +348,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     await flush();
 
     // Nothing is deleted until the confirmation is accepted.
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(own.find((event) => event.name === SUMMARY_ACTIONS.delete)).toMatchObject({
       name: "delete",
@@ -322,7 +368,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     const { screen, calls } = mountScreen({ rideId: "ride-7f3a", wide: true });
     await flush();
 
-    click(screen.querySelector(".sb-screen-summary__export"));
+    footerAction(screen, SUMMARY_ACTIONS.footerExport);
     await flush();
 
     const flow = screen.querySelector("sb-export-flow");
@@ -340,7 +386,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     expect(calls.some((call) => call.command === "pick_export_destination")).toBe(false);
 
     // Re-opening appends a fresh flow.
-    click(screen.querySelector(".sb-screen-summary__export"));
+    footerAction(screen, SUMMARY_ACTIONS.footerExport);
     await flush();
     expect(screen.querySelector("sb-export-flow")).not.toBeNull();
   });
@@ -349,7 +395,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     const { screen, own, calls } = mountScreen({ rideId: "ride-7f3a", wide: true });
     await flush();
 
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     click(screen.querySelector("sb-dialog-danger .sb-button-primary"));
     await flush();
@@ -493,7 +539,7 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
     await flush();
     setTransport(() => Promise.reject({ message: "disk full", retryable: true }));
 
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     click(screen.querySelector("sb-dialog-danger .sb-button-primary"));
     await flush();
@@ -508,7 +554,7 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
   it("ignores malformed and unknown actions and guards empty-id controls", async () => {
     const { screen, calls } = mountScreen({ rideId: "ride-7f3a", wide: true });
     await flush();
-    const child = screen.querySelector(".sb-screen-summary__delete") as HTMLElement;
+    const child = screen.querySelector(".sb-screen-summary__wide-layout") as HTMLElement;
 
     child.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: null }));
     child.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: { name: "mystery" } }));
@@ -529,8 +575,8 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
     live.screen.dto = withDto({ rideId: "" });
     await flush();
     const ownBefore = live.own.length;
-    click(live.screen.querySelector(".sb-screen-summary__export"));
-    click(live.screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(live.screen, SUMMARY_ACTIONS.footerExport);
+    footerAction(live.screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     const emitted = live.own.slice(ownBefore).filter((event) => event.target === live.screen);
     expect(emitted.filter((event) => event.name === SUMMARY_ACTIONS.export)).toEqual([]);
@@ -547,7 +593,7 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
       return Promise.reject({ message: `unexpected ${command}`, retryable: false });
     });
 
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     click(screen.querySelector("sb-dialog-danger .sb-button-primary"));
     await flush();
@@ -564,7 +610,7 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
       if (command === "delete_ride") return failing.promise;
       return Promise.reject({ message: `unexpected ${command}`, retryable: false });
     });
-    click(second.screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(second.screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     click(second.screen.querySelector("sb-dialog-danger .sb-button-primary"));
     await flush();
@@ -632,7 +678,7 @@ describe("summary screen edge paths after the snapshot removal (2026-12-29)", ()
     await flush();
     screen.dto = null;
     await flush();
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(own.filter((event) => event.name === SUMMARY_ACTIONS.delete)).toEqual([]);
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();

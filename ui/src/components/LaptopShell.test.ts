@@ -379,6 +379,75 @@ describe("LaptopShell structure", () => {
     expect(footer?.hidden).toBe(true);
   });
 
+  it("draws leading footer actions before the one primary and keeps the hidden rule (issue 416)", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const footer = el.querySelector<HTMLElement>(".sb-laptop-shell__footer");
+    const leading = el.querySelector<HTMLElement>(".sb-laptop-shell__footer-leading");
+    expect(footer?.hidden).toBe(true);
+    expect(leading?.hidden).toBe(true);
+    expect(el.footerLeading).toEqual([]);
+
+    // Leading actions alone show the footer without any primary.
+    el.footerLeading = [
+      { label: "Delete…", action: "summaryFooterDelete", variant: "danger", className: "sb-screen-summary__delete" },
+      { label: "Export", action: "summaryFooterExport", variant: "secondary", className: "sb-screen-summary__export" }
+    ];
+    await flush();
+    expect(footer?.hidden).toBe(false);
+    expect(leading?.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>(".sb-laptop-shell__footer > sb-button-primary")?.hidden).toBe(true);
+    const controls = [...(leading?.children ?? [])];
+    expect(controls.map((node) => node.textContent?.trim())).toEqual(["Delete…", "Export"]);
+    expect(controls[0]?.tagName).toBe("BUTTON");
+    expect(controls[0]?.classList.contains("sb-wide-action-bar__footer-danger")).toBe(true);
+    expect(controls[0]?.classList.contains("sb-screen-summary__delete")).toBe(true);
+    expect(controls[1]?.tagName).toBe("SB-BUTTON-SECONDARY");
+    expect(controls[1]?.classList.contains("sb-screen-summary__export")).toBe(true);
+
+    // Each leading control emits its own sb-action from the footer.
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    (controls[0] as HTMLElement).click();
+    (controls[1] as HTMLElement).click();
+    expect(events).toEqual([{ name: "summaryFooterDelete" }, { name: "summaryFooterExport" }]);
+
+    // A primary label joins them at the right end, after the leading group.
+    el.footerLabel = "Done";
+    el.footerAction = "done";
+    await flush();
+    const primary = el.querySelector<HTMLElement>(".sb-laptop-shell__footer > sb-button-primary");
+    expect(primary?.hidden).toBe(false);
+    const order = [...(footer?.children ?? [])];
+    expect(order.map((node) => node.className.split(" ")[0])).toEqual([
+      "sb-laptop-shell__footer-leading",
+      "sb-laptop-shell__footer-primary"
+    ]);
+
+    // Empty labels and malformed entries drop out; the same list is a no-op.
+    el.footerLeading = [
+      { label: "", action: "ignored" },
+      null as unknown as { label: string; action: string }
+    ];
+    await flush();
+    expect(el.footerLeading).toEqual([]);
+    expect(leading?.hidden).toBe(true);
+    expect(footer?.hidden).toBe(false);
+
+    el.footerLabel = "";
+    await flush();
+    expect(footer?.hidden).toBe(true);
+
+    // Without invalid entries the normaliser keeps plain secondary defaults.
+    el.footerLeading = [{ label: "Batch", action: "batch", variant: "secondary" }];
+    await flush();
+    expect(el.footerLeading).toEqual([{ label: "Batch", action: "batch", variant: "secondary" }]);
+    el.footerLeading = [{ label: "Batch", action: "batch", variant: "secondary" }];
+    await flush();
+    expect(footer?.hidden).toBe(false);
+  });
+
   it("keeps the page gutter: the content slot carries the 24 px inset and there is no bleed switch (ISSUE-267)", async () => {
     resize(1440);
     const el = create(laptopShellFixture);

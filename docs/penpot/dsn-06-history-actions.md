@@ -74,6 +74,25 @@ The laptop guarantee first landed at 264,686 and collided with the rollback capt
 there — moved into the right column, where OUTBOUND's note ends at 460 and 500 px were free.
 That is the kind of collision a read-back never shows; the export did.
 
+## Ride-details actions in the shared footer — issue 416 (2026-12-29)
+
+The frozen `L11` frame draws `Delete…` and `Export` as a row inside the page body; the review
+of 2026-12-26 found them 786 px (live `L04`) and 914 px (stored `L11`) below the fold, in an
+action row of their own instead of the shell footer. The build therefore moves them into the
+one wide footer (`LaptopShell` / `.sb-laptop-shell__footer` / `.sb-wide-action-bar`,
+style-guide §19):
+
+- wide `L04` `Ride complete` (live, finalised): shared footer at the window bottom, right
+  aligned on the 24 px gutter, left → right `Delete…` (danger text action,
+  `.sb-screen-summary__delete`, 13/600, ≥ 44 target) · `Export` (`button-secondary`, 200 × 44)
+  · `Done` (`button-primary`, 200 × 44 — the one primary); `Quit` stays the header text action;
+- wide `L11` `Ride details` (stored ride): the same footer with `Delete…` · `Export` and no
+  primary — the header chevron is the way back;
+- compact unchanged: bottom bar `Done` / `Back`, `Delete…` / `Export` in the `⋯` menu;
+- no `.sb-screen-summary__wide-actions` in the body any more; the footer contract carries
+  optional leading secondary / destructive actions before the one primary (the groundwork the
+  batch actions of issue 419 build on).
+
 ## Masters
 
 Adopted: `screen-header`, `screen-header-phone`, `nav-rail`, `dialog`, `notice-dialog`,

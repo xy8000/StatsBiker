@@ -9,6 +9,10 @@
 // (components emit the action, the screen decides the flow) or through
 // ctx.navigate(route) for flow logic it owns itself.
 
+import type { LaptopFooterAction } from "../components/LaptopShell";
+
+export type { LaptopFooterAction } from "../components/LaptopShell";
+
 /**
  * The routes of the in-memory route table: the v0.1 flow home → choose →
  * preRide → workout → summary, then the v0.2 surfaces history and settings
@@ -116,11 +120,21 @@ export interface ScreenContext {
    */
   readonly origin?: RouteName;
   /**
-   * Set the wide shell footer's one primary action (ISSUE-249): the
-   * LaptopShell owns the footer bar, the screen owns its word, its sb-action
-   * name and whether it is disabled. An empty label hides the footer.
+   * Set the wide shell footer (ISSUE-249, issue 416): the LaptopShell owns the
+   * footer bar, the screen owns its words, their sb-action names and whether
+   * the primary is disabled. `label`/`actionName` are the one primary at the
+   * right end; `leading` (since issue 416, style-guide §19) is an optional ordered
+   * list of secondary / destructive actions drawn BEFORE that primary. An
+   * empty label hides the primary, no label and no leading action hides the
+   * footer. Each control emits its own `sb-action { name }` from the shell
+   * footer, handed to the mounted screen like the header action.
    */
-  setFooterAction?(label: string, actionName: string, disabled?: boolean): void;
+  setFooterAction?(
+    label: string,
+    actionName: string,
+    disabled?: boolean,
+    leading?: readonly LaptopFooterAction[]
+  ): void;
 }
 
 export interface Screen {

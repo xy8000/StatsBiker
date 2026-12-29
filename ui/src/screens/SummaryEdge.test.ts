@@ -25,7 +25,7 @@ import {
   zoneTitle
 } from "./Summary";
 import * as Summary from "./Summary";
-import type { ScreenContext } from "./screen";
+import type { LaptopFooterAction, ScreenContext } from "./screen";
 
 const flush = async (turns = 20): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -67,19 +67,41 @@ afterEach(() => {
   setPlotDriver(null);
 });
 
+function footerAction(screen: ScreenSummary, name: string): void {
+  screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
+}
+
 function mountScreen(options: { wide?: boolean; rideId?: string; transport?: Transport } = {}): {
   root: HTMLElement;
   screen: ScreenSummary;
   own: Array<Record<string, unknown>>;
+  footerWrites: Array<{ label: string; actionName: string; leading: readonly LaptopFooterAction[] }>;
 } {
   const root = document.createElement("div");
   document.body.append(root);
   setTransport(options.transport ?? createFixtureTransport("default"));
+  const footerWrites: Array<{
+    label: string;
+    actionName: string;
+    leading: readonly LaptopFooterAction[];
+  }> = [];
   const ctx: ScreenContext = {
     route: "summary",
     navigate: vi.fn(),
     wide: options.wide === true,
-    ...(options.rideId === undefined ? {} : { rideId: options.rideId })
+    ...(options.rideId === undefined ? {} : { rideId: options.rideId }),
+    ...(options.wide === true
+      ? {
+          setFooterAction: (
+            label: string,
+            actionName: string,
+            _disabled?: boolean,
+            leading?: readonly LaptopFooterAction[]
+          ) => {
+            footerWrites.push({ label, actionName, leading: leading ?? [] });
+          }
+        }
+      : {})
   };
   Summary.mount(root, ctx);
   const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
@@ -88,7 +110,7 @@ function mountScreen(options: { wide?: boolean; rideId?: string; transport?: Tra
     const detail = (event as CustomEvent<Record<string, unknown>>).detail;
     if (detail !== null && typeof detail === "object") own.push({ ...detail, target: event.target });
   });
-  return { root, screen, own };
+  return { root, screen, own, footerWrites };
 }
 
 describe("summary helper edge paths", () => {
@@ -226,9 +248,14 @@ describe("summary element edge paths", () => {
     expect(loading.screen.querySelector<HTMLElement>(".sb-screen-summary__wide-layout")?.hidden).toBe(
       true
     );
-    expect(loading.screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(
-      true
-    );
+    // The wide composition draws no screen-owned footer and clears the shell
+    // footer while the read is in flight (issue 416).
+    expect(loading.screen.querySelector(".sb-screen-summary__footer")).toBeNull();
+    expect(loading.footerWrites[loading.footerWrites.length - 1]).toEqual({
+      label: "",
+      actionName: "",
+      leading: []
+    });
 
     // A failing read: the error view replaces the headless wide block.
     const failing = mountScreen({
@@ -267,12 +294,14 @@ describe("summary element edge paths", () => {
     expect(screen.querySelector(".sb-screen-summary__power-curve")).toBeNull();
     expect(screen.querySelector("sb-button-primary")).not.toBeNull();
 
-    // The wide composition tolerates the same shape.
+    // The wide composition tolerates the same shape; the one primary moved to
+    // the shell footer, so the screen itself carries none (issue 416).
     screen.wide = true;
     await flush();
     expect(screen.querySelector(".sb-screen-summary__wide-grid")).not.toBeNull();
     expect(screen.querySelector(".sb-screen-summary__wide-power-curve")).toBeNull();
-    expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-summary__footer")).toBeNull();
   });
 
   it("draws a wide free ride without the zone or interval block", async () => {
@@ -374,6 +403,7 @@ describe("summary element edge paths", () => {
     compact.screen.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.menu }, bubbles: true })
     );
+    footerAction(compact.screen, SUMMARY_ACTIONS.footerExport);
     await flush();
     expect(compact.screen.querySelector("sb-export-flow")).toBeNull();
     expect(compact.screen.menuOpen).toBe(false);
@@ -405,7 +435,7 @@ describe("summary element edge paths", () => {
     screen.rideId = "";
     screen.dto = withDto({ rideId: "ride-01" });
     await flush();
-    click(screen.querySelector(".sb-screen-summary__export"));
+    footerAction(screen, SUMMARY_ACTIONS.footerExport);
     await flush();
     expect(own.find((event) => event.name === SUMMARY_ACTIONS.export)).toMatchObject({
       name: "export",
@@ -417,11 +447,15 @@ describe("summary element edge paths", () => {
     bare.screen.dto = withDto({ rideId: "" });
     await flush();
     const before = bare.own.length;
-    click(bare.screen.querySelector(".sb-screen-summary__export"));
-    click(bare.screen.querySelector(".sb-screen-summary__delete"));
+    footerAction(bare.screen, SUMMARY_ACTIONS.footerExport);
+    footerAction(bare.screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(
-      bare.own.slice(before).filter((event) => event.target === bare.screen)
+      bare.own
+        .slice(before)
+        .filter(
+          (event) => event.name === SUMMARY_ACTIONS.export || event.name === SUMMARY_ACTIONS.delete
+        )
     ).toEqual([]);
   });
 
@@ -430,10 +464,10 @@ describe("summary element edge paths", () => {
     await flush();
     screen.dto = detailDto();
     await flush();
-    click(screen.querySelector(".sb-screen-summary__export"));
+    footerAction(screen, SUMMARY_ACTIONS.footerExport);
     await flush();
     screen.dispatchEvent(
-      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.export }, bubbles: true })
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.footerExport }, bubbles: true })
     );
     await flush();
     expect(screen.querySelectorAll("sb-export-flow")).toHaveLength(1);
