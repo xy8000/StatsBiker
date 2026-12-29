@@ -360,7 +360,7 @@ the one-time `keytool` command and the secret/variable names are in
 `rebuild_tag` dispatch (the run condition of `build`, `needs: version`) it
 checks out the tag, asserts it with `scripts/release-version.py check --tag` +
 `scripts/export-version.py --check`, sets up JDK 17 + the Android SDK + NDK
-r27d + the `aarch64-linux-android` target + node 24 (`ui/dist`), installs
+r30 + the `aarch64-linux-android` target + node 24 (`ui/dist`), installs
 `tauri-cli`, asserts the committed `gen/android` tree, writes
 `gen/android/app/tauri.properties` (`scripts/android-version.py --write`),
 **requires** the release keystore from the three GitHub Secrets (a release
@@ -402,11 +402,14 @@ BE-98.
 
 ## Toolchain and checks
 
-The Android toolchain (JDK 17, Android SDK, NDK r27d, `tauri-cli`, Gradle) is
+The Android toolchain (JDK 17, Android SDK, NDK r30 = `30.0.16248370` — the
+latest stable NDK; `31.0.16996043` is still `r31-beta1` in Google's SDK
+repository index (beta channel, preview licence) — `tauri-cli`, Gradle 9.9.4,
+AGP 9.5.3, Kotlin 2.5.0) is
 CI-only: this machine has no SDK/NDK/JDK and does not build an APK. The
 GitHub Actions jobs are the gate:
 
-- `platforms.yml` `android (check, aarch64-linux-android)` — NDK r27d,
+- `platforms.yml` `android (check, aarch64-linux-android)` — NDK r30,
   `ANDROID_API 24`, the workspace cross-check plus
   `cargo check -p sb-shell-phone --features shell --target aarch64-linux-android --locked`,
   `--features shell,sim` and `--features ble` (BE-95; it builds `ui/dist`
@@ -456,7 +459,7 @@ GitHub Actions jobs are the gate:
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.
 
-**16 KB page size.** The APK must be 16 KB page-size aligned: `lib/arm64-v8a/libsb_shell_phone_lib.so` ships uncompressed with `extractNativeLibs=false`, so bionic mmaps the `.so` straight out of the APK and refuses a library whose ELF program headers are only 4 KB aligned (`program alignment (4096) cannot be smaller than system page size (16384)`) — the v0.1.18 release APK died in `dlopen` before the first frame on Android 15 QPR+/16. NDK r27d (pinned in both Android jobs) does not default to 16 KB, so `.cargo/config.toml` passes `-Wl,-z,max-page-size=16384` and `-Wl,-z,common-page-size=16384` for `aarch64-linux-android` (lld pads the `GNU_RELRO` end to the common page size, not the max page size — without the second flag T3 passes only by layout luck); `scripts/apk_launch_test.py` is the gate (run by `platforms.yml` `android (apk, aarch64)` and `release.yml` `android` on the packaged APK before the artifact upload, and `--self-test` in the `ci.yml` `design` job) — it asserts the stored + 16 KB-aligned `.so`, `p_align >= 0x4000` on every `PT_LOAD`, the 16 KB-aligned `GNU_RELRO` end, the JNI symbol of every Kotlin `external fun`, the embedded frontend and the APK Signing Block. A real launch is still only proven on a device (§7 step 6 of the plan).
+**16 KB page size.** The APK must be 16 KB page-size aligned: `lib/arm64-v8a/libsb_shell_phone_lib.so` ships uncompressed with `extractNativeLibs=false`, so bionic mmaps the `.so` straight out of the APK and refuses a library whose ELF program headers are only 4 KB aligned (`program alignment (4096) cannot be smaller than system page size (16384)`) — the v0.1.18 release APK died in `dlopen` before the first frame on Android 15 QPR+/16. NDK r30 (pinned in both Android jobs) defaults to 16 KB like r28+, but `.cargo/config.toml` still passes `-Wl,-z,max-page-size=16384` and `-Wl,-z,common-page-size=16384` for `aarch64-linux-android` so the alignment never depends on the NDK default again (NDK r27d linked 4 KB-aligned; lld pads the `GNU_RELRO` end to the common page size, not the max page size, which is why the second flag stays); `scripts/apk_launch_test.py` is the gate (run by `platforms.yml` `android (apk, aarch64)` and `release.yml` `android` on the packaged APK before the artifact upload, and `--self-test` in the `ci.yml` `design` job) — it asserts the stored + 16 KB-aligned `.so`, `p_align >= 0x4000` on every `PT_LOAD`, the 16 KB-aligned `GNU_RELRO` end, the JNI symbol of every Kotlin `external fun`, the embedded frontend and the APK Signing Block. A real launch is still only proven on a device (§7 step 6 of the plan).
 
 Locally: `cargo check -p sb-shell-phone`, `cargo fmt --all --check`,
 `cargo clippy -p sb-shell-phone --all-targets -- -D warnings` (default

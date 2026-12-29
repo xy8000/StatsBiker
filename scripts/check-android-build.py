@@ -16,7 +16,7 @@ fails when:
   3. the `android (apk, aarch64)` job of `platforms.yml` drops a required
      step: JDK 17 (Temurin), the Android SDK command-line tools + sdkmanager
      with `platform-tools`, the `platforms;android-...` and `build-tools;...`
-     packages, NDK r27d with `NDK_HOME`, the `aarch64-linux-android` Rust
+     packages, NDK r30 with `NDK_HOME`, the `aarch64-linux-android` Rust
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
      '^2'`, the assertion of the committed `gen/android` tree, `scripts/
      android-version.py --write .../gen/android/app/tauri.properties` before
@@ -115,7 +115,7 @@ fails when:
  14. BE-98 (PLT-01, CAP-07 AC1, D-APK-8, NFR-64): `release.yml` loses the
      `android` job (needs `version`, the run condition of `build` at the tag,
      `release-version.py check --tag` + `export-version.py --check`, python
-     3.12, JDK 17 + Android SDK + NDK r27d + the `aarch64-linux-android` rust
+     3.12, JDK 17 + Android SDK + NDK r30 + the `aarch64-linux-android` rust
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
      '^2'`, the committed `gen/android` tree assertion, `scripts/
      android-version.py --write`, the keystore from the three GitHub Secrets —
@@ -191,9 +191,10 @@ fails when:
      gone, or `.cargo/config.toml` loses the
      `[target.aarch64-linux-android]` table with
      `rustflags` with `-Wl,-z,max-page-size=16384` and
-     `-Wl,-z,common-page-size=16384` (NDK r27d links
-     4 KB-aligned by default; a 4 KB `PT_LOAD` does not load on a 16 KB device
-     — the v0.1.18 APK died in `dlopen` before the first frame), or the
+     `-Wl,-z,common-page-size=16384` (NDK r30 defaults to 16 KB, but the flags
+     stay pinned so the alignment never depends on the toolchain default again
+     — r27d linked 4 KB-aligned and the v0.1.18 APK died in `dlopen` before the
+     first frame), or the
      `android (apk, aarch64)` job of `platforms.yml` drops the launch-invariant
      step on `$RUNNER_TEMP/$APK_ASSET` (after the build and the signer
      assertion, before the artifact upload), or `release.yml`'s `android` job
@@ -205,8 +206,8 @@ fails when:
      missing or untracked, is not well-formed Gradle dependency-verification
      XML, carries no `<components>` entries, has a component without a
      64-hex `<sha256>` checksum, trusts every artifact through a blanket
-     `<trusted-artifacts>` list, or loses the pinned AGP (9.5.2), Kotlin
-     plugin (2.2.10) or AndroidX/Material component the
+     `<trusted-artifacts>` list, or loses the pinned AGP (9.5.3), Kotlin
+     plugin (2.5.0) or AndroidX/Material component the
      `gen/android/app/build.gradle.kts` declares; the file was produced by a
      real Gradle run (`--write-verification-metadata sha256
      assembleUniversalRelease` inside the `android (apk, aarch64)` job) so
@@ -418,7 +419,7 @@ def main(argv: list[str]) -> int:
         "ANDROID_CERT_SHA256 (BE-97), removes the keystore and keystore.properties, "
         "android (check) (shell, shell,sim, ble) + shell matrix, gen/android tracked "
         "without build outputs, the Gradle dependency verification metadata "
-        "(verification-metadata.xml pins AGP 9.5.2, Kotlin 2.2.10 and the "
+        "(verification-metadata.xml pins AGP 9.5.3, Kotlin 2.5.0 and the "
         "AndroidX/Material artifacts by sha256 — text:S8569) and its committed-tree "
         "assertion in both android jobs, the release signing config in "
         "app/build.gradle.kts "

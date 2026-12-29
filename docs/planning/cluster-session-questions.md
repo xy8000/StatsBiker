@@ -1,12 +1,16 @@
 # Cluster-Session — open questions (Q62–Q67)
 
-**Status:** every question in this file is **open** (`Status: open`). Nothing here is answered by the plan.
+**Status:** **Q62, Q63, Q64, Q66 and Q67 answered** (2026-12-29 — the `Answer (2026-12-29):` line under
+each question); **Q65 is still open** (`Status: open`; the operator: "Too big of a question") and it
+blocks CS-10 and CS-13. Nothing here is answered by the plan.
 **Answers:** answer by number in chat — e.g. `Q62 = a, Q63 = a`. The answer is recorded under the
 question as an `Answer (<date>): …` line; the recommendation stays as the evidence.
 **Companion:** [`cluster-session-plan.md`](cluster-session-plan.md) (spec, contract, cards CS-01…CS-18).
 **Numbering:** continues at **Q62** — Q61 is the last number in the repo
 ([`cluster-sync-questions.md`](cluster-sync-questions.md)). Q15–Q23 (`docs/requirements.md` §11) and
-Q58, Q60, Q61 are still open and are **re-surfaced at the bottom** — not renumbered, not answered here.
+Q60 are still open and are **re-surfaced at the bottom** — not renumbered, not answered here. Q58 is
+answered **(a)** (2026-12-29, the cluster-link decisions of 2026-12-29) and Q61 is answered (2026-12-29);
+both stay in the re-surfaced section as a record.
 **What this file is not:** a plan, a card list or code; no Kanban card is filed by this file. Each
 question has a `Blocks:` line; no card decides one of these questions itself.
 
@@ -18,8 +22,9 @@ question has a `Blocks:` line; no card decides one of these questions itself.
 - **How a session comes into being** — automatically on an `Accepted` trust channel between two paired
   devices; no `cluster_start_session` command (plan §4.8).
 - **The command count** — one new command (`cluster_take_over`), registry 8 → 9 (plan §4.6).
-- **Migration number** — `0037` is free (`main` ends at 0036, no open PRs on 2026-12-29); the tables are
-  device-local and go into full-store-export §9.2 in the same commit, format stays 3 (plan §4.5).
+- **Migration number** — not fixed here: `0037` is taken on `main` (`0037_ride_discard.sql`, 2026-12-29),
+  so the CS-03 card re-checks the next free number on `main` and in open PRs before pushing. The tables
+  are device-local and go into full-store-export §9.2 in the same commit, format stays 3 (plan §4.5).
 - **Frame size and chunking** — `SessMsg` chunks of 1900 raw bytes (hex) under the 4 KiB frame limit;
   `SESSION_MAX_MESSAGE_BYTES = 1 MiB`; same arithmetic as `REP_CHUNK_RAW_BYTES` (plan §4.2).
 - **The internal weight** — never a DTO field, never a screen node; `reach` is not in the DTO either
@@ -31,7 +36,10 @@ question has a `Blocks:` line; no card decides one of these questions itself.
 
 ### Q62. Which maintained CRDT library carries the replicated session state (§13.2 / PLT-20)?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". `loro = "1.21"` carries the
+replicated session state; no MSRV move.
 
 CLU-08 says the replicated session state is carried "by the maintained CRDT/state-synchronisation
 implementation named in §13 (PLT-20)". §13.2 names Automerge, Loro, `yrs` and Yjs, with their licences
@@ -63,7 +71,11 @@ dependency.
 
 ### Q63. May the Raft library (`openraft`, async) run inside `sb-cluster` — and is the async ban lifted for that crate?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". `openraft` 0.10 + `tokio`
+inside `sb-cluster` behind the `session` feature; the async ban is lifted for `sb-cluster` only;
+`sb-ports` / `sb-app` / `sb-ipc` stay synchronous.
 
 PLT-20 / §13.1 require a maintained Raft implementation; the only Rust row is `openraft` 0.10.2
 (MIT OR Apache-2.0, MSRV 1.88). `openraft` is async (`futures-util`); it is runtime-agnostic
@@ -99,7 +111,10 @@ keep `sb-ports` / `sb-app` / `sb-ipc` synchronous.
 
 ### Q64. Does a member that restarts mid-session rejoin the same session by itself?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "Yes". A member that restarts mid-session rejoins the same
+session automatically; guard: a session whose state is `finished` is never rejoined.
 
 CLU-09 defines the late joiner's snapshot and TV-08 says a TV rejoins the same session after the Main
 restarts, but nothing says what a **phone or laptop** does when its own app restarts (crash, OS kill, an
@@ -130,7 +145,8 @@ rejoin).
 
 ### Q65. What does `Take over` grant — and who decides it?
 
-**Status: open.**
+**Status: open.** *(asked again 2026-12-29 — operator: "Too big of a question"; no option picked, still
+open, and it blocks CS-10 and CS-13.)*
 
 CLU-10: "offers one `Take over` action that requests an explicit handover of session authority (PLT-03,
 ≤ 2 s)". PLT-03: "an explicit handover makes the previous holder read-only within 2 s". DSN-10's
@@ -161,7 +177,13 @@ non-owner controller, but PLT-03 speaks of the trainer lease, not of the role.
 
 ### Q66. Does "devices synchronised" mean only the live-linked peripherals (CLU-15), or also the remembered device list?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(b)** — operator wording, verbatim: "Q66: Yes" (read as: yes, the remembered
+device list is shown on every member too, not only the live-linked peripherals). The remembered device
+list is published as a read-only `KNOWN` section on every member (names, roles, priority; no control, no
+score); `remembered_devices` stays device-local in the store replication (the cluster-link decisions of
+2026-12-29 keep it local) — the read-only `KNOWN` section rides the session state.
 
 The operator asked for the devices to be synchronised and shown on all devices ("Ich will die devices
 synchronisieren"). CLU-15 publishes **only** peripherals a member currently holds a live link to, and
@@ -193,7 +215,11 @@ remembered list visible on every member.
 
 ### Q67. If the slice runs long, where is the split point?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". Split at the stop point:
+v0.1.28 ships the session core and the surfaces (orders 1–14); failover, owner-loss/claim and the NFR
+trial loops land in v0.1.29.
 
 The plan has 18 cards and a stop point after order 14 (the session core and both surfaces, i.e. the
 operator's A-on-laptop / B-on-phone scenario). Phase 4 (failover, owner loss, the trial loops) follows
@@ -223,9 +249,10 @@ names in CLU-10 and leaves a Mirrored device with no way back.
 
 ## Still open in the repo — re-surfaced, not answered here
 
-These are open in `docs/requirements.md` §11 or in `cluster-sync-questions.md`. The plan is written
-against the stated assumption; nothing here re-decides them. Each `Blocks:` line names the card that
-would change if the answer differs.
+These are open in `docs/requirements.md` §11 or in `cluster-sync-questions.md` (Q58 and Q61 are answered
+there — 2026-12-29 — and are kept below as the record). The plan is written against the stated
+assumption; nothing here re-decides them. Each `Blocks:` line names the card that would change if the
+answer differs.
 
 ### Q15 — May a device with the best connection but no screen be Main? (`docs/requirements.md` §11, **OPEN**)
 
@@ -287,21 +314,22 @@ Plan assumption: **(a) as written** — yes, with the one-bar score visible befo
 separates who writes from how good the link is.
 **Blocks:** CS-07 (eligibility), CS-12 (the one-bar row is drawn, not blocked).
 
-### Q58 — Does the CRDT clause of §13.2 / PLT-20 cover store replication or only the session state? (`cluster-sync-questions.md`, **OPEN**)
+### Q58 — Does the CRDT clause of §13.2 / PLT-20 cover store replication or only the session state? (`cluster-sync-questions.md`, **ANSWERED 2026-12-29: (a)**)
 
-Plan assumption: **unchanged reading (a)** — store replication stays the HLC delta exchange of
-`sb-cluster::replication`; **the session state is CRDT-carried under every reading**, so this slice does
-not wait for the answer. If the answer is (b), the library pinned in CS-01 should be the same one that
-carries store replication.
-**Blocks:** CS-01 (the pin) only if the answer changes the library; otherwise nothing.
+**Answer (2026-12-29): (a)** — operator, 2026-12-29 (the cluster-link decisions): store replication
+stays the CLU-21 delta exchange with HLC/LWW; no CRDT library for the store (`loro` stays session-only,
+Q62 = a). The session state is CRDT-carried as planned.
+**Blocks:** nothing — CS-01 pins `loro` for the session state only.
 
 ### Q60 — May tombstones be cleaned up later? (`cluster-sync-questions.md`, **OPEN**)
 
 Plan assumption: **untouched** — the session slice writes no tombstone.
 **Blocks:** nothing in this slice.
 
-### Q61 — What word does the History carry for a ride that arrived via the cluster? (`cluster-sync-questions.md`, **OPEN**)
+### Q61 — What word does the History carry for a ride that arrived via the cluster? (`cluster-sync-questions.md`, **ANSWERED 2026-12-29**)
 
-Plan assumption: **untouched** — a session ride is recorded locally on every member under the same ride
-id, so the History word for a replicated ride (Q61) is a separate question and stays open.
+**Answer (2026-12-29):** the History reads one cluster-wide upload state — the per-ride upload state and
+the remote ID converge across the paired devices; a ride no destination holds reads `local only`; no new
+word (`cluster-sync-plan.md` §10.10). A session ride is still recorded locally on every member under the
+same ride id.
 **Blocks:** nothing in this slice.
