@@ -223,13 +223,13 @@ export function retentionPolicyLabel(policy: RetentionPolicyDto): string {
 }
 
 /**
- * The caption under a policy row: only `Keep raw forever` carries one
- * (`The default. Nothing is ever deleted.` — the drawn DSN-08 copy).
+ * The caption under a policy row: every policy carries one, so the three
+ * option rows share one height and one label line (design comment F4).
  */
 export function retentionPolicyCaption(policy: RetentionPolicyDto): string {
-  return policy === "keepForever"
-    ? t("screens.settings.retentionDialog.policy.keepForeverCaption")
-    : "";
+  if (policy === "months12") return t("screens.settings.retentionDialog.policy.months12Caption");
+  if (policy === "months6") return t("screens.settings.retentionDialog.policy.months6Caption");
+  return t("screens.settings.retentionDialog.policy.keepForeverCaption");
 }
 
 /** `N rides older than 12 months` / `1 ride older than 6 months` — count only. */
@@ -2745,15 +2745,19 @@ export class ScreenSettings extends SbElement {
       row.setAttribute("aria-checked", "false");
       row.setAttribute("data-policy", policy);
       row.setAttribute("data-selected", "false");
+      const radio = document.createElement("span");
+      radio.className = "sb-screen-settings__policy-radio";
+      radio.setAttribute("aria-hidden", "true");
       const label = document.createElement("span");
       label.className = "sb-screen-settings__policy-label";
       label.textContent = retentionPolicyLabel(policy);
-      const captionText = retentionPolicyCaption(policy);
       const caption = document.createElement("span");
       caption.className = "sb-screen-settings__policy-caption";
-      caption.textContent = captionText;
-      caption.hidden = captionText === "";
-      row.append(label, caption);
+      caption.textContent = retentionPolicyCaption(policy);
+      const text = document.createElement("span");
+      text.className = "sb-screen-settings__policy-text";
+      text.append(label, caption);
+      row.append(radio, text);
       policyGroup.append(row);
       policyRows.push(row);
     }
