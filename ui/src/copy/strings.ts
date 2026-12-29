@@ -1035,6 +1035,38 @@ export const strings = {
         primary: "Delete",
         secondary: "Cancel"
       },
+      // Multi-select (DATA-03, issue 419 — the review round of 2026-12-26):
+      // the header checkbox / compact `Select all` action, the per-row checkbox
+      // name, the count line and its `Clear selection` action. The filter
+      // applies first: select-all only ever selects the filtered rows.
+      selection: {
+        selectAll: "Select all",
+        selectRide: "Select ride",
+        selected: "selected",
+        clear: "Clear selection"
+      },
+      // The batch actions of the selection (DATA-09 batch delete, SYNC-08 §8
+      // batch sync, issue 419): the batch bar words (`Delete 3…` / `Sync 3`),
+      // the batch confirmation parts and the result line above the list
+      // (`Queued 3 rides` · `2 queued · 1 already synced` ·
+      // `1 of 3 failed: <reason>`).
+      batch: {
+        delete: "Delete",
+        sync: "Sync",
+        ellipsis: "…",
+        deletes: "Deletes",
+        andSamples: "and their samples on this device.",
+        of: "of",
+        queued: "Queued",
+        queuedLower: "queued",
+        alreadySynced: "already synced",
+        merged: "merged",
+        notFound: "not found",
+        failed: "failed",
+        separator: " · ",
+        stopSwitchOff: "Nothing was queued: ride upload is off.",
+        stopAuthRejected: "Nothing was queued: the Intervals.icu key was rejected."
+      },
       // L12 History, the laptop table (UI-26): the six columns of the frame,
       // the sort chip (Q33 = a), the merged-row marker (Q36 = b, DATA-07) and
       // the header subtitle (`6 rides · all synced`).

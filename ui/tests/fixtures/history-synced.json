@@ -11,7 +11,8 @@
       "syncState": "synced",
       "freeRide": false,
       "hasPlan": true,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": ["intervals"]
     },
     {
       "rideId": "ride-pending",
@@ -24,7 +25,8 @@
       "syncState": "pending",
       "freeRide": false,
       "hasPlan": true,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     },
     {
       "rideId": "ride-conflict",
@@ -37,7 +39,8 @@
       "syncState": "conflict",
       "freeRide": true,
       "hasPlan": false,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     },
     {
       "rideId": "ride-failed",
@@ -50,7 +53,8 @@
       "syncState": "failed",
       "freeRide": true,
       "hasPlan": false,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     },
     {
       "rideId": "ride-local",
@@ -63,7 +67,8 @@
       "syncState": "localOnly",
       "freeRide": true,
       "hasPlan": false,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     }
   ],
   "workouts": [

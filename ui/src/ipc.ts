@@ -15,6 +15,7 @@ import type {
   AthleteValuesDto,
   BackupPreviewDto,
   BackupResultDto,
+  BatchDeleteResultDto,
   BootFailureDto,
   CapabilitiesDto,
   ClusterStateDto,
@@ -56,6 +57,7 @@ import type {
   SyncAuditPreviewDto,
   SyncConflictDto,
   SyncProbeDto,
+  SyncRidesResultDto,
   SyncStatusDto,
   SyncSwitchesDto,
   WorkoutImportRunDto,
@@ -88,6 +90,7 @@ export type {
 export type {
   BackupPreviewDto,
   BackupResultDto,
+  BatchDeleteResultDto,
   RestorePreviewDto,
   RestoreResultDto
 } from "./ipc.generated";
@@ -181,6 +184,7 @@ export type {
   SyncDestinationRowDto,
   SyncProbeDto,
   SyncQueueRowDto,
+  SyncRidesResultDto,
   SyncStateDto,
   SyncStatusDto,
   SyncSwitchDto,
@@ -696,6 +700,35 @@ export const deleteRide = (
  */
 export const deleteExpiredRides = (policy: RetentionPolicyDto, confirmed: boolean) =>
   invoke<DeleteRideResultDto[]>("delete_expired_rides", { policy, confirmed });
+
+/**
+ * Delete a whole selection of rides in one core command (DATA-09, SYNC-13,
+ * issue 419; UI History `Delete N…`): the core runs the issue 417 per-ride path for
+ * every id — the requested remote deletes first (only `intervals`, only a
+ * `synced` ride with a remote id), then the local tombstone — and answers the
+ * deleted rides and the failed entries in request order; one failing ride
+ * never aborts the others. `remote` is omitted unless the dialog's box is
+ * ticked, so the default batch delete makes zero remote calls. Payload
+ * `{ rideIds, confirmed, remote? }`.
+ */
+export const deleteRides = (rideIds: string[], confirmed: boolean, remote?: string[]) =>
+  invoke<BatchDeleteResultDto>(
+    "delete_rides",
+    remote === undefined || remote.length === 0
+      ? { rideIds, confirmed }
+      : { rideIds, confirmed, remote }
+  );
+
+/**
+ * Queue or repair a selection of rides at every outbound destination whose
+ * `ride upload` is on (SYNC-08 §6 / §8, issue 419; UI History `Sync N`): the
+ * core queues `localOnly` rows, resets `failed` backoff, keeps `pending` rows
+ * without a duplicate, skips `synced` / `conflict` / `merged` / `notFound`
+ * with their reason word and uploads nothing in the call (the runner loads
+ * the due rows). Payload `{ rideIds }`.
+ */
+export const syncRides = (rideIds: string[]) =>
+  invoke<SyncRidesResultDto>("sync_rides", { rideIds });
 
 // ---- v0.3 device surface (UI-32; RC-08, RC-09, BE-48 … BE-51) --------------
 //

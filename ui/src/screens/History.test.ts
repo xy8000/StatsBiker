@@ -12,10 +12,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
 import {
   setTransport,
+  type BatchDeleteResultDto,
   type DeleteRideResultDto,
+  type ErrorDto,
   type HistoryDto,
   type HistoryQueryDto,
   type HistoryRideDto,
+  type SyncRidesResultDto,
   type Transport
 } from "../ipc";
 import {
@@ -31,6 +34,7 @@ import {
   historyRemoteDeleteAvailable,
   historySyncWord
 } from "./History";
+import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import * as History from "./History";
 import type { ScreenContext } from "./screen";
 
@@ -106,10 +110,29 @@ interface Stub {
 
 /**
  * A transport that answers `ride_history` the way the core does for the two
- * filters that matter here (a template filter drops the plan-less rides) and
- * `delete_ride` with the tombstone — or a refusal when `refuseDelete` is set.
+ * filters that matter here (a template filter drops the plan-less rides),
+ * `delete_ride` with the tombstone — or a refusal when `refuseDelete` is set —
+ * and the batch commands `delete_rides` / `sync_rides` (issue 419) with the
+ * stub answers the caller installs.
  */
-function historyTransport(base: HistoryDto, refuseDelete = false): Stub {
+interface BatchStub {
+  readonly delete?: (
+    ids: string[]
+  ) => BatchDeleteResultDto | { reject: ErrorDto } | Promise<BatchDeleteResultDto>;
+  readonly sync?: (
+    ids: string[]
+  ) => SyncRidesResultDto | { reject: ErrorDto } | Promise<SyncRidesResultDto>;
+}
+
+function isRejection(value: unknown): value is { reject: ErrorDto } {
+  return typeof value === "object" && value !== null && "reject" in value;
+}
+
+function historyTransport(
+  base: HistoryDto,
+  refuseDelete = false,
+  batch: BatchStub = {}
+): Stub {
   const calls: Call[] = [];
   const transport: Transport = (command, args) => {
     calls.push({ command, args });
@@ -138,9 +161,45 @@ function historyTransport(base: HistoryDto, refuseDelete = false): Stub {
       };
       return Promise.resolve(result);
     }
+    if (command === "delete_rides") {
+      const payload = args as { rideIds?: string[] } | undefined;
+      const ids = Array.isArray(payload?.rideIds) ? payload.rideIds : [];
+      if (batch.delete !== undefined) {
+        const answer = batch.delete(ids);
+        if (answer instanceof Promise) return answer;
+        return isRejection(answer)
+          ? Promise.reject(answer.reject)
+          : Promise.resolve(answer);
+      }
+      const deleted = ids.map((rideId) => ({
+        rideId,
+        deletedAtEpochMs: localEpoch(2026, 12, 19, 12, 0),
+        remote: []
+      }));
+      return Promise.resolve({ deleted, failed: [] });
+    }
+    if (command === "sync_rides") {
+      const payload = args as { rideIds?: string[] } | undefined;
+      const ids = Array.isArray(payload?.rideIds) ? payload.rideIds : [];
+      if (batch.sync !== undefined) {
+        const answer = batch.sync(ids);
+        if (answer instanceof Promise) return answer;
+        return isRejection(answer)
+          ? Promise.reject(answer.reject)
+          : Promise.resolve(answer);
+      }
+      return Promise.resolve({ queued: ids.length, skipped: [], stop: null });
+    }
     return Promise.reject({ message: `unexpected command ${command}`, retryable: false });
   };
   return { calls, transport };
+}
+
+interface FooterCall {
+  readonly label: string;
+  readonly action: string;
+  readonly disabled: boolean | undefined;
+  readonly leading: readonly { label: string; action: string; variant?: string; className?: string }[];
 }
 
 interface Mounted {
@@ -151,7 +210,16 @@ interface Mounted {
 }
 
 function mountHistory(
-  options: { wide?: boolean; setHeader?: (title: string, subtitle: string) => void } = {}
+  options: {
+    wide?: boolean;
+    setHeader?: (title: string, subtitle: string) => void;
+    setFooterAction?: (
+      label: string,
+      actionName: string,
+      disabled?: boolean,
+      leading?: readonly { label: string; action: string; variant?: string; className?: string }[]
+    ) => void;
+  } = {}
 ): Mounted {
   const root = document.createElement("div");
   document.body.append(root);
@@ -159,7 +227,8 @@ function mountHistory(
     route: "history",
     navigate: vi.fn(),
     wide: options.wide === true,
-    ...(options.setHeader === undefined ? {} : { setHeader: options.setHeader })
+    ...(options.setHeader === undefined ? {} : { setHeader: options.setHeader }),
+    ...(options.setFooterAction === undefined ? {} : { setFooterAction: options.setFooterAction })
   };
   History.mount(root, ctx);
   const screen = root.querySelector("sb-screen-history") as ScreenHistory;
@@ -1026,7 +1095,15 @@ describe("L12 History wide table (UI-26)", () => {
         ".sb-screen-history__wide-table thead th:not([aria-hidden])"
       ) ?? [])
     ].map((heading) => heading.textContent);
-    expect(heads).toEqual(["DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+    // The leading checkbox column (issue 419) carries the `Select all` control
+    // instead of a caption, then the six named columns.
+    expect(heads).toEqual(["", "DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+    expect(
+      screen.querySelector<HTMLInputElement>(".sb-screen-history__head-check")?.getAttribute("aria-label")
+    ).toBe("Select all");
+    expect(
+      screen.querySelector<HTMLInputElement>(".sb-screen-history__head-check")?.getAttribute("type")
+    ).toBe("checkbox");
     expect(screen.querySelector(".sb-screen-history__wide-table")?.getAttribute("aria-label")).toBe(
       "Rides"
     );
@@ -1501,5 +1578,852 @@ describe("history formatting helpers", () => {
       "conflict",
       "failed"
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Multi-select and batch actions (issue 419, review 2026-12-26): the leading
+// checkbox column, the anchor / Shift range / Ctrl toggle / Ctrl+A keyboard
+// model, the filter-applies-first invariant, the count line, the batch bar
+// (compact BottomBarTwoAction / wide shell footer), the batch delete
+// confirmation and the batch sync result line.
+
+function clickWith(element: Element | null | undefined, init: MouseEventInit = {}): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+}
+
+function pressKey(target: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function itemBox(screen: Element, rideId: string): HTMLInputElement {
+  const box = screen.querySelector<HTMLInputElement>(
+    `.sb-screen-history__item[data-ride-id='${rideId}'] .sb-screen-history__check-input`
+  );
+  if (box === null) throw new Error(`missing checkbox for ${rideId}`);
+  return box;
+}
+
+function compactItems(screen: Element): HTMLElement[] {
+  return [...screen.querySelectorAll<HTMLElement>(".sb-screen-history__item")];
+}
+
+function wideBox(screen: Element, rideId: string): HTMLInputElement {
+  const box = screen.querySelector<HTMLInputElement>(
+    `.sb-screen-history__wide-row[data-ride-id='${rideId}'] .sb-screen-history__check-input`
+  );
+  if (box === null) throw new Error(`missing wide checkbox for ${rideId}`);
+  return box;
+}
+
+function emitAction(target: Element, detail: Record<string, unknown>): void {
+  target.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true, cancelable: true }));
+}
+
+describe("history multi-select and batch actions (issue 419)", () => {
+  it("renders a checkbox per compact row, the selection line and the compact batch bar", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    expect(compactItems(screen)).toHaveLength(3);
+    expect(rows(screen).every((row) => row.getAttribute("data-checked") === "false")).toBe(true);
+    const selection = screen.querySelector(".sb-screen-history__selection") as HTMLElement;
+    const selectAll = screen.querySelector(".sb-screen-history__select-all") as HTMLButtonElement;
+    const count = screen.querySelector(".sb-screen-history__count") as HTMLSpanElement;
+    const clearSelection = screen.querySelector(
+      ".sb-screen-history__clear-selection"
+    ) as HTMLButtonElement;
+    const batchBar = screen.querySelector("sb-bottom-bar-two-action") as BottomBarTwoAction;
+    const tabBar = screen.querySelector("sb-tab-bar") as HTMLElement;
+
+    // Rows exist, nothing is selected: Select all shows, the count / clear and
+    // the batch bar stay hidden, the tab bar keeps its place.
+    expect(selection.hidden).toBe(false);
+    expect(selectAll.hidden).toBe(false);
+    expect(count.hidden).toBe(true);
+    expect(clearSelection.hidden).toBe(true);
+    expect(batchBar.hidden).toBe(true);
+    expect(tabBar.hidden).toBe(false);
+
+    // Checking the first row: count, batch bar labels, tab bar hidden.
+    click(itemBox(screen, "ride-dec-02"));
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    expect(rows(screen)[0]?.getAttribute("data-checked")).toBe("true");
+    expect(itemBox(screen, "ride-dec-02").checked).toBe(true);
+    expect(count.hidden).toBe(false);
+    expect(count.textContent).toBe("1 selected");
+    expect(clearSelection.hidden).toBe(false);
+    expect(batchBar.hidden).toBe(false);
+    expect(tabBar.hidden).toBe(true);
+    expect(batchBar.secondaryLabel).toBe("Delete 1");
+    expect(batchBar.primaryLabel).toBe("Sync 1");
+    expect(batchBar.primaryDisabled).toBe(false);
+
+    // A second row: 2 selected.
+    click(itemBox(screen, "ride-dec-01"));
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01"]);
+    expect(count.textContent).toBe("2 selected");
+    expect(batchBar.secondaryLabel).toBe("Delete 2");
+    expect(batchBar.primaryLabel).toBe("Sync 2");
+
+    // Clear selection empties it and brings the tab bar back.
+    click(clearSelection);
+    expect(screen.checkedIds).toEqual([]);
+    expect(count.hidden).toBe(true);
+    expect(batchBar.hidden).toBe(true);
+    expect(tabBar.hidden).toBe(false);
+
+    // Select all selects every filtered row; a second press clears them.
+    click(selectAll);
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    expect(rows(screen).every((row) => row.getAttribute("data-checked") === "true")).toBe(true);
+    click(selectAll);
+    expect(screen.checkedIds).toEqual([]);
+
+    // Ctrl+A (and Cmd+A) mark every filtered row while the focus is inside —
+    // idempotent, unlike the checkbox toggle.
+    pressKey(screen, "a", { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    pressKey(screen, "a", { metaKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    click(clearSelection);
+    expect(screen.checkedIds).toEqual([]);
+  });
+
+  it("applies the filter first: Ctrl+A and Select all only take the filtered rows, a filter drops hidden ids", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-history__select-all"));
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+
+    // Narrow to the threshold template: only ride-dec-01 survives.
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+    expect(rowIds(screen)).toEqual(["ride-dec-01"]);
+    expect(screen.checkedIds).toEqual(["ride-dec-01"]);
+    expect(screen.querySelector(".sb-screen-history__count")?.textContent).toBe("1 selected");
+
+    // Clear filters does not resurrect the hidden ids.
+    click(screen.querySelector(".sb-screen-history__clear"));
+    await flush();
+    expect(rowIds(screen)).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    expect(screen.checkedIds).toEqual(["ride-dec-01"]);
+
+    // Ctrl+A on a filtered list checks only the visible rows; a further filter
+    // that hides everything empties the selection.
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+    pressKey(screen, "a", { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-01"]);
+
+    // Ctrl+A stays inert while the template listbox is open. Escape clears the
+    // selection first, the second Escape closes the listbox.
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    pressKey(screen, "a", { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-01"]);
+    pressKey(screen, "Escape");
+    expect(screen.checkedIds).toEqual([]);
+    expect(screen.menuOpen).toBe(true);
+    pressKey(screen, "Escape");
+    expect(screen.menuOpen).toBe(false);
+    // Escape with nothing selected and nothing open is inert.
+    pressKey(screen, "Escape");
+    expect(screen.checkedIds).toEqual([]);
+  });
+
+  it("toggles a compact row with Ctrl/Cmd-click and selects a range with Shift-click without opening it", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { screen, actions } = mountHistory();
+    await flush();
+
+    const first = rows(screen)[0] as HTMLButtonElement;
+    const second = rows(screen)[1] as HTMLButtonElement;
+    const third = rows(screen)[2] as HTMLButtonElement;
+
+    // Shift-click with no anchor yet selects the clicked row alone.
+    clickWith(third, { shiftKey: true });
+    expect(screen.checkedIds).toEqual(["ride-nov-28"]);
+    click(screen.querySelector(".sb-screen-history__clear-selection"));
+    expect(screen.checkedIds).toEqual([]);
+
+    // Ctrl-click toggles the row without opening the ride.
+    clickWith(first, { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    expect(actions.filter((action) => action.name === HISTORY_ACTIONS.openRide)).toHaveLength(0);
+    clickWith(first, { ctrlKey: true });
+    expect(screen.checkedIds).toEqual([]);
+
+    // Shift-click selects the range from the anchor in the current order.
+    clickWith(first, { metaKey: true });
+    clickWith(third, { shiftKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    expect(actions.filter((action) => action.name === HISTORY_ACTIONS.openRide)).toHaveLength(0);
+
+    // Shift with Ctrl adds to the existing selection instead of replacing it.
+    clickWith(second, { ctrlKey: true });
+    clickWith(second, { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    clickWith(second, { shiftKey: true, ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+
+    // Space on a focused row toggles it; Enter still opens the ride.
+    pressKey(second, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-nov-28"]);
+    pressKey(second, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // A space on a checkbox is the browser's own toggle (no double toggle).
+    pressKey(itemBox(screen, "ride-dec-02"), " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // A space on a filter control or outside any row stays inert.
+    pressKey(screen.querySelector(".sb-screen-history__chip") as Element, " ");
+    pressKey(screen, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+  });
+
+  it("reports the wide shell footer: Delete N… leading, Sync N primary, disabled on a synced-only selection", async () => {
+    const dto = historyDto();
+    const synced = ride({
+      rideId: "ride-synced",
+      syncState: "synced",
+      remoteTargets: ["intervals"],
+      startedAtEpochMs: localEpoch(2026, 12, 3, 8, 12)
+    });
+    dto.rides = [synced, ...dto.rides];
+    dto.matchedCount = dto.rides.length;
+    setTransport(historyTransport(dto).transport);
+    const footer: FooterCall[] = [];
+    const { root } = mountHistory({
+      wide: true,
+      setFooterAction: (label, action, disabled, leading) =>
+        footer.push({ label, action, disabled, leading: leading ?? [] })
+    });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    // No selection: the footer stays hidden.
+    expect(footer.at(-1)).toEqual({ label: "", action: "", disabled: false, leading: [] });
+
+    // One checked row: the leading `Delete N…` destructive text action and the
+    // `Sync N` primary.
+    click(wideBox(screen, "ride-dec-02"));
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    expect(footer.at(-1)).toEqual({
+      label: "Sync 1",
+      action: HISTORY_ACTIONS.batchSync,
+      disabled: false,
+      leading: [
+        {
+          label: "Delete 1…",
+          action: HISTORY_ACTIONS.batchDelete,
+          variant: "danger",
+          className: "sb-screen-history__batch-delete"
+        }
+      ]
+    });
+
+    // The wide count line right of Clear filters.
+    const wideCount = screen.querySelector(".sb-screen-history__wide-selection") as HTMLElement;
+    expect(wideCount.hidden).toBe(false);
+    expect(wideCount.querySelector(".sb-screen-history__count")?.textContent).toBe("1 selected");
+
+    // The header checkbox is indeterminate on a partial selection.
+    const head = screen.querySelector(".sb-screen-history__head-check") as HTMLInputElement;
+    expect(head.indeterminate).toBe(true);
+    expect(head.checked).toBe(false);
+    expect(screen.querySelector(".sb-screen-history__wide-row[data-ride-id='ride-dec-02']")?.getAttribute("data-checked")).toBe(
+      "true"
+    );
+
+    // A synced-only selection disables Sync (nothing to queue) but keeps Delete.
+    click(wideBox(screen, "ride-dec-02"));
+    click(wideBox(screen, "ride-synced"));
+    expect(footer.at(-1)?.label).toBe("Sync 1");
+    expect(footer.at(-1)?.disabled).toBe(true);
+    expect(footer.at(-1)?.leading[0]?.label).toBe("Delete 1…");
+
+    // A synced ride plus a queueable one enables Sync again.
+    click(wideBox(screen, "ride-dec-02"));
+    expect(footer.at(-1)?.label).toBe("Sync 2");
+    expect(footer.at(-1)?.disabled).toBe(false);
+
+    // The header checkbox selects all filtered rows; a second press clears.
+    click(head);
+    expect(screen.checkedIds).toHaveLength(4);
+    expect(head.checked).toBe(true);
+    expect(head.indeterminate).toBe(false);
+    expect(footer.at(-1)?.label).toBe("Sync 4");
+    click(head);
+    expect(screen.checkedIds).toEqual([]);
+    expect(head.checked).toBe(false);
+    expect(head.indeterminate).toBe(false);
+    expect(footer.at(-1)).toEqual({ label: "", action: "", disabled: false, leading: [] });
+    expect(wideCount.hidden).toBe(true);
+
+    // Unmounting clears the footer.
+    History.unmount();
+    expect(footer.at(-1)).toEqual({ label: "", action: "", disabled: false, leading: [] });
+  });
+
+  it("walks the wide selection with Ctrl/Shift clicks, Shift+arrows, Space and keeps it across a sort", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { root, actions } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    // Ctrl-click toggles without opening.
+    clickWith(wideRows(screen)[0] ?? null, { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    expect(actions.filter((action) => action.name === HISTORY_ACTIONS.openRide)).toHaveLength(0);
+
+    // Shift-click selects the range from the anchor in the current order.
+    clickWith(wideRows(screen)[2] ?? null, { shiftKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+
+    // Ctrl-click removes the middle row again.
+    clickWith(wideRows(screen)[1] ?? null, { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-nov-28"]);
+
+    // A sort keeps the set (and the rows stay checked after the rebuild).
+    click(screen.querySelector(".sb-screen-history__sort-chip"));
+    await flush();
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-nov-28"]);
+    expect(
+      wideRows(screen).map((row) => row.getAttribute("data-checked"))
+    ).toEqual(["true", "false", "true"]);
+
+    // Focus and selection are different states: a focused row keeps its rim
+    // without being checked.
+    const middle = wideRows(screen)[1] as HTMLTableRowElement;
+    middle.focus();
+    expect(middle.getAttribute("data-selected")).toBe("true");
+    expect(middle.getAttribute("data-checked")).toBe("false");
+
+    // Space toggles the focused row; Shift+↓ extends the selection and moves focus.
+    click(screen.querySelector(".sb-screen-history__clear-selection"));
+    expect(screen.checkedIds).toEqual([]);
+    // Shift+↓ with no focused row starts at the first row and selects it.
+    (wideRows(screen)[0] as HTMLTableRowElement).dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true })
+    );
+    pressKey(screen, "ArrowDown", { shiftKey: true });
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    // With the anchor set by a checkbox the same key keeps that anchor.
+    click(screen.querySelector(".sb-screen-history__clear-selection"));
+    click(wideBox(screen, "ride-dec-01"));
+    (wideRows(screen)[0] as HTMLTableRowElement).dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true })
+    );
+    pressKey(screen, "ArrowDown", { shiftKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01"]);
+    click(screen.querySelector(".sb-screen-history__clear-selection"));
+    expect(screen.checkedIds).toEqual([]);
+    (wideRows(screen)[0] as HTMLTableRowElement).focus();
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, " ");
+    expect(screen.checkedIds).toEqual([]);
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, "ArrowDown", { shiftKey: true });
+    expect(screen.selectedRideId).toBe("ride-dec-01");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01"]);
+    // With no anchor yet, Shift+↓ focuses the next row and anchors there.
+    click(screen.querySelector(".sb-screen-history__clear-selection"));
+    (wideRows(screen)[0] as HTMLTableRowElement).focus();
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, "ArrowDown", { shiftKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01"]);
+    pressKey(wideRows(screen)[1] as HTMLTableRowElement, "ArrowDown", { shiftKey: true });
+    expect(screen.selectedRideId).toBe("ride-nov-28");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // Shift+↑ with focus leaving the table clamps at the first row.
+    pressKey(wideRows(screen)[2] as HTMLTableRowElement, "ArrowUp");
+    pressKey(wideRows(screen)[1] as HTMLTableRowElement, "ArrowUp");
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, "ArrowUp");
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+
+    // Ctrl+A selects every filtered id while the focus is in the table.
+    pressKey(screen, "a", { ctrlKey: true });
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // A Space on a wide filter control stays inert.
+    pressKey(screen.querySelector(".sb-screen-history__sort-chip") as Element, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // Ctrl+A is inert while a row confirmation is open; the focused row's Space
+    // is inert too.
+    emitAction(screen.querySelector(".sb-screen-history__sort-chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchDelete
+    });
+    await flush();
+    expect(screen.batchDeleteOpen).toBe(true);
+    pressKey(wideRows(screen)[0] as HTMLTableRowElement, " ");
+    expect(screen.checkedIds).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+    // Escape clears the selection first, the second Escape closes the dialog.
+    pressKey(screen, "Escape");
+    expect(screen.checkedIds).toEqual([]);
+    expect(screen.batchDeleteOpen).toBe(true);
+    pressKey(screen, "Escape");
+    expect(screen.batchDeleteOpen).toBe(false);
+  });
+
+  it("deletes the selection through delete_rides and drops the rows the core answered", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    click(itemBox(screen, "ride-dec-01"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+
+    const dialog = screen.querySelector("sb-dialog-danger") as HTMLElement;
+    expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 2 rides?");
+    expect(dialog.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      "Deletes 2 rides and their samples on this device."
+    );
+    expect(dialog.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Delete 2");
+    // No remote copy on a localOnly selection: no opt-in row.
+    expect(screen.querySelector(".sb-delete-remote-option")).toBeNull();
+
+    // Cancel deletes nothing.
+    click(dialog.querySelector("sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(stub.calls.some((call) => call.command === "delete_rides")).toBe(false);
+
+    // Confirming sends delete_rides for the selection in its order.
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+
+    expect(stub.calls.find((call) => call.command === "delete_rides")?.args).toEqual({
+      rideIds: ["ride-dec-02", "ride-dec-01"],
+      confirmed: true
+    });
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(rowIds(screen)).toEqual(["ride-nov-28"]);
+    expect(screen.checkedIds).toEqual([]);
+    expect(screen.batchResult).toBeNull();
+  });
+
+  it("offers `Also delete in Intervals.icu (N of M synced)` on a synced selection and sends remote only when ticked", async () => {
+    const dto = historyDto();
+    dto.rides = [
+      { ...(dto.rides[0] as HistoryRideDto), syncState: "synced", remoteTargets: ["intervals"] },
+      dto.rides[1] as HistoryRideDto,
+      dto.rides[2] as HistoryRideDto
+    ];
+    const stub = historyTransport(dto);
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    click(itemBox(screen, "ride-dec-01"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+
+    const option = screen.querySelector(".sb-delete-remote-option") as HTMLElement;
+    expect(option.textContent).toContain("Also delete in Intervals.icu (1 of 2 synced)");
+    const box = option.querySelector("input[type='checkbox']") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(stub.calls.find((call) => call.command === "delete_rides")?.args).toEqual({
+      rideIds: ["ride-dec-02", "ride-dec-01"],
+      confirmed: true,
+      remote: ["intervals"]
+    });
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+
+    // A single checked ride keeps the singular #417 confirmation.
+    click(itemBox(screen, "ride-nov-28"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    const single = screen.querySelector("sb-dialog-danger") as HTMLElement;
+    expect(single.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete this ride?");
+    expect(single.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      "Deletes this ride and its samples on this device."
+    );
+    expect(single.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Delete");
+    expect(screen.querySelector(".sb-delete-remote-option")).toBeNull();
+  });
+
+  it("keeps the failed rows checked, prints `1 of 2 failed: <reason>` and keeps the dialog open on a refusal", async () => {
+    let refuse = false;
+    const stub = historyTransport(historyDto(), false, {
+      delete: (ids) =>
+        refuse
+          ? { reject: { message: "not confirmed", retryable: false } }
+          : {
+              deleted: ids
+                .filter((id) => id !== "ride-dec-01")
+                .map((rideId) => ({
+                  rideId,
+                  deletedAtEpochMs: localEpoch(2026, 12, 19, 12, 0),
+                  remote: []
+                })),
+              failed: ids
+                .filter((id) => id === "ride-dec-01")
+                .map((rideId) => ({ rideId, message: "remote delete failed for intervals" }))
+            }
+    });
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    click(itemBox(screen, "ride-dec-01"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+
+    expect(rowIds(screen)).toEqual(["ride-dec-01", "ride-nov-28"]);
+    expect(screen.checkedIds).toEqual(["ride-dec-01"]);
+    const result = screen.querySelector(".sb-screen-history__result") as HTMLElement;
+    expect(result.hidden).toBe(false);
+    expect(result.textContent).toBe("1 of 2 failed: remote delete failed for intervals");
+    expect(result.getAttribute("data-tone")).toBe("danger");
+
+    // A whole-batch refusal keeps the dialog open with the core's message.
+    click(itemBox(screen, "ride-dec-01"));
+    click(itemBox(screen, "ride-nov-28"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    refuse = true;
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-history__delete-error")?.textContent).toBe(
+      "not confirmed"
+    );
+    // Escape closes the dialog (the selection is cleared first).
+    pressKey(screen, "Escape");
+    pressKey(screen, "Escape");
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+  });
+
+  it("syncs the selection through sync_rides: result line, selection cleared, re-read with the line kept", async () => {
+    let answer: { queued: number; skipped: Array<{ rideId: string; reason: string }>; stop: string | null } = {
+      queued: 0,
+      skipped: [],
+      stop: null
+    };
+    const stub = historyTransport(historyDto(), false, { sync: () => answer });
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    click(itemBox(screen, "ride-dec-01"));
+    answer = { queued: 2, skipped: [], stop: null };
+    const readsBefore = historyCalls(stub.calls).length;
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+
+    expect(stub.calls.find((call) => call.command === "sync_rides")?.args).toEqual({
+      rideIds: ["ride-dec-02", "ride-dec-01"]
+    });
+    expect(screen.checkedIds).toEqual([]);
+    const result = screen.querySelector(".sb-screen-history__result") as HTMLElement;
+    expect(result.hidden).toBe(false);
+    expect(result.textContent).toBe("Queued 2 rides");
+    expect(result.getAttribute("data-tone")).toBe("info");
+    // The history was re-read and the result line survived the re-read.
+    expect(historyCalls(stub.calls).length).toBe(readsBefore + 1);
+    expect(result.hidden).toBe(false);
+
+    // A filter change clears the result line.
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+    expect(result.hidden).toBe(true);
+
+    // A single queued ride reads `Queued 1 ride`.
+    click(screen.querySelector(".sb-screen-history__clear"));
+    await flush();
+    click(itemBox(screen, "ride-dec-01"));
+    answer = { queued: 1, skipped: [], stop: null };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(screen.querySelector(".sb-screen-history__result")?.textContent).toBe("Queued 1 ride");
+  });
+
+  it("words the skipped reasons, the stop words and a refused sync_rides", async () => {
+    let answer:
+      | { queued: number; skipped: Array<{ rideId: string; reason: string }>; stop: string | null }
+      | { reject: ErrorDto } = { queued: 0, skipped: [], stop: null };
+    const stub = historyTransport(historyDto(), false, {
+      sync: () => answer as never
+    });
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    answer = {
+      queued: 2,
+      skipped: [{ rideId: "ride-dec-01", reason: "alreadySynced" }],
+      stop: null
+    };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    const result = () => screen.querySelector(".sb-screen-history__result") as HTMLElement;
+    expect(result().textContent).toBe("2 queued · 1 already synced");
+
+    // Every other skip word, grouped and in order.
+    click(itemBox(screen, "ride-dec-02"));
+    answer = {
+      queued: 0,
+      skipped: [
+        { rideId: "a", reason: "conflict" },
+        { rideId: "b", reason: "merged" },
+        { rideId: "c", reason: "notFound" },
+        { rideId: "d", reason: "notFound" },
+        { rideId: "e", reason: "mystery" }
+      ],
+      stop: null
+    };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(result().textContent).toBe("0 queued · 1 conflict · 1 merged · 2 not found · 1 mystery");
+
+    // The two stop words.
+    click(itemBox(screen, "ride-dec-02"));
+    answer = { queued: 0, skipped: [], stop: "switchOff" };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(result().textContent).toBe("Nothing was queued: ride upload is off.");
+    expect(result().getAttribute("data-tone")).toBe("danger");
+
+    click(itemBox(screen, "ride-dec-02"));
+    answer = { queued: 0, skipped: [], stop: "authRejected" };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(result().textContent).toBe("Nothing was queued: the Intervals.icu key was rejected.");
+
+    // A refused command prints the core message and keeps the selection.
+    click(itemBox(screen, "ride-dec-02"));
+    answer = { reject: { message: "sync lane is closed", retryable: false } };
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    expect(result().textContent).toBe("sync lane is closed");
+    expect(result().getAttribute("data-tone")).toBe("danger");
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+  });
+
+  it("disables Sync on a synced-only selection and ignores the actions without a selection or a queueable ride", async () => {
+    const dto = historyDto();
+    dto.rides = dto.rides.map((entry) => ({ ...entry, syncState: "synced" }));
+    const stub = historyTransport(dto);
+    setTransport(stub.transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    // No selection: the batch actions do nothing.
+    emitAction(screen.querySelector(".sb-screen-history__sort-chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchDelete
+    });
+    emitAction(screen.querySelector(".sb-screen-history__sort-chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchSync
+    });
+    await flush();
+    expect(screen.batchDeleteOpen).toBe(false);
+    expect(stub.calls.some((call) => call.command === "sync_rides")).toBe(false);
+    expect(stub.calls.some((call) => call.command === "delete_rides")).toBe(false);
+
+    // A synced-only selection: Sync is disabled and never calls the command.
+    click(wideBox(screen, "ride-dec-02"));
+    expect(screen.checkedIds).toEqual(["ride-dec-02"]);
+    emitAction(screen.querySelector(".sb-screen-history__sort-chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchSync
+    });
+    await flush();
+    expect(stub.calls.some((call) => call.command === "sync_rides")).toBe(false);
+  });
+
+  it("keeps the Sync N primary live in the wide shell footer and drives the batch sync from there", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const footer: FooterCall[] = [];
+    const { root } = mountHistory({
+      wide: true,
+      setFooterAction: (label, action, disabled, leading) =>
+        footer.push({ label, action, disabled, leading: leading ?? [] })
+    });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    click(wideBox(screen, "ride-dec-02"));
+    const call = footer.at(-1);
+    expect(call?.label).toBe("Sync 1");
+    emitAction(screen.querySelector(".sb-screen-history__sort-chip") ?? screen, {
+      name: call?.action ?? ""
+    });
+    await flush();
+
+    expect(stub.calls.find((command) => command.command === "sync_rides")?.args).toEqual({
+      rideIds: ["ride-dec-02"]
+    });
+    expect(screen.batchResult?.text).toBe("Queued 1 ride");
+    expect(footer.at(-1)).toEqual({ label: "", action: "", disabled: false, leading: [] });
+  });
+
+  it("stays inert on a compact screen without a footer writer and keeps the sorter/controls intact", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const footer: FooterCall[] = [];
+    const { screen } = mountHistory({
+      setFooterAction: (label, action, disabled, leading) =>
+        footer.push({ label, action, disabled, leading: leading ?? [] })
+    });
+    await flush();
+    click(itemBox(screen, "ride-dec-02"));
+    expect(footer).toEqual([]);
+    expect(screen.querySelector("sb-bottom-bar-two-action")?.hasAttribute("hidden")).toBe(false);
+  });
+});
+
+describe("history multi-select guards (issue 419)", () => {
+  it("guards a pending batch action and drops answers that land after unmount", async () => {
+    let resolveDelete!: (value: BatchDeleteResultDto) => void;
+    let rejectDelete!: (reason: unknown) => void;
+    let rejectSync!: (reason: unknown) => void;
+    let resolveSync!: (value: SyncRidesResultDto) => void;
+    const stub = historyTransport(historyDto(), false, {
+      delete: () =>
+        new Promise<BatchDeleteResultDto>((resolve, reject) => {
+          resolveDelete = resolve;
+          rejectDelete = reject;
+        }),
+      sync: () =>
+        new Promise<SyncRidesResultDto>((resolve, reject) => {
+          resolveSync = resolve;
+          rejectSync = reject;
+        })
+    });
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    click(itemBox(screen, "ride-dec-02"));
+    click(itemBox(screen, "ride-dec-01"));
+    click(screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    const dialog = screen.querySelector("sb-dialog-danger") as HTMLElement;
+    click(dialog.querySelector("sb-button-primary"));
+    await flush();
+    // While delete_rides is in flight: a second confirm, Escape and the batch
+    // actions do nothing; the dialog stays open.
+    click(dialog.querySelector("sb-button-primary"));
+    await flush();
+    pressKey(screen, "Escape");
+    await flush();
+    pressKey(screen, "Escape");
+    await flush();
+    expect(screen.batchDeleteOpen).toBe(true);
+    emitAction(screen.querySelector(".sb-screen-history__chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchDelete
+    });
+    emitAction(screen.querySelector(".sb-screen-history__chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchSync
+    });
+    await flush();
+    expect(stub.calls.filter((call) => call.command === "delete_rides")).toHaveLength(1);
+    expect(stub.calls.some((call) => call.command === "sync_rides")).toBe(false);
+
+    // The answer resolves after unmount: nothing is applied.
+    History.unmount();
+    resolveDelete({ deleted: [], failed: [] });
+    await flush();
+
+    // A pending sync that resolves after unmount is dropped.
+    const second = mountHistory();
+    await flush();
+    click(itemBox(second.screen, "ride-dec-02"));
+    click(second.screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    History.unmount();
+    resolveSync({ queued: 1, skipped: [], stop: null });
+    await flush();
+    expect(second.screen.batchResult).toBeNull();
+
+    // A pending sync that rejects after unmount is dropped too.
+    const third = mountHistory();
+    await flush();
+    click(itemBox(third.screen, "ride-dec-02"));
+    click(third.screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"));
+    await flush();
+    History.unmount();
+    rejectSync({ message: "boom", retryable: true });
+    await flush();
+    expect(third.screen.batchResult).toBeNull();
+
+    // A pending delete that rejects after unmount is dropped too.
+    const fourth = mountHistory();
+    await flush();
+    click(itemBox(fourth.screen, "ride-dec-02"));
+    click(fourth.screen.querySelector("sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"));
+    await flush();
+    click(fourth.screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    History.unmount();
+    rejectDelete({ message: "boom", retryable: true });
+    await flush();
+    expect(fourth.screen.pendingDeleteRideId).toBeNull();
+  });
+
+  it("ignores Select all, Ctrl+A and the batch actions on an empty list and in the error state", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+    History.update({ rides: [], workouts: [], matchedCount: 0 });
+    await flush();
+
+    click(screen.querySelector(".sb-screen-history__select-all"));
+    pressKey(screen, "a", { ctrlKey: true });
+    emitAction(screen.querySelector(".sb-screen-history__chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchDelete
+    });
+    emitAction(screen.querySelector(".sb-screen-history__chip") ?? screen, {
+      name: HISTORY_ACTIONS.batchSync
+    });
+    await flush();
+    expect(screen.checkedIds).toEqual([]);
+    expect(screen.batchDeleteOpen).toBe(false);
+    expect(stub.calls.some((call) => call.command === "sync_rides")).toBe(false);
+
+    // Error state (no DTO): Ctrl+A stays inert and the screen renders the error.
+    History.unmount();
+    setTransport(() => Promise.reject({ message: "store locked", retryable: true }));
+    const failing = mountHistory();
+    await flush();
+    pressKey(failing.screen, "a", { ctrlKey: true });
+    expect(failing.screen.checkedIds).toEqual([]);
+    expect(failing.screen.error?.message).toBe("store locked");
   });
 });

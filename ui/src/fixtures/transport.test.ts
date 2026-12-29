@@ -22,7 +22,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, homeState, setTransport, startFresh, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, homeState, setTransport, startFresh, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -313,6 +313,8 @@ describe("fixture transport", () => {
       "save_retention_policy",
       "delete_ride",
       "delete_expired_rides",
+      "delete_rides",
+      "sync_rides",
       "scan_devices",
       "stop_scan",
       "pair_device",
@@ -910,6 +912,51 @@ describe("fixture transport", () => {
     expect(expired).toHaveLength(2);
     expect(expired[0]?.rideId).toBe("ride-7f3a");
     expect(expired.every((entry) => entry.deletedAtEpochMs > 0)).toBe(true);
+  });
+
+  it("answers the batch history commands from the set's ride_history fixture (issue 419)", async () => {
+    const plain = createFixtureTransport("default");
+    const removed = (await plain("delete_rides", {
+      rideIds: ["ride-7f3a", "nope", 7],
+      confirmed: true
+    })) as BatchDeleteResultDto;
+    expect(removed.deleted.map((entry) => entry.rideId)).toEqual(["ride-7f3a"]);
+    expect(removed.deleted[0]?.remote).toEqual([]);
+    expect(removed.failed).toEqual([{ rideId: "nope", message: "no such ride" }]);
+
+    const synced = createFixtureTransport("synced");
+    const withRemote = (await synced("delete_rides", {
+      rideIds: ["ride-synced"],
+      confirmed: true,
+      remote: ["intervals"]
+    })) as BatchDeleteResultDto;
+    expect(withRemote.deleted[0]?.remote).toEqual([
+      { destination: "intervals", outcome: "deleted", httpStatus: 204 }
+    ]);
+    const withoutRemote = (await synced("delete_rides", {
+      rideIds: ["ride-synced"],
+      confirmed: true
+    })) as BatchDeleteResultDto;
+    expect(withoutRemote.deleted[0]?.remote).toEqual([]);
+
+    const queued = (await synced("sync_rides", {
+      rideIds: ["ride-pending", "ride-failed", "ride-local", "ride-synced", "ride-conflict", "unknown"]
+    })) as SyncRidesResultDto;
+    expect(queued.queued).toBe(3);
+    expect(queued.skipped).toEqual([
+      { rideId: "ride-synced", reason: "alreadySynced" },
+      { rideId: "ride-conflict", reason: "conflict" },
+      { rideId: "unknown", reason: "notFound" }
+    ]);
+    expect(queued.stop).toBeNull();
+
+    // `ride_history` honours the template filter of the query (the plan-less
+    // rows drop with a template chosen, issue 419 filter invariant).
+    const filtered = (await plain("ride_history", {
+      query: { range: "all", workoutId: "starter-sweet-spot-3x20", sort: "newest" }
+    })) as HistoryDto;
+    expect(filtered.rides.map((entry) => entry.rideId)).toEqual(["ride-7f3a"]);
+    expect(filtered.matchedCount).toBe(1);
   });
 
   it("keeps the retention policy the harness stored and answers the asked policy (UI-31)", async () => {

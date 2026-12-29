@@ -241,9 +241,15 @@ test("L12 History renders the wide table, merged row and filter row at 1440 px",
   await expect(screen.locator(".sb-screen-history__clear")).toBeHidden();
 
   // The six named columns and the 56 px rows.
+  // The leading checkbox column (issue 419) carries the `Select all` control
+  // instead of a caption, then the six named columns.
   await expect(
     screen.locator(".sb-screen-history__wide-table thead th:not([aria-hidden])")
-  ).toHaveText(["DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+  ).toHaveText(["", "DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+  await expect(screen.locator(".sb-screen-history__head-check")).toHaveAttribute(
+    "aria-label",
+    "Select all"
+  );
   const rows = screen.locator(".sb-screen-history__wide-row");
   await expect(rows).toHaveCount(2);
   const rowBox = await rows.first().boundingBox();
@@ -390,5 +396,232 @@ test("the wide table keeps a 16 px edge inset and its accent header differs from
     .evaluate((element) => getComputedStyle(element).boxShadow);
   expect(outline).toContain(headerFill);
   expect(await collectLayoutViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------
+// Multi-select and batch actions (issue 419, review 2026-12-26): the leading
+// checkbox column (44 x 44 hit), the filter-applies-first selection, the count
+// line, the compact BottomBarTwoAction and the wide shell footer.
+
+test("13 History multi-select at 390 px: 44 px checkboxes, the count line and the compact batch bar", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  const boxes = screen.locator(".sb-screen-history__item .sb-screen-history__check-input");
+  await expect(boxes).toHaveCount(2);
+
+  // The checkbox is the 44 x 44 hit before each row; the row text column is
+  // the 314 px the review measured inside the 358 px row, and the row stays 72.
+  const box = await boxes.first().boundingBox();
+  if (box === null) throw new Error("history checkbox has no box");
+  expect(Math.round(box.width)).toBe(44);
+  expect(Math.round(box.height)).toBe(44);
+  const rowBox = await screen.locator(".sb-screen-history__row").first().boundingBox();
+  if (rowBox === null) throw new Error("history row has no box");
+  expect(Math.round(rowBox.height)).toBe(72);
+  expect(Math.round(rowBox.width)).toBe(314);
+
+  // No selection: Select all shows, the count / batch bar stay hidden and the
+  // tab bar keeps its place.
+  await expect(screen.locator(".sb-screen-history__select-all")).toBeVisible();
+  await expect(screen.locator(".sb-screen-history__count")).toBeHidden();
+  const batchBar = screen.locator("sb-bottom-bar-two-action");
+  await expect(batchBar).toBeHidden();
+  await expect(screen.locator("sb-tab-bar")).toBeVisible();
+
+  // Checking the first row: the count, the batch bar labels, tab bar hidden.
+  await boxes.first().click();
+  await expect(screen.locator(".sb-screen-history__row").first()).toHaveAttribute(
+    "data-checked",
+    "true"
+  );
+  await expect(screen.locator(".sb-screen-history__count")).toHaveText("1 selected");
+  await expect(batchBar).toBeVisible();
+  await expect(batchBar.locator(".sb-bottom-bar__slot--secondary")).toHaveText("Delete 1");
+  await expect(batchBar.locator(".sb-bottom-bar__slot--primary")).toHaveText("Sync 1");
+  await expect(screen.locator("sb-tab-bar")).toBeHidden();
+  expect(await collectLayoutViolations(page)).toEqual([]);
+
+  // Ctrl+A selects only the visible rows; Clear selection empties it again.
+  await screen.locator(".sb-screen-history__row").first().focus();
+  await page.keyboard.press("Control+a");
+  await expect(screen.locator(".sb-screen-history__count")).toHaveText("2 selected");
+  await screen.locator(".sb-screen-history__clear-selection").click();
+  await expect(screen.locator(".sb-screen-history__count")).toBeHidden();
+  await expect(screen.locator("sb-tab-bar")).toBeVisible();
+
+  // Select all takes both filtered rows; the batch delete confirmation counts
+  // them and drops the rows the fixture answers as deleted.
+  await screen.locator(".sb-screen-history__select-all").click();
+  await expect(screen.locator(".sb-screen-history__count")).toHaveText("2 selected");
+  await batchBar.locator(".sb-bottom-bar__slot--secondary").click();
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText(
+    "Deletes 2 rides and their samples on this device."
+  );
+  await expect(dialog.locator("sb-button-primary")).toHaveText("Delete 2");
+  expect(await collectLayoutViolations(page)).toEqual([]);
+  await dialog.locator("sb-button-primary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-history__item")).toHaveCount(0);
+  expect(await collectLayoutViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("L12 History multi-select at 1440 px: checkbox column plan, Select all, filter invariant and the footer batch bar", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  const rows = screen.locator(".sb-screen-history__wide-row");
+  await expect(rows).toHaveCount(2);
+
+  // The column plan over 1152: the 48 px checkbox cell leads, the header band
+  // is 40 and the row stays 56; the table sits on the 1152 column.
+  const tableBox = await screen.locator(".sb-screen-history__wide-table").boundingBox();
+  if (tableBox === null) throw new Error("wide table has no box");
+  expect(Math.round(tableBox.width)).toBe(1152);
+  expect(Math.round(tableBox.x)).toBe(264);
+  const headBox = await screen.locator(".sb-screen-history__wide-table thead").boundingBox();
+  if (headBox === null) throw new Error("wide thead has no box");
+  expect(Math.round(headBox.height)).toBe(40);
+  const rowBox = await rows.first().boundingBox();
+  if (rowBox === null) throw new Error("wide row has no box");
+  expect(Math.round(rowBox.height)).toBe(56);
+  const cellBox = await rows.first().locator("td[data-column='checkbox']").boundingBox();
+  if (cellBox === null) throw new Error("checkbox cell has no box");
+  expect(Math.round(cellBox.width)).toBe(48);
+  const rowCheckBox = await rows
+    .first()
+    .locator(".sb-screen-history__check-input")
+    .boundingBox();
+  if (rowCheckBox === null) throw new Error("row checkbox has no box");
+  expect(Math.round(rowCheckBox.width)).toBe(44);
+  expect(Math.round(rowCheckBox.height)).toBe(44);
+
+  // The header `Select all` checkbox is the same 44 px hit.
+  const head = screen.locator(".sb-screen-history__head-check");
+  await expect(head).toHaveAttribute("aria-label", "Select all");
+  const headCheckBox = await head.boundingBox();
+  if (headCheckBox === null) throw new Error("header checkbox has no box");
+  expect(Math.round(headCheckBox.width)).toBe(44);
+  expect(Math.round(headCheckBox.height)).toBe(44);
+
+  // Checking one row: partial selection -> indeterminate header, the shared
+  // wide footer shows `Delete 1…` and `Sync 1`.
+  const footer = page.locator("sb-laptop-shell .sb-wide-action-bar");
+  await rows.first().locator(".sb-screen-history__check-input").click();
+  await expect(rows.first()).toHaveAttribute("data-checked", "true");
+  await expect(head).toHaveJSProperty("indeterminate", true);
+  await expect(head).toHaveJSProperty("checked", false);
+  await expect(footer).toBeVisible();
+  await expect(footer.locator(".sb-wide-action-bar__footer-danger")).toHaveText("Delete 1…");
+  await expect(footer.locator("sb-button-primary")).toHaveText("Sync 1");
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toHaveText(
+    "1 selected"
+  );
+
+  // The checked row takes the subtle fill on its cells; focus (`data-selected`)
+  // stays a separate state.
+  const checkedFill = await rows
+    .first()
+    .locator("td[data-column='date']")
+    .evaluate((cell) => getComputedStyle(cell).backgroundColor);
+  const restFill = await rows
+    .nth(1)
+    .locator("td[data-column='date']")
+    .evaluate((cell) => getComputedStyle(cell).backgroundColor);
+  expect(checkedFill).not.toBe(restFill);
+
+  // A second row: header checked, `Delete 2…` / `Sync 2`.
+  await rows.nth(1).locator(".sb-screen-history__check-input").click();
+  await expect(head).toHaveJSProperty("checked", true);
+  await expect(head).toHaveJSProperty("indeterminate", false);
+  await expect(footer.locator(".sb-wide-action-bar__footer-danger")).toHaveText("Delete 2…");
+  await expect(footer.locator("sb-button-primary")).toHaveText("Sync 2");
+
+  // The header checkbox clears every checked row and the footer hides.
+  await head.click();
+  await expect(rows.first()).toHaveAttribute("data-checked", "false");
+  await expect(footer).toBeHidden();
+
+  // Ctrl+A selects every filtered row while the focus is in the table.
+  await rows.first().focus();
+  await page.keyboard.press("Control+a");
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toHaveText(
+    "2 selected"
+  );
+
+  // The filter applies first: narrowing to one template prunes the hidden id
+  // and the selection keeps only the visible row.
+  await screen.locator(".sb-screen-history__chip").click();
+  await screen.locator(".sb-screen-history__template-option").nth(1).click();
+  await expect(rows).toHaveCount(1);
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toHaveText(
+    "1 selected"
+  );
+  await screen.locator(".sb-screen-history__clear").click();
+  await expect(rows).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toHaveText(
+    "1 selected"
+  );
+
+  // Ctrl-click toggles without opening; Shift-click selects the range.
+  await screen.locator(".sb-screen-history__wide-selection .sb-screen-history__clear-selection").click();
+  await rows.first().click({ modifiers: ["Control"] });
+  await expect(rows.first()).toHaveAttribute("data-checked", "true");
+  await expect(page.locator("sb-app-shell")).not.toHaveAttribute("route", "summary");
+  await rows.nth(1).click({ modifiers: ["Shift"] });
+  await expect(rows.nth(1)).toHaveAttribute("data-checked", "true");
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toHaveText(
+    "2 selected"
+  );
+
+  // The batch sync queues the selection, prints the result line and drops the
+  // selection; the footer hides again.
+  await footer.locator("sb-button-primary").click();
+  await expect(screen.locator(".sb-screen-history__result")).toHaveText("Queued 2 rides");
+  await expect(footer).toBeHidden();
+  await expect(screen.locator(".sb-screen-history__wide-selection .sb-screen-history__count")).toBeHidden();
+
+  expect(await collectLayoutViolations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the History batch bar and selection keep the NFR-63 six-width gate (390/600/768/1200/1440/1920)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const width of [390, 600, 768, 1200, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=history&fixture=default");
+    const screen = page.locator("sb-screen-history");
+    await screen.waitFor({ state: "visible" });
+    const rows = screen.locator(".sb-screen-history__row, .sb-screen-history__wide-row");
+    await expect(rows).toHaveCount(2);
+    const box = screen
+      .locator(
+        ".sb-screen-history__item .sb-screen-history__check-input, .sb-screen-history__wide-row .sb-screen-history__check-input"
+      )
+      .first();
+    await box.waitFor({ state: "visible" });
+    await box.click();
+    const count = screen.locator(".sb-screen-history__count");
+    await expect(count).toHaveText("1 selected");
+    if (width >= 1200) {
+      await expect(page.locator("sb-laptop-shell .sb-wide-action-bar")).toBeVisible();
+    } else {
+      await expect(screen.locator("sb-bottom-bar-two-action")).toBeVisible();
+    }
+    const violations = await collectLayoutViolations(page);
+    expect(violations, `history selection at ${width} px`).toEqual([]);
+  }
   expect(errors).toEqual([]);
 });

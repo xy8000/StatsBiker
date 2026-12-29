@@ -102,7 +102,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
-import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HistoryDto, HistoryQueryDto, HistoryRideDto, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -1700,6 +1700,73 @@ export function createFixtureTransport(name: string): Transport {
     const answer = structuredClone(table[command]);
     return Promise.resolve(withSyncRecords(answer));
   };
+  // The batch History actions (DATA-09 batch delete, SYNC-08 §6 batch sync,
+  // issue 419): the harness derives the answer from the active set's own
+  // `ride_history` fixture so `?route=history&fixture=default` and `synced`
+  // walk the batch bar. The static JSON answers cannot advance the history
+  // read — the screen drops deleted rows locally; DOM tests install their own
+  // transport for partial failures, stop states and payload assertions.
+  const handleHistoryBatchCommand: FixtureCommandHandler = (command, args) => {
+    // `ride_history` honours the template filter of the query the way the core
+    // does (the plan-less rows drop with a template chosen), so the harness
+    // and the e2e can prove the filter-applies-first selection invariant.
+    if (command === "ride_history") {
+      const history = table.ride_history as HistoryDto;
+      const query = (args as { query?: HistoryQueryDto } | undefined)?.query;
+      const workoutId = query?.workoutId ?? null;
+      const rides =
+        workoutId === null
+          ? history.rides
+          : history.rides.filter((ride) => ride.workoutId === workoutId);
+      return Promise.resolve({
+        ...structuredClone(history),
+        rides: structuredClone(rides),
+        matchedCount: rides.length
+      });
+    }
+    if (command !== "delete_rides" && command !== "sync_rides") return undefined;
+    const rides = (table.ride_history as HistoryDto).rides;
+    const requested = Array.isArray(args?.rideIds)
+      ? (args.rideIds as unknown[]).filter((id): id is string => typeof id === "string")
+      : [];
+    if (command === "delete_rides") {
+      const remote = Array.isArray(args?.remote) ? (args.remote as unknown[]) : [];
+      const deleted = requested
+        .map((rideId) => rides.find((entry) => entry.rideId === rideId))
+        .filter((entry): entry is HistoryRideDto => entry !== undefined)
+        .map((entry) => ({
+          rideId: entry.rideId,
+          deletedAtEpochMs: entry.startedAtEpochMs,
+          remote: entry.remoteTargets.includes("intervals") && remote.includes("intervals")
+            ? [{ destination: "intervals", outcome: "deleted", httpStatus: 204 }]
+            : []
+        }));
+      const deletedIds = new Set(deleted.map((entry) => entry.rideId));
+      const failed = requested
+        .filter((rideId) => !deletedIds.has(rideId))
+        .map((rideId) => ({ rideId, message: "no such ride" }));
+      return Promise.resolve({ deleted, failed });
+    }
+    let queued = 0;
+    const skipped: Array<{ rideId: string; reason: string }> = [];
+    for (const rideId of requested) {
+      const entry = rides.find((ride) => ride.rideId === rideId);
+      if (entry === undefined) {
+        skipped.push({ rideId, reason: "notFound" });
+        continue;
+      }
+      if (entry.syncState === "synced") {
+        skipped.push({ rideId, reason: "alreadySynced" });
+        continue;
+      }
+      if (entry.syncState === "conflict") {
+        skipped.push({ rideId, reason: "conflict" });
+        continue;
+      }
+      queued += 1;
+    }
+    return Promise.resolve({ queued, skipped, stop: null });
+  };
   const commandHandlers: FixtureCommandHandler[] = [
     handleClusterCommand,
     handleSetRejectionCommand,
@@ -1713,7 +1780,8 @@ export function createFixtureTransport(name: string): Transport {
     handleDiagnosticsCommand,
     handleSyncRecordCommand,
     handleUnfinishedRideCommand,
-    handleDevicesRoleCommand
+    handleDevicesRoleCommand,
+    handleHistoryBatchCommand
   ];
   return (command, args) => {
     for (const handler of commandHandlers) {

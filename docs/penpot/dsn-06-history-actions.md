@@ -93,6 +93,65 @@ style-guide §19):
   optional leading secondary / destructive actions before the one primary (the groundwork the
   batch actions of issue 419 build on).
 
+## History multi-select and batch actions — issue 419 (2026-12-29)
+
+Penpot is off since 2026-12-20, so this record is the design source for the multi-select pass
+(the review comment of 2026-12-26 on issue 419 is the binding spec: Zielbild and
+Umsetzungsanforderungen).
+
+**Zielbild — wide `L12`.** A leading checkbox column joins the table on the review's column
+plan over the 1152 column: **Checkbox 48 · DATE 152 · WORKOUT 356 · DURATION 152 · AVG W 132 ·
+WORK 116 · Spacer 18 · SYNC 140 · Chevron 38 (= 1152)**. The cell is 48 px with a 44 × 44 hit
+(the drawn box is 20 × 20: 1 px `color.border.strong`, `radius.sm`, `color.bg.surface`; checked
+and indeterminate fill `color.accent.brand` with the `color.accent.on-brand` mark — the same
+box anatomy as the `Also delete in Intervals.icu` row of issue 417). The header checkbox
+carries `Select all` and the indeterminate state on a partial selection; the row stays 56 high,
+the head band 40 (`type.caption` 11/600 uppercase on `color.accent.brand`, `.sb-table-band`).
+A selected row is `data-checked="true"` on `color.bg.subtle`; focus stays the square 1 px
+`color.accent.brand` rim (`data-selected`) — focus ≠ selection.
+
+**Zielbild — compact `13 History`.** The same checkbox before each row: a 44 × 44 hit in the
+358 px row, the text column the remaining 314 px, the row still 72 high. The filter block
+carries a `Select all` text action (44 px target); the count line (`3 selected`, 13/400
+`color.text.secondary`, tabular) with `Clear selection` (13/600 `color.accent.brand`, ≥ 44)
+appears under the filters only while a selection is active — wide draws the same pair right
+of `Clear filters`.
+
+**Selection model.** `#checkedIds` (Set) plus `#anchorId` (the last toggled/clicked row);
+focus stays `#focusedId` (`#selectedRideId`). Click a row body opens the ride; a checkbox
+click toggles; Ctrl/Cmd-click on a row toggles without opening; Shift-click selects the range
+from the anchor in the current sort order (replacing; Ctrl/Cmd makes it additive) and the
+clicked row becomes the new anchor. Keyboard: ↑/↓ moves focus, Space toggles the focused row,
+Shift+↑/↓ extends the selection and moves focus, Enter opens, `Ctrl/Cmd+A` marks every
+**filtered** row while the focus is in the screen and no listbox / sheet / dialog is open,
+Escape clears the selection first, then the listbox / sheet / dialog. **The filter applies
+first:** the selection is pruned to the ids of the current read on every render (range /
+template / DTO change drop the hidden ids), select-all only takes the filtered rows, a sort
+change keeps the set (the range follows the new order), `Clear filters` resurrects nothing,
+an empty list empties the selection and opening a ride unmounts History (selection gone).
+
+**Batch bar.** Wide: the shared shell footer (`.sb-wide-action-bar`, issue 416) — left the
+destructive text action `Delete 3…` (`color.status.danger`, 13/600, `.sb-wide-action-bar__footer-danger`,
+≥ 44), right `Sync 3` as the one primary (200 × 44). Compact: the contract
+`BottomBarTwoAction` in the tab bar's place — Secondary `Delete 3` (destructive label), Primary
+`Sync 3`, 56 px slots. `Sync N` counts the selection and is disabled when no checked ride can
+be queued or repaired (`localOnly` / `pending` / `failed`); `Delete N…` is always active for
+N > 0. With no selection the footer hides and the tab bar returns.
+
+**Words and states.** `Delete N…` / `Sync N` with `1 ride` / `N rides` where the count reads as
+a phrase (`Delete 3 rides?`, `Deletes 3 rides and their samples on this device.`, `Delete 3`).
+Result line above the list (13/400, errors in `color.status.danger`): `Queued 3 rides` ·
+`2 queued · 1 already synced` · `1 of 3 failed: <reason>`; it clears on the next read or filter
+change. The batch delete confirmation reuses the #417 `DialogDanger`: title `Delete 3 rides?`
+(single ride keeps `Delete this ride?`), the #417 consequence body, the opt-in row
+`Also delete in Intervals.icu (2 of 3 synced)` only while at least one checked ride has
+`intervals` in `HistoryRideDto.remoteTargets` (off by default, payload `remote` only when
+ticked), buttons `Cancel` / `Delete 3`. Partial delete: `deleted` rows leave the list and the
+selection, `failed` rows stay listed **and checked**, the result line names the first failure.
+Batch sync clears the selection, prints the result line and re-reads `ride_history` (rows show
+`pending`); the stop words read `Nothing was queued: ride upload is off.` / `Nothing was queued:
+the Intervals.icu key was rejected.`
+
 ## Masters
 
 Adopted: `screen-header`, `screen-header-phone`, `nav-rail`, `dialog`, `notice-dialog`,
