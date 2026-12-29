@@ -29,6 +29,13 @@ name: sonar
 # stays in `ci.yml`. What the reports give Sonar is the quality gate's
 # `new_coverage` condition.
 #
+# Hard gate: the scan step passes `-Dsonar.qualitygate.wait=true`, so the job
+# polls SonarQube Cloud for the quality gate of the analysed revision and
+# fails when it is not OK (`-Dsonar.qualitygate.timeout=600` bounds the wait to
+# ten minutes). This makes the `sonar (SonarQube Cloud scan)` check a merge
+# gate once it is listed as a required status check on `main` in branch
+# protection — the intended end state of this workflow, not an optional extra.
+#
 # Operator steps that this workflow cannot do for itself:
 #   - keep the SonarQube Cloud GitHub App installed on the repository and the
 #     project bound to it (the auth action refuses a repo it cannot bind);
@@ -38,9 +45,10 @@ name: sonar
 #     Analysis method of the organization) — without it the auth action has
 #     no OIDC exchange and the legacy path is a repository secret
 #     SONAR_TOKEN on the scan step;
-#   - optionally add the `sonar (SonarQube Cloud scan)` job and the
-#     SonarQube Cloud Code Analysis check to branch protection once the first
-#     scan is green.
+#   - keep the `sonar (SonarQube Cloud scan)` job and (optionally) the
+#     SonarQube Cloud Code Analysis check in the branch protection of `main`
+#     as required status checks — that is what turns the quality gate above
+#     into a hard merge gate.
 #
 # Rust analysis is CI-based only (automatic analysis never fed Rust): Cargo
 # has to be on the PATH, which is what the toolchain step installs. The
@@ -124,3 +132,5 @@ jobs:
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
             -Dsonar.rust.lcov.reportPaths=lcov-rust.info
             -Dsonar.javascript.lcov.reportPaths=ui/coverage/lcov.info
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=600
