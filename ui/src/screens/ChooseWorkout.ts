@@ -1245,7 +1245,10 @@ export class ScreenChooseWorkout extends SbElement {
     if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
     const blocked = this.#unfinishedRideId !== null;
+    this.dispatchAction(name, event, blocked);
+  };
 
+  private dispatchAction(name: unknown, event: Event, blocked: boolean): void {
     switch (name) {
       case UNFINISHED_OFFER_ACTIONS.resume:
         // While an unfinished ride waits the offer is the one start path
@@ -1259,44 +1262,30 @@ export class ScreenChooseWorkout extends SbElement {
       case UNFINISHED_OFFER_ACTIONS.startFresh:
         this.emit("sb-action", { name: UNFINISHED_OFFER_ACTIONS.startFresh, route: "choose" });
         break;
-      case CHOOSE_WORKOUT_ACTIONS.open: {
-        if (blocked) break;
-        const target = event.target as HTMLElement | null;
-        const row = target?.closest<HTMLElement>("[data-workout-id]") ?? null;
-        const id = row?.getAttribute("data-workout-id") ?? null;
-        if (id !== null) this.toggleRow(id);
+      case CHOOSE_WORKOUT_ACTIONS.open:
+        this.handleOpenAction(event, blocked);
         break;
-      }
       case CHOOSE_WORKOUT_ACTIONS.repeatDown:
-        if (blocked) break;
-        this.stepRepeat(-1);
+        this.handleRepeatAction(-1, blocked);
         break;
       case CHOOSE_WORKOUT_ACTIONS.repeatUp:
-        if (blocked) break;
-        this.stepRepeat(1);
+        this.handleRepeatAction(1, blocked);
         break;
       case CHOOSE_WORKOUT_ACTIONS.choose:
-        if (blocked) break;
-        this.emit("sb-action", {
-          name: CHOOSE_WORKOUT_ACTIONS.choose,
-          route: "preRide",
-          workoutId: this.#preRide?.workoutId ?? this.#activeId
-        });
+        this.handleChooseAction(blocked);
         break;
       case CHOOSE_WORKOUT_ACTIONS.retry:
         this.retry?.();
         break;
-      case CHOOSE_WORKOUT_ACTIONS.retryDetail: {
-        if (this.#activeId !== null) this.openRow(this.#activeId);
+      case CHOOSE_WORKOUT_ACTIONS.retryDetail:
+        this.handleRetryDetail();
         break;
-      }
       case CHOOSE_WORKOUT_ACTIONS.dismissLibraryError:
         this.#libraryError = null;
         this.requestRender();
         break;
       case CHOOSE_WORKOUT_ACTIONS.import:
-        if (blocked) break;
-        this.runImport();
+        this.handleImportAction(blocked);
         break;
       case CHOOSE_WORKOUT_ACTIONS.dismissImportRefusal:
         this.#imports = null;
@@ -1306,7 +1295,38 @@ export class ScreenChooseWorkout extends SbElement {
         // `back` and unknown actions: the shell's route table answers back.
         break;
     }
-  };
+  }
+
+  private handleOpenAction(event: Event, blocked: boolean): void {
+    if (blocked) return;
+    const target = event.target as HTMLElement | null;
+    const row = target?.closest<HTMLElement>("[data-workout-id]") ?? null;
+    const id = row?.getAttribute("data-workout-id") ?? null;
+    if (id !== null) this.toggleRow(id);
+  }
+
+  private handleRepeatAction(delta: 1 | -1, blocked: boolean): void {
+    if (blocked) return;
+    this.stepRepeat(delta);
+  }
+
+  private handleChooseAction(blocked: boolean): void {
+    if (blocked) return;
+    this.emit("sb-action", {
+      name: CHOOSE_WORKOUT_ACTIONS.choose,
+      route: "preRide",
+      workoutId: this.#preRide?.workoutId ?? this.#activeId
+    });
+  }
+
+  private handleRetryDetail(): void {
+    if (this.#activeId !== null) this.openRow(this.#activeId);
+  }
+
+  private handleImportAction(blocked: boolean): void {
+    if (blocked) return;
+    this.runImport();
+  }
 }
 
 if (!customElements.get("sb-screen-choose-workout")) {

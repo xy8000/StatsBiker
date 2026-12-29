@@ -1126,98 +1126,152 @@ impl RunningWorkout {
         self.last_sync_at = now;
         let audio_notice = self.audio_notice;
         let notice_phase = self.notice_phase_now();
+        self.apply_fault_events();
+        self.raise_fault_notice(now, notice_phase, audio_notice);
+        self.refresh_pending_attempts();
+        self.update_notice_actionability(now);
+        let stale = stale_source_metrics(self.ride.samples(), now.as_millis(), resolved);
+        self.raise_stale_source_notices(now, notice_phase, audio_notice, devices, &stale);
+        self.resolve_fresh_source_notices(now, &stale);
+        // 7. The suspended-radio standing notice (PLT-22, DEV-06,
+        // D-APK-12 (7)): one standing-only record exactly while the stack is
+        // reported suspended — raised for the whole ride state on every sync,
+        // resolved the moment the stack resumes.
+        if self.ride.stack_suspended() {
+            self.raise_suspended_radio_notice();
+        } else {
+            self.resolve_suspended_radio_notice();
+        }
+    }
+
+    /// BE-10's fault events: a cleared or resolved fault closes its notice
+    /// automatically (`acknowledged_by = system`, notice resolved); a new
+    /// detection is remembered for the fault-notice step.
+    fn apply_fault_events(&mut self) {
         let event_count = self.ride.fault_events().len();
-        if event_count > self.fault_cursor {
-            let events: Vec<FaultEvent> = self.ride.fault_events()[self.fault_cursor..].to_vec();
-            self.fault_cursor = event_count;
-            for event in events {
-                match event {
-                    FaultEvent::Detected {
+        if event_count <= self.fault_cursor {
+            return;
+        }
+        let events: Vec<FaultEvent> = self.ride.fault_events()[self.fault_cursor..].to_vec();
+        self.fault_cursor = event_count;
+        for event in events {
+            match event {
+                FaultEvent::Detected {
+                    at,
+                    fault,
+                    class,
+                    target,
+                    measured_w,
+                } => {
+                    self.open_detection = Some(FaultDetection {
                         at,
                         fault,
                         class,
                         target,
                         measured_w,
-                    } => {
-                        self.open_detection = Some(FaultDetection {
-                            at,
-                            fault,
-                            class,
-                            target,
-                            measured_w,
-                        });
-                    }
-                    FaultEvent::Cleared { at, fault } | FaultEvent::Resolved { at, fault, .. } => {
-                        self.notice_book.resolve_fault(at, fault);
-                        if self.open_detection.is_some_and(|d| d.fault == fault) {
-                            self.open_detection = None;
-                        }
+                    });
+                }
+                FaultEvent::Cleared { at, fault } | FaultEvent::Resolved { at, fault, .. } => {
+                    self.notice_book.resolve_fault(at, fault);
+                    if self.open_detection.is_some_and(|d| d.fault == fault) {
+                        self.open_detection = None;
                     }
                 }
             }
         }
+    }
 
-        if self.notice_book.open_fault_notice().is_none()
-            && let Some(fault) = self.ride.open_fault()
+    /// A fault whose setpoint machine reached `advisory` or `warned` raises
+    /// its notice — the ladder is silent while retrying (§9.2). Phase and
+    /// tone are frozen here; a warm-up notice with audio on mints its
+    /// `noticeTone` signal for the next poll (NTC-03).
+    fn raise_fault_notice(&mut self, now: Millis, notice_phase: NoticePhase, audio_notice: bool) {
+        if self.notice_book.open_fault_notice().is_some() {
+            return;
+        }
+        let Some(fault) = self.ride.open_fault() else {
+            return;
+        };
+        if !matches!(
+            self.ride.setpoint().state(),
+            SetpointState::Advisory | SetpointState::Warned
+        ) {
+            return;
+        }
+        let detection = self
+            .open_detection
+            .filter(|detection| detection.fault == fault);
+        let target = detection
+            .map(|detection| detection.target)
+            .or_else(|| self.ride.pending_target())
+            .unwrap_or_else(|| Watt::saturating(0));
+        let measured_w = detection.and_then(|detection| detection.measured_w);
+        let attempts = self.attempts_for(target);
+        let control_ready = self.ride.control_ready();
+        let recoverable = control_ready && fault.class() == FaultClass::Transient;
+        let id = self.notice_book.raise(NoticeSpec {
+            at: now,
+            cause: NoticeCause::Fault(fault),
+            severity: NoticeSeverity::Warning,
+            phase: notice_phase,
+            audio_enabled: audio_notice,
+            recoverable,
+            announce: true,
+            target_w: target,
+            measured_w,
+            attempts,
+            block_index: self.block_index as u32,
+        });
+        let (tone, phase) = match self.notice_book.get(&id) {
+            Some(notice) => (notice.tone, notice.phase),
+            None => (false, notice_phase),
+        };
+        if let Some(signal) =
+            self.signal_tracker
+                .notice_tone(&id, Some(self.block_index), phase.word(), tone)
         {
-            let setpoint_state = self.ride.setpoint().state();
-            if matches!(
-                setpoint_state,
-                SetpointState::Advisory | SetpointState::Warned
-            ) {
-                let detection = self
-                    .open_detection
-                    .filter(|detection| detection.fault == fault);
-                let target = detection
-                    .map(|detection| detection.target)
-                    .or_else(|| self.ride.pending_target())
-                    .unwrap_or_else(|| Watt::saturating(0));
-                let measured_w = detection.and_then(|detection| detection.measured_w);
-                let attempts = self.attempts_for(target);
-                let control_ready = self.ride.control_ready();
-                let recoverable = control_ready && fault.class() == FaultClass::Transient;
-                let id = self.notice_book.raise(NoticeSpec {
-                    at: now,
-                    cause: NoticeCause::Fault(fault),
-                    severity: NoticeSeverity::Warning,
-                    phase: notice_phase,
-                    audio_enabled: audio_notice,
-                    recoverable,
-                    announce: true,
-                    target_w: target,
-                    measured_w,
-                    attempts,
-                    block_index: self.block_index as u32,
-                });
-                let (tone, phase) = match self.notice_book.get(&id) {
-                    Some(notice) => (notice.tone, notice.phase),
-                    None => (false, notice_phase),
-                };
-                if let Some(signal) =
-                    self.signal_tracker
-                        .notice_tone(&id, Some(self.block_index), phase.word(), tone)
-                {
-                    self.pending_signals.push(signal);
-                }
-            }
+            self.pending_signals.push(signal);
         }
+    }
 
+    /// The open notice's attempt count follows the setpoint ladder.
+    fn refresh_pending_attempts(&mut self) {
         if let Some(target) = self.ride.pending_target() {
             let attempts = self.attempts_for(target);
             self.notice_book.refresh_attempts(target, attempts);
         }
+    }
 
+    /// C2 is re-evaluated on every call: a recoverable notice escalates in
+    /// place when the fault stops being recoverable (same id, phase, tone and
+    /// deadline; the fixed Pause/Sim slots appear, §9.7). The 8 s cooldown runs
+    /// on the ride clock and ends every announcement at its deadline, logging
+    /// `cleared automatically` while the record stays open as the standing
+    /// state. No tap, dialog or poll moves the deadline.
+    fn update_notice_actionability(&mut self, now: Millis) {
         let recoverable = match self.ride.open_fault() {
             Some(fault) => self.ride.control_ready() && fault.class() == FaultClass::Transient,
             None => true,
         };
         self.notice_book.evaluate_actionability(now, recoverable);
         self.notice_book.expire(now);
+    }
 
-        // 6. Source-stale standing notices (NTC-01, LIVE-06): the same reading
-        // rule the stale labels use, one record per non-control device.
-        let stale = stale_source_metrics(self.ride.samples(), now.as_millis(), resolved);
-        for (device, metrics) in &stale {
+    /// A non-control source whose displayed readings went stale (no data
+    /// within twice the expected period, the LIVE-06 rule, read from the same
+    /// [`stale_source_metrics`] call) raises one standing-only notice per
+    /// device — no announcement, no dialog, no tone, no action slots,
+    /// `clears_at == raised_at`. A standing source notice never blocks an ERG
+    /// fault notice and is never escalated or given action slots.
+    fn raise_stale_source_notices(
+        &mut self,
+        now: Millis,
+        notice_phase: NoticePhase,
+        audio_notice: bool,
+        devices: &DeviceRegistry,
+        stale: &[(DeviceId, Vec<Metric>)],
+    ) {
+        for (device, metrics) in stale {
             let Some(entry) = devices.get(device) else {
                 continue;
             };
@@ -1249,31 +1303,24 @@ impl RunningWorkout {
                 block_index: self.block_index as u32,
             });
         }
-        // The first fresh sample of a device takes its standing notice back —
-        // whether the reconnect brought it or the sensor just started sending
-        // again.
-        let fresh: Vec<DeviceId> = self
-            .notice_book
-            .open_notices()
-            .into_iter()
-            .filter_map(|notice| match &notice.cause {
-                NoticeCause::SourceStale(source) => Some(source.device.clone()),
-                NoticeCause::Fault(_) | NoticeCause::StackSuspended => None,
-            })
-            .filter(|device| !stale.iter().any(|(known, _)| known == device))
-            .collect();
+    }
+
+    /// The first fresh sample of a device takes its standing notice back —
+    /// whether the reconnect brought it or the sensor just started sending
+    /// again.
+    fn resolve_fresh_source_notices(&mut self, now: Millis, stale: &[(DeviceId, Vec<Metric>)]) {
+        let mut fresh: Vec<DeviceId> = Vec::new();
+        for notice in self.notice_book.open_notices() {
+            let NoticeCause::SourceStale(source) = &notice.cause else {
+                continue;
+            };
+            if stale.iter().any(|(known, _)| known == &source.device) {
+                continue;
+            }
+            fresh.push(source.device.clone());
+        }
         for device in fresh {
             self.notice_book.resolve_source_stale(now, &device);
-        }
-
-        // 7. The suspended-radio standing notice (PLT-22, DEV-06,
-        // D-APK-12 (7)): one standing-only record exactly while the stack is
-        // reported suspended — raised for the whole ride state on every sync,
-        // resolved the moment the stack resumes.
-        if self.ride.stack_suspended() {
-            self.raise_suspended_radio_notice();
-        } else {
-            self.resolve_suspended_radio_notice();
         }
     }
 

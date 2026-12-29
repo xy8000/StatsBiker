@@ -181,6 +181,36 @@ struct OpenFault {
     res_in_band_since: Option<Millis>,
 }
 
+/// Track whether the device still holds control: a lost link clears the
+/// re-application and in-band timers, the first ready sample records
+/// `ready_at`.
+fn track_control_state(open: &mut OpenFault, ctx: &FaultContext, at: Millis) {
+    if !ctx.device_ready {
+        open.control_lost = true;
+        open.ready_at = None;
+        open.reapplied_at = None;
+        open.res_in_band_since = None;
+    } else if open.control_lost && open.ready_at.is_none() {
+        open.ready_at = Some(at);
+    }
+}
+
+/// Whether a re-applied target has settled and the ERG context allows deciding
+/// again.
+fn retry_settled(open: &OpenFault, ctx: &FaultContext, target: Watt, at: Millis) -> bool {
+    let Some(reapplied) = open.reapplied_at else {
+        return false;
+    };
+    if at.as_millis() - reapplied.as_millis() < SETTLING_MS {
+        return false;
+    }
+    ctx.mode == ControlMode::Erg
+        && ctx.device_ready
+        && !ctx.paused
+        && !ctx.source_stale
+        && target.value() > 0
+}
+
 /// The pure fault detector and automatic-resolution tracker of one ride.
 #[derive(Debug, Clone, Default)]
 pub struct FaultMonitor {
@@ -431,20 +461,42 @@ impl FaultMonitor {
         let at = sample.at;
         let mut update = FaultUpdate::default();
 
-        if !ctx.device_ready {
-            open.control_lost = true;
-            open.ready_at = None;
-            open.reapplied_at = None;
-            open.res_in_band_since = None;
-        } else if open.control_lost && open.ready_at.is_none() {
-            open.ready_at = Some(at);
-        }
+        track_control_state(&mut open, ctx, at);
 
         let inside = inside_band(sample.power, target);
 
         // ERG-03 / §9.8: an applied-and-held retry or a completed restoration
         // resolves the fault automatically, without a click.
-        if inside && ctx.device_ready && open.reapplied_at.is_some() {
+        if self.resolve_in_band(&mut open, inside, ctx.device_ready, at, &mut update) {
+            return update;
+        }
+
+        // §9.3 hysteresis: 5 s back inside the band clears the condition.
+        if self.clear_in_band(&mut open, inside, at, &mut update) {
+            return update;
+        }
+
+        // A re-applied target that settles outside the band is still not taken
+        // over: decide again so the ladder advances (to the 15 s advisory cap).
+        self.reevaluate_settled(&mut open, ctx, sample, target, &mut update);
+
+        if update.resolved.is_none() {
+            self.open = Some(open);
+        }
+        update
+    }
+
+    /// Auto-resolve an open fault whose applied retry (or restoration) stayed
+    /// inside the band for the confirmation window.
+    fn resolve_in_band(
+        &mut self,
+        open: &mut OpenFault,
+        inside: bool,
+        device_ready: bool,
+        at: Millis,
+        update: &mut FaultUpdate,
+    ) -> bool {
+        if inside && device_ready && open.reapplied_at.is_some() {
             let since = *open.res_in_band_since.get_or_insert(at);
             if at.as_millis() - since.as_millis() >= IN_BAND_CONFIRM_MS {
                 let fault = open.fault;
@@ -453,13 +505,22 @@ impl FaultMonitor {
                 self.open = None;
                 self.probe = None;
                 update.resolved = Some(FaultResolution { at, fault, by });
-                return update;
+                return true;
             }
         } else if !inside {
             open.res_in_band_since = None;
         }
+        false
+    }
 
-        // §9.3 hysteresis: 5 s back inside the band clears the condition.
+    /// §9.3 hysteresis: 5 s back inside the band clears the condition.
+    fn clear_in_band(
+        &mut self,
+        open: &mut OpenFault,
+        inside: bool,
+        at: Millis,
+        update: &mut FaultUpdate,
+    ) -> bool {
         if inside {
             let since = *open.inside_since.get_or_insert(at);
             if at.as_millis() - since.as_millis() >= HYSTERESIS_MS {
@@ -467,67 +528,92 @@ impl FaultMonitor {
                 self.events.push(FaultEvent::Cleared { at, fault });
                 self.open = None;
                 update.cleared = Some(fault);
-                return update;
+                return true;
             }
         } else {
             open.inside_since = None;
         }
+        false
+    }
 
-        // A re-applied target that settles outside the band is still not taken
-        // over: decide again so the ladder advances (to the 15 s advisory cap).
-        if let Some(reapplied) = open.reapplied_at {
-            let settle_done = at.as_millis() - reapplied.as_millis() >= SETTLING_MS;
-            if settle_done
-                && ctx.mode == ControlMode::Erg
-                && ctx.device_ready
-                && !ctx.paused
-                && !ctx.source_stale
-                && target.value() > 0
-            {
-                match open.fault {
-                    Fault::Deviation => {
-                        if let Some(measured) = self.deviation_measured(at, target, ctx) {
-                            update.fault = Some(FaultDetection {
-                                at,
-                                fault: Fault::Deviation,
-                                class: Fault::Deviation.class(),
-                                target,
-                                measured_w: Some(measured),
-                            });
-                            open.reapplied_at = None;
-                            open.res_in_band_since = None;
-                        }
-                    }
-                    Fault::NoResponse => {
-                        if let Some(probe) = open.repeat_probe
-                            && at.as_millis() >= probe.evaluate_at.as_millis()
-                        {
-                            open.repeat_probe = None;
-                            if let Some(after2) = self.window_median2_at(at) {
-                                let shift = (after2 - probe.baseline2).abs();
-                                if shift < i64::from(NO_RESPONSE_MAX_SHIFT_W) * 2 {
-                                    update.fault = Some(FaultDetection {
-                                        at,
-                                        fault: Fault::NoResponse,
-                                        class: Fault::NoResponse.class(),
-                                        target,
-                                        measured_w: Some(sample.power),
-                                    });
-                                    open.reapplied_at = None;
-                                    open.res_in_band_since = None;
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
+    /// Decide the open fault again once a re-applied target settled, so the
+    /// ladder advances (to the 15 s advisory cap).
+    fn reevaluate_settled(
+        &mut self,
+        open: &mut OpenFault,
+        ctx: &FaultContext,
+        sample: PowerSample,
+        target: Watt,
+        update: &mut FaultUpdate,
+    ) {
+        let at = sample.at;
+        if !retry_settled(open, ctx, target, at) {
+            return;
         }
+        match open.fault {
+            Fault::Deviation => self.reevaluate_deviation(open, ctx, target, at, update),
+            Fault::NoResponse => self.reevaluate_no_response(open, sample, target, at, update),
+            _ => {}
+        }
+    }
 
-        if update.resolved.is_none() {
-            self.open = Some(open);
+    /// A re-applied `Deviation` that still deviates after settling fires
+    /// again and clears the re-application.
+    fn reevaluate_deviation(
+        &mut self,
+        open: &mut OpenFault,
+        ctx: &FaultContext,
+        target: Watt,
+        at: Millis,
+        update: &mut FaultUpdate,
+    ) {
+        let Some(measured) = self.deviation_measured(at, target, ctx) else {
+            return;
+        };
+        update.fault = Some(FaultDetection {
+            at,
+            fault: Fault::Deviation,
+            class: Fault::Deviation.class(),
+            target,
+            measured_w: Some(measured),
+        });
+        open.reapplied_at = None;
+        open.res_in_band_since = None;
+    }
+
+    /// A re-applied `NoResponse` whose repeat probe no longer shifted fires
+    /// again and clears the re-application.
+    fn reevaluate_no_response(
+        &mut self,
+        open: &mut OpenFault,
+        sample: PowerSample,
+        target: Watt,
+        at: Millis,
+        update: &mut FaultUpdate,
+    ) {
+        let Some(probe) = open.repeat_probe else {
+            return;
+        };
+        if at.as_millis() < probe.evaluate_at.as_millis() {
+            return;
         }
-        update
+        open.repeat_probe = None;
+        let Some(after2) = self.window_median2_at(at) else {
+            return;
+        };
+        let shift = (after2 - probe.baseline2).abs();
+        if shift >= i64::from(NO_RESPONSE_MAX_SHIFT_W) * 2 {
+            return;
+        }
+        update.fault = Some(FaultDetection {
+            at,
+            fault: Fault::NoResponse,
+            class: Fault::NoResponse.class(),
+            target,
+            measured_w: Some(sample.power),
+        });
+        open.reapplied_at = None;
+        open.res_in_band_since = None;
     }
 
     fn open_from_rules(&mut self, at: Millis, fault: Fault) {

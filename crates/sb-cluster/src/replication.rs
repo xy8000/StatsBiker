@@ -44,6 +44,24 @@ pub struct EngineOutput {
     pub close: bool,
 }
 
+/// The header fields of one `RepRecord` frame of the peer.
+struct RecordHeader<'a> {
+    seq: u64,
+    kind: &'a str,
+    entity_id: &'a str,
+    hlc: &'a RepHlc,
+    op: &'a str,
+    byte_len: u32,
+}
+
+/// The fields of one `RepChunk` frame of the peer.
+struct ChunkHeader<'a> {
+    seq: u64,
+    index: u32,
+    total: u32,
+    hex: &'a str,
+}
+
 /// A partly received `upsert` (header seen, chunks still arriving).
 struct IncomingRecord {
     change: RepChange,
@@ -154,27 +172,9 @@ impl ReplicationEngine {
                 ..EngineOutput::default()
             };
         }
-        let mut out = EngineOutput::default();
+        let out = EngineOutput::default();
         match frame {
-            Frame::RepHello { rep, applied_seq } => {
-                if *rep != REP_VERSION {
-                    // PLT-13: a replication sub-version this build does not
-                    // speak is refused before a record is read or written.
-                    self.cursor_state = ReplicationState::Blocked;
-                    self.save_cursor(store);
-                    out.refuse = Some(RefusalReason::ProtocolVersion);
-                    out.close = true;
-                    return out;
-                }
-                self.peer_hello = true;
-                // The peer's applied_seq is the highest own local_seq it has
-                // applied: the send window starts there.
-                self.send_cursor = *applied_seq;
-                self.peer_acked_local_seq = *applied_seq;
-                self.save_cursor(store);
-                self.push_changes(store, &mut out);
-                out
-            }
+            Frame::RepHello { rep, applied_seq } => self.on_hello(*rep, *applied_seq, store, out),
             Frame::RepRecord {
                 seq,
                 kind,
@@ -183,57 +183,15 @@ impl ReplicationEngine {
                 op,
                 byte_len,
             } => {
-                let Some(kind) = EntityKind::parse(kind) else {
-                    return self.fail(store, out);
-                };
-                let Some(op) = ChangeOp::parse(op) else {
-                    return self.fail(store, out);
-                };
-                let change = RepChange {
-                    local_seq: *seq,
+                let header = RecordHeader {
+                    seq: *seq,
                     kind,
-                    entity_id: entity_id.clone(),
-                    hlc: Hlc {
-                        phys_ms: hlc.phys_ms,
-                        logical: hlc.logical,
-                        device_id: hlc.device_id.clone(),
-                    },
+                    entity_id,
+                    hlc,
                     op,
+                    byte_len: *byte_len,
                 };
-                match op {
-                    ChangeOp::Delete => {
-                        let outcome =
-                            store.apply_remote_delete(&change, &self.own_device_id, now_ms);
-                        match outcome {
-                            Ok(outcome) => {
-                                self.note(format!(
-                                    "delete {} {}: {}",
-                                    kind.word(),
-                                    entity_id,
-                                    outcome.word()
-                                ));
-                                self.advance_applied(*seq, store, &mut out);
-                            }
-                            Err(_) => return self.fail(store, out),
-                        }
-                        out
-                    }
-                    ChangeOp::Upsert => {
-                        if *byte_len == 0 {
-                            return self.fail(store, out);
-                        }
-                        self.incoming.insert(
-                            *seq,
-                            IncomingRecord {
-                                change,
-                                byte_len: *byte_len,
-                                total: None,
-                                chunks: BTreeMap::new(),
-                            },
-                        );
-                        out
-                    }
-                }
+                self.on_record(&header, store, now_ms, out)
             }
             Frame::RepChunk {
                 seq,
@@ -241,95 +199,247 @@ impl ReplicationEngine {
                 total,
                 hex,
             } => {
-                let Some(record) = self.incoming.get_mut(seq) else {
-                    return self.fail(store, out);
+                let chunk = ChunkHeader {
+                    seq: *seq,
+                    index: *index,
+                    total: *total,
+                    hex,
                 };
-                if *total == 0 || *index >= *total {
-                    return self.fail(store, out);
-                }
-                if let Some(known) = record.total
-                    && known != *total
-                {
-                    return self.fail(store, out);
-                }
-                record.total = Some(*total);
-                let Some(bytes) = hex_decode(hex) else {
-                    return self.fail(store, out);
-                };
-                if bytes.len() > REP_CHUNK_RAW_BYTES {
-                    return self.fail(store, out);
-                }
-                record.chunks.insert(*index, bytes);
-                if record.chunks.len() as u32 == *total {
-                    let record = match self.incoming.remove(seq) {
-                        Some(record) => record,
-                        None => return self.fail(store, out),
-                    };
-                    let Some(payload) = reassemble(&record.chunks, record.total.unwrap_or(0))
-                    else {
-                        return self.fail(store, out);
-                    };
-                    if payload.len() as u32 != record.byte_len {
-                        return self.fail(store, out);
-                    }
-                    let kind = record.change.kind;
-                    let entity_id = record.change.entity_id.clone();
-                    let replicated = ReplicatedRecord {
-                        kind,
-                        entity_id: entity_id.clone(),
-                        hlc: record.change.hlc.clone(),
-                        payload,
-                    };
-                    match store.apply_remote(&replicated, &self.own_device_id, now_ms) {
-                        Ok(outcome) => {
-                            if outcome == sb_ports::ApplyOutcome::KeptLocalConflict {
-                                // Rides are append-only: the same ride id with
-                                // other content keeps the local copy and the
-                                // log names the incoming digest (plan §6.2).
-                                self.note(conflict_note(kind, &entity_id, &replicated.payload));
-                            } else {
-                                let digest = sha256_hex(&replicated.payload);
-                                self.note(format!(
-                                    "upsert {} {}: {} (digest {})",
-                                    kind.word(),
-                                    entity_id,
-                                    outcome.word(),
-                                    &digest[..8]
-                                ));
-                            }
-                        }
-                        Err(_) => return self.fail(store, out),
-                    }
-                    self.advance_applied(*seq, store, &mut out);
-                }
-                out
+                self.on_chunk(&chunk, store, now_ms, out)
             }
-            Frame::RepAck { applied_seq } => {
-                if *applied_seq > self.peer_acked_local_seq {
-                    self.peer_acked_local_seq = *applied_seq;
-                }
-                self.save_cursor(store);
-                out
-            }
+            Frame::RepAck { applied_seq } => self.on_ack(*applied_seq, store, out),
             Frame::RepDigest {
                 kind,
                 count,
                 newest_hlc,
-            } => {
-                let Some(kind) = EntityKind::parse(kind) else {
-                    return self.fail(store, out);
-                };
-                let digest = KindDigest {
-                    kind,
-                    count: *count,
-                    newest_hlc: newest_hlc.as_ref().map(hlc_from_wire),
-                };
-                self.peer_digests.insert(kind, digest);
-                self.settle(store, now_ms, &mut out);
-                out
-            }
+            } => self.on_digest(kind, *count, newest_hlc.as_ref(), store, now_ms, out),
             _ => out,
         }
+    }
+
+    /// Handle a `RepHello`: a foreign replication sub-version is refused
+    /// before a record is read or written, otherwise the peer's applied
+    /// cursor sets the send window and the own changes above it go out.
+    fn on_hello(
+        &mut self,
+        rep: u16,
+        applied_seq: u64,
+        store: &mut dyn ClusterReplicationStorePort,
+        mut out: EngineOutput,
+    ) -> EngineOutput {
+        if rep != REP_VERSION {
+            // PLT-13: a replication sub-version this build does not
+            // speak is refused before a record is read or written.
+            self.cursor_state = ReplicationState::Blocked;
+            self.save_cursor(store);
+            out.refuse = Some(RefusalReason::ProtocolVersion);
+            out.close = true;
+            return out;
+        }
+        self.peer_hello = true;
+        // The peer's applied_seq is the highest own local_seq it has
+        // applied: the send window starts there.
+        self.send_cursor = applied_seq;
+        self.peer_acked_local_seq = applied_seq;
+        self.save_cursor(store);
+        self.push_changes(store, &mut out);
+        out
+    }
+
+    /// Handle a `RepRecord` header: a delete applies at once, an upsert only
+    /// opens the transfer whose chunks follow.
+    fn on_record(
+        &mut self,
+        header: &RecordHeader<'_>,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+        mut out: EngineOutput,
+    ) -> EngineOutput {
+        let Some(kind) = EntityKind::parse(header.kind) else {
+            return self.fail(store, out);
+        };
+        let Some(op) = ChangeOp::parse(header.op) else {
+            return self.fail(store, out);
+        };
+        let change = RepChange {
+            local_seq: header.seq,
+            kind,
+            entity_id: header.entity_id.to_owned(),
+            hlc: Hlc {
+                phys_ms: header.hlc.phys_ms,
+                logical: header.hlc.logical,
+                device_id: header.hlc.device_id.clone(),
+            },
+            op,
+        };
+        match op {
+            ChangeOp::Delete => {
+                let outcome = store.apply_remote_delete(&change, &self.own_device_id, now_ms);
+                match outcome {
+                    Ok(outcome) => {
+                        self.note(format!(
+                            "delete {} {}: {}",
+                            kind.word(),
+                            header.entity_id,
+                            outcome.word()
+                        ));
+                        self.advance_applied(header.seq, store, &mut out);
+                    }
+                    Err(_) => return self.fail(store, out),
+                }
+                out
+            }
+            ChangeOp::Upsert => {
+                if header.byte_len == 0 {
+                    return self.fail(store, out);
+                }
+                self.incoming.insert(
+                    header.seq,
+                    IncomingRecord {
+                        change,
+                        byte_len: header.byte_len,
+                        total: None,
+                        chunks: BTreeMap::new(),
+                    },
+                );
+                out
+            }
+        }
+    }
+
+    /// Handle one `RepChunk` of an open upsert transfer; the last chunk
+    /// reassembles and applies the record.
+    fn on_chunk(
+        &mut self,
+        chunk: &ChunkHeader<'_>,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+        out: EngineOutput,
+    ) -> EngineOutput {
+        let Some(record) = self.incoming.get_mut(&chunk.seq) else {
+            return self.fail(store, out);
+        };
+        if chunk.total == 0 || chunk.index >= chunk.total {
+            return self.fail(store, out);
+        }
+        if let Some(known) = record.total
+            && known != chunk.total
+        {
+            return self.fail(store, out);
+        }
+        record.total = Some(chunk.total);
+        let Some(bytes) = hex_decode(chunk.hex) else {
+            return self.fail(store, out);
+        };
+        if bytes.len() > REP_CHUNK_RAW_BYTES {
+            return self.fail(store, out);
+        }
+        record.chunks.insert(chunk.index, bytes);
+        if record.chunks.len() as u32 == chunk.total {
+            return self.complete_chunk(chunk.seq, store, now_ms, out);
+        }
+        out
+    }
+
+    /// Every chunk of `seq` arrived: reassemble the payload, apply it and
+    /// advance the applied cursor.
+    fn complete_chunk(
+        &mut self,
+        seq: u64,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+        mut out: EngineOutput,
+    ) -> EngineOutput {
+        let record = match self.incoming.remove(&seq) {
+            Some(record) => record,
+            None => return self.fail(store, out),
+        };
+        let Some(payload) = reassemble(&record.chunks, record.total.unwrap_or(0)) else {
+            return self.fail(store, out);
+        };
+        if payload.len() as u32 != record.byte_len {
+            return self.fail(store, out);
+        }
+        let kind = record.change.kind;
+        let entity_id = record.change.entity_id.clone();
+        let replicated = ReplicatedRecord {
+            kind,
+            entity_id: entity_id.clone(),
+            hlc: record.change.hlc.clone(),
+            payload,
+        };
+        match store.apply_remote(&replicated, &self.own_device_id, now_ms) {
+            Ok(outcome) => {
+                self.note_applied(kind, &entity_id, &replicated.payload, outcome);
+            }
+            Err(_) => return self.fail(store, out),
+        }
+        self.advance_applied(seq, store, &mut out);
+        out
+    }
+
+    /// Log one applied remote record: a kept local conflict names the
+    /// incoming digest, any other outcome names the payload digest.
+    fn note_applied(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        payload: &[u8],
+        outcome: sb_ports::ApplyOutcome,
+    ) {
+        if outcome == sb_ports::ApplyOutcome::KeptLocalConflict {
+            // Rides are append-only: the same ride id with
+            // other content keeps the local copy and the
+            // log names the incoming digest (plan §6.2).
+            self.note(conflict_note(kind, entity_id, payload));
+        } else {
+            let digest = sha256_hex(payload);
+            self.note(format!(
+                "upsert {} {}: {} (digest {})",
+                kind.word(),
+                entity_id,
+                outcome.word(),
+                &digest[..8]
+            ));
+        }
+    }
+
+    /// Handle a `RepAck`: the peer committed everything up to `applied_seq`.
+    fn on_ack(
+        &mut self,
+        applied_seq: u64,
+        store: &mut dyn ClusterReplicationStorePort,
+        out: EngineOutput,
+    ) -> EngineOutput {
+        if applied_seq > self.peer_acked_local_seq {
+            self.peer_acked_local_seq = applied_seq;
+        }
+        self.save_cursor(store);
+        out
+    }
+
+    /// Handle one `RepDigest` of the peer: remember it and re-decide
+    /// `current` / `pending`.
+    fn on_digest(
+        &mut self,
+        kind: &str,
+        count: u64,
+        newest_hlc: Option<&RepHlc>,
+        store: &mut dyn ClusterReplicationStorePort,
+        now_ms: i64,
+        mut out: EngineOutput,
+    ) -> EngineOutput {
+        let Some(kind) = EntityKind::parse(kind) else {
+            return self.fail(store, out);
+        };
+        let digest = KindDigest {
+            kind,
+            count,
+            newest_hlc: newest_hlc.map(hlc_from_wire),
+        };
+        self.peer_digests.insert(kind, digest);
+        self.settle(store, now_ms, &mut out);
+        out
     }
 
     /// Periodic step of the lane: send what is new, and once quiescent send

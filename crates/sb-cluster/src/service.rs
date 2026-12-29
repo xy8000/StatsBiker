@@ -44,7 +44,7 @@ use sb_ports::{
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
 use crate::identity::ensure_device_identity;
-use crate::protocol::{Frame, HelloIntent, PairResponse};
+use crate::protocol::{Frame, HelloIntent, PairResponse, ReadFrameError};
 use crate::replication::{EngineOutput, ReplicationEngine};
 use crate::transport::{TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider};
 use crate::trust::{
@@ -618,57 +618,19 @@ impl Inner {
             if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
                 break;
             }
-            let step = match conn.lock() {
-                Ok(mut guard) => {
-                    guard.set_read_timeout(Some(LINK_POLL));
-                    match guard.read_frame() {
-                        Ok(frame) => LinkStep::Frame(frame),
-                        Err(error) if error.is_timeout() => LinkStep::Idle,
-                        Err(_) => LinkStep::Closed,
-                    }
-                }
-                Err(_) => LinkStep::Closed,
-            };
-            match step {
+            match read_link_step(&conn) {
                 LinkStep::Closed => break,
                 LinkStep::Frame(frame) => {
-                    self.log_frame("rx", &frame);
-                    last_rx = Instant::now();
-                    match frame {
-                        Frame::Ping => self.note_link_seen(&device_id, link_id),
-                        Frame::Refuse { reason } => {
-                            let reason = RefusalReason::parse(&reason)
-                                .unwrap_or(RefusalReason::NotInTrustList);
-                            let (name, platform) = self
-                                .state
-                                .lock()
-                                .ok()
-                                .and_then(|state| {
-                                    state
-                                        .links
-                                        .get(&device_id)
-                                        .map(|link| (link.name.clone(), link.platform))
-                                })
-                                .unwrap_or_else(|| (device_id.clone(), self.config.platform));
-                            self.record_refused(&device_id, &name, platform, reason);
-                            break;
-                        }
-                        Frame::RepHello { .. }
-                        | Frame::RepRecord { .. }
-                        | Frame::RepChunk { .. }
-                        | Frame::RepAck { .. }
-                        | Frame::RepDigest { .. } => {
-                            self.note_link_seen(&device_id, link_id);
-                            let output = self
-                                .with_replication(|store| {
-                                    engine.on_frame(&frame, store, self.now_ms())
-                                })
-                                .unwrap_or_default();
-                            if can_send && !self.send_engine_output(&conn, output) {
-                                can_send = false;
-                            }
-                        }
-                        _ => break,
+                    let mut lane = LinkLane {
+                        device_id: &device_id,
+                        link_id,
+                        conn: &conn,
+                        engine: &mut engine,
+                        can_send: &mut can_send,
+                        last_rx: &mut last_rx,
+                    };
+                    if !self.handle_link_frame(&mut lane, frame) {
+                        break;
                     }
                 }
                 LinkStep::Idle => {}
@@ -676,40 +638,14 @@ impl Inner {
             // The lane's own tick: send what changed since the last one and
             // exchange the digests once quiescent. A broken writer keeps
             // reading (for the peer's `Refuse`) but stops sending.
-            if engine.is_failed() {
-                can_send = false;
-            }
-            if can_send {
-                let output = self
-                    .with_replication(|store| engine.tick(store, self.now_ms()))
-                    .unwrap_or_default();
-                if !self.send_engine_output(&conn, output) {
-                    can_send = false;
+            self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
+            if last_rx.elapsed() > PING_TIMEOUT {
+                self.note_link_silent(&device_id, link_id);
+                // A reader that can no longer send gives the peer's `Refuse` a
+                // few seconds, then ends the lane.
+                if !can_send {
+                    break;
                 }
-            }
-            if can_send && last_ping.elapsed() >= PING_INTERVAL {
-                let sent = conn
-                    .lock()
-                    .map(|mut guard| guard.write_frame(&Frame::Ping).is_ok())
-                    .unwrap_or(false);
-                if !sent {
-                    can_send = false;
-                } else {
-                    self.log_frame("tx", &Frame::Ping);
-                    last_ping = Instant::now();
-                }
-            }
-            if last_rx.elapsed() > PING_TIMEOUT
-                && let Ok(mut state) = self.state.lock()
-                && let Some(link) = state.links.get_mut(&device_id)
-                && link.link_id == link_id
-            {
-                link.connected = false;
-            }
-            // A reader that can no longer send gives the peer's `Refuse` a
-            // few seconds, then ends the lane.
-            if !can_send && last_rx.elapsed() > PING_TIMEOUT {
-                break;
             }
         }
         if let Ok(mut state) = self.state.lock()
@@ -720,6 +656,106 @@ impl Inner {
                 .unwrap_or(false)
         {
             state.links.remove(&device_id);
+        }
+    }
+
+    /// One received frame on the replication lane: answers whether the loop
+    /// keeps running.
+    fn handle_link_frame(&self, lane: &mut LinkLane<'_>, frame: Frame) -> bool {
+        self.log_frame("rx", &frame);
+        *lane.last_rx = Instant::now();
+        match frame {
+            Frame::Ping => {
+                self.note_link_seen(lane.device_id, lane.link_id);
+                true
+            }
+            Frame::Refuse { reason } => {
+                self.handle_link_refusal(lane.device_id, &reason);
+                false
+            }
+            Frame::RepHello { .. }
+            | Frame::RepRecord { .. }
+            | Frame::RepChunk { .. }
+            | Frame::RepAck { .. }
+            | Frame::RepDigest { .. } => {
+                self.note_link_seen(lane.device_id, lane.link_id);
+                let output = self
+                    .with_replication(|store| lane.engine.on_frame(&frame, store, self.now_ms()))
+                    .unwrap_or_default();
+                if *lane.can_send && !self.send_engine_output(lane.conn, output) {
+                    *lane.can_send = false;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A `Refuse` on the replication lane: record the refusal beside the
+    /// link's name and platform and end the lane.
+    fn handle_link_refusal(&self, device_id: &str, reason: &str) {
+        let reason = RefusalReason::parse(reason).unwrap_or(RefusalReason::NotInTrustList);
+        let (name, platform) = self
+            .state
+            .lock()
+            .ok()
+            .and_then(|state| {
+                state
+                    .links
+                    .get(device_id)
+                    .map(|link| (link.name.clone(), link.platform))
+            })
+            .unwrap_or_else(|| (device_id.to_string(), self.config.platform));
+        self.record_refused(device_id, &name, platform, reason);
+    }
+
+    /// The lane's periodic tick: send what the engine produces and the
+    /// keepalive once its interval elapsed. A broken writer keeps reading
+    /// (for the peer's `Refuse`) but stops sending.
+    fn pump_link(
+        &self,
+        conn: &Arc<Mutex<TlsConn>>,
+        engine: &mut ReplicationEngine,
+        can_send: &mut bool,
+        last_ping: &mut Instant,
+    ) {
+        if engine.is_failed() {
+            *can_send = false;
+        }
+        if *can_send {
+            let output = self
+                .with_replication(|store| engine.tick(store, self.now_ms()))
+                .unwrap_or_default();
+            if !self.send_engine_output(conn, output) {
+                *can_send = false;
+            }
+        }
+        if *can_send && last_ping.elapsed() >= PING_INTERVAL && !self.send_ping(conn, last_ping) {
+            *can_send = false;
+        }
+    }
+
+    /// Write one keepalive frame; a successful write moves `last_ping`.
+    fn send_ping(&self, conn: &Arc<Mutex<TlsConn>>, last_ping: &mut Instant) -> bool {
+        let sent = conn
+            .lock()
+            .map(|mut guard| guard.write_frame(&Frame::Ping).is_ok())
+            .unwrap_or(false);
+        if !sent {
+            return false;
+        }
+        self.log_frame("tx", &Frame::Ping);
+        *last_ping = Instant::now();
+        true
+    }
+
+    /// Mark the link of this lane disconnected after a silent read window.
+    fn note_link_silent(&self, device_id: &str, link_id: u64) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(link) = state.links.get_mut(device_id)
+            && link.link_id == link_id
+        {
+            link.connected = false;
         }
     }
 
@@ -1164,11 +1200,8 @@ impl Inner {
         host_pem: &str,
         code: &str,
     ) -> JoinerPair {
-        let frame = match conn.read_frame() {
-            Ok(frame) => {
-                self.log_frame("rx", &frame);
-                frame
-            }
+        let frame = match self.read_logged_frame(conn) {
+            Ok(frame) => frame,
             Err(error) => {
                 return JoinerPair::Failed(
                     Self::frame_failure(&error),
@@ -1176,17 +1209,9 @@ impl Inner {
                 );
             }
         };
-        let Frame::PairOffer { msgs } = frame else {
-            return match frame {
-                Frame::Refuse { reason } => match RefusalReason::parse(&reason) {
-                    Some(reason) => JoinerPair::Refused(reason),
-                    None => JoinerPair::Failed(
-                        PairingFailure::Refused,
-                        "the host refused with a reason word this build does not know",
-                    ),
-                },
-                _ => JoinerPair::Failed(PairingFailure::BadReply, "expected a pair offer"),
-            };
+        let msgs = match frame {
+            Frame::PairOffer { msgs } => msgs,
+            other => return Self::joiner_reply_failure(other),
         };
         let own_id = self.device().id;
         let own_fingerprint = self.fingerprint.clone();
@@ -1198,36 +1223,11 @@ impl Inner {
             proto_version: self.config.proto_version,
             data_version: self.config.data_version,
         };
-        let mut responses = Vec::with_capacity(msgs.len());
-        let mut keys = Vec::with_capacity(msgs.len());
-        for msg_hex in &msgs {
-            let Some(msg_a) = hex_decode(msg_hex) else {
-                return JoinerPair::Failed(
-                    PairingFailure::BadReply,
-                    "pair offer message is not hex",
-                );
+        let (responses, keys) =
+            match self.joiner_challenge_responses(peer, &own_id, &msgs, code, &confirmation) {
+                Ok(pair) => pair,
+                Err(outcome) => return outcome,
             };
-            let (state_b, msg_b) = Spake2::<Ed25519Group>::start_b(
-                &Password::new(code.as_bytes()),
-                &Identity::new(peer.id.as_bytes()),
-                &Identity::new(own_id.as_bytes()),
-            );
-            let Ok(key) = state_b.finish(&msg_a) else {
-                continue;
-            };
-            let confirm = confirm_hash(&key, &confirmation, "joiner");
-            responses.push(PairResponse {
-                msg: hex_encode(&msg_b),
-                confirm,
-            });
-            keys.push(key);
-        }
-        if keys.is_empty() {
-            return JoinerPair::Failed(
-                PairingFailure::BadReply,
-                "the host offered no usable pair message",
-            );
-        }
         let frame = Frame::PairMsg { responses };
         if !self.send_frame(conn, &frame) {
             return JoinerPair::Failed(
@@ -1236,11 +1236,8 @@ impl Inner {
             );
         }
         loop {
-            let frame = match conn.read_frame() {
-                Ok(frame) => {
-                    self.log_frame("rx", &frame);
-                    frame
-                }
+            let frame = match self.read_logged_frame(conn) {
+                Ok(frame) => frame,
                 Err(error) => {
                     return JoinerPair::Failed(
                         Self::frame_failure(&error),
@@ -1250,87 +1247,13 @@ impl Inner {
             };
             match frame {
                 Frame::PairConfirm { confirm } => {
-                    let verified = keys
-                        .iter()
-                        .any(|key| confirm_hash(key, &confirmation, "host") == confirm);
-                    if !verified {
-                        return JoinerPair::Failed(
-                            PairingFailure::BadReply,
-                            "the host confirmation does not match the code",
-                        );
-                    }
-                    // CLU-02 (issue 544): the code matched on both sides. The
-                    // joiner writes its row, acknowledges with `PairAck`, and
-                    // keeps the row only when the admitting side answers
-                    // `Accepted`; without it the row is rolled back, so a drop
-                    // between the two trust writes leaves neither side paired.
-                    let previous = self.paired_peer(&peer.id);
-                    let trusted = TrustedPeer {
-                        device_id: peer.id.clone(),
-                        name: peer.name.clone(),
-                        platform: peer.platform,
-                        cert_fingerprint: host_fingerprint.to_string(),
-                        cert_pem: host_pem.to_string(),
-                        paired_at_ms: self.now_ms(),
+                    let target = JoinerTarget {
+                        peer,
+                        host_fingerprint,
+                        host_pem,
+                        keys: &keys,
                     };
-                    let written = self
-                        .trust
-                        .lock()
-                        .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
-                        .unwrap_or(false);
-                    if !written {
-                        return JoinerPair::Failed(
-                            PairingFailure::Unknown,
-                            "trust store write failed (joiner)",
-                        );
-                    }
-                    let _ = self
-                        .state
-                        .lock()
-                        .map(|mut state| state.refusals.remove(&peer.id));
-                    // `PairAck` goes out on the link the confirmation arrived
-                    // on; a dead link sends nothing and falls into the same
-                    // rollback as a missing `Accepted`.
-                    if !self.send_frame(conn, &Frame::PairAck) {
-                        self.restore_pairing(&peer.id, previous.as_ref());
-                        return JoinerPair::Failed(
-                            PairingFailure::LinkDropped,
-                            "pair ack could not be sent",
-                        );
-                    }
-                    let frame = match conn.read_frame() {
-                        Ok(frame) => {
-                            self.log_frame("rx", &frame);
-                            frame
-                        }
-                        Err(error) => {
-                            self.restore_pairing(&peer.id, previous.as_ref());
-                            return JoinerPair::Failed(
-                                Self::frame_failure(&error),
-                                "no answer after the pair ack",
-                            );
-                        }
-                    };
-                    return match frame {
-                        Frame::Accepted => JoinerPair::Paired,
-                        Frame::Refuse { reason } => {
-                            self.restore_pairing(&peer.id, previous.as_ref());
-                            match RefusalReason::parse(&reason) {
-                                Some(reason) => JoinerPair::Refused(reason),
-                                None => JoinerPair::Failed(
-                                    PairingFailure::Refused,
-                                    "the host refused with a reason word this build does not know",
-                                ),
-                            }
-                        }
-                        _ => {
-                            self.restore_pairing(&peer.id, previous.as_ref());
-                            JoinerPair::Failed(
-                                PairingFailure::BadReply,
-                                "expected accepted after the pair ack",
-                            )
-                        }
-                    };
+                    return self.joiner_confirm(conn, &target, &confirmation, &confirm);
                 }
                 Frame::WrongCode { attempts_left } => {
                     if attempts_left == 0 {
@@ -1338,21 +1261,182 @@ impl Inner {
                     }
                     return JoinerPair::WrongCode(attempts_left);
                 }
-                Frame::Refuse { reason } => {
-                    return match RefusalReason::parse(&reason) {
-                        Some(reason) => JoinerPair::Refused(reason),
-                        None => JoinerPair::Failed(
-                            PairingFailure::Refused,
-                            "the host refused with a reason word this build does not know",
-                        ),
-                    };
-                }
+                Frame::Refuse { reason } => return Self::joiner_refusal(&reason),
                 _ => {
                     return JoinerPair::Failed(
                         PairingFailure::BadReply,
                         "unexpected answer to the pair message",
                     );
                 }
+            }
+        }
+    }
+
+    /// Read one frame on the pairing link and log it as received.
+    fn read_logged_frame(&self, conn: &mut TlsConn) -> Result<Frame, ReadFrameError> {
+        let frame = conn.read_frame()?;
+        self.log_frame("rx", &frame);
+        Ok(frame)
+    }
+
+    /// The joiner's answer to a frame that is not a `PairOffer`: a `Refuse`
+    /// keeps its reason, anything else is a bad reply.
+    fn joiner_reply_failure(frame: Frame) -> JoinerPair {
+        match frame {
+            Frame::Refuse { reason } => Self::joiner_refusal(&reason),
+            _ => JoinerPair::Failed(PairingFailure::BadReply, "expected a pair offer"),
+        }
+    }
+
+    /// A host refusal word as the joiner's outcome; an unknown word is a
+    /// refusal with a failure reason.
+    fn joiner_refusal(reason: &str) -> JoinerPair {
+        match RefusalReason::parse(reason) {
+            Some(reason) => JoinerPair::Refused(reason),
+            None => JoinerPair::Failed(
+                PairingFailure::Refused,
+                "the host refused with a reason word this build does not know",
+            ),
+        }
+    }
+
+    /// Answer every offered SPAKE2 A-message with the joiner's B-message and
+    /// key confirmation; unusable messages are skipped.
+    fn joiner_challenge_responses(
+        &self,
+        peer: &PeerAdvert,
+        own_id: &str,
+        msgs: &[String],
+        code: &str,
+        confirmation: &Confirmation<'_>,
+    ) -> Result<(Vec<PairResponse>, Vec<Vec<u8>>), JoinerPair> {
+        let mut responses = Vec::with_capacity(msgs.len());
+        let mut keys = Vec::with_capacity(msgs.len());
+        for msg_hex in msgs {
+            let Some(msg_a) = hex_decode(msg_hex) else {
+                return Err(JoinerPair::Failed(
+                    PairingFailure::BadReply,
+                    "pair offer message is not hex",
+                ));
+            };
+            let (state_b, msg_b) = Spake2::<Ed25519Group>::start_b(
+                &Password::new(code.as_bytes()),
+                &Identity::new(peer.id.as_bytes()),
+                &Identity::new(own_id.as_bytes()),
+            );
+            let Ok(key) = state_b.finish(&msg_a) else {
+                continue;
+            };
+            let confirm = confirm_hash(&key, confirmation, "joiner");
+            responses.push(PairResponse {
+                msg: hex_encode(&msg_b),
+                confirm,
+            });
+            keys.push(key);
+        }
+        if keys.is_empty() {
+            return Err(JoinerPair::Failed(
+                PairingFailure::BadReply,
+                "the host offered no usable pair message",
+            ));
+        }
+        Ok((responses, keys))
+    }
+
+    /// The host confirmed the code: write the trust row, acknowledge with
+    /// `PairAck` and keep the row only when the admitting side answers
+    /// `Accepted`.
+    fn joiner_confirm(
+        self: &Arc<Self>,
+        conn: &mut TlsConn,
+        target: &JoinerTarget<'_>,
+        confirmation: &Confirmation<'_>,
+        confirm: &str,
+    ) -> JoinerPair {
+        let JoinerTarget {
+            peer,
+            host_fingerprint,
+            host_pem,
+            keys,
+        } = *target;
+        let verified = keys
+            .iter()
+            .any(|key| confirm_hash(key, confirmation, "host") == confirm);
+        if !verified {
+            return JoinerPair::Failed(
+                PairingFailure::BadReply,
+                "the host confirmation does not match the code",
+            );
+        }
+        // CLU-02 (issue 544): the code matched on both sides. The joiner
+        // writes its row, acknowledges with `PairAck`, and keeps the row only
+        // when the admitting side answers `Accepted`; without it the row is
+        // rolled back, so a drop between the two trust writes leaves neither
+        // side paired.
+        let previous = self.paired_peer(&peer.id);
+        let trusted = TrustedPeer {
+            device_id: peer.id.clone(),
+            name: peer.name.clone(),
+            platform: peer.platform,
+            cert_fingerprint: host_fingerprint.to_string(),
+            cert_pem: host_pem.to_string(),
+            paired_at_ms: self.now_ms(),
+        };
+        let written = self
+            .trust
+            .lock()
+            .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
+            .unwrap_or(false);
+        if !written {
+            return JoinerPair::Failed(
+                PairingFailure::Unknown,
+                "trust store write failed (joiner)",
+            );
+        }
+        let _ = self
+            .state
+            .lock()
+            .map(|mut state| state.refusals.remove(&peer.id));
+        // `PairAck` goes out on the link the confirmation arrived on; a dead
+        // link sends nothing and falls into the same rollback as a missing
+        // `Accepted`.
+        if !self.send_frame(conn, &Frame::PairAck) {
+            self.restore_pairing(&peer.id, previous.as_ref());
+            return JoinerPair::Failed(PairingFailure::LinkDropped, "pair ack could not be sent");
+        }
+        let frame = match self.read_logged_frame(conn) {
+            Ok(frame) => frame,
+            Err(error) => {
+                self.restore_pairing(&peer.id, previous.as_ref());
+                return JoinerPair::Failed(
+                    Self::frame_failure(&error),
+                    "no answer after the pair ack",
+                );
+            }
+        };
+        self.joiner_after_ack(peer, previous.as_ref(), frame)
+    }
+
+    /// The final answer after `PairAck`; every failure rolls the trust row
+    /// back to `previous`.
+    fn joiner_after_ack(
+        &self,
+        peer: &PeerAdvert,
+        previous: Option<&TrustedPeer>,
+        frame: Frame,
+    ) -> JoinerPair {
+        match frame {
+            Frame::Accepted => JoinerPair::Paired,
+            Frame::Refuse { reason } => {
+                self.restore_pairing(&peer.id, previous);
+                Self::joiner_refusal(&reason)
+            }
+            _ => {
+                self.restore_pairing(&peer.id, previous);
+                JoinerPair::Failed(
+                    PairingFailure::BadReply,
+                    "expected accepted after the pair ack",
+                )
             }
         }
     }
@@ -1481,6 +1565,22 @@ enum LinkStep {
     Closed,
 }
 
+/// One read attempt on an established replication link: a frame, an idle poll
+/// timeout or a closed connection.
+fn read_link_step(conn: &Mutex<TlsConn>) -> LinkStep {
+    match conn.lock() {
+        Ok(mut guard) => {
+            guard.set_read_timeout(Some(LINK_POLL));
+            match guard.read_frame() {
+                Ok(frame) => LinkStep::Frame(frame),
+                Err(error) if error.is_timeout() => LinkStep::Idle,
+                Err(_) => LinkStep::Closed,
+            }
+        }
+        Err(_) => LinkStep::Closed,
+    }
+}
+
 enum JoinerPair {
     Paired,
     Refused(RefusalReason),
@@ -1488,6 +1588,25 @@ enum JoinerPair {
     /// The attempt failed with a defined reason and the honest diagnostic
     /// detail that never enters the contract (CLU-02, issue 542).
     Failed(PairingFailure, &'static str),
+}
+
+/// What the joiner's confirmation step reads: the peer, its pinned
+/// certificate values and the keys of the offered pair messages.
+struct JoinerTarget<'a> {
+    peer: &'a PeerAdvert,
+    host_fingerprint: &'a str,
+    host_pem: &'a str,
+    keys: &'a [Vec<u8>],
+}
+
+/// The mutable state of one replication lane while a frame is handled.
+struct LinkLane<'a> {
+    device_id: &'a str,
+    link_id: u64,
+    conn: &'a Arc<Mutex<TlsConn>>,
+    engine: &'a mut ReplicationEngine,
+    can_send: &'a mut bool,
+    last_rx: &'a mut Instant,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with

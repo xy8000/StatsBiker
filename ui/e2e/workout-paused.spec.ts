@@ -86,6 +86,11 @@ test("the paused route holds the NFR-63 layout at the six widths", async ({ page
     fixture: PAUSED_FIXTURE,
     readySelector: SCREEN
   });
+  // The last width of the gate (1920 px) still renders the paused card and the
+  // layout reports no violation.
+  await expect(page.locator(".sb-dialog-form__title")).toHaveText("Paused");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("37:30");
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the resuming card shows the disabled lead-in slot and the 3-of-5 track inside the gate", async ({
@@ -144,4 +149,9 @@ test("the resuming route holds the NFR-63 layout at the six widths", async ({ pa
     fixture: RESUMING_FIXTURE,
     readySelector: SCREEN
   });
+  // The last width of the gate (1920 px) still renders the resuming card at
+  // its 3 s fixture point and the layout reports no violation.
+  await expect(page.locator(".sb-dialog-form__title")).toHaveText("Paused");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("3");
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });

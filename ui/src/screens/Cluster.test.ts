@@ -1581,6 +1581,14 @@ describe("Cluster enter-the-code dialog", () => {
       if (outcome === "success") pending.resolve(connectedState());
       else pending.reject({ message: "wrong code", retryable: false });
       await flush();
+      // The late answer is dropped: the unmounted screen keeps the busy dialog
+      // it had at unmount — no error line, no closed dialog, no state applied.
+      expect(screen.isConnected).toBe(false);
+      expect(screen.enterPeer).not.toBeNull();
+      expect(screen.enterError).toBe("");
+      expect(screen.querySelector("sb-dialog-shell sb-button-primary")?.textContent).toContain(
+        "Pairing…"
+      );
     }
   });
 });
@@ -2008,6 +2016,12 @@ describe("Cluster row actions", () => {
       if (outcome === "resolve") pending.resolve(pairingState());
       else pending.reject({ message: "late", retryable: false });
       await flush();
+      // The late answer is dropped: the detached screen keeps the state it had
+      // at unmount — no pairing session from the resolved answer, no pairing
+      // error line from the rejected one.
+      expect(screen.isConnected).toBe(false);
+      expect(screen.dto?.pairing).toBeNull();
+      expect(screen.pairingError).toBe("");
     }
   });
 

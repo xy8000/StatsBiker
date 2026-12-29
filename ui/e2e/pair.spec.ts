@@ -13,7 +13,7 @@
 // Runs over the BUILT ui/dist through the `?route=pair&fixture=…` harness.
 
 import { expect, test, type Page } from "@playwright/test";
-import { assertLayout, assertRouteAtSixWidths } from "./layout";
+import { assertLayout, assertRouteAtSixWidths, collectLayoutViolations } from "./layout";
 
 const PHONE = { width: 390, height: 844 } as const;
 const WIDE = { width: 1440, height: 900 } as const;
@@ -36,6 +36,10 @@ test("the pair default state passes the six-width gate in both compositions (UI-
     fixture: "default",
     readySelector: "sb-screen-pair .sb-screen-pair__device"
   });
+  // The last width of the gate (1920 px) still lists the five fixture devices
+  // and the layout reports no violation.
+  await expect(page.locator("sb-screen-pair .sb-screen-pair__device")).toHaveCount(5);
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the pair nothing-found state passes the six-width gate (UI-33)", async ({ page }) => {
@@ -43,6 +47,11 @@ test("the pair nothing-found state passes the six-width gate (UI-33)", async ({ 
     fixture: "pair-empty",
     readySelector: "sb-screen-pair .sb-screen-pair__empty:not([hidden])"
   });
+  // The last width of the gate (1920 px) still shows the nothing-found state.
+  await expect(page.locator("sb-screen-pair .sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
+    "No devices found"
+  );
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the pair failed state passes the six-width gate (UI-33)", async ({ page }) => {
@@ -50,6 +59,11 @@ test("the pair failed state passes the six-width gate (UI-33)", async ({ page })
     fixture: "pair-failed",
     readySelector: "sb-screen-pair sb-error-dialog .sb-dialog-form"
   });
+  // The last width of the gate (1920 px) still shows the Scan failed dialog.
+  await expect(page.locator("sb-screen-pair sb-error-dialog .sb-dialog-form__title")).toHaveText(
+    "Scan failed"
+  );
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the pair capabilities-only state passes the six-width gate (UI-33)", async ({ page }) => {
@@ -57,6 +71,11 @@ test("the pair capabilities-only state passes the six-width gate (UI-33)", async
     fixture: "pair-no-ble",
     readySelector: "sb-screen-pair .sb-screen-pair__empty:not([hidden])"
   });
+  // The last width of the gate (1920 px) still names the missing capability.
+  await expect(page.locator("sb-screen-pair .sb-screen-pair__empty .sb-empty-state__title")).toHaveText(
+    "Bluetooth not available"
+  );
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the pair scanning state passes the six-width gate (UI-33, ISSUE-249/255)", async ({ page }) => {
@@ -64,6 +83,11 @@ test("the pair scanning state passes the six-width gate (UI-33, ISSUE-249/255)",
     fixture: "pair-scanning",
     readySelector: 'sb-screen-pair .sb-screen-pair__source[data-state="scanning"]'
   });
+  // The last width of the gate (1920 px) still shows the scanning BLE row.
+  await expect(
+    page.locator('sb-screen-pair .sb-screen-pair__source[data-state="scanning"]')
+  ).toContainText("Scanning");
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
 
 test("the nearby list shows the capability rows, the four kinds and the trainer confirm sheet", async ({

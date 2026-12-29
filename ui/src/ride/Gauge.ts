@@ -143,6 +143,92 @@ function deltaCaption(deltaW: number, effectiveFtpW: number | null): string {
   return `${delta} · ${t("components.gauge.effectiveFtp")} ${formatWatts(effectiveFtpW)}`;
 }
 
+/** A positive finite target, or null when the value cannot drive the gauge. */
+function positiveOrNull(value: number | null): number | null {
+  return value !== null && value > 0 ? value : null;
+}
+
+/** The tolerance band's ratio of the ±15 % arc span (0 without a usable band). */
+function bandRatioFor(targetW: number | null, toleranceW: number | null): number {
+  if (targetW === null || toleranceW === null || toleranceW <= 0) return 0;
+  return clamp(toleranceW / targetW / GAUGE_DEVIATION_SPAN, 0, 1);
+}
+
+/** The deviation from the momentary target on the ±15 % span, or null. */
+function deviationRatioFor(
+  greyed: boolean,
+  targetW: number | null,
+  powerW: number | null
+): number | null {
+  if (greyed || targetW === null || powerW === null) return null;
+  return clamp((powerW - targetW) / targetW / GAUGE_DEVIATION_SPAN, -1, 1);
+}
+
+/** The dot's centre point at the given angle, or null when there is no dot. */
+function dotAt(angleDeg: number | null): { x: number; y: number } | null {
+  return angleDeg === null ? null : pointAt(angleDeg, GAUGE_RADIUS);
+}
+
+/** The three readout texts of the gauge (value, unit and delta caption). */
+function readoutTexts(
+  greyed: boolean,
+  powerW: number | null,
+  targetW: number | null,
+  effectiveFtpW: number | null
+): { valueText: string; unitText: string; deltaText: string } {
+  const valueText = powerW === null ? t("common.notAvailable") : String(Math.round(powerW));
+  const unitText = powerW === null ? "" : t("components.gauge.unit");
+  const deltaText =
+    greyed || powerW === null || targetW === null
+      ? ""
+      : deltaCaption(powerW - targetW, effectiveFtpW);
+  return { valueText, unitText, deltaText };
+}
+
+/** One arc path of the gauge; a zero-span path is hidden, never dropped (NFR-59). */
+function arcMarkup(className: string, startDeg: number, endDeg: number): string {
+  const hidden = endDeg - startDeg <= 0 ? " visibility=\"hidden\"" : "";
+  return `<path class="sb-gauge__arc ${className}" d="${arcPath(startDeg, endDeg)}"${hidden}/>`;
+}
+
+/** The dot element, parked at twelve o'clock while there is no dot. */
+function dotMarkupFor(dot: { x: number; y: number } | null): string {
+  const dotX = dot === null ? GAUGE_CENTRE_X : dot.x;
+  const dotY = dot === null ? GAUGE_CENTRE_Y - GAUGE_RADIUS : dot.y;
+  return (
+    `<circle class="sb-gauge__dot" cx="${n(dotX)}" cy="${n(dotY)}" r="${GAUGE_DOT_RADIUS}"` +
+    `${dot === null ? " visibility=\"hidden\"" : ""}/>`
+  );
+}
+
+/** The complete SVG string of one gauge scene. */
+function gaugeSvg(
+  bandHalfAngleDeg: number,
+  dot: { x: number; y: number } | null,
+  readout: { valueText: string; unitText: string; deltaText: string }
+): string {
+  return (
+    `<svg class="sb-gauge__svg" viewBox="0 0 ${GAUGE_WIDTH} ${GAUGE_HEIGHT}"` +
+    ` role="img" aria-label="${t("components.gauge.label")}"` +
+    ` preserveAspectRatio="xMidYMid meet">` +
+    `<g class="sb-gauge__arcs">` +
+    arcMarkup("sb-gauge__arc-left", -GAUGE_HALF_ARC_DEG, -bandHalfAngleDeg) +
+    arcMarkup("sb-gauge__arc-right", bandHalfAngleDeg, GAUGE_HALF_ARC_DEG) +
+    arcMarkup("sb-gauge__arc-band", -bandHalfAngleDeg, bandHalfAngleDeg) +
+    `</g>` +
+    dotMarkupFor(dot) +
+    `<g class="sb-gauge__readout">` +
+    `<text class="sb-gauge__value" x="${GAUGE_CENTRE_X}" y="${VALUE_BASELINE_Y}"` +
+    ` text-anchor="middle">${readout.valueText}</text>` +
+    `<text class="sb-gauge__unit" x="${GAUGE_CENTRE_X}" y="${UNIT_BASELINE_Y}"` +
+    ` text-anchor="middle">${readout.unitText}</text>` +
+    `<text class="sb-gauge__delta" x="${GAUGE_CENTRE_X}" y="${DELTA_BASELINE_Y}"` +
+    ` text-anchor="middle">${readout.deltaText}</text>` +
+    `</g>` +
+    `</svg>`
+  );
+}
+
 /**
  * Render the gauge scene. Pure: the same input always yields the identical
  * SVG string.
@@ -151,70 +237,29 @@ export function renderGauge(input: GaugeInput): GaugeScene {
   const greyed = input.greyed === true;
   const powerW = finiteOrNull(input.powerW);
   const targetRAW = finiteOrNull(input.targetW);
-  const targetW = targetRAW !== null && targetRAW > 0 ? targetRAW : null;
+  const targetW = positiveOrNull(targetRAW);
   const toleranceW = finiteOrNull(input.toleranceW);
   const effectiveFtpW = finiteOrNull(input.effectiveFtpW);
 
   // The tolerance band arrives as a figure (ERG-02: max(10 W, 5 % of target));
   // the gauge maps it onto the ±15 % arc and never computes it.
-  const bandRatio =
-    targetW !== null && toleranceW !== null && toleranceW > 0
-      ? clamp(toleranceW / targetW / GAUGE_DEVIATION_SPAN, 0, 1)
-      : 0;
+  const bandRatio = bandRatioFor(targetW, toleranceW);
   const bandHalfAngleDeg = bandRatio * GAUGE_HALF_ARC_DEG;
   const bandSweepDeg = 2 * bandHalfAngleDeg;
 
   // The dot: the deviation from the momentary target, mapped onto ±15 % and
   // pinned at the ends beyond it (LIVE-01).
-  const deviationRatio =
-    !greyed && targetW !== null && powerW !== null
-      ? clamp((powerW - targetW) / targetW / GAUGE_DEVIATION_SPAN, -1, 1)
-      : null;
+  const deviationRatio = deviationRatioFor(greyed, targetW, powerW);
   const dotAngleDeg = deviationRatio === null ? null : deviationRatio * GAUGE_HALF_ARC_DEG;
-  const dot = dotAngleDeg === null ? null : pointAt(dotAngleDeg, GAUGE_RADIUS);
+  const dot = dotAt(dotAngleDeg);
 
-  const valueText = powerW === null ? t("common.notAvailable") : String(Math.round(powerW));
-  const unitText = powerW === null ? "" : t("components.gauge.unit");
-  const deltaText =
-    greyed || powerW === null || targetW === null
-      ? ""
-      : deltaCaption(powerW - targetW, effectiveFtpW);
-
+  const readout = readoutTexts(greyed, powerW, targetW, effectiveFtpW);
   // Three arc paths in every state (left warning, right warning, the success
   // band on top); a zero-span path is hidden rather than dropped so the child
-  // count never changes between live and greyed (NFR-59).
-  const arc = (className: string, startDeg: number, endDeg: number): string => {
-    const hidden = endDeg - startDeg <= 0 ? " visibility=\"hidden\"" : "";
-    return `<path class="sb-gauge__arc ${className}" d="${arcPath(startDeg, endDeg)}"${hidden}/>`;
-  };
-
-  // The dot element is always present; hidden in greyed and without a target
-  // or power reading (parked at twelve o'clock).
-  const dotX = dot === null ? GAUGE_CENTRE_X : dot.x;
-  const dotY = dot === null ? GAUGE_CENTRE_Y - GAUGE_RADIUS : dot.y;
-  const dotMarkup =
-    `<circle class="sb-gauge__dot" cx="${n(dotX)}" cy="${n(dotY)}" r="${GAUGE_DOT_RADIUS}"` +
-    `${dot === null ? " visibility=\"hidden\"" : ""}/>`;
-
-  const svg =
-    `<svg class="sb-gauge__svg" viewBox="0 0 ${GAUGE_WIDTH} ${GAUGE_HEIGHT}"` +
-    ` role="img" aria-label="${t("components.gauge.label")}"` +
-    ` preserveAspectRatio="xMidYMid meet">` +
-    `<g class="sb-gauge__arcs">` +
-    arc("sb-gauge__arc-left", -GAUGE_HALF_ARC_DEG, -bandHalfAngleDeg) +
-    arc("sb-gauge__arc-right", bandHalfAngleDeg, GAUGE_HALF_ARC_DEG) +
-    arc("sb-gauge__arc-band", -bandHalfAngleDeg, bandHalfAngleDeg) +
-    `</g>` +
-    dotMarkup +
-    `<g class="sb-gauge__readout">` +
-    `<text class="sb-gauge__value" x="${GAUGE_CENTRE_X}" y="${VALUE_BASELINE_Y}"` +
-    ` text-anchor="middle">${valueText}</text>` +
-    `<text class="sb-gauge__unit" x="${GAUGE_CENTRE_X}" y="${UNIT_BASELINE_Y}"` +
-    ` text-anchor="middle">${unitText}</text>` +
-    `<text class="sb-gauge__delta" x="${GAUGE_CENTRE_X}" y="${DELTA_BASELINE_Y}"` +
-    ` text-anchor="middle">${deltaText}</text>` +
-    `</g>` +
-    `</svg>`;
+  // count never changes between live and greyed (NFR-59). The dot element is
+  // always present; hidden in greyed and without a target or power reading
+  // (parked at twelve o'clock).
+  const svg = gaugeSvg(bandHalfAngleDeg, dot, readout);
 
   return {
     greyed,
@@ -228,9 +273,9 @@ export function renderGauge(input: GaugeInput): GaugeScene {
     dotY: dot === null ? null : dot.y,
     bandHalfAngleDeg,
     bandSweepDeg,
-    valueText,
-    unitText,
-    deltaText,
+    valueText: readout.valueText,
+    unitText: readout.unitText,
+    deltaText: readout.deltaText,
     svg
   };
 }
