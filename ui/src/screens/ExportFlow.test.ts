@@ -642,7 +642,7 @@ describe("ExportFlow edge paths", () => {
     send(flow, 5);
     send(flow, null);
     await flush();
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
     expect(flow.format).toBe("fit");
   });
 
@@ -681,7 +681,7 @@ describe("ExportFlow edge paths", () => {
     const before = calls.length;
     send(flow, { name: EXPORT_FLOW_ACTIONS.export });
     await flush();
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
     expect(flow.getAttribute("data-state")).toBe("choice");
   });
 

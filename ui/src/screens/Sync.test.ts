@@ -444,7 +444,7 @@ describe("sync screen compact composition", () => {
     const empty = screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty");
     expect(empty?.hidden).toBe(false);
     expect(empty?.textContent).toBe(t("screens.sync.queue.empty"));
-    expect(screen.querySelectorAll("sb-queue-row").length).toBe(0);
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(0);
     expect(screen.querySelector(".sb-screen-sync__destination-state")?.textContent).toBe("Synced");
     const synced = screen.querySelector<HTMLElement>(".sb-screen-sync__destination-synced");
     expect(synced?.hidden).toBe(true);
@@ -461,7 +461,7 @@ describe("sync screen compact composition", () => {
     };
     const { screen } = await mountScreen({ overrides: { sync_status: () => status } });
 
-    expect(screen.querySelectorAll("sb-queue-row").length).toBe(0);
+    expect(screen.querySelectorAll("sb-queue-row")).toHaveLength(0);
     expect(screen.querySelector<HTMLElement>(".sb-screen-sync__queue-empty")?.hidden).toBe(false);
   });
 

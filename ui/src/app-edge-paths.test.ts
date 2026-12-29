@@ -622,7 +622,7 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     act(shell, 5);
     shell.dispatchEvent(new CustomEvent("sb-action", { detail: null, bubbles: true }));
     await flush();
-    expect(backend.calls.length).toBe(before);
+    expect(backend.calls).toHaveLength(before);
     expect(shell.route).toBe("workout");
     expect(shell.error).toBeNull();
   });
@@ -659,11 +659,11 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     // Past the 200 % bound: not queued at all.
     act(shell, { name: WORKOUT_ACTIONS.scaleUp, delta: 500 });
     await flush();
-    expect(backend.calls.filter((c) => c === "step_scale").length).toBe(before);
+    expect(backend.calls.filter((c) => c === "step_scale")).toHaveLength(before);
     // A non-numeric delta falls back to the action direction (+1).
     act(shell, { name: WORKOUT_ACTIONS.scaleUp, delta: "fast" });
     await flush();
-    expect(backend.calls.filter((c) => c === "step_scale").length).toBe(before + 1);
+    expect(backend.calls.filter((c) => c === "step_scale")).toHaveLength(before + 1);
     expect(shell.error).toBeNull();
   });
 
@@ -677,7 +677,7 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     const before = backend.calls.filter((c) => c === "step_scale").length;
     act(shell, { name: WORKOUT_ACTIONS.scaleUp });
     await flush();
-    expect(backend.calls.filter((c) => c === "step_scale").length).toBe(before);
+    expect(backend.calls.filter((c) => c === "step_scale")).toHaveLength(before);
   });
 
   it("drops a late mode answer after leaving the ride and after a disconnect", async () => {
@@ -826,7 +826,7 @@ describe("settings and device notifications the shell answers in place", () => {
     const before = backend.calls.filter((c) => c === "devices_state").length;
     act(shell, { name: "devicesChanged" });
     await flush();
-    expect(backend.calls.filter((c) => c === "devices_state").length).toBe(before + 1);
+    expect(backend.calls.filter((c) => c === "devices_state")).toHaveLength(before + 1);
   });
 });
 
@@ -881,7 +881,7 @@ describe("back while the error state is showing (issue 463)", () => {
     const before = backend.calls.length;
     act(shell, { name: "closeError" });
     await flush();
-    expect(backend.calls.length).toBe(before);
+    expect(backend.calls).toHaveLength(before);
     expect(shell.route).toBe("home");
     expect(shell.error).toBeNull();
   });

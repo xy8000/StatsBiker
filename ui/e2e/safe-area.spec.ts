@@ -237,7 +237,7 @@ for (const viewport of [
     expect(doc.scrollY).toBe(0);
 
     // Without scrolling: one bar on the frame bottom, the whole button inside it.
-    expect(await page.locator(".sb-screen-summary__footer").count()).toBe(1);
+    await expect(page.locator(".sb-screen-summary__footer")).toHaveCount(1);
     expect(
       await page
         .locator(".sb-screen-summary__footer")
@@ -262,7 +262,7 @@ for (const viewport of [
     // (surface through the gesture band) and the last body row ends above it
     // (nothing is covered).
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    expect(await page.locator(".sb-screen-summary__footer").count()).toBe(1);
+    await expect(page.locator(".sb-screen-summary__footer")).toHaveCount(1);
     expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(viewport.height, 0);
     expect(await barOwnsBottomEdge(page, ".sb-screen-summary__footer")).toBe(true);
     expect(await controlsBottom(page, ".sb-screen-summary__footer")).toBeLessThanOrEqual(
@@ -290,7 +290,7 @@ test("ISSUE-438: the Sync screen carries no pinned footer — every provider own
 
   // The one global Disconnect footer of UI-41 is gone: every provider's
   // section holds its own Disconnect button.
-  expect(await page.locator(".sb-screen-sync__footer").count()).toBe(0);
+  await expect(page.locator(".sb-screen-sync__footer")).toHaveCount(0);
   const sections = screen.locator("section.sb-screen-sync__provider");
   await expect(sections).toHaveCount(3);
   for (const destination of ["intervals", "strava", "garmin"]) {

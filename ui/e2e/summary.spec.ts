@@ -307,7 +307,7 @@ test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async (
     "Not configured"
   );
   const rowText = ((await row.textContent()) ?? "").toLowerCase();
-  expect(rowText.split("intervals.icu").length).toBe(2);
+  expect(rowText.split("intervals.icu")).toHaveLength(2);
   expect(rowText).toContain("not configured");
   expect(rowText).not.toContain("error");
   // No upload entry in the default fixture: `not uploaded yet`, no audit link.
@@ -540,7 +540,7 @@ test("the wide ride actions sit in the shared shell footer — Delete… · Expo
     await expect(screen.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
 
     // One bar, one component: the LaptopShell footer, not a screen action row.
-    expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+    await expect(page.locator(".sb-screen-summary__wide-actions")).toHaveCount(0);
     const footer = page.locator(".sb-laptop-shell__footer");
     await expect(footer).toBeVisible();
     const del = footer.locator(".sb-screen-summary__delete");
@@ -606,7 +606,7 @@ test("the wide ride actions sit in the shared shell footer — Delete… · Expo
   await row.click();
   const screen = page.locator(SCREEN);
   await expect(screen).toHaveAttribute("data-mode", "historical");
-  expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+  await expect(page.locator(".sb-screen-summary__wide-actions")).toHaveCount(0);
   const footer = page.locator(".sb-laptop-shell__footer");
   await expect(footer).toBeVisible();
   await expect(footer.locator(".sb-screen-summary__delete")).toHaveText("Delete…");
@@ -667,7 +667,7 @@ test("the delete confirmation asks `Also delete in Intervals.icu` on a synced ri
   const box = option.locator("input[type='checkbox']");
   await expect(box).not.toBeChecked();
   // One question, one row: the option sits between the body line and the rule.
-  expect(await dialog.locator(".sb-dialog-danger__slot").count()).toBe(1);
+  await expect(dialog.locator(".sb-dialog-danger__slot")).toHaveCount(1);
   expect(await collectLayoutViolations(page)).toEqual([]);
   await box.check();
   await expect(box).toBeChecked();

@@ -128,7 +128,7 @@ describe("device route placeholder stylesheets", () => {
     );
     expect(css).not.toContain(".sb-screen-pair__source-fill");
     // Only one animation declaration is left here: the pairing progress fill.
-    expect([...css.matchAll(/animation\s*:/g)].length).toBe(1);
+    expect([...css.matchAll(/animation\s*:/g)]).toHaveLength(1);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{\s*from\s*\{\s*transform:\s*translateX\(-100%\);/);
     expect(css).toMatch(/@keyframes sb-pair-scan\s*\{[\s\S]*transform:\s*translateX\(0\);/);
     // A discovered tile shows no success dot; `Pair` is primary text, not an

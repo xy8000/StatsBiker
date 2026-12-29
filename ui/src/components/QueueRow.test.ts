@@ -138,7 +138,7 @@ describe("QueueRow rendering", () => {
     expect(el.activatable).toBe(false);
     expect(el.hasAttribute("role")).toBe(false);
     expect(el.hasAttribute("tabindex")).toBe(false);
-    expect(el.querySelectorAll("button").length).toBe(0);
+    expect(el.querySelectorAll("button")).toHaveLength(0);
 
     const events = listen(el);
     el.click();

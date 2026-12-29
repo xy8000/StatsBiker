@@ -1243,7 +1243,7 @@ describe("fixture transport", () => {
     expect(faultState.resolved.find((row) => row.metric === "power")?.deviceId).toBe(
       "ble:11:22:33:44:55:66"
     );
-    expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(3);
+    expect((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).toHaveLength(3);
   });
 
   it("adds the v0.4 sync fixture answers (UI-36, RC-10, RC-11)", async () => {

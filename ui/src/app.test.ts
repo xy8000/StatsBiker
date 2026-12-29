@@ -207,7 +207,7 @@ describe("app shell routes", () => {
     await flush();
 
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
-    expect(shell.querySelectorAll("sb-screen-summary").length).toBe(0);
+    expect(shell.querySelectorAll("sb-screen-summary")).toHaveLength(0);
   });
 
   it("walks back through the route table's back edges", async () => {

@@ -37,7 +37,7 @@ test("compact 390: every provider owns its credential line, options and Disconne
   const screen = page.locator("sb-screen-sync");
   await expect(screen).toBeVisible();
   await expect(screen.locator("section.sb-screen-sync__provider")).toHaveCount(3);
-  expect(await page.locator(".sb-screen-sync__footer").count()).toBe(0);
+  await expect(page.locator(".sb-screen-sync__footer")).toHaveCount(0);
 
   // Intervals.icu: API key line, ATHLETE VALUES, the Ride upload switch.
   const intervals = section(page, "intervals");

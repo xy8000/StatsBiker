@@ -52,7 +52,7 @@ describe("LaptopShell structure", () => {
     await flush();
 
     expect(el.classList.contains("sb-laptop-shell")).toBe(true);
-    expect(el.children.length).toBe(2);
+    expect(el.children).toHaveLength(2);
     const nav = el.querySelector("sb-nav-rail") as NavRail | null;
     expect(nav).not.toBeNull();
     expect(nav?.classList.contains("sb-laptop-shell__nav")).toBe(true);

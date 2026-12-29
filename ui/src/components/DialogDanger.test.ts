@@ -166,12 +166,12 @@ describe("DialogDanger actions", () => {
     // (a prop change) leaves it in place.
     const slot = el.querySelector(".sb-dialog-danger__slot");
     expect(slot?.children).toHaveLength(1);
-    expect(slot?.firstElementChild === row).toBe(true);
+    expect(slot?.firstElementChild).toBe(row);
     expect(el.children[1]?.className).toBe("sb-dialog-danger__body");
     el.body = "Another consequence.";
     await flush();
     expect(el.querySelector(".sb-dialog-danger__body")?.textContent).toBe("Another consequence.");
-    expect(el.querySelector(".sb-dialog-danger__slot")?.firstElementChild === row).toBe(true);
+    expect(el.querySelector(".sb-dialog-danger__slot")?.firstElementChild).toBe(row);
   });
 });
 

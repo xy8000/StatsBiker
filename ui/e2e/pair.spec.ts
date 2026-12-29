@@ -332,7 +332,7 @@ test("ble: false disables the scan and names the reason", async ({ page }) => {
   );
   const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
   await expect(primary).toHaveText("Scan again");
-  expect(await primary.isDisabled()).toBe(true);
+  await expect(primary).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -699,17 +699,17 @@ test("the wide Add-device composition draws the two-column list, the shell foote
   await expect(
     page.locator("sb-laptop-shell .sb-nav-rail__button[data-item='devices']")
   ).toHaveAttribute("aria-current", "page");
-  expect(await screen.locator("sb-screen-header-phone").count()).toBe(0);
-  expect(await screen.locator("sb-bottom-bar-two-action").count()).toBe(0);
+  await expect(screen.locator("sb-screen-header-phone")).toHaveCount(0);
+  await expect(screen.locator("sb-bottom-bar-two-action")).toHaveCount(0);
   // ISSUE-249: the wide primary is the LaptopShell footer action bar, not a
   // body row; the wide header carries no ⋯.
-  expect(await screen.locator(".sb-screen-pair__wide-actions").count()).toBe(0);
+  await expect(screen.locator(".sb-screen-pair__wide-actions")).toHaveCount(0);
   const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
   await expect(footer).toBeVisible();
   const primary = footer.locator(":scope > sb-button-primary");
   await expect(primary).toHaveText("Scan again");
   expect(await primary.evaluate((element) => element.hasAttribute("disabled"))).toBe(false);
-  expect(await page.locator("sb-laptop-shell sb-screen-header sb-menu-button").count()).toBe(0);
+  await expect(page.locator("sb-laptop-shell sb-screen-header sb-menu-button")).toHaveCount(0);
 
   // The trainer confirm sheet opens over the wide body and meets the floor.
   await screen

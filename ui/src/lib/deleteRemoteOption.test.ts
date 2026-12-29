@@ -23,8 +23,8 @@ describe("delete remote option row", () => {
     expect(caption?.textContent).toBe("Also delete in Intervals.icu");
     expect(caption?.tagName).toBe("SPAN");
     // The box is the label's first child, so the caption toggles it.
-    expect(option.row.firstElementChild === option.input).toBe(true);
-    expect(option.row.lastElementChild === caption).toBe(true);
+    expect(option.row.firstElementChild).toBe(option.input);
+    expect(option.row.lastElementChild).toBe(caption);
   });
 
   it("reports the checked state the owner reads when it builds the payload", () => {

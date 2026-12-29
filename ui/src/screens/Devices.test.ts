@@ -2888,9 +2888,7 @@ describe("Devices live values and value types (ISSUE-238)", () => {
       await vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3);
       await flush();
       expect(stateCalls()).toBe(2);
-      expect(
-        world.calls.filter((call) => call.command === "device_readings").length
-      ).toBe(5);
+      expect(world.calls.filter((call) => call.command === "device_readings")).toHaveLength(5);
 
       held.resolve(structuredClone(world.state));
       await flush();

@@ -123,7 +123,7 @@ test("home at 1440 px boots into the LaptopShell with the rail, header and L01 r
   // Full width of the content slot (1440 − 240 rail − 48 shell inset); the
   // 1152 px cap is gone since the v0.1.6 report.
   expect(await boxWidth(page, ".sb-screen-choose-workout__wide-layout")).toBe(1152);
-  expect(await page.locator(".sb-screen-choose-workout__wide-row").count()).toBe(5);
+  await expect(page.locator(".sb-screen-choose-workout__wide-row")).toHaveCount(5);
   await expect(
     page.locator(".sb-screen-choose-workout__wide-row-title")
   ).toHaveText([
@@ -135,7 +135,7 @@ test("home at 1440 px boots into the LaptopShell with the rail, header and L01 r
   ]);
 
   // The header is the wide ScreenHeader, not the phone header of 02 Choose.
-  expect(await page.locator("sb-screen-header-phone").count()).toBe(0);
+  await expect(page.locator("sb-screen-header-phone")).toHaveCount(0);
   // The rail's five items are the five sections, with Workouts active.
   await expect(page.locator("sb-nav-rail .sb-nav-rail__button")).toHaveCount(5);
   await expect(
@@ -230,7 +230,7 @@ test("a row opens the detail panel beside the list and Choose routes to preRide"
   const footerPrimary = page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary");
   await expect(footerPrimary).toHaveText("Choose");
   await expect(footerPrimary).not.toHaveAttribute("aria-disabled", "true");
-  expect(await detail.locator("sb-button-primary").count()).toBe(0);
+  await expect(detail.locator("sb-button-primary")).toHaveCount(0);
   await footerPrimary.click();
   await expect(page.locator("sb-screen-pre-ride-check")).toBeVisible();
 });
@@ -422,13 +422,13 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
   ).toHaveAttribute("aria-current", "page");
 
   // The phone header and the read-only PrefRows are not on the wide composition.
-  expect(await page.locator("sb-screen-header-phone").count()).toBe(0);
+  await expect(page.locator("sb-screen-header-phone")).toHaveCount(0);
   // ISSUE-271: GO sits in the LaptopShell footer bar (one 200 x 44 primary at
   // the right end on the 24 px gutter); the screen body carries no primary.
   await expect(page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")).toBeVisible();
   await expect(page.locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")).toHaveText("GO");
-  expect(await page.locator("sb-screen-pre-ride-check sb-button-primary").count()).toBe(0);
-  expect(await page.locator(".sb-screen-pre-ride-check__wide-actions").count()).toBe(0);
+  await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toHaveCount(0);
+  await expect(page.locator(".sb-screen-pre-ride-check__wide-actions")).toHaveCount(0);
   const goBox = await page
     .locator("sb-laptop-shell .sb-laptop-shell__footer > sb-button-primary")
     .boundingBox();
@@ -543,8 +543,8 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
     page.locator("sb-nav-rail .sb-nav-rail__button[data-item='history']")
   ).toHaveAttribute("aria-current", "page");
   // The phone header and the compact graph card are not on the wide screen.
-  expect(await page.locator("sb-screen-header-phone").count()).toBe(0);
-  expect(await page.locator(".sb-screen-summary__plot").count()).toBe(0);
+  await expect(page.locator("sb-screen-header-phone")).toHaveCount(0);
+  await expect(page.locator(".sb-screen-summary__plot")).toHaveCount(0);
 
   // The stats column: six 32/600 tiles (368 x 96), the devices and the sync row.
   const side = page.locator(".sb-screen-summary__wide-side");
@@ -594,8 +594,8 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   await expect(graphChart.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
   await expect(graphChart.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
   await expect(main.locator("sb-ride-graph")).toHaveAttribute("data-variant", "detail");
-  expect(await page.locator("sb-ride-graph .sb-ride-graph__band").count()).toBe(0);
-  expect(await page.locator("sb-ride-graph .sb-ride-graph__window-button").count()).toBe(0);
+  await expect(page.locator("sb-ride-graph .sb-ride-graph__band")).toHaveCount(0);
+  await expect(page.locator("sb-ride-graph .sb-ride-graph__window-button")).toHaveCount(0);
   await expect(main.locator("sb-ride-graph canvas").first()).toBeVisible();
   await expect(main.locator("sb-ride-graph .u-axis")).toHaveCount(3);
   const graphBox = await main.locator("sb-ride-graph").boundingBox();
@@ -640,13 +640,13 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   // The ride-details block travels with the summary blocks: the snapshot line
   // and the ANA-10 rule sentence are gone (2026-12-29) and the live read
   // carries no HR bands, so the HR block is not attached there.
-  expect(await main.locator(".sb-screen-summary__snapshot").count()).toBe(0);
-  expect(await main.locator(".sb-screen-summary__rule").count()).toBe(0);
-  expect(await main.locator(".sb-screen-summary__hr-zones").count()).toBe(0);
+  await expect(main.locator(".sb-screen-summary__snapshot")).toHaveCount(0);
+  await expect(main.locator(".sb-screen-summary__rule")).toHaveCount(0);
+  await expect(main.locator(".sb-screen-summary__hr-zones")).toHaveCount(0);
   // The five-column L04 zone table: header row ZONE / TIME / SHARE / AVG W /
   // AVG HR, seven rows, the averages as bare numbers right-aligned over their
   // columns — no compact ZoneRow in the wide composition.
-  expect(await main.locator("sb-zone-row").count()).toBe(0);
+  await expect(main.locator("sb-zone-row")).toHaveCount(0);
   const zoneTable = main.locator(".sb-screen-summary__wide-zone-table");
   await expect(zoneTable).toHaveCount(1);
   await expect(zoneTable.locator("thead th")).toHaveText([
@@ -704,7 +704,7 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
 
   // Done: the one primary in the shared shell footer (issue 416), 200 x 44 at
   // the right edge of the 1152 column; no screen-owned action row remains.
-  expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+  await expect(page.locator(".sb-screen-summary__wide-actions")).toHaveCount(0);
   const done = page.locator(".sb-laptop-shell__footer > sb-button-primary");
   await expect(done).toBeVisible();
   await expect(done).toHaveText("Done");
@@ -787,8 +787,8 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   // Full screen: no LaptopShell, no nav rail, the ride's own topbar.
   await expect(page.locator("sb-app-shell")).toHaveAttribute("data-layout", "wide");
   await expect(page.locator("html")).toHaveAttribute("data-density", "analysis");
-  expect(await page.locator("sb-laptop-shell").count()).toBe(0);
-  expect(await page.locator("sb-nav-rail").count()).toBe(0);
+  await expect(page.locator("sb-laptop-shell")).toHaveCount(0);
+  await expect(page.locator("sb-nav-rail")).toHaveCount(0);
   await expect(page.locator("sb-screen-workout sb-ride-topbar h1")).toHaveText(
     "Sweet Spot 3 × 10"
   );
@@ -803,8 +803,8 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   ).toHaveText("100");
   await expect(page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
   // The phone 04 parts are gone, not duplicated.
-  expect(await page.locator("sb-gauge").count()).toBe(0);
-  expect(await page.locator("sb-ride-header").count()).toBe(0);
+  await expect(page.locator("sb-gauge")).toHaveCount(0);
+  await expect(page.locator("sb-ride-header")).toHaveCount(0);
 
   // Stats column from the DTO.
   await expect(page.locator(".sb-screen-workout__wide-power .sb-stat-power__value")).toHaveText(
@@ -933,8 +933,8 @@ test("the notice stays in the reserved rail on the laptop — no dialog (NTC-02)
   await openRide(page, 1440, "notice");
 
   // The rail carries the notice row and the two fixed slots; no dialog exists.
-  expect(await page.locator("sb-notice-dialog").count()).toBe(0);
-  expect(await page.locator("sb-dialog-shell").count()).toBe(0);
+  await expect(page.locator("sb-notice-dialog")).toHaveCount(0);
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(page.locator(".sb-screen-workout__rail-notice")).toBeVisible();
   await expect(page.locator(".sb-screen-workout__rail-notice .sb-notice__label")).toHaveText(
     "ERG target not taken"

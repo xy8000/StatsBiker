@@ -230,9 +230,7 @@ describe("BackupFlow — backup mode", () => {
     expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("label")).toBe(
       "Back up now"
     );
-    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBe(
-      null
-    );
+    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBeNull();
     expect(flow.querySelector<HTMLElement>(".sb-backup-flow__cancel")?.getAttribute("label")).toBe(
       "Cancel"
     );
@@ -297,9 +295,7 @@ describe("BackupFlow — backup mode", () => {
     expect(flow.isConnected).toBe(true);
     expect(flow.getAttribute("data-state")).toBe("choose");
     expect(flow.querySelector("sb-notice")).toBeNull();
-    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBe(
-      null
-    );
+    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBeNull();
   });
 
   it("renders the failed write with the reason and the reassurance, and Retry re-opens the dialog with the same name", async () => {
@@ -376,9 +372,7 @@ describe("BackupFlow — backup mode", () => {
     expect(flow.querySelector(".sb-backup-flow__destination")?.textContent).toBe(
       "Native save dialog · statsbiker-backup-20261224-223000.json"
     );
-    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBe(
-      null
-    );
+    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBeNull();
   });
 
   it("keeps the action disabled and issues one dialog call while the dialog or the write is in flight", async () => {
@@ -454,7 +448,7 @@ describe("BackupFlow — backup mode", () => {
     // Escape with no flow connected emits no further close.
     const before = events.length;
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(events.length).toBe(before);
+    expect(events).toHaveLength(before);
     // A non-Escape key is ignored.
     const third = createFlow();
     await flush();
@@ -716,9 +710,7 @@ describe("BackupFlow — restore mode", () => {
     expect(flow.getAttribute("data-mode")).toBe("backup");
     expect(flow.getAttribute("data-state")).toBe("choose");
     expect(calls.filter((call) => call.command === "backup_preview")).toHaveLength(1);
-    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBe(
-      null
-    );
+    expect(flow.querySelector<HTMLElement>(".sb-backup-flow__backup")?.getAttribute("disabled")).toBeNull();
 
     // backup -> restore: the facts are dropped and the choose state renders.
     flow.mode = "restore";
@@ -731,7 +723,7 @@ describe("BackupFlow — restore mode", () => {
     const before = calls.length;
     flow.mode = "restore";
     await flush();
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
   });
 
   it("drops a late restore_preview answer after the element was removed", async () => {
