@@ -5,9 +5,10 @@
 
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, GraphPoint, IntervalSummary, InterventionKind,
-    MaxHrSource, Millis, PlanChecksum, RideDevice, RideGraph, RideHeader, RideId, RideIntervention,
-    RideRecord, RideSummary, Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec,
-    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
+    MaxHrSource, Millis, PlanChecksum, PowerCurvePoint, RideDevice, RideGraph, RideHeader, RideId,
+    RideIntervention, RideRecord, RideSummary, Segment, SegmentKind, StartModeSource,
+    SweetSpotSummary, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone,
+    ZoneSummary, build_plan, summarize_ride,
 };
 use sb_ipc::summary_dto;
 
@@ -97,6 +98,16 @@ fn full_summary() -> RideSummary {
             min_heart_rate_bpm: Some(96),
             max_heart_rate_bpm: Some(168),
         },
+        power_curve: vec![
+            PowerCurvePoint {
+                duration_s: 1,
+                best_power_w: watts(412),
+            },
+            PowerCurvePoint {
+                duration_s: 60,
+                best_power_w: watts(196),
+            },
+        ],
         devices: vec![
             RideDevice::new(
                 DeviceId::new("ble:aa:bb:cc:dd:ee:ff"),
@@ -219,6 +230,10 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
             "planChecksum": "fnv1a64:0123456789abcdef",
             "sampleCount": 0,
             "hrZoneTimes": [],
+            "powerCurve": [
+                {"durationS": 1, "bestPowerW": 412},
+                {"durationS": 60, "bestPowerW": 196},
+            ],
         })
     );
 }

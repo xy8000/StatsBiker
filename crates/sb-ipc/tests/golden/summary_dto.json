@@ -226,5 +226,23 @@
       "highBpm": 185,
       "durationMs": 60000
     }
+  ],
+  "powerCurve": [
+    {
+      "durationS": 1,
+      "bestPowerW": 412
+    },
+    {
+      "durationS": 5,
+      "bestPowerW": 380
+    },
+    {
+      "durationS": 60,
+      "bestPowerW": 210
+    },
+    {
+      "durationS": 1200,
+      "bestPowerW": 196
+    }
   ]
 }

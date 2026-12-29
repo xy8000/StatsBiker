@@ -216,5 +216,19 @@
     { "index": 3, "lowPercent": 70, "highPercent": 80, "lowBpm": 130, "highBpm": 148, "durationMs": 420000 },
     { "index": 4, "lowPercent": 80, "highPercent": 90, "lowBpm": 148, "highBpm": 167, "durationMs": 240000 },
     { "index": 5, "lowPercent": 90, "highPercent": 100, "lowBpm": 167, "highBpm": 185, "durationMs": 60000 }
+  ],
+  "powerCurve": [
+    { "durationS": 1, "bestPowerW": 207 },
+    { "durationS": 5, "bestPowerW": 203 },
+    { "durationS": 10, "bestPowerW": 198 },
+    { "durationS": 20, "bestPowerW": 193 },
+    { "durationS": 30, "bestPowerW": 189 },
+    { "durationS": 60, "bestPowerW": 185 },
+    { "durationS": 120, "bestPowerW": 182 },
+    { "durationS": 300, "bestPowerW": 178 },
+    { "durationS": 600, "bestPowerW": 175 },
+    { "durationS": 1200, "bestPowerW": 173 },
+    { "durationS": 1800, "bestPowerW": 172 },
+    { "durationS": 2700, "bestPowerW": 171 }
   ]
 }

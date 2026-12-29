@@ -662,6 +662,16 @@ minHeartRateBpm: number | null,
  */
 maxHeartRateBpm: number | null, };
 
+export type PowerCurvePointDto = { 
+/**
+ * The effort's duration, seconds.
+ */
+durationS: number, 
+/**
+ * The best average power over that duration, watts.
+ */
+bestPowerW: number, };
+
 export type SyncStateDto = { 
 /**
  * The sync destination the row names (SYNC-07).
@@ -820,7 +830,18 @@ sampleCount: number,
  * max HR, empty otherwise and always empty on the live `summary`.
  * UI-27's five-band HR-zone time block; UI-28 never renders it.
  */
-hrZoneTimes: Array<HrZoneTimeDto>, };
+hrZoneTimes: Array<HrZoneTimeDto>, 
+/**
+ * The ride's single-ride best-effort (mean-max) power curve (DATA-15,
+ * issue 551): one point per standard duration the ride's stored power
+ * series covers without a gap, in ascending duration order —
+ * `durationS` in seconds, `bestPowerW` in watts. A duration longer than
+ * the ride, or with no gap-free window, has no point (the curve never
+ * bridges a sample gap). Empty when the ride recorded no power source:
+ * no zeros, no curve card. Carried by `ride_detail` and by the post-ride
+ * `summary` alike.
+ */
+powerCurve: Array<PowerCurvePointDto>, };
 
 export type HistoryQueryDto = { 
 /**
