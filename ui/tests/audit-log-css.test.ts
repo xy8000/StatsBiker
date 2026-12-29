@@ -46,6 +46,10 @@ describe("audit log screen stylesheet", () => {
     expect(css).toContain("block-size: 48px");
     expect(css).toContain("block-size: 40px");
     expect(css).toContain("padding-inline-end: 38px");
+    // issue 414: the compact flex-column row must not hit the wide `<tr>`; the
+    // rule is scoped to the compact list and no bare `__row` rule exists.
+    expect(css).toContain(`.${SCREEN}__list .${SCREEN}__row`);
+    expect(css).not.toMatch(new RegExp(`(?:^|\\})\\s*\\.${SCREEN}__row\\s*\\{`));
     // The load-more control, the export Retry and the per-row link sit on
     // the 44 px target floor.
     for (const token of [

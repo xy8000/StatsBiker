@@ -406,3 +406,90 @@ test("the Settings Sync card is the entry into the sync screen in both widths �
 
   expect(errors).toEqual([]);
 });
+
+test("the audit log detour keeps the sync origin and the ride details' ride (issue 409)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+
+  // Wide 1440: Settings → Sync → Audit log → Back → Sync → Back → Settings.
+  // The audit view's back edge must not overwrite the sync surface's origin,
+  // and every route change resets the wide content scroll to 0.
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+  await rail.locator(".sb-nav-rail__button[data-item='settings']").click();
+  const settings = page.locator("sb-laptop-shell sb-screen-settings");
+  await expect(settings).toBeVisible();
+  const contentScroll = (): Promise<number> =>
+    page.evaluate(() => {
+      const content = document.querySelector(".sb-laptop-shell__content");
+      return content === null ? -1 : content.scrollTop;
+    });
+  const scrolled = await page.evaluate(() => {
+    const content = document.querySelector(".sb-laptop-shell__content");
+    if (content === null) return -1;
+    content.scrollTop = 9999;
+    return content.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+
+  await settings.locator('.sb-screen-settings__sync-row[data-destination="intervals"]').click();
+  const sync = page.locator("sb-laptop-shell sb-screen-sync");
+  await expect(sync).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");
+  expect(await contentScroll()).toBe(0);
+
+  await sync.locator(".sb-screen-sync__audit-link").click();
+  const audit = page.locator("sb-laptop-shell sb-screen-audit-log");
+  await expect(audit).toBeVisible();
+  expect(await contentScroll()).toBe(0);
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(sync).toBeVisible();
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(settings).toBeVisible();
+  expect(await contentScroll()).toBe(0);
+
+  // History → Ride details → Audit log → Back → the same historical ride.
+  await page.goto("/?route=history&fixture=synced");
+  await expect(page.locator(".sb-screen-history__wide-row").first()).toBeVisible();
+  await page.locator(".sb-screen-history__wide-row[data-ride-id='ride-synced']").click();
+  const details = page.locator("sb-laptop-shell sb-screen-summary");
+  await expect(details).toBeVisible();
+  await expect(details).toHaveAttribute("data-mode", "historical");
+  await expect(details).toHaveAttribute("data-ride-id", "ride-synced");
+  await details.locator(".sb-screen-summary__ride-log-audit").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-audit-log")).toHaveAttribute(
+    "data-ride-id",
+    "ride-synced"
+  );
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toHaveAttribute(
+    "data-mode",
+    "historical"
+  );
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toHaveAttribute(
+    "data-ride-id",
+    "ride-synced"
+  );
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride details");
+
+  // Compact 390: the same ride round trip through the phone summary.
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=synced");
+  await page.locator(".sb-screen-history__row").first().click();
+  const compactDetails = page.locator("sb-screen-summary");
+  await expect(compactDetails).toHaveAttribute("data-mode", "historical");
+  const rideId = await compactDetails.getAttribute("data-ride-id");
+  expect(rideId).not.toBeNull();
+  await compactDetails.locator(".sb-screen-summary__ride-log-audit").click();
+  const compactAudit = page.locator("sb-screen-audit-log");
+  await expect(compactAudit).toBeVisible();
+  await compactAudit.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-summary")).toHaveAttribute("data-mode", "historical");
+  await expect(page.locator("sb-screen-summary")).toHaveAttribute("data-ride-id", rideId ?? "");
+
+  expect(errors).toEqual([]);
+});

@@ -97,6 +97,38 @@ test("wide 1440: the audit log table, the 44 px Export log and the written state
   await expect(table.locator("tbody tr")).toHaveCount(6);
   await expect(screen.locator(".sb-screen-audit-log__count")).toHaveText("6 entries");
 
+  // issue 414: the wide table is a table again — one 48 px row per entry, the
+  // five cells on one row line, each starting at its `th` column with no
+  // horizontal overflow (the compact flex-column rule stays on the list).
+  const geometry = await table.evaluate((element) => {
+    const rect = (node: Element) => {
+      const box = node.getBoundingClientRect();
+      return { x: box.x, y: box.y, w: box.width, h: box.height };
+    };
+    return {
+      overflow: element.scrollWidth - element.clientWidth,
+      heads: [...element.querySelectorAll("thead th")].map(rect),
+      rows: [...element.querySelectorAll("tbody tr")].map((row) => ({
+        box: rect(row),
+        display: getComputedStyle(row).display,
+        cells: [...row.querySelectorAll("td")].map(rect)
+      }))
+    };
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(0);
+  for (const row of geometry.rows) {
+    expect(row.display).toBe("table-row");
+    expect(Math.round(row.box.h)).toBe(48);
+    expect(row.cells).toHaveLength(5);
+    for (const [index, cell] of row.cells.entries()) {
+      const head = geometry.heads[index];
+      if (head === undefined) throw new Error(`no head for column ${index}`);
+      expect(Math.abs(cell.y - row.cells[0]!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cell.x - head.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cell.w - head.w)).toBeLessThanOrEqual(1);
+    }
+  }
+
   const exportButton = screen.locator("sb-button-secondary.sb-screen-audit-log__export");
   await expect(exportButton).toBeVisible();
   const box = await exportButton.boundingBox();

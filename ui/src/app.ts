@@ -596,8 +596,13 @@ export class SbAppShell extends SbElement {
     if (this.#booted && !isRoute(next)) return;
     if (isRoute(this.#route)) this.#rememberRouteOrigin(next, this.#route);
     // The opened ride belongs to the summary route: leaving that route drops
-    // it so the live summary never inherits a ride id (UI-27, UI-28).
-    if (this.#rideContext !== null && next !== this.#rideContext.route) {
+    // it so the live summary never inherits a ride id (UI-27, UI-28). The
+    // audit-log detour from the ride's own upload facts keeps it (issue 409):
+    // the audit view's back edge returns to the same ride, which has to stay
+    // the historical one (`data-mode="historical"`, same `data-ride-id`).
+    const auditDetourFromRide =
+      this.#rideContext !== null && this.#route === this.#rideContext.route && next === "audit";
+    if (this.#rideContext !== null && next !== this.#rideContext.route && !auditDetourFromRide) {
       this.#rideContext = null;
     }
     this.#route = next;
@@ -626,8 +631,11 @@ export class SbAppShell extends SbElement {
         return;
       case "sync":
         // The sync surface remembers where it was opened from (Settings) so its
-        // back returns there (UI-36, the settings rule).
-        this.#syncOrigin = origin;
+        // back returns there (UI-36, the settings rule). Returning from the
+        // audit log is not a new origin (issue 409): `audit`'s back edge lands
+        // on `sync`, so the surface keeps where it was entered from and Back
+        // walks Settings → Sync → Audit → Sync → Settings instead of looping.
+        if (origin !== "audit") this.#syncOrigin = origin;
         return;
       case "audit":
         // The audit log view remembers where it was opened from (the Sync
@@ -1361,12 +1369,24 @@ export class SbAppShell extends SbElement {
     this.#mounted = route;
     this.#mountedWide = wide;
     this.#mountedScreen = module;
+    this.#resetContentScroll();
     // Entering (or changing) a wide route re-reads the rail foot's device
     // rows at once; while the wide layout is mounted the 2 s poll (issue 334)
     // keeps them current without a route change.
     if (wide) this.refreshRailDevices();
     this.#syncRailPoll(wide && !WIDE_FULL_BLEED_ROUTES.includes(route));
     this.#syncPoll();
+  }
+
+  /**
+   * Reset the wide shell's content scroll after a route change (issue 409):
+   * the `.sb-laptop-shell__content` container keeps its `scrollTop` across
+   * screens, so Back from Sync would land mid-page in Settings. Runs after the
+   * new screen mounted; a compact layout has no content container.
+   */
+  #resetContentScroll(): void {
+    const content = this.#laptopShell?.querySelector<HTMLElement>(".sb-laptop-shell__content");
+    if (content != null) content.scrollTop = 0;
   }
 
   /** Stop the poll and unmount the screen the shell currently mounted. */
@@ -2242,9 +2262,14 @@ export class SbAppShell extends SbElement {
     }
     // The audit log opened for one ride (UI-39: the ride detail's upload
     // facts link) filters `sync_audit { rideId }`; the Sync screen's own
-    // link carries no ride id and reads the whole log.
+    // link carries no ride id and reads the whole log. The ride details'
+    // context survives the detour (issue 409): same ride, same merged
+    // sources, so Back returns to that historical ride.
     if (route === "audit" && unfinishedRideId !== null) {
-      this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: [] };
+      const current = this.#rideContext;
+      if (current?.route !== "summary" || current.rideId !== unfinishedRideId) {
+        this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: [] };
+      }
     }
     this.navigate(route);
     return true;
