@@ -215,8 +215,8 @@ export function wideBlockSub(
   const block = currentOverviewBlock(dto, live);
   const ramp = rampEndpoints(block);
   if (ramp !== null) {
-    parts.push(formatRampWatts(ramp.fromW, ramp.toW));
     parts.push(
+      formatRampWatts(ramp.fromW, ramp.toW),
       `${formatRampPercent(ramp.fromPermille, ramp.toPermille)} ${t("screens.workout.wide.ftpSuffix")}`
     );
     return parts.join(" · ");

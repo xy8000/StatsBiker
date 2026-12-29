@@ -544,10 +544,12 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
   const ticks = yTicks(plot.yMaxPermille);
 
   // Axis rules: the left watts axis and the 0 W baseline.
-  parts.push(...axisRulesMarkup(metrics));
-  parts.push(...wattsTickMarkup(plot, metrics, ftpW, ticks));
-  parts.push(...timeAxisMarkup(plot, metrics));
-  parts.push(...segmentLabelsMarkup(plot, metrics));
+  parts.push(
+    ...axisRulesMarkup(metrics),
+    ...wattsTickMarkup(plot, metrics, ftpW, ticks),
+    ...timeAxisMarkup(plot, metrics),
+    ...segmentLabelsMarkup(plot, metrics)
+  );
 
   return parts.join("");
 }
@@ -756,8 +758,7 @@ export function render(
   // line over them, the repeat bracket and finally the axis rules and labels
   // on top.
   if (full) {
-    parts.push(gridlineMarkup(plot, metrics));
-    parts.push(boundaryMarkup(plot, metrics));
+    parts.push(gridlineMarkup(plot, metrics), boundaryMarkup(plot, metrics));
   }
   for (const geometry of plot.blocks) {
     parts.push(segmentMarkup(geometry, metrics));

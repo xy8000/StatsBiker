@@ -804,8 +804,7 @@ export class ScreenWorkout extends SbElement {
 
     const statsChildren: HTMLElement[] = [wide.power];
     if (!freeRide || hasTarget) statsChildren.push(wide.target);
-    statsChildren.push(wide.trio);
-    statsChildren.push(wide.current);
+    statsChildren.push(wide.trio, wide.current);
     ensureChildren(wide.stats, statsChildren);
 
     if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);

@@ -565,16 +565,18 @@ export function sensorFacts(row: DeviceRowDto): SensorFact[] {
   }
   const sensor: SensorFactsDto | null | undefined = row.sensor;
   if (sensor === null || sensor === undefined) return facts;
-  facts.push({
-    key: "bodyLocation",
-    labelKey: "screens.devices.panel.sensor.bodyLocation",
-    value: sensorLocationText(sensor.bodyLocation)
-  });
-  facts.push({
-    key: "battery",
-    labelKey: "screens.devices.panel.sensor.battery",
-    value: sensorBatteryText(sensor.batteryPercent)
-  });
+  facts.push(
+    {
+      key: "bodyLocation",
+      labelKey: "screens.devices.panel.sensor.bodyLocation",
+      value: sensorLocationText(sensor.bodyLocation)
+    },
+    {
+      key: "battery",
+      labelKey: "screens.devices.panel.sensor.battery",
+      value: sensorBatteryText(sensor.batteryPercent)
+    }
+  );
   return facts;
 }
 

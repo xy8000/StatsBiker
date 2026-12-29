@@ -551,8 +551,9 @@ export class BackupFlow extends SbElement {
       this.#preview === null ? "" : backupDestinationLine(this.#preview.suggestedFileName)
     );
     destination.hidden = destination.textContent === "";
-    nodes.push(destination, this.rule());
     nodes.push(
+      destination,
+      this.rule(),
       this.actions(
         this.secondary(
           t("screens.backupFlow.backup.failed.cancel"),

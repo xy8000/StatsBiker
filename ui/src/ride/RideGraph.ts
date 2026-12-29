@@ -593,10 +593,7 @@ export function liveGraphScene(
 
   const columns: Array<Array<number | null>> = [];
   for (const run of runs) columns.push(xsMs.map((xMs) => runValueAt(run, xMs)));
-  columns.push(series.power);
-  columns.push(series.heartRate);
-  columns.push(series.powerStale);
-  columns.push(series.heartRateStale);
+  columns.push(series.power, series.heartRate, series.powerStale, series.heartRateStale);
 
   const data = [xs, ...columns] as PlotData;
 
@@ -612,36 +609,38 @@ export function liveGraphScene(
       points: { show: false }
     });
   }
-  plotSeries.push({
-    label: t("screens.summary.graph.powerAxis"),
-    scale: "power",
-    stroke: theme.power,
-    width: 2,
-    points: { show: false }
-  });
-  plotSeries.push({
-    label: t("screens.summary.graph.heartRateAxis"),
-    scale: "hr",
-    stroke: theme.heartRate,
-    width: 1.5,
-    points: { show: false }
-  });
-  // The stale continuation is the same series colour and width, dashed 4-4
-  // (style-guide §10; `series.target` keeps 6-4 and is never recycled).
-  plotSeries.push({
-    scale: "power",
-    stroke: theme.power,
-    width: 2,
-    dash: [4, 4],
-    points: { show: false }
-  });
-  plotSeries.push({
-    scale: "hr",
-    stroke: theme.heartRate,
-    width: 1.5,
-    dash: [4, 4],
-    points: { show: false }
-  });
+  plotSeries.push(
+    {
+      label: t("screens.summary.graph.powerAxis"),
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      points: { show: false }
+    },
+    {
+      label: t("screens.summary.graph.heartRateAxis"),
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      points: { show: false }
+    },
+    // The stale continuation is the same series colour and width, dashed 4-4
+    // (style-guide §10; `series.target` keeps 6-4 and is never recycled).
+    {
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      dash: [4, 4],
+      points: { show: false }
+    },
+    {
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      dash: [4, 4],
+      points: { show: false }
+    }
+  );
 
   const scales: PlotScales = {
     x: { time: false, range: [minS, maxS] },
