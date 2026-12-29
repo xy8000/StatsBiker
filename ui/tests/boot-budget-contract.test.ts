@@ -43,7 +43,7 @@ describe("issue 543 the UI boot budget sits above the core's own bound for one r
       read("crates/sb-shell-core/src/startup.rs"),
       "STARTUP_WAIT"
     );
-    const laneCall = coreDurationMs(read("crates/sb-shell-core/src/service.rs"), "LANE_CALL_TIMEOUT");
+    const laneCall = coreDurationMs(read("crates/sb-shell-core/src/lane_runtime.rs"), "LANE_CALL_TIMEOUT");
     // The core answers one read (value or its own named error) inside
     // STARTUP_WAIT + LANE_CALL_TIMEOUT; the UI budget is the outer net for an
     // answer that never arrives at all, so it must be strictly larger.

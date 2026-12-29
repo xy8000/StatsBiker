@@ -27,6 +27,7 @@ pub mod commands;
 pub mod error_hook;
 pub mod error_store;
 pub mod io;
+mod lane_runtime;
 pub mod service;
 pub mod startup;
 mod sync_runtime;
