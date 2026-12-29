@@ -13,9 +13,10 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
    each one `SectionLabel` (12/600 uppercase, an `h2`) over its items. `ATHLETE` holds the
    value cards (`Athlete name`, `FTP`, `Max heart rate`, `Power zones`, `Heart-rate zones`;
    card title `h3` 15/600, value the metric-medium step); the other four sections hold
-   `pref-row-phone` (358×48) / `pref-row-wide` (1152×56) rows: `Paired devices`, `Cluster`
-   and `Connection log` under `DEVICES` (the 09 master draws Cluster directly under Paired
-   devices — it is a device on the WLAN), one row per destination (`Intervals.icu`,
+   `pref-row-phone` (358×48) / `pref-row-wide` (1152×56) rows: `Paired devices` and
+   `Cluster` under `DEVICES` (the 09 master draws Cluster directly under Paired devices —
+   it is a device on the WLAN; the `Connection log` row was removed 2026-12-29, #411 — the
+   per-ride log is one entry under `Diagnostics` only), one row per destination (`Intervals.icu`,
    `Strava`, `Garmin Connect`) under `SYNC`, `Retention` over the `Backup & restore` card
    under `PRIVACY & DATA`, and `Diagnostics` + `Setup` under `APP`. `SIGNALS` stays reserved
    until the WKT-21 interval-signal switches exist in the UI — no empty overline is drawn.)*

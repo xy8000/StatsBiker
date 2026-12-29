@@ -10,12 +10,20 @@ was added to `05 Summary` and `L04 Summary` rather than by drawing a second log.
    the two log entries fit one scroll on both clients; tabs would hide half the facts behind a
    second tap on the one screen an operator opens *because* something is wrong. The export sits
    in the screen's own action area (phone footer bar, `EXPORT` block on the laptop), so the file
-   is one action from the facts it contains.
+   is one action from the facts it contains. **Amended 2026-12-29 (#410):** the laptop `EXPORT`
+   block sits in the same content box as the rows — `Export JSON` starts on the label edge, the
+   two buttons share the 528 px content width evenly (260 each at 1440, 244 each at 1200, gap
+   `space.2` = 8), height 44, `Export text` closes on the value edge. It never stops short of
+   the content edge.
 2. **The per-ride log is one frame per client and is reached from three places.** From the ride:
    `L04 Summary` carries a `Connection log` secondary action beside `Done`, and on the phone the
    summary header's overflow (`⋯`) opens the ride menu that holds it. From diagnostics:
    `Connection log — last ride`. All three lead to the same two frames (`Connection log — phone`,
-   `Connection log — laptop`); the log is never duplicated into the summary.
+   `Connection log — laptop`); the log is never duplicated into the summary. **Amended
+   2026-12-29 (#411):** the `LOGS` section under Diagnostics is the single entry — the Settings
+   hub carries no `Connection log` row, and `09`/`L07` lost it with its dialog, handlers, state
+   and copy. `LOGS` lays the overline `LOGS` over the `Sync` and `Connection log — last ride`
+   rows; the export dialog stays there.
 3. **Screen versus export.** The screen shows the one-line record: time, source, code, message.
    The export adds the raw payload and the device ID. Both files (`.txt`, `.json`) carry every
    entry — DEV-10 forbids one format omitting a line the other has — and the text file is the

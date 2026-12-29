@@ -275,11 +275,14 @@
   min-inline-size: 0;
 }
 
+/* #410: the EXPORT block fills the row content box (label edge to value edge),
+ * so the two buttons share it evenly instead of stopping short of the edge. */
 .sb-screen-diagnostics__export-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+  inline-size: 100%;
   min-inline-size: 0;
 }
 
@@ -566,9 +569,14 @@
   padding-block-start: var(--space-4);
 }
 
+/* #410: the two buttons share the 528 px content box of the wide rows evenly
+ * (260 each at 1440, 244 each at 1200, gap space.2 = 8): `Export JSON` starts
+ * on the label edge, `Export text` closes on the value edge. The 200 px floor
+ * is the button master's own width. */
 .sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__export-actions > .sb-screen-diagnostics__export-json,
 .sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__export-actions > .sb-screen-diagnostics__export-text {
-  inline-size: 200px;
+  flex: 1 1 0;
+  min-inline-size: 200px;
   /* The analysis density draws the shared button at 40 px; the NFR-63 gate
    * measures every control against 44 (the Summary export's child-combinator
    * override precedent). */

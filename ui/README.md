@@ -3674,6 +3674,12 @@ uses the Choose-Workout detail-panel geometry (`bg.surface`,
 
 ## Settings devices card and connection log (UI-35, BLE plan order 13)
 
+> **Superseded 2026-12-29 (#411):** the `Connection log` card, its dialog, its
+> handlers, state, helpers and copy were removed from Settings. The `LOGS`
+> section of Diagnostics is the single entry (`Sync` and `Connection log — last
+> ride`, same export dialog); the hub's `DEVICES` section keeps `Paired devices`
+> and `Cluster`. The record below describes the UI-35 shape that shipped.
+
 The Settings route gains the two BLE-plan cards of order 13 in the existing
 v0.1.6 read-only card template (`SettingsCard`, one `DialogShell` + `DialogForm`
 dialog like FTP / Max HR) — no new component under `ui/src/components/`, no
@@ -4987,7 +4993,11 @@ PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
 - **Report export** — `Export report` on the phone opens the format choice (a
   non-contract composite: no `cmp / sheet` master exists, plan §6 item 20);
   the laptop draws both buttons (`Export JSON` / `Export text`) in the `EXPORT`
-  block. Each calls `pick_export_destination` with the screen-built suggested
+  block. The `EXPORT` block sits in the row content box (#410): `Export JSON`
+  starts on the label edge and `Export text` closes on the value edge, the two
+  buttons sharing the 528 px content width evenly (`flex: 1 1 0`,
+  `min-inline-size: 200px`, gap `space.2` = 8 → 260 px each at 1440, 244 px each
+  at 1200; 44 px tall, label 13/600). Each calls `pick_export_destination` with the screen-built suggested
   name (`statsbiker-diagnostics-YYYYMMDD-HHMMSS.<json|txt>`) and writes with
   `export_diagnostics { format, destinationPath }`, rendering `Written <file> ·
   <size> · <path>` or the core's line with `Retry`; a cancelled dialog writes
@@ -5696,7 +5706,9 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   `data-section="athlete|devices|sync|privacy|app"`, `aria-labelledby` ->
   `<sb-section-label id="sb-settings-section-<key>">`): ATHLETE holds the five
   value/display cards of one `sb-settings-card` template; DEVICES holds the
-  `Paired devices`, `Cluster` and `Connection log` rows; SYNC holds one row
+  `Paired devices` and `Cluster` rows (the `Connection log` row was removed
+  2026-12-29, #411 — the per-ride log is one entry under `Diagnostics` only);
+  SYNC holds one row
   per destination (Intervals.icu, Strava, Garmin Connect; `SYNC_PROVIDERS`
   order, `credentialSummaryText`) plus the DSN-08 decision 8 note
   (`screens.settings.sections.syncNote`); PRIVACY & DATA holds the `Retention`
@@ -5721,14 +5733,16 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   height 1.4667) instead of a second `SectionLabel`; `lines` and
   `credential-state` (issue 456) were removed with the Sync card; geometry
   unchanged.
-- **Row rebuild on layout switch**: `createRowSet()` builds the nine rows as
+- **Row rebuild on layout switch**: `createRowSet()` builds the eight rows as
   `sb-pref-row-phone` (compact) or `sb-pref-row-wide` (wide, meta/chevron never
   rendered); `applyLayout` rebuilds them when `data-layout` flips. The last
-  visible row of each group gets `data-last` (no divider).
-- **Value shortening**: `connectionLogRowValue` prints `<N> entries · <DD Mon>`
-  (`14 entries · 16 Dec`; catalogue short months, `connectionLogRowDate`) so
-  the label and value fit one line at 358 px; the export dialog shows the same
-  summary.
+  visible row of each group gets `data-last` (no divider). The wide ATHLETE
+  card pairing is pinned once in `Settings.css` (`grid-column` / `grid-row` for
+  `athlete-name` across the raster, `ftp` | `max-hr`, `power-zones` | `zones`),
+  never left to grid auto-flow.
+- **Value shortening**: the connection-log row this hub once carried printed
+  `<N> entries · <DD Mon>` (`14 entries · 16 Dec`); since #411 that wording and
+  its helpers live on the Diagnostics screen (`diagnosticsConnectionLogText`).
 - **Recorded conflicts**: the phone master draws the chevron at 16/400 but the
   type scale has no 16 px step — `PrefRowPhone.css` uses `var(--type-body)`
   (15 px) for the glyph. The wide row keeps the master's hidden meta and
@@ -5737,7 +5751,7 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   `space-7` / `space-7 + space-2`).
 - **Tests**: `PrefRowPhone.test.ts`, `PrefRowWide.test.ts` (DOM + stylesheet
   contract), `Settings.test.ts` rewritten for the five sections / 6 cards /
-  9 rows / row rebuild / per-destination credential state, cluster + app tests
+  8 rows / row rebuild / per-destination credential state, cluster + app tests
   updated, `tests/settings-css.test.ts` rewritten, and the e2e suite
   (`settings`, `capabilities`, `cluster`, `routes`, `sync-disconnect`,
   `diagnostics`, `setup`) on the new selectors plus the 358x48 / 1152x56 row

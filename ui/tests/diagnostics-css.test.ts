@@ -81,11 +81,18 @@ describe("diagnostics screen stylesheet", () => {
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN}__export-option\\s*\\{[^}]*min-block-size:\\s*var\\(--density-target-min\\)`)
     );
+    // #410: the EXPORT block fills the row content box — the actions row is
+    // 100 % wide and the two buttons share it (`flex: 1 1 0`) down to the
+    // 200 px button-master floor; the fixed 200 px width is gone.
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__export-actions\\s*\\{[^}]*inline-size:\\s*100%`));
     expect(css).toMatch(
       new RegExp(
-        `\\.${SCREEN}__export-actions > \\.${SCREEN}__export-json[\\s\\S]*?inline-size:\\s*200px`
+        `\\.${SCREEN}__export-actions > \\.${SCREEN}__export-json[\\s\\S]*?\\{[^}]*flex:\\s*1 1 0[^}]*min-inline-size:\\s*200px`
       )
     );
+    // The old fixed 200 px width of each button is gone (the floor is now a
+    // `min-inline-size`, never the width).
+    expect(css).not.toContain("  inline-size: 200px;");
     // The compact format choice is bottom-anchored inside the dialog shell.
     expect(css).toMatch(
       new RegExp(`\\.${SCREEN} \\.${SCREEN}__sheet\\s*\\{[^}]*align-items:\\s*flex-end`)

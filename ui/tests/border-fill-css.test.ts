@@ -102,13 +102,14 @@ describe("box borders take the box's own fill colour (operator report 2026-12-19
     // Secondary action buttons keep their color.border.strong outline.
     const semantic = stripComments(readCss("src/theme/semantic.css"));
     expect(semantic).toContain("--action-secondary-border: 1px solid var(--color-border-strong);");
-    // F4 (#545): the retention policy rows / Connection log export options are
-    // interactive option outlines, not filled boxes (transparent fill on the
-    // raised dialog card): their outline is color.border.subtle, which keeps
-    // the label-and-box control visible where border-as-fill would vanish.
+    // F4 (#545): the retention policy rows are interactive option outlines,
+    // not filled boxes (transparent fill on the raised dialog card): their
+    // outline is color.border.subtle, which keeps the label-and-box control
+    // visible where border-as-fill would vanish. (#411: the Connection log
+    // export options that shared this outline left Settings for Diagnostics.)
     const settings = stripComments(readCss("src/screens/Settings.css"));
     expect(settings).toMatch(
-      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
+      /\.sb-screen-settings__policy-row\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
     );
   });
 });

@@ -122,6 +122,21 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__athlete-name\s*\{[^}]*grid-column:\s*1 \/ -1/
     );
+    // #411: the pairing is set once here, never left to grid auto-flow —
+    // Athlete name (row 1, full raster), FTP | Max heart rate (row 2),
+    // Power zones | Heart-rate zones (row 3).
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__ftp\s*\{[^}]*grid-column:\s*1;\s*grid-row:\s*2/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__max-hr\s*\{[^}]*grid-column:\s*2;\s*grid-row:\s*2/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__power-zones\s*\{[^}]*grid-column:\s*1;\s*grid-row:\s*3/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__zones\s*\{[^}]*grid-column:\s*2;\s*grid-row:\s*3/
+    );
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__body\s*\{[^}]*max-inline-size:\s*1152px/
     );
@@ -144,7 +159,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
       /\.sb-screen-settings__input\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+      /\.sb-screen-settings__policy-row\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toContain('.sb-screen-settings__policy-row[data-selected="true"]');
     expect(css).toContain("border-color: var(--color-accent-brand)");
@@ -161,12 +176,15 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
       /\.sb-screen-settings__dialog-form sb-button-primary,\s*\.sb-screen-settings__dialog-form sb-button-secondary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toContain(".sb-screen-settings__delete-error");
-    // UI-35: the Connection log export dialog option rows share the card's
-    // option-row box at the 44 px floor; the written state has its own file
-    // name and full-path styles (the path wraps anywhere, never clipped).
+    // #411: the Connection log export dialog (and its option-row box, file
+    // name and full-path styles) left Settings for Diagnostics; the policy row
+    // keeps the 44 px floor and the border.subtle outline.
     expect(css).toMatch(
-      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
+      /\.sb-screen-settings__policy-row\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
     );
+    expect(css).not.toContain("__export-option");
+    expect(css).not.toContain("__export-result");
+    expect(css).not.toContain("__connection-log");
     // F4 (#545): the policy row lays a 16 px radio column beside the
     // label-over-caption text column; the selected row paints the brand ring
     // and the 8 px brand dot.
@@ -183,15 +201,8 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     expect(css).toMatch(
       /\.sb-screen-settings__policy-row\[data-selected="true"\] \.sb-screen-settings__policy-radio::after\s*\{[^}]*background-color:\s*var\(--color-accent-brand\)/
     );
-    expect(css).toContain(".sb-screen-settings__export-options");
-    expect(css).toContain(".sb-screen-settings__export-option-label");
-    expect(css).toContain(".sb-screen-settings__export-option-caption");
-    expect(css).toMatch(
-      /\.sb-screen-settings__export-result\s*\{[^}]*display:\s*flex/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-settings__export-place\s*\{[^}]*overflow-wrap:\s*anywhere/
-    );
+    expect(css).toContain(".sb-screen-settings__policy-label");
+    expect(css).toContain(".sb-screen-settings__policy-caption");
   });
 
   it(`${PATH} lays both zone lists out vertically, power zones with their palette and HR on its own band ramp`, () => {
