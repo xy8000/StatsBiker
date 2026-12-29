@@ -28,8 +28,9 @@ use sb_ports::{
     SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, UploadOutcome,
 };
 use sb_testkit::{
-    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryLog, InMemorySecrets,
-    InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
+    DEFAULT_FIELD_MAPPINGS, FakeRideFile, FakeUpload, InMemoryClusterReplication,
+    InMemoryClusterTrust, InMemoryLog, InMemorySecrets, InMemorySyncCredentials, InMemorySyncQueue,
+    InMemorySyncSwitches,
 };
 
 const START_MS: u64 = 1_797_444_000_000;
@@ -612,7 +613,16 @@ fn sync_disconnect_deletes_the_key_clears_the_record_turns_all_four_switches_off
 
     // The status view reads the credential `none`, all four switches off and
     // the queue row still listed.
-    let status = sync_status(&switches, &queue, &records, &secrets, &log).expect("status reads");
+    let status = sync_status(sb_app::SyncStatusPorts {
+        switches: &switches,
+        queue: &queue,
+        records: &records,
+        secrets: &secrets,
+        log: &log,
+        links: &InMemoryClusterReplication::new(),
+        trust: &InMemoryClusterTrust::new(),
+    })
+    .expect("status reads");
     assert_eq!(status.credential.state, SyncCredentialState::None);
     assert_eq!(status.credential.last_four, None);
     for kind in SyncSwitchKind::ALL {

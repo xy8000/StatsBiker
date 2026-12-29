@@ -32,12 +32,14 @@ use sb_domain::{
     projected_ride_sync_word,
 };
 use sb_ports::{
-    RideLogPort, SecretPort, SyncCredentialsPort, SyncDestination, SyncJob, SyncQueuePort,
-    SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    ClusterReplicationStorePort, ClusterTrustStorePort, RideLogPort, SecretPort,
+    SyncCredentialsPort, SyncDestination, SyncJob, SyncQueuePort, SyncSwitchKind, SyncSwitches,
+    SyncSwitchesPort,
 };
 
 use crate::diagnostics::NOT_CONFIGURED_STATE;
 use crate::error::AppError;
+use crate::link_state::{SyncLinkView, link_view};
 use crate::sync_credential::{CredentialView, credential_state, credential_state_for};
 
 /// The one destination of the slice (D-V4-2, Q43 = a): Intervals.icu.
@@ -92,6 +94,25 @@ pub struct SyncDestinationView {
     /// This destination's own credential record (state, lastFour — never the
     /// key), read from its own keystore reference (#455).
     pub credential: CredentialView,
+    /// The cluster link state of this destination (CLU-20, CLU-21, plan §10.3):
+    /// the owner device the link record names, whether this device is
+    /// connected through the cluster and whether it may connect here.
+    pub link: SyncLinkView,
+}
+
+/// The read-only ports of the sync surface (BE-62, BE-80; CLU-20/CLU-21 for
+/// the link state): the switches, the queue, the credential records, the
+/// keystore, the ride log, the replication store that holds the link records
+/// and the cluster trust list that says which of them are paired peers of
+/// this device. Every field is a port — no adapter type appears.
+pub struct SyncStatusPorts<'a> {
+    pub switches: &'a dyn SyncSwitchesPort,
+    pub queue: &'a dyn SyncQueuePort,
+    pub records: &'a dyn SyncCredentialsPort,
+    pub secrets: &'a dyn SecretPort,
+    pub log: &'a dyn RideLogPort,
+    pub links: &'a dyn ClusterReplicationStorePort,
+    pub trust: &'a dyn ClusterTrustStorePort,
 }
 
 /// The sync status view of the destination (BE-62, RC-11): what
@@ -188,18 +209,17 @@ fn newest_upload(
 /// One destination's row of the sync screen's destination list (UI-48,
 /// SYNC-11, SYNC-12): the destination's own credential record, queue rows,
 /// conflicts and audit rows, read through the same ports and the same state
-/// word rule as [`sync_status`].
+/// word rule as [`sync_status`], plus the cluster link state of the
+/// destination (CLU-20, CLU-21, plan §10.3).
 fn destination_view(
-    queue: &dyn SyncQueuePort,
-    records: &dyn SyncCredentialsPort,
-    secrets: &dyn SecretPort,
+    ports: &SyncStatusPorts<'_>,
     destination: SyncDestination,
     audit: &sb_ports::SyncAuditLog,
 ) -> Result<SyncDestinationView, AppError> {
-    let credential = credential_state_for(destination, records, secrets)?;
-    let jobs = queue.queue_rows(destination)?;
+    let credential = credential_state_for(destination, ports.records, ports.secrets)?;
+    let jobs = ports.queue.queue_rows(destination)?;
     let last_synced_at_epoch_ms = last_synced_at(audit, destination);
-    let conflict_count = queue.conflict_count(destination)?;
+    let conflict_count = ports.queue.conflict_count(destination)?;
     let state = destination_state_word(
         &jobs,
         last_synced_at_epoch_ms,
@@ -207,11 +227,12 @@ fn destination_view(
         conflict_count,
     );
     let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
-    let upload = newest_upload(queue, destination)?;
+    let upload = newest_upload(ports.queue, destination)?;
     let (remote_id, ride_id) = match upload {
         Some((remote, ride)) => (Some(remote), Some(ride)),
         None => (None, None),
     };
+    let link = link_view(destination, ports.links, ports.trust)?;
     Ok(SyncDestinationView {
         destination: destination.word(),
         state,
@@ -220,6 +241,7 @@ fn destination_view(
         remote_id,
         ride_id,
         credential,
+        link,
     })
 }
 
@@ -230,27 +252,15 @@ fn destination_view(
 /// destination list of the screen (UI-48) — every outbound destination of
 /// [`SyncDestination::ALL`] in the contract's order (Intervals.icu first, then
 /// Strava), each row from its own stored records.
-pub fn sync_status(
-    switches: &dyn SyncSwitchesPort,
-    queue: &dyn SyncQueuePort,
-    records: &dyn SyncCredentialsPort,
-    secrets: &dyn SecretPort,
-    log: &dyn RideLogPort,
-) -> Result<SyncStatusView, AppError> {
-    let stored_switches = switches.sync_switches(DESTINATION)?;
-    let credential = credential_state(records, secrets)?;
-    let jobs = queue.queue_rows(DESTINATION)?;
-    let audit = queue.audit_read(None)?;
+pub fn sync_status(ports: SyncStatusPorts<'_>) -> Result<SyncStatusView, AppError> {
+    let stored_switches = ports.switches.sync_switches(DESTINATION)?;
+    let credential = credential_state(ports.records, ports.secrets)?;
+    let jobs = ports.queue.queue_rows(DESTINATION)?;
+    let audit = ports.queue.audit_read(None)?;
     let last_synced_at_epoch_ms = last_synced_at(&audit, DESTINATION);
     let mut destinations = Vec::with_capacity(SyncDestination::ALL.len());
     for destination in SyncDestination::ALL {
-        destinations.push(destination_view(
-            queue,
-            records,
-            secrets,
-            destination,
-            &audit,
-        )?);
+        destinations.push(destination_view(&ports, destination, &audit)?);
     }
     let next_attempt_at_epoch_ms = jobs.iter().filter_map(|job| job.next_attempt_at_ms).min();
     let queued_count = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
@@ -258,7 +268,7 @@ pub fn sync_status(
     // state whose conflict record is unresolved (`ride_sync_state` joined to
     // `ride_sync_conflicts`). A repair that re-uploads ends the conflict
     // without touching the evidence record (BE-64).
-    let conflict_count = queue.conflict_count(DESTINATION)?;
+    let conflict_count = ports.queue.conflict_count(DESTINATION)?;
     let state = destination_state_word(
         &jobs,
         last_synced_at_epoch_ms,
@@ -268,8 +278,8 @@ pub fn sync_status(
 
     let mut rows = Vec::with_capacity(jobs.len());
     for job in &jobs {
-        let state_row = queue_state(queue, &job.ride_id)?;
-        let workout_name = workout_name(log, &job.ride_id)?;
+        let state_row = queue_state(ports.queue, &job.ride_id)?;
+        let workout_name = workout_name(ports.log, &job.ride_id)?;
         rows.push(SyncQueueRowView {
             ride_id: job.ride_id.as_str().to_owned(),
             started_at_epoch_ms: job.queued_at_ms,
@@ -313,14 +323,10 @@ pub fn sync_status(
 /// even when a queue row is kept (Q51 = a). Summary and History therefore
 /// never disagree about the same ride.
 pub fn ride_summary_sync_state(
-    switches: &dyn SyncSwitchesPort,
-    queue: &dyn SyncQueuePort,
-    records: &dyn SyncCredentialsPort,
-    secrets: &dyn SecretPort,
-    log: &dyn RideLogPort,
+    ports: SyncStatusPorts<'_>,
     ride_state: Option<SyncState>,
 ) -> Result<&'static str, AppError> {
-    let status = sync_status(switches, queue, records, secrets, log)?;
+    let status = sync_status(ports)?;
     Ok(ride_summary_sync_state_word(&status, ride_state))
 }
 

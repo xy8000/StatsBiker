@@ -1350,3 +1350,131 @@ fn a_format_3_document_validates_the_replication_section_and_restores_its_rows()
         assert!(!target.exists(), "case {index}: nothing was written");
     }
 }
+
+/// CLU-20/CLU-21 (plan §10.8; `docs/architecture/full-store-export.md` §9.2):
+/// the format-3 document carries **no** `cluster_link_state` section and no
+/// key, and a restored copy starts **unowned** — it inherits no ownership of
+/// the device it was copied from. The copied credential record is what the
+/// start-up reconcile releases on the new device: its link record does not
+/// name the new device, so the keystore key goes first, then the credential
+/// row, then the queue rows.
+#[test]
+fn a_format_three_dump_carries_no_cluster_link_state_and_the_restore_starts_unowned() {
+    use sb_ports::{
+        ClusterPlatform, ClusterReplicationStorePort, ClusterTrustStorePort, ThisDevice,
+    };
+
+    let (_source_dir, mut source_store, source_folder, secrets) = seeded_fixture("link-unowned");
+    // The source device owns the Intervals.icu link (its saved credential and
+    // its replication identity are both here) — the row that must never reach
+    // the document.
+    let source_device = "9c1f0b2c3d4e5f60718293a4b5c6d8f3";
+    source_store
+        .save_self_identity(&ThisDevice {
+            id: source_device.to_string(),
+            short_id: "d8f3".to_string(),
+            name: "Laptop".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: sb_ports::ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    source_store.set_replication_clock(std::sync::Arc::new(|| 1_800_000_000_000));
+    source_store
+        .save_credential_record(
+            DESTINATION,
+            CREDENTIAL_REFERENCE,
+            "real",
+            1_800_000_000_000 - 3_000,
+        )
+        .expect("save the credential record with this device's link record");
+    let source_link = source_store
+        .link_record("intervals")
+        .expect("the link record reads")
+        .expect("the source device owns the link");
+    assert_eq!(source_link.owner_device_id.as_deref(), Some(source_device));
+
+    // The format-3 document: no link-state section, no key, and the
+    // cluster replication records still travel (§7.14 of the document).
+    let dump = FullStoreExport::new(&source_store, &source_folder)
+        .export_store()
+        .expect("the dump succeeds");
+    let doc = dump_doc(&dump);
+    assert_eq!(doc["format_version"], json!(3));
+    assert!(
+        !dump.contains("cluster_link_state"),
+        "no link-state section"
+    );
+    assert!(
+        !dump.contains("ownerDeviceId"),
+        "the link payload (who owns the destination) stays local"
+    );
+    assert!(
+        !dump.contains(DUMMY_KEY),
+        "the key is never in the document"
+    );
+
+    // Restore into a fresh data directory: the machine the backup is restored
+    // to is a *new* device (no trust list, a fresh identity), and the
+    // keystore of this machine still holds the copied key.
+    let target_root = TempDir::new("link-unowned-target");
+    let target = target_root.dir().join("fresh");
+    FullStoreRestore::new(&target)
+        .restore(&dump)
+        .expect("the restore succeeds");
+    let mut restored = SqliteStore::open_in_data_dir(&target).unwrap();
+    let restored_device = "5f60718293a4b5c6d8f39c1f0b2c3d4e";
+    assert_eq!(
+        restored.link_record("intervals").expect("reads"),
+        None,
+        "a restored copy starts unowned: no link record"
+    );
+    restored
+        .save_self_identity(&ThisDevice {
+            id: restored_device.to_string(),
+            short_id: "3d4e".to_string(),
+            name: "Laptop".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: sb_ports::ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    assert!(
+        restored.credential_record(DESTINATION).unwrap().is_some(),
+        "the credential record is copied (the key itself is not)"
+    );
+    assert_eq!(
+        restored
+            .links_to_release(restored_device)
+            .expect("the reconcile query answers"),
+        vec!["intervals".to_string()],
+        "the record does not name the restored device: the reconcile releases it"
+    );
+    restored
+        .release_link_destination("intervals")
+        .expect("the release clears the row");
+    assert!(
+        restored.credential_record(DESTINATION).unwrap().is_none(),
+        "the restored copy holds no credential after the release"
+    );
+    assert!(
+        restored.queue_rows(DESTINATION).unwrap().is_empty(),
+        "the queue rows of the released destination are gone"
+    );
+    assert!(
+        restored
+            .read_record(&ride_id("ride-rich"))
+            .unwrap()
+            .is_some(),
+        "every restored ride stays"
+    );
+    // The keystore of this machine is the app's half to clear: the release
+    // itself never touches a SecretPort, and the reconcile deletes the key
+    // first (proved in `sb-app`).
+    assert_eq!(
+        secrets
+            .read(CREDENTIAL_REFERENCE)
+            .unwrap()
+            .expect("the copied key is still in this machine's keystore")
+            .expose(),
+        DUMMY_KEY
+    );
+}

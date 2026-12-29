@@ -22,7 +22,8 @@ use crate::{
     FieldMappingFieldDto, GarminImportDto, ResolveConflictDto, RestorePreviewDto, RestoreResultDto,
     SchemaBackupDto, SchemaMigrationDto, SchemaRollbackDto, SchemaStatusDto, SetCredentialDto,
     SyncAuditDto, SyncAuditEntryDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto,
-    SyncCredentialDto, SyncDestinationRowDto, SyncProbeDto, SyncQueueRowDto, SyncStatusDto,
+    SyncCredentialDto, SyncDestinationRowDto, SyncLinkDto, SyncProbeDto, SyncQueueRowDto,
+    SyncStatusDto,
 };
 use crate::{
     BatchDeleteResultDto, BatchItemFailureDto, DeleteRideResultDto, DuplicateCandidateDto,
@@ -160,6 +161,7 @@ pub fn typescript() -> String {
         SyncSwitchDto::decl(&cfg),
         SyncSwitchesDto::decl(&cfg),
         RideUploadDto::decl(&cfg),
+        SyncLinkDto::decl(&cfg),
         SyncDestinationRowDto::decl(&cfg),
         FieldMappingFieldDto::decl(&cfg),
         FieldMappingDto::decl(&cfg),

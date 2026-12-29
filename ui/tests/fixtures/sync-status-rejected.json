@@ -56,6 +56,13 @@
         "saved": true,
         "lastFour": "7f2a",
         "state": "rejected"
+      },
+      "link": {
+        "ownerDeviceId": "9c1f0b2c3d4e5f60718293a4b5c6d8f3",
+        "ownerDeviceName": "Laptop",
+        "connectedThroughCluster": false,
+        "ownedHere": true,
+        "canConnectHere": false
       }
     },
     {
@@ -69,6 +76,13 @@
         "saved": false,
         "lastFour": null,
         "state": "none"
+      },
+      "link": {
+        "ownerDeviceId": null,
+        "ownerDeviceName": null,
+        "connectedThroughCluster": false,
+        "ownedHere": false,
+        "canConnectHere": true
       }
     }
   ],

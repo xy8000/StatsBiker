@@ -109,6 +109,10 @@ pub struct DiagnosticsSyncPorts<'a> {
     pub records: &'a dyn SyncCredentialsPort,
     pub secrets: &'a dyn SecretPort,
     pub log: &'a dyn RideLogPort,
+    /// The replication store that holds the link records (CLU-20, CLU-21).
+    pub links: &'a dyn sb_ports::ClusterReplicationStorePort,
+    /// The trust list that names this device and its paired peers.
+    pub trust: &'a dyn sb_ports::ClusterTrustStorePort,
 }
 
 /// What the diagnostics read answers (BE-78, PLT-10, PLT-12, RC-12): the
@@ -213,13 +217,15 @@ pub fn diagnostics(
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
-    let status = sync_status(
-        sync.switches,
-        sync.queue,
-        sync.records,
-        sync.secrets,
-        sync.log,
-    )?;
+    let status = sync_status(crate::SyncStatusPorts {
+        switches: sync.switches,
+        queue: sync.queue,
+        records: sync.records,
+        secrets: sync.secrets,
+        log: sync.log,
+        links: sync.links,
+        trust: sync.trust,
+    })?;
     let sync_summary = if status.state == NOT_CONFIGURED_STATE {
         None
     } else {
@@ -401,8 +407,8 @@ mod tests {
         LocalNetworkAccess, PortError, SchemaStatus, Secret, SyncCredentialState, SyncSwitches,
     };
     use sb_testkit::{
-        FakeProbe, InMemoryErrorReports, InMemoryLog, InMemorySecrets, InMemorySyncCredentials,
-        InMemorySyncSwitches,
+        FakeProbe, InMemoryClusterReplication, InMemoryClusterTrust, InMemoryErrorReports,
+        InMemoryLog, InMemorySecrets, InMemorySyncCredentials, InMemorySyncSwitches,
     };
 
     struct FixedSchema {
@@ -489,6 +495,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -540,6 +548,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -594,6 +604,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -626,6 +638,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -659,6 +673,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -721,6 +737,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -840,6 +858,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -920,6 +940,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -955,6 +977,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &[],
@@ -1003,6 +1027,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &crash_port,
             &[],
@@ -1068,6 +1094,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
             &ignored,
@@ -1137,6 +1165,8 @@ mod tests {
                 records: &records,
                 secrets: &secrets,
                 log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
             },
             &RefusingReports,
             &[],

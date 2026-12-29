@@ -46,6 +46,13 @@ fn status_view() -> SyncStatusView {
                     state: SyncCredentialState::Rejected,
                     last_four: Some("7f2a".to_string()),
                 },
+                link: sb_app::SyncLinkView {
+                    owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".to_string()),
+                    owner_device_name: Some("Laptop".to_string()),
+                    connected_through_cluster: false,
+                    owned_here: true,
+                    can_connect_here: false,
+                },
             },
             sb_app::SyncDestinationView {
                 destination: "strava",
@@ -55,6 +62,7 @@ fn status_view() -> SyncStatusView {
                 remote_id: None,
                 ride_id: None,
                 credential: CredentialView::none(),
+                link: sb_app::SyncLinkView::unowned(),
             },
         ],
     }
@@ -89,6 +97,13 @@ fn probe_dto() -> SyncProbeDto {
                         last_four: Some("7f2a".to_string()),
                         state: "rejected",
                     },
+                    link: sb_ipc::SyncLinkDto {
+                        owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".to_string()),
+                        owner_device_name: Some("Laptop".to_string()),
+                        connected_through_cluster: false,
+                        owned_here: true,
+                        can_connect_here: false,
+                    },
                 },
                 sb_ipc::SyncDestinationRowDto {
                     destination: "strava",
@@ -101,6 +116,13 @@ fn probe_dto() -> SyncProbeDto {
                         saved: false,
                         last_four: None,
                         state: "none",
+                    },
+                    link: sb_ipc::SyncLinkDto {
+                        owner_device_id: None,
+                        owner_device_name: None,
+                        connected_through_cluster: false,
+                        owned_here: false,
+                        can_connect_here: true,
                     },
                 },
             ],

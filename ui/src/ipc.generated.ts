@@ -1623,6 +1623,28 @@ remoteId: string | null,
  */
 uploadedAtEpochMs: number | null, };
 
+export type SyncLinkDto = { 
+/**
+ * The owner device id the link record names; `null` while unowned.
+ */
+ownerDeviceId: string | null, 
+/**
+ * The owner device name the link record names; `null` while unowned.
+ */
+ownerDeviceName: string | null, 
+/**
+ * The record names a paired peer of this device that is not this device.
+ */
+connectedThroughCluster: boolean, 
+/**
+ * The record names this device: it holds the key and runs the requests.
+ */
+ownedHere: boolean, 
+/**
+ * This device may take the link over (`Connect on this device`).
+ */
+canConnectHere: boolean, };
+
 export type SyncDestinationRowDto = { 
 /**
  * The destination word: `intervals` or `strava`.
@@ -1655,7 +1677,11 @@ rideId: string | null,
  * This destination's own credential record — state, `saved` and
  * `lastFour` only, never the key.
  */
-credential: SyncCredentialDto, };
+credential: SyncCredentialDto, 
+/**
+ * The cluster link state of the destination — who holds its key.
+ */
+link: SyncLinkDto, };
 
 export type FieldMappingFieldDto = { 
 /**

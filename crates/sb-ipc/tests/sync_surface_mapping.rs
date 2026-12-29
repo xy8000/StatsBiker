@@ -54,6 +54,13 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
                     state: SyncCredentialState::Saved,
                     last_four: Some("7f2a".to_string()),
                 },
+                link: sb_app::SyncLinkView {
+                    owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".to_string()),
+                    owner_device_name: Some("Laptop".to_string()),
+                    connected_through_cluster: false,
+                    owned_here: true,
+                    can_connect_here: false,
+                },
             },
             sb_app::SyncDestinationView {
                 destination: "strava",
@@ -65,6 +72,13 @@ fn the_status_view_maps_onto_the_contract_and_never_carries_a_key() {
                 credential: CredentialView {
                     state: SyncCredentialState::Saved,
                     last_four: Some("3b1c".to_string()),
+                },
+                link: sb_app::SyncLinkView {
+                    owner_device_id: Some("a1b2c3d4e5f60718293a4b5c6d8f3e9".to_string()),
+                    owner_device_name: Some("Pixel 8".to_string()),
+                    connected_through_cluster: true,
+                    owned_here: false,
+                    can_connect_here: true,
                 },
             },
         ],
@@ -295,6 +309,13 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
             state: SyncCredentialState::Saved,
             last_four: Some("3b1c".to_string()),
         },
+        link: sb_app::SyncLinkView {
+            owner_device_id: Some("a1b2c3d4e5f60718293a4b5c6d8f3e9".to_string()),
+            owner_device_name: Some("Pixel 8".to_string()),
+            connected_through_cluster: true,
+            owned_here: false,
+            can_connect_here: true,
+        },
     };
     let row = sb_ipc::sync_destination_row_dto(&strava);
     assert_eq!(row.destination, "strava");
@@ -304,6 +325,16 @@ fn the_destination_list_and_the_field_mapping_map_onto_the_contract() {
     assert_eq!(row.ride_id.as_deref(), Some("8f3c2a1b"));
     assert_eq!(row.credential.state, "saved");
     assert_eq!(row.credential.last_four.as_deref(), Some("3b1c"));
+    // CLU-20/CLU-21 (plan §10.3): the row carries the link of the destination
+    // — the paired peer that holds the key, and `Connect on this device`.
+    assert_eq!(
+        row.link.owner_device_id.as_deref(),
+        Some("a1b2c3d4e5f60718293a4b5c6d8f3e9")
+    );
+    assert_eq!(row.link.owner_device_name.as_deref(), Some("Pixel 8"));
+    assert!(row.link.connected_through_cluster);
+    assert!(!row.link.owned_here);
+    assert!(row.link.can_connect_here);
 
     let mapping = sb_app::FieldMapping::defaults(sb_app::SyncDestination::Strava);
     let dto = sb_ipc::field_mapping_dto(&mapping);
