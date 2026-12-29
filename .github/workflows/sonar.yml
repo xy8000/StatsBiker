@@ -78,13 +78,13 @@ jobs:
       contents: read
       id-token: write # GitHub OIDC identity token for the auth action
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # SonarQube Cloud blames new code against the target branch.
           fetch-depth: 0
 
       - name: Cache SonarQube packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
@@ -106,7 +106,7 @@ jobs:
           SB_TEST_TIME_SCALE: 4
         run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm

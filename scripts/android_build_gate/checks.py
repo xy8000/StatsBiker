@@ -147,9 +147,9 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         errors.append(f"platforms.yml: {APK_JOB} must be named `{APK_JOB_NAME}`")
 
     required = [
-        ("actions/setup-java@v4", "JDK setup action"),
+        ("actions/setup-java@v5", "JDK setup action"),
         ("distribution: temurin", "Temurin JDK distribution"),
-        ("android-actions/setup-android@v3", "Android SDK command-line tools setup"),
+        ("android-actions/setup-android@v4", "Android SDK command-line tools setup"),
         ("platform-tools", "sdkmanager platform-tools"),
         ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
         ("build-tools;", "sdkmanager build-tools;<version>"),
@@ -158,7 +158,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "NDK_HOME exported from the NDK step"),
         ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
         ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
-        ("actions/setup-node@v4", "node setup action"),
+        ("actions/setup-node@v5", "node setup action"),
         ("node-version: 24", "node 24"),
         ("working-directory: ui", "the ui/ build steps"),
         ("npm ci", "ui npm ci"),
@@ -308,7 +308,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             NATIVE_LIBRARY,
             "the packaged arm64 phone native library assertion (BE-95)",
         ),
-        ("actions/upload-artifact@v4", "artifact upload"),
+        ("actions/upload-artifact@v6", "artifact upload"),
         (
             "statsbiker-${VERSION_NAME}-android-arm64-v8a.apk",
             "the APK asset name carrying the ABI and the version (D-APK-4)",
@@ -389,7 +389,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             f'{LAUNCH_TEST_COMMAND} "$RUNNER_TEMP/$APK_ASSET"',
             "the APK launch-invariant gate",
         ),
-        ("uses: actions/upload-artifact@v4", "the APK artifact upload"),
+        ("uses: actions/upload-artifact@v6", "the APK artifact upload"),
     ]
     positions = [(label, job.find(token)) for token, label in policy]
     found = [(label, pos) for label, pos in positions if pos != -1]
@@ -654,11 +654,11 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
                 "release-version.py check --tag",
             ),
             ("python3 scripts/export-version.py --check", "export-version.py --check"),
-            ("actions/setup-python@v5", "the python setup action"),
+            ("actions/setup-python@v6", "the python setup action"),
             ("python-version: '3.12'", "python 3.12"),
-            ("actions/setup-java@v4", "JDK setup action"),
+            ("actions/setup-java@v5", "JDK setup action"),
             ("distribution: temurin", "Temurin JDK distribution"),
-            ("android-actions/setup-android@v3", "Android SDK command-line tools setup"),
+            ("android-actions/setup-android@v4", "Android SDK command-line tools setup"),
             ("platform-tools", "sdkmanager platform-tools"),
             ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
             ("build-tools;", "sdkmanager build-tools;<version>"),
@@ -670,7 +670,7 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
             ),
             ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
             ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
-            ("actions/setup-node@v4", "node setup action"),
+            ("actions/setup-node@v5", "node setup action"),
             ("node-version: 24", "node 24"),
             ("working-directory: ui", "the ui/ build steps"),
             ("npm ci", "ui npm ci"),
@@ -846,7 +846,7 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
                 f'{LAUNCH_TEST_COMMAND} "dist/$APK_ASSET"',
                 "the APK launch-invariant gate",
             ),
-            ("uses: actions/upload-artifact@v4", "the Android release-asset upload"),
+            ("uses: actions/upload-artifact@v6", "the Android release-asset upload"),
         ]
         positions = [(label, job.find(token)) for token, label in policy]
         found = [(label, pos) for label, pos in positions if pos != -1]

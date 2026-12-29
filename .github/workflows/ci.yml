@@ -58,7 +58,7 @@ jobs:
     name: design and generated-contract gates
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Rust (needed to regenerate the IPC types)
         uses: dtolnay/rust-toolchain@stable
@@ -133,9 +133,9 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -166,9 +166,9 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload Playwright traces and failure screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-test-results
           path: ui/e2e/test-results
@@ -204,7 +204,7 @@ jobs:
     name: e2e (three-tap over sim)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Three-tap path — Start workout -> Choose -> GO -> ride -> finish -> summary
@@ -235,7 +235,7 @@ jobs:
     name: coverage (80 % line gate)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Rust with LLVM coverage tools
         uses: dtolnay/rust-toolchain@stable
@@ -267,7 +267,7 @@ jobs:
       - name: Domain coverage gate — 95 % line coverage of crates/sb-domain from its own tests
         run: python3 scripts/check-coverage.py --domain-min 95 lcov-domain.info
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm

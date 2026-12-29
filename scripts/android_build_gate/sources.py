@@ -10,12 +10,12 @@ APK_JOB_FIXTURE = """  android-apk:
     name: android (apk, aarch64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
       - uses: nttld/setup-ndk@v1
@@ -33,7 +33,7 @@ APK_JOB_FIXTURE = """  android-apk:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Build ui
@@ -144,7 +144,7 @@ APK_JOB_FIXTURE = """  android-apk:
           fi
       - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
         run: python3 scripts/apk_launch_test.py "$RUNNER_TEMP/$APK_ASSET"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: statsbiker-${{ env.VERSION_NAME }}-android-arm64-v8a
           path: statsbiker-${VERSION_NAME}-android-arm64-v8a.apk
@@ -264,7 +264,7 @@ RELEASE_FIXTURE = """jobs:
   build:
     name: build, package and verify (linux x86_64)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cargo build --release --locked -p sb-shell-laptop --features shell,ble,custom-protocol
       - name: Package the runnable artifact
         run: |
@@ -288,7 +288,7 @@ RELEASE_FIXTURE = """jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-assets
           path: dist/*
@@ -298,10 +298,10 @@ RELEASE_FIXTURE = """jobs:
     if: ${{ !cancelled() && needs.version.result == 'skipped' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Tag and the one version source must agree
@@ -312,11 +312,11 @@ RELEASE_FIXTURE = """jobs:
           set -euo pipefail
           python3 scripts/release-version.py check --tag "$TAG"
           python3 scripts/export-version.py --check
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
       - uses: nttld/setup-ndk@v1
@@ -331,7 +331,7 @@ RELEASE_FIXTURE = """jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Build ui
@@ -400,7 +400,7 @@ RELEASE_FIXTURE = """jobs:
           (cd dist && sha256sum -c "$APK_ASSET.sha256")
       - name: Assert the APK launch invariants (16 KB page size, JNI symbols, embedded frontend, signature)
         run: python3 scripts/apk_launch_test.py "dist/$APK_ASSET"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-assets-android
           path: dist/*
@@ -412,11 +412,11 @@ RELEASE_FIXTURE = """jobs:
     needs: [version, build, android]
     if: ${{ !cancelled() && needs.version.result == 'skipped' && needs.build.result == 'success' && needs.android.result == 'success' }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-assets
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-assets-android
           path: dist
@@ -427,7 +427,7 @@ RELEASE_FIXTURE = """jobs:
           name="statsbiker-${VERSION}-android-arm64-v8a.apk"
           test -f "dist/$name"
           (cd dist && sha256sum -c "$name.sha256")
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.build.outputs.tag }}
           files: |
