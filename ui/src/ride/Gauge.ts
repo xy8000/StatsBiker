@@ -368,9 +368,9 @@ export class Gauge extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-gauge");
-    this.setAttribute("data-state", this.#greyed ? "greyed" : "live");
+    this.dataset.state = this.#greyed ? "greyed" : "live";
     const scene = renderGauge(this.input());
-    this.setAttribute("data-dot", scene.dotAngleDeg === null ? "hidden" : "shown");
+    this.dataset.dot = scene.dotAngleDeg === null ? "hidden" : "shown";
     this.innerHTML = scene.svg;
   }
 

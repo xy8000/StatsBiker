@@ -118,7 +118,7 @@ function normaliseDeviceRow(row: NavRailDeviceRow): NavRailDeviceRow {
 function deviceRowElement(entry: NavRailDeviceRow): HTMLLIElement {
   const row = document.createElement("li");
   row.className = "sb-nav-rail__device";
-  row.setAttribute("data-tone", entry.tone);
+  row.dataset.tone = entry.tone;
   const dot = document.createElement("span");
   dot.className = "sb-nav-rail__dot";
   dot.setAttribute("aria-hidden", "true");
@@ -246,9 +246,9 @@ export class NavRail extends SbElement {
       entry.label.textContent = label;
       entry.label.hidden = collapsed;
       entry.button.setAttribute("aria-label", label);
-      entry.button.setAttribute("data-item", entry.id);
-      entry.button.setAttribute("data-active", active ? "true" : "false");
-      entry.button.setAttribute("data-collapsed", collapsed ? "true" : "false");
+      entry.button.dataset.item = entry.id;
+      entry.button.dataset.active = active ? "true" : "false";
+      entry.button.dataset.collapsed = collapsed ? "true" : "false";
       if (active) entry.button.setAttribute("aria-current", "page");
       else entry.button.removeAttribute("aria-current");
     }

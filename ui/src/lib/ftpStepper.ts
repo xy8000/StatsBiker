@@ -251,7 +251,7 @@ export class FtpStepper extends SbElement {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "sb-ftp-stepper__step";
-      button.setAttribute("data-ftp-delta", String(delta));
+      button.dataset.ftpDelta = String(delta);
       button.setAttribute("aria-label", ftpStepLabel(delta));
       button.textContent = ftpStepGlyph(delta);
       return { delta, button };
@@ -305,7 +305,7 @@ export class FtpStepper extends SbElement {
   private readonly onClick = (event: Event): void => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button[data-ftp-delta]");
     if (button === null || button.disabled) return;
-    const delta = Number(button.getAttribute("data-ftp-delta"));
+    const delta = Number(button.dataset.ftpDelta);
     if (!Number.isFinite(delta)) return;
     const name = delta < 0 ? this.decreaseName : this.increaseName;
     this.emit("sb-action", { name, delta });

@@ -419,7 +419,7 @@ export class ScreenSetup extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-setup");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     if (!this.#wide) parts.header.applyProps({ title: t("screens.setup.title"), back: false });
     this.compose(parts);
@@ -840,8 +840,8 @@ export class ScreenSetup extends SbElement {
     const state = typeof row.state === "string" ? row.state : "";
     const wrapper = document.createElement("div");
     wrapper.className = "sb-screen-setup__permission";
-    wrapper.setAttribute("data-row", word);
-    wrapper.setAttribute("data-state", state);
+    wrapper.dataset.row = word;
+    wrapper.dataset.state = state;
 
     const tile = document.createElement("sb-list-tile") as ListTile;
     tile.classList.add("sb-screen-setup__permission-tile");
@@ -1002,7 +1002,7 @@ export class ScreenSetup extends SbElement {
 
     const ftpBlock = document.createElement("div");
     ftpBlock.className = "sb-screen-setup__number sb-screen-setup__ftp";
-    ftpBlock.setAttribute("data-field", "ftp");
+    ftpBlock.dataset.field = "ftp";
     const ftpStepper = document.createElement("sb-stepper") as Stepper;
     ftpStepper.classList.add("sb-screen-setup__stepper");
     ftpStepper.input.addEventListener("input", () => {
@@ -1030,7 +1030,7 @@ export class ScreenSetup extends SbElement {
 
     const maxHrBlock = document.createElement("div");
     maxHrBlock.className = "sb-screen-setup__number sb-screen-setup__max-hr";
-    maxHrBlock.setAttribute("data-field", "maxHr");
+    maxHrBlock.dataset.field = "maxHr";
     const maxHrStepper = document.createElement("sb-stepper") as Stepper;
     maxHrStepper.classList.add("sb-screen-setup__stepper");
     maxHrStepper.input.addEventListener("input", () => {
@@ -1118,8 +1118,8 @@ export class ScreenSetup extends SbElement {
         break;
       case SETUP_ACTIONS.askPermission: {
         const target = event.target as Element;
-        const rowEl = target.closest("[data-row]");
-        this.requestPermission(rowEl?.getAttribute("data-row") ?? "");
+        const rowEl = target.closest<HTMLElement>("[data-row]");
+        this.requestPermission(rowEl?.dataset.row ?? "");
         break;
       }
       case SETUP_ACTIONS.ftpDecrease:
@@ -1153,7 +1153,7 @@ let active: ScreenSetup | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-setup") as ScreenSetup;
   screen.className = "sb-screen sb-screen-setup";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;
   screen.wide = ctx.wide === true;

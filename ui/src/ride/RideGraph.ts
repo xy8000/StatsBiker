@@ -1447,7 +1447,7 @@ export class RideGraph extends SbElement {
     if (marker === null) {
       marker = document.createElement("span");
       marker.className = "sb-ride-graph__marker";
-      marker.setAttribute("data-marker", kind);
+      marker.dataset.marker = kind;
       marker.setAttribute("aria-hidden", "true");
       over.append(marker);
     }
@@ -1526,12 +1526,12 @@ export class RideGraph extends SbElement {
     const btn10 = document.createElement("button");
     btn10.type = "button";
     btn10.className = "sb-ride-graph__window-button";
-    btn10.setAttribute("data-mode", "10min");
+    btn10.dataset.mode = "10min";
 
     const btnWhole = document.createElement("button");
     btnWhole.type = "button";
     btnWhole.className = "sb-ride-graph__window-button";
-    btnWhole.setAttribute("data-mode", "whole");
+    btnWhole.dataset.mode = "whole";
 
     switchHost.append(btn10, btnWhole);
     band.append(rail, switchHost);

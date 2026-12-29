@@ -83,7 +83,7 @@ export class SyncStateChip extends SbElement {
       this.#text = text;
     }
     const state = this.displayState;
-    this.setAttribute("data-state", state);
+    this.dataset.state = state;
     this.#text.textContent = this.displayLabel;
   }
 }

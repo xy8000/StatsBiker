@@ -490,7 +490,7 @@ export class ScreenDiagnostics extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-diagnostics");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     if (!this.#wide) {
       parts.header.applyProps({ title: t("screens.diagnostics.title"), back: true });
@@ -800,7 +800,7 @@ export class ScreenDiagnostics extends SbElement {
   private factRow(label: string, value: string): HTMLDivElement {
     const row = document.createElement("div");
     row.className = "sb-screen-diagnostics__row";
-    row.setAttribute("data-kind", "fact");
+    row.dataset.kind = "fact";
     const labelEl = document.createElement("span");
     labelEl.className = "sb-screen-diagnostics__row-label";
     labelEl.textContent = label;
@@ -818,8 +818,8 @@ export class ScreenDiagnostics extends SbElement {
       : "";
     const el = document.createElement("div");
     el.className = "sb-screen-diagnostics__cap";
-    el.setAttribute("data-row", rowWord);
-    el.setAttribute("data-state", state);
+    el.dataset.row = rowWord;
+    el.dataset.state = state;
     const dot = document.createElement("span");
     dot.className = "sb-screen-diagnostics__dot";
     dot.setAttribute("aria-hidden", "true");
@@ -843,8 +843,8 @@ export class ScreenDiagnostics extends SbElement {
     const entry = document.createElement("button");
     entry.type = "button";
     entry.className = "sb-screen-diagnostics__log-row";
-    entry.setAttribute("data-kind", "connectionLog");
-    entry.setAttribute("data-empty", String(!exportable));
+    entry.dataset.kind = "connectionLog";
+    entry.dataset.empty = String(!exportable);
     entry.disabled = !exportable;
     const label = document.createElement("span");
     label.className = "sb-screen-diagnostics__row-label";
@@ -867,7 +867,7 @@ export class ScreenDiagnostics extends SbElement {
     const errors = document.createElement("button");
     errors.type = "button";
     errors.className = "sb-screen-diagnostics__entry-row sb-screen-diagnostics__error-row";
-    errors.setAttribute("data-kind", "errorReports");
+    errors.dataset.kind = "errorReports";
     const errorsLabel = document.createElement("span");
     errorsLabel.className = "sb-screen-diagnostics__row-label";
     errorsLabel.textContent =
@@ -1207,7 +1207,7 @@ export class ScreenDiagnostics extends SbElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "sb-screen-diagnostics__export-option";
-    button.setAttribute("data-format", format);
+    button.dataset.format = format;
     const labelEl = document.createElement("span");
     labelEl.className = "sb-screen-diagnostics__export-option-label";
     labelEl.textContent = label;
@@ -1269,7 +1269,7 @@ let active: ScreenDiagnostics | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-diagnostics") as ScreenDiagnostics;
   screen.className = "sb-screen sb-screen-diagnostics";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

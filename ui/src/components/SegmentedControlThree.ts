@@ -154,7 +154,7 @@ export class SegmentedControlThree extends SbElement {
     this.classList.add("sb-segmented-control-three");
     this.setAttribute("role", "group");
     this.setAttribute("aria-label", this.displayLabel);
-    this.setAttribute("data-selected", String(this.#selected));
+    this.dataset.selected = String(this.#selected);
 
     const labels = this.displayLabels;
     const options: HTMLButtonElement[] = [];
@@ -163,7 +163,7 @@ export class SegmentedControlThree extends SbElement {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "sb-segmented-control-three__option";
-      option.setAttribute("data-option", String(index));
+      option.dataset.option = String(index);
       const active = index === this.#selected;
       option.classList.toggle("sb-segmented-control-three__option-active", active);
       option.setAttribute("aria-pressed", active ? "true" : "false");

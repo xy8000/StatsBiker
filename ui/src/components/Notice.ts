@@ -116,7 +116,7 @@ export class Notice extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-notice");
-    this.setAttribute("data-tone", this.#tone);
+    this.dataset.tone = this.#tone;
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

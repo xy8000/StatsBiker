@@ -841,7 +841,7 @@ export class WorkoutProfile extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-workout-profile");
-    this.setAttribute("data-mode", this.#mode);
+    this.dataset.mode = this.#mode;
     const measured = Math.floor(this.clientWidth);
     if (measured > 0) this.#renderedWidth = measured;
     const width = this.#mode === "full" && measured > 0 ? measured : undefined;

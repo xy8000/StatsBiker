@@ -201,7 +201,7 @@ export class HrZoneRow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-hr-zone-row");
-    this.setAttribute("data-zone-index", String(this.#index));
+    this.dataset.zoneIndex = String(this.#index);
     const parts = this.ensureParts();
 
     const name = this.name;

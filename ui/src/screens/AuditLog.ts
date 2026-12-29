@@ -284,7 +284,7 @@ export class ScreenAuditLog extends SbElement {
     const next = value ?? "";
     if (next === this.#rideId) return;
     this.#rideId = next;
-    if (next === "") this.removeAttribute("data-ride-id");
+    if (next === "") delete this.dataset.rideId;
     else this.reflectString("data-ride-id", next);
     this.requestRender();
   }
@@ -340,8 +340,8 @@ export class ScreenAuditLog extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-audit-log");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
-    this.setAttribute("data-mode", this.#rideId === "" ? "whole" : "ride");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
+    this.dataset.mode = this.#rideId === "" ? "whole" : "ride";
     const parts = this.ensureParts();
     if (this.#wide) {
       // The LaptopShell owns the header and the rail; its back chevron returns
@@ -541,7 +541,7 @@ export class ScreenAuditLog extends SbElement {
       const th = document.createElement("th");
       th.scope = "col";
       th.className = "sb-screen-audit-log__head-cell";
-      th.setAttribute("data-column", column.key);
+      th.dataset.column = column.key;
       th.textContent = t(column.labelKey);
       headRow.append(th);
     }
@@ -560,7 +560,7 @@ export class ScreenAuditLog extends SbElement {
     const actor = String(entry.actor ?? "");
     const row = document.createElement("tr");
     row.className = "sb-screen-audit-log__row";
-    row.setAttribute("data-actor", actor);
+    row.dataset.actor = actor;
 
     row.append(this.createCell("time", auditTimeText(entry)));
     row.append(this.createCell("destination", auditDestinationText(entry)));
@@ -568,13 +568,13 @@ export class ScreenAuditLog extends SbElement {
 
     const event = document.createElement("td");
     event.className = "sb-screen-audit-log__cell";
-    event.setAttribute("data-column", "event");
+    event.dataset.column = "event";
     const eventText = document.createElement("span");
     eventText.className = "sb-screen-audit-log__event";
     eventText.textContent = auditEventText(entry);
     const actorSpan = document.createElement("span");
     actorSpan.className = "sb-screen-audit-log__actor";
-    actorSpan.setAttribute("data-actor", actor);
+    actorSpan.dataset.actor = actor;
     actorSpan.textContent = auditActorLabel(actor);
     event.append(eventText, actorSpan);
     row.append(event);
@@ -586,7 +586,7 @@ export class ScreenAuditLog extends SbElement {
   private createCell(column: AuditColumnKey, text: string): HTMLTableCellElement {
     const cell = document.createElement("td");
     cell.className = "sb-screen-audit-log__cell";
-    cell.setAttribute("data-column", column);
+    cell.dataset.column = column;
     cell.textContent = text;
     return cell;
   }
@@ -596,7 +596,7 @@ export class ScreenAuditLog extends SbElement {
     const actor = String(entry.actor ?? "");
     const item = document.createElement("li");
     item.className = "sb-screen-audit-log__row";
-    item.setAttribute("data-actor", actor);
+    item.dataset.actor = actor;
 
     const top = document.createElement("span");
     top.className = "sb-screen-audit-log__row-line";
@@ -615,7 +615,7 @@ export class ScreenAuditLog extends SbElement {
     const result = this.createField("result", auditResultText(entry));
     const actorSpan = document.createElement("span");
     actorSpan.className = "sb-screen-audit-log__actor";
-    actorSpan.setAttribute("data-actor", actor);
+    actorSpan.dataset.actor = actor;
     actorSpan.textContent = auditActorLabel(actor);
     bottom.append(result, actorSpan);
 
@@ -626,7 +626,7 @@ export class ScreenAuditLog extends SbElement {
   private createField(column: AuditColumnKey, text: string): HTMLSpanElement {
     const field = document.createElement("span");
     field.className = "sb-screen-audit-log__field";
-    field.setAttribute("data-column", column);
+    field.dataset.column = column;
     field.textContent = text;
     return field;
   }
@@ -787,7 +787,7 @@ let active: ScreenAuditLog | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-audit-log") as ScreenAuditLog;
   screen.className = "sb-screen sb-screen-audit-log";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   screen.rideId = ctx.rideId ?? "";
   screen.setHeader = ctx.setHeader ?? null;

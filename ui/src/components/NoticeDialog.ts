@@ -303,8 +303,8 @@ export class NoticeDialog extends SbElement {
     this.setAttribute("role", "dialog");
     this.setAttribute("aria-modal", "true");
     this.setAttribute("aria-labelledby", this.#titleId);
-    this.setAttribute("data-tone", this.#tone);
-    this.setAttribute("data-actionability", this.#actionability);
+    this.dataset.tone = this.#tone;
+    this.dataset.actionability = this.#actionability;
     const parts = this.ensureParts();
 
     parts.title.id = this.#titleId;
@@ -341,7 +341,7 @@ export class NoticeDialog extends SbElement {
     parts.actions.replaceChildren(
       ...slots.map((slot, index) => this.createSlot(slot, index === 0))
     );
-    parts.actions.setAttribute("data-count", String(slots.length));
+    parts.actions.dataset.count = String(slots.length);
   }
 
   private createSlot(slot: string, primary: boolean): HTMLButtonElement {
@@ -349,7 +349,7 @@ export class NoticeDialog extends SbElement {
     button.type = "button";
     const variant = primary ? "primary" : "secondary";
     button.className = `sb-notice-dialog__slot sb-notice-dialog__slot-${variant}`;
-    button.setAttribute("data-slot", slot);
+    button.dataset.slot = slot;
     button.textContent = slotLabel(slot);
     button.addEventListener("click", () => {
       this.emit("sb-action", { name: this.slotActionName(slot) });

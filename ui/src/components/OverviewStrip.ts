@@ -258,7 +258,7 @@ export class OverviewStrip extends SbElement {
   private blockChild(block: OverviewBlockInput): OverviewBlockRef {
     const item = document.createElement("span");
     item.className = "sb-overview-strip__item";
-    item.setAttribute("data-zone", block.zone.trim().toLowerCase());
+    item.dataset.zone = block.zone.trim().toLowerCase();
     // Time-proportional width (LIVE-11): the item's flex-grow is the block's
     // duration in seconds.
     item.style.setProperty("flex-grow", String(block.durationS));

@@ -420,7 +420,7 @@ export class ScreenErrorReports extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-error-reports");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     if (!this.#wide) {
       parts.header.applyProps({ title: t("screens.errorReports.title"), back: true });
@@ -507,7 +507,7 @@ export class ScreenErrorReports extends SbElement {
     parts.detailHint.textContent = selected === null ? t("screens.errorReports.detailHint") : "";
     parts.detailSection.hidden = selected === null;
     parts.detailText.textContent = selected === null ? "" : selected.text;
-    parts.detailSection.setAttribute("data-kind", selected === null ? "" : selected.kind);
+    parts.detailSection.dataset.kind = selected === null ? "" : selected.kind;
 
     parts.copyButton.applyProps({
       label: t("screens.errorReports.actions.copy"),
@@ -537,8 +537,8 @@ export class ScreenErrorReports extends SbElement {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "sb-screen-error-reports__row";
-    row.setAttribute("data-kind", typeof report.kind === "string" ? report.kind : "report");
-    row.setAttribute("data-selected", String(index === this.#selected));
+    row.dataset.kind = typeof report.kind === "string" ? report.kind : "report";
+    row.dataset.selected = String(index === this.#selected);
     const head = document.createElement("span");
     head.className = "sb-screen-error-reports__row-head";
     const kind = document.createElement("span");
@@ -729,7 +729,7 @@ let active: ScreenErrorReports | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-error-reports") as ScreenErrorReports;
   screen.className = "sb-screen sb-screen-error-reports";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

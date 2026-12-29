@@ -779,7 +779,7 @@ function createCell(column: ColumnKey, text = ""): HTMLDivElement {
   const cell = document.createElement("div");
   cell.className = "sb-screen-devices__cell";
   cell.setAttribute("role", "cell");
-  cell.setAttribute("data-column", column);
+  cell.dataset.column = column;
   cell.textContent = text;
   return cell;
 }
@@ -912,7 +912,7 @@ export class ScreenDevices extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-devices");
-    this.setAttribute("data-layout", "wide");
+    this.dataset.layout = "wide";
     const parts = this.ensureParts();
     this.setHeader?.(t("screens.devices.title"), "");
     this.setFooter?.(t("screens.devices.addDevice"), DEVICES_ACTIONS.add, false);
@@ -1269,7 +1269,7 @@ export class ScreenDevices extends SbElement {
     const contention = contentionNote(this.#rows.map((row) => row.line));
     parts.contention.hidden = contention === null;
     parts.contention.textContent = contention?.label ?? "";
-    parts.contention.setAttribute("data-contention", contention?.word ?? "");
+    parts.contention.dataset.contention = contention?.word ?? "";
 
     this.renderValues(parts);
 
@@ -1295,7 +1295,7 @@ export class ScreenDevices extends SbElement {
       const cell = document.createElement("div");
       cell.className = "sb-screen-devices__header-cell";
       cell.setAttribute("role", "columnheader");
-      cell.setAttribute("data-column", column.key);
+      cell.dataset.column = column.key;
       cell.textContent = t(column.labelKey);
       row.append(cell);
     }
@@ -1317,13 +1317,13 @@ export class ScreenDevices extends SbElement {
     item.className = "sb-screen-devices__row";
     item.setAttribute("role", "row");
     item.setAttribute("tabindex", "0");
-    item.setAttribute("data-device-id", line.id);
-    item.setAttribute("data-kind", row.kind);
-    item.setAttribute("data-role", line.role);
-    item.setAttribute("data-state", line.state);
-    item.setAttribute("data-readonly", readOnly ? "true" : "false");
+    item.dataset.deviceId = line.id;
+    item.dataset.kind = row.kind;
+    item.dataset.role = line.role;
+    item.dataset.state = line.state;
+    item.dataset.readonly = readOnly ? "true" : "false";
     const selected = this.#selectedId === line.id;
-    item.setAttribute("data-selected", selected ? "true" : "false");
+    item.dataset.selected = selected ? "true" : "false";
     item.setAttribute("aria-selected", selected ? "true" : "false");
 
     item.append(
@@ -1352,7 +1352,7 @@ export class ScreenDevices extends SbElement {
     // row may still hold the previous `devices_state` snapshot for a moment.
     const liveState = readingRow !== null ? readingRow.state : row.line.state;
     const state = liveCellState(this.#readings, row.line.id, liveState);
-    cell.setAttribute("data-live", state);
+    cell.dataset.live = state;
     const absent = t("screens.devices.live.absent");
     const liveReadingRow = deviceIsLive(liveState) ? readingRow : null;
     if (liveReadingRow === null || liveReadingRow.readings.length === 0) {
@@ -1376,8 +1376,8 @@ export class ScreenDevices extends SbElement {
     const span = document.createElement("span");
     span.className = "sb-screen-devices__live-value";
     if (reading !== null) {
-      span.setAttribute("data-metric", reading.metric);
-      span.setAttribute("data-stale", reading.stale ? "true" : "false");
+      span.dataset.metric = reading.metric;
+      span.dataset.stale = reading.stale ? "true" : "false";
     }
     span.textContent = text;
     return span;
@@ -1427,8 +1427,8 @@ export class ScreenDevices extends SbElement {
     const state = valueTileState(entry);
     const cell = document.createElement("div");
     cell.className = "sb-screen-devices__value-cell";
-    cell.setAttribute("data-value-type", valueType);
-    cell.setAttribute("data-state", state);
+    cell.dataset.valueType = valueType;
+    cell.dataset.state = state;
 
     const label = document.createElement("span");
     label.className = "sb-screen-devices__value-label";
@@ -1500,7 +1500,7 @@ export class ScreenDevices extends SbElement {
   private createConnectionCell(row: DeviceRowDto, readOnly: boolean): HTMLDivElement {
     const cell = createCell("connection");
     cell.classList.add("sb-screen-devices__connection-cell");
-    cell.setAttribute("data-tone", deviceTone(row.line));
+    cell.dataset.tone = deviceTone(row.line);
     const top = document.createElement("span");
     top.className = "sb-screen-devices__connection-line";
     const dot = document.createElement("span");
@@ -1538,7 +1538,7 @@ export class ScreenDevices extends SbElement {
     cell.classList.add("sb-screen-devices__signal-cell");
     const wrap = document.createElement("span");
     wrap.className = "sb-screen-devices__signal";
-    wrap.setAttribute("data-signal", row.signal);
+    wrap.dataset.signal = row.signal;
     const bars = document.createElement("span");
     bars.className = "sb-screen-devices__signal-bars";
     bars.setAttribute("aria-hidden", "true");
@@ -1546,7 +1546,7 @@ export class ScreenDevices extends SbElement {
     for (let index = 0; index < 3; index += 1) {
       const bar = document.createElement("span");
       bar.className = "sb-screen-devices__signal-bar";
-      bar.setAttribute("data-lit", index < lit ? "true" : "false");
+      bar.dataset.lit = index < lit ? "true" : "false";
       bars.append(bar);
     }
     const word = document.createElement("span");
@@ -1561,13 +1561,13 @@ export class ScreenDevices extends SbElement {
     const device = this.selectedDevice();
     if (device === undefined) {
       this.#selectedId = null;
-      parts.layout.setAttribute("data-detail", "false");
+      parts.layout.dataset.detail = "false";
       parts.panel.hidden = true;
       parts.panel.replaceChildren();
       return;
     }
     const dto = this.#dto as DevicesDto;
-    parts.layout.setAttribute("data-detail", "true");
+    parts.layout.dataset.detail = "true";
     parts.panel.hidden = false;
     parts.panel.setAttribute("aria-label", t("screens.devices.panel.label"));
 
@@ -1620,7 +1620,7 @@ export class ScreenDevices extends SbElement {
     for (const reading of readingRow.readings) {
       const item = document.createElement("li");
       item.className = "sb-screen-devices__live-row";
-      item.setAttribute("data-metric", reading.metric);
+      item.dataset.metric = reading.metric;
       const name = document.createElement("span");
       name.className = "sb-screen-devices__live-label";
       name.textContent = roleLabel(reading.metric);
@@ -1628,10 +1628,7 @@ export class ScreenDevices extends SbElement {
       figure.className = "sb-screen-devices__live-figure";
       const value = document.createElement("span");
       value.className = "sb-screen-devices__live-reading";
-      value.setAttribute(
-        "data-absent",
-        reading.stale || reading.value === null ? "true" : "false"
-      );
+      value.dataset.absent = reading.stale || reading.value === null ? "true" : "false";
       value.textContent = reading.stale
         ? absent
         : liveValueText(reading.metric, reading.value);
@@ -1657,7 +1654,7 @@ export class ScreenDevices extends SbElement {
     for (const fact of sensorFacts(row)) {
       const item = document.createElement("li");
       item.className = "sb-screen-devices__sensor-row";
-      item.setAttribute("data-fact", fact.key);
+      item.dataset.fact = fact.key;
       const name = document.createElement("span");
       name.className = "sb-screen-devices__sensor-label";
       name.textContent = t(fact.labelKey);
@@ -1681,8 +1678,8 @@ export class ScreenDevices extends SbElement {
     for (const entry of characteristicVerdicts(line)) {
       const item = document.createElement("li");
       item.className = "sb-screen-devices__characteristic";
-      item.setAttribute("data-characteristic", entry.word);
-      item.setAttribute("data-verdict", entry.verdict);
+      item.dataset.characteristic = entry.word;
+      item.dataset.verdict = entry.verdict;
       const name = document.createElement("span");
       name.className = "sb-screen-devices__characteristic-name";
       name.textContent = t(entry.labelKey);
@@ -1715,19 +1712,19 @@ export class ScreenDevices extends SbElement {
     body.className = "sb-screen-devices__erg-body";
 
     if (isReadOnly(line)) {
-      section.setAttribute("data-state", "disabled");
+      section.dataset.state = "disabled";
       state.textContent = t("screens.devices.panel.ergState.disabled");
       reason.textContent = line.readOnlyReason as string;
       reason.hidden = false;
       body.textContent = t("screens.devices.panel.ergBody");
       body.hidden = false;
     } else if (line.control) {
-      section.setAttribute("data-state", "enabled");
+      section.dataset.state = "enabled";
       state.textContent = t("screens.devices.panel.ergState.enabled");
       reason.hidden = true;
       body.hidden = true;
     } else {
-      section.setAttribute("data-state", "unavailable");
+      section.dataset.state = "unavailable";
       state.textContent = t("common.notAvailable");
       reason.hidden = true;
       body.hidden = true;
@@ -1755,7 +1752,7 @@ export class ScreenDevices extends SbElement {
     for (const metric of deviceMetrics(row.line, priorities)) {
       const item = document.createElement("div");
       item.className = "sb-screen-devices__priority-item";
-      item.setAttribute("data-metric", metric);
+      item.dataset.metric = metric;
 
       const name = document.createElement("span");
       name.className = "sb-screen-devices__priority-name";
@@ -1774,7 +1771,7 @@ export class ScreenDevices extends SbElement {
         action: DEVICES_ACTIONS.setSource,
         disabled: this.#busy || ids[0] === row.line.id
       });
-      button.setAttribute("data-metric", metric);
+      button.dataset.metric = metric;
 
       item.append(name, order, button);
       section.append(item);
@@ -1830,15 +1827,15 @@ export class ScreenDevices extends SbElement {
     const signature = `${device.line.id}|${options
       .map((choice) => `${choice.role}:${choice.disabled ? "refused" : "open"}`)
       .join(",")}|${caption}`;
-    if (parts.roleGroup.getAttribute("data-signature") !== signature) {
-      parts.roleGroup.setAttribute("data-signature", signature);
+    if (parts.roleGroup.dataset.signature !== signature) {
+      parts.roleGroup.dataset.signature = signature;
       parts.roleGroup.replaceChildren(
         ...options.map((choice) => {
           const option = document.createElement("button");
           option.type = "button";
           option.className = "sb-screen-devices__role-option";
           option.setAttribute("role", "radio");
-          option.setAttribute("data-role", choice.role);
+          option.dataset.role = choice.role;
           if (choice.disabled) {
             option.setAttribute("disabled", "");
             option.setAttribute("aria-disabled", "true");
@@ -1857,10 +1854,10 @@ export class ScreenDevices extends SbElement {
     // Paint the selection in place: replacing the pressed option under the
     // pointer would detach the click target mid-dispatch (the dialog shell
     // would read it as a scrim click).
-    for (const option of [...parts.roleGroup.children]) {
-      const selected = option.getAttribute("data-role") === this.#roleDraft;
+    for (const option of [...parts.roleGroup.children] as HTMLElement[]) {
+      const selected = option.dataset.role === this.#roleDraft;
       option.setAttribute("aria-checked", selected ? "true" : "false");
-      option.setAttribute("data-selected", selected ? "true" : "false");
+      option.dataset.selected = selected ? "true" : "false";
     }
 
     parts.roleCaption.hidden = caption === "";
@@ -1934,7 +1931,7 @@ export class ScreenDevices extends SbElement {
 
     const layout = document.createElement("div");
     layout.className = "sb-screen-devices__layout";
-    layout.setAttribute("data-detail", "false");
+    layout.dataset.detail = "false";
     layout.hidden = true;
 
     const table = document.createElement("div");
@@ -2021,26 +2018,26 @@ export class ScreenDevices extends SbElement {
   // ---- events --------------------------------------------------------------
 
   private readonly onTableClick = (event: Event): void => {
-    const row = (event.target as Element).closest("[data-device-id]");
+    const row = (event.target as Element).closest<HTMLElement>("[data-device-id]");
     if (row === null) return;
-    this.selectDevice(row.getAttribute("data-device-id") as string);
+    this.selectDevice(row.dataset.deviceId as string);
   };
 
   private readonly onTableKeydown = (event: KeyboardEvent): void => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    const row = (event.target as Element).closest("[data-device-id]");
+    const row = (event.target as Element).closest<HTMLElement>("[data-device-id]");
     if (row === null) return;
     event.preventDefault();
-    this.selectDevice(row.getAttribute("data-device-id") as string);
+    this.selectDevice(row.dataset.deviceId as string);
   };
 
   private readonly onRoleGroupClick = (event: Event): void => {
     // The options sit inside the dialog card; the shell's scrim listener must
     // never answer a press on one (stop before the click reaches it).
     event.stopPropagation();
-    const option = (event.target as Element).closest("[data-role]");
+    const option = (event.target as Element).closest<HTMLElement>("[data-role]");
     if (option === null) return;
-    this.setRoleDraft(option.getAttribute("data-role") as string);
+    this.setRoleDraft(option.dataset.role as string);
   };
 
   private readonly onAction = (event: Event): void => {
@@ -2078,8 +2075,8 @@ export class ScreenDevices extends SbElement {
         this.closeForgetDialog();
         break;
       case DEVICES_ACTIONS.setSource: {
-        const metric = (event.target as Element).getAttribute("data-metric");
-        if (metric !== null) this.setSource(metric);
+        const metric = (event.target as HTMLElement).dataset.metric;
+        if (metric !== undefined) this.setSource(metric);
         break;
       }
       default:
@@ -2114,7 +2111,7 @@ let active: ScreenDevices | null = null;
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-devices") as ScreenDevices;
   screen.className = "sb-screen sb-screen-devices";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooter = ctx.setFooterAction ?? null;
   active = screen;

@@ -138,7 +138,7 @@ export class DeviceRow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-device-row");
-    this.setAttribute("data-tone", this.#tone);
+    this.dataset.tone = this.#tone;
     const parts = this.ensureParts();
 
     parts.name.hidden = this.#name === "";

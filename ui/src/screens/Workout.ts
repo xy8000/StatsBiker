@@ -1404,7 +1404,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   tones.reset();
   const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
   screen.className = "sb-screen sb-screen-workout";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

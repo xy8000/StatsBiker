@@ -117,7 +117,7 @@ export class ChartPanel extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-chart-panel");
-    this.setAttribute("data-bp", this.#bp);
+    this.dataset.bp = this.#bp;
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

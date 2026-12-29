@@ -66,7 +66,7 @@ export class ZoneLegendItem extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-zone-legend-item");
-    this.setAttribute("data-zone", this.#zone);
+    this.dataset.zone = this.#zone;
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

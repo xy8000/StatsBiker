@@ -380,13 +380,13 @@ export class ExportFlow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-export-flow");
-    this.setAttribute("data-layout", this.#layout);
-    this.setAttribute("data-state", this.#state);
+    this.dataset.layout = this.#layout;
+    this.dataset.state = this.#state;
     this.setAttribute("aria-busy", this.#busy || this.#previewLoading ? "true" : "false");
 
     const scrim = document.createElement("div");
     scrim.className = "sb-export-flow__scrim";
-    scrim.setAttribute("data-role", "scrim");
+    scrim.dataset.role = "scrim";
     scrim.setAttribute("aria-hidden", "true");
     scrim.addEventListener("click", this.onScrim);
 

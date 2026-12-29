@@ -198,7 +198,7 @@ export class SegmentedControl extends SbElement {
     const option = document.createElement("button");
     option.type = "button";
     option.className = `sb-segmented-control__option sb-segmented-control__option-${mode}`;
-    option.setAttribute("data-option", mode);
+    option.dataset.option = mode;
 
     const label = document.createElement("span");
     label.className = "sb-segmented-control__label";

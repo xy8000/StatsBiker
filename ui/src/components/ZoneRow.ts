@@ -148,7 +148,7 @@ export class ZoneRow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-zone-row");
-    this.setAttribute("data-zone", this.#zone);
+    this.dataset.zone = this.#zone;
     const parts = this.ensureParts();
 
     parts.name.hidden = this.#name === "";

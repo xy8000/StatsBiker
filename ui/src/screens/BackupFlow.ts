@@ -443,13 +443,13 @@ export class BackupFlow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-backup-flow");
-    this.setAttribute("data-mode", this.#mode);
-    this.setAttribute("data-state", this.#state);
+    this.dataset.mode = this.#mode;
+    this.dataset.state = this.#state;
     this.setAttribute("aria-busy", this.#busy || this.#previewLoading ? "true" : "false");
 
     const scrim = document.createElement("div");
     scrim.className = "sb-backup-flow__scrim";
-    scrim.setAttribute("data-role", "scrim");
+    scrim.dataset.role = "scrim";
     scrim.setAttribute("aria-hidden", "true");
     scrim.addEventListener("click", this.onScrim);
 

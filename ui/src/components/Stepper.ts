@@ -371,7 +371,7 @@ export class Stepper extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-stepper");
-    this.setAttribute("data-state", this.atBound ? "at bound" : "default");
+    this.dataset.state = this.atBound ? "at bound" : "default";
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

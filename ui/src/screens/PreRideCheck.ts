@@ -385,7 +385,7 @@ export class ScreenPreRideCheck extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-pre-ride-check");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
@@ -466,7 +466,7 @@ export class ScreenPreRideCheck extends SbElement {
     const contention = contentionNote(dto.devices);
     parts.contention.hidden = contention === null;
     parts.contention.textContent = contention?.label ?? "";
-    parts.contention.setAttribute("data-contention", contention?.word ?? "");
+    parts.contention.dataset.contention = contention?.word ?? "";
 
     parts.deviceList.replaceChildren(
       ...dto.devices.map((device) => this.createDeviceLine(device))
@@ -506,7 +506,7 @@ export class ScreenPreRideCheck extends SbElement {
   private createStat(cell: SummaryCell): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-pre-ride-check__stat";
-    item.setAttribute("data-stat", cell.key);
+    item.dataset.stat = cell.key;
 
     const label = document.createElement("span");
     label.className = "sb-screen-pre-ride-check__stat-label";
@@ -523,9 +523,9 @@ export class ScreenPreRideCheck extends SbElement {
   private createDeviceLine(device: DeviceLineDto): HTMLLIElement {
     const item = document.createElement("li");
     item.className = "sb-screen-pre-ride-check__device";
-    item.setAttribute("data-role", device.role);
-    item.setAttribute("data-state", device.state);
-    item.setAttribute("data-ready", device.ready ? "true" : "false");
+    item.dataset.role = device.role;
+    item.dataset.state = device.state;
+    item.dataset.ready = device.ready ? "true" : "false";
 
     const row = document.createElement("sb-device-row") as DeviceRow;
     row.applyProps({
@@ -553,7 +553,7 @@ export class ScreenPreRideCheck extends SbElement {
     const line = document.createElement("button");
     line.type = "button";
     line.className = "sb-screen-pre-ride-check__missing-line";
-    line.setAttribute("data-metric", metric);
+    line.dataset.metric = metric;
 
     const dot = document.createElement("span");
     dot.className = "sb-screen-pre-ride-check__missing-dot";
@@ -569,12 +569,12 @@ export class ScreenPreRideCheck extends SbElement {
 
   /** A missing-metric line tap opens the pair surface (one extra step, §8.6). */
   private readonly onClick = (event: MouseEvent): void => {
-    const line = (event.target as Element).closest(".sb-screen-pre-ride-check__missing-line");
+    const line = (event.target as Element).closest<HTMLElement>(".sb-screen-pre-ride-check__missing-line");
     if (line === null) return;
     this.emit("sb-action", {
       name: PRE_RIDE_ACTIONS.openPair,
       route: "pair",
-      metric: line.getAttribute("data-metric")
+      metric: line.dataset.metric ?? null
     });
   };
 
@@ -903,7 +903,7 @@ function load(screen: ScreenPreRideCheck): void {
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-pre-ride-check") as ScreenPreRideCheck;
   screen.className = "sb-screen sb-screen-pre-ride-check";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.retry = () => load(screen);
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;

@@ -307,7 +307,7 @@ export class LeadInCountdown extends SbElement {
     for (let index = 0; index < this.#segments; index += 1) {
       const segment = document.createElement("span");
       segment.className = "sb-lead-in-countdown__segment";
-      segment.setAttribute("data-lit", "false");
+      segment.dataset.lit = "false";
       segments.push(segment);
     }
     parts.track.replaceChildren(...segments);

@@ -121,7 +121,7 @@ export class CurrentBlock extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-current-block");
-    this.setAttribute("data-zone", this.#zone.trim().toLowerCase());
+    this.dataset.zone = this.#zone.trim().toLowerCase();
     const parts = this.ensureParts();
 
     parts.name.hidden = this.#name === "";

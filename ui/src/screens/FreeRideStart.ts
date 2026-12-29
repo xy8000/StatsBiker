@@ -348,7 +348,7 @@ function load(screen: ScreenFreeRideStart): void {
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-free-ride-start") as ScreenFreeRideStart;
   screen.className = "sb-screen sb-screen-free-ride-start";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

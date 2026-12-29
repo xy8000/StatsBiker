@@ -91,7 +91,7 @@ export class SbSwitch extends SbElement {
     const parts = this.ensureParts();
     parts.control.setAttribute("aria-checked", this.#checked ? "true" : "false");
     parts.control.setAttribute("aria-label", this.#label);
-    parts.control.setAttribute("data-state", this.#checked ? "on" : "off");
+    parts.control.dataset.state = this.#checked ? "on" : "off";
   }
 
   private ensureParts(): SwitchParts {

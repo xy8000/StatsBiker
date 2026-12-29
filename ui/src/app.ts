@@ -1075,8 +1075,8 @@ export class SbAppShell extends SbElement {
   protected render(): void {
     this.classList.add("sb-app-shell");
     const wide = this.#wideComposition();
-    if (wide) this.setAttribute("data-layout", "wide");
-    else this.removeAttribute("data-layout");
+    if (wide) this.dataset.layout = "wide";
+    else delete this.dataset.layout;
     const parts = this.ensureParts();
     this.applyLayout(wide, parts);
 
@@ -2377,12 +2377,12 @@ export class SbAppShell extends SbElement {
   #applyDocumentTheme(): void {
     const root = document.documentElement;
     if (!this.#documentThemeTouched) {
-      this.#previousTheme = root.getAttribute("data-theme");
-      this.#previousDensity = root.getAttribute("data-density");
+      this.#previousTheme = root.dataset.theme ?? null;
+      this.#previousDensity = root.dataset.density ?? null;
       this.#documentThemeTouched = true;
     }
-    root.setAttribute("data-theme", this.#theme);
-    root.setAttribute("data-density", this.#effectiveDensity());
+    root.dataset.theme = this.#theme;
+    root.dataset.density = this.#effectiveDensity();
   }
 
   /** Wide routes run at analysis density (style-guide §19, UI-18). */

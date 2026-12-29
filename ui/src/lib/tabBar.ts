@@ -89,8 +89,8 @@ export class SbTabBar extends SbElement {
       const active = part.id === this.#active;
       part.glyph.textContent = t(keys.icon);
       part.label.textContent = t(keys.label);
-      part.button.setAttribute("data-item", part.id);
-      part.button.setAttribute("data-active", active ? "true" : "false");
+      part.button.dataset.item = part.id;
+      part.button.dataset.active = active ? "true" : "false";
       if (active) part.button.setAttribute("aria-current", "page");
       else part.button.removeAttribute("aria-current");
     }

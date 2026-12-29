@@ -113,7 +113,7 @@ export class QueueRow extends SbElement {
       this.setAttribute("role", "button");
       this.setAttribute("tabindex", "0");
     }
-    parts.text.setAttribute("data-activatable", this.activatable ? "true" : "false");
+    parts.text.dataset.activatable = this.activatable ? "true" : "false";
 
     const hidden = this.#meta === "";
     parts.meta.hidden = hidden;

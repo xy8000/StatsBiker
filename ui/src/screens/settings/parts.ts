@@ -169,7 +169,7 @@ export function createSettingsRowSet(
   clusterRow.hidden = true;
   const syncRows: PrefRowBase[] = SYNC_PROVIDERS.map((destination: SyncProvider) => {
     const row = make("sb-screen-settings__sync-row");
-    row.setAttribute("data-destination", destination);
+    row.dataset.destination = destination;
     row.applyProps({
       label: destinationLabel(destination),
       value: "",
@@ -265,7 +265,7 @@ export function createSettingsParts(
   powerList.className = "sb-screen-settings__power-list";
   const sweetSpot = document.createElement("p");
   sweetSpot.className = "sb-screen-settings__sweet-spot";
-  sweetSpot.setAttribute("data-band", "ss");
+  sweetSpot.dataset.band = "ss";
   sweetSpot.hidden = true;
   const sweetSpotKey = document.createElement("span");
   sweetSpotKey.className = "sb-screen-settings__sweet-spot-key";
@@ -286,7 +286,7 @@ export function createSettingsParts(
   const section = (key: string, labelKey: StringKey): HTMLElement => {
     const root = document.createElement("section");
     root.className = "sb-screen-settings__section";
-    root.setAttribute("data-section", key);
+    root.dataset.section = key;
     const label = document.createElement("sb-section-label") as SectionLabel;
     label.id = `sb-settings-section-${key}`;
     label.classList.add("sb-screen-settings__section-label");
@@ -512,8 +512,8 @@ export function createSettingsParts(
     row.className = "sb-screen-settings__policy-row";
     row.setAttribute("role", "radio");
     row.setAttribute("aria-checked", "false");
-    row.setAttribute("data-policy", policy);
-    row.setAttribute("data-selected", "false");
+    row.dataset.policy = policy;
+    row.dataset.selected = "false";
     const radio = document.createElement("span");
     radio.className = "sb-screen-settings__policy-radio";
     radio.setAttribute("aria-hidden", "true");

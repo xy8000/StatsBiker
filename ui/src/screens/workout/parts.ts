@@ -133,7 +133,7 @@ export function makeFigure(className: string): FigureParts {
 export function makeMetricRow(metric: string, labelText: string): MetricRowParts {
   const row = document.createElement("div");
   row.className = "sb-screen-workout__row";
-  row.setAttribute("data-metric", metric);
+  row.dataset.metric = metric;
 
   const label = document.createElement("span");
   label.className = "sb-screen-workout__label";
@@ -153,7 +153,7 @@ export function makeMetricRow(metric: string, labelText: string): MetricRowParts
 export function makeTimeRow(metric: string, labelText: string): TimeRowParts {
   const row = document.createElement("div");
   row.className = "sb-screen-workout__row sb-screen-workout__row-time";
-  row.setAttribute("data-metric", metric);
+  row.dataset.metric = metric;
 
   const label = document.createElement("span");
   label.className = "sb-screen-workout__label";
