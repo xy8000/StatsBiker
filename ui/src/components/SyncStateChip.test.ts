@@ -1,7 +1,8 @@
-// cmp / sync-state-chip DOM tests (UI-37): the dot and the label in fixed
-// order, the five D-V4-9 state words (label + dot colour hook), the master's
-// default variant, an unknown word printed as itself, attribute / property
-// reflection and the stylesheet contract.
+// cmp / sync-state-chip DOM tests (UI-37; issue 550 ride-log words): the dot
+// and the label in fixed order, the five D-V4-9 state words plus the three
+// ride-log words (label + dot colour hook), the master's default variant, an
+// unknown word printed as itself, attribute / property reflection and the
+// stylesheet contract.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { colourLiterals, readCss, stripComments, unresolvedVars } from "../../tests/css-contract";
@@ -54,22 +55,23 @@ describe("SyncStateChip rendering", () => {
     );
   });
 
-  it("renders each of the five state words with its label", async () => {
+  it("renders each of the eight state words with its label", async () => {
     const words: Array<[string, string]> = [
       ["synced", "Synced"],
       ["queued", "Queued"],
       ["uploading", "Uploading"],
       ["conflict", "Conflict"],
-      ["failed", "Failed"]
+      ["failed", "Failed"],
+      ["notConfigured", "Not configured"],
+      ["localOnly", "Local only"],
+      ["pending", "Pending"]
     ];
-    for (const [word] of words) {
+    for (const [word, expected] of words) {
       const el = create({ state: word });
       await flush();
       expect(el.getAttribute("data-state")).toBe(word);
-      expect(el.querySelector(".sb-sync-state-chip__label")?.textContent).toBe(
-        syncStateLabel(word)
-      );
-      expect(syncStateLabel(word)).toBe(word.charAt(0).toUpperCase() + word.slice(1));
+      expect(el.querySelector(".sb-sync-state-chip__label")?.textContent).toBe(expected);
+      expect(syncStateLabel(word)).toBe(expected);
       el.remove();
     }
   });

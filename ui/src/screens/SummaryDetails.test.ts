@@ -195,7 +195,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     ).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-legend-item")).toHaveLength(5);
     // The laps close the compact past-ride page (operator finding 6, issue 552):
-    // stats → zones → hr-zones → graph → details → devices → sync → intervals.
+    // stats → zones → hr-zones → graph → details → ride-log → intervals.
     const body = screen.querySelector(".sb-screen-summary__body");
     expect(
       [...(body?.children ?? [])].map(
@@ -207,8 +207,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
       "hr-zones",
       "graph",
       "details",
-      "devices",
-      "sync",
+      "ride-log",
       "intervals"
     ]);
   });
@@ -584,8 +583,8 @@ describe("summary screen edge paths after the snapshot removal (2026-12-29)", ()
     await flush();
     screen.dto = withDto({ uploads: [upload], rideId: null as unknown as string });
     await flush();
-    expect(screen.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
-    expect(screen.querySelector(".sb-screen-summary__upload-audit")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(1);
+    expect(screen.querySelector(".sb-screen-summary__ride-log-audit")).toBeNull();
   });
 
   it("measures the compact plot width when the layout reports one", async () => {

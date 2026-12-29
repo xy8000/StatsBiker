@@ -288,7 +288,8 @@ describe("summary element edge paths", () => {
     await flush();
     const side = screen.querySelector(".sb-screen-summary__wide-side");
     expect(side?.querySelectorAll("sb-device-chip")).toHaveLength(0);
-    expect(side?.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(0);
+    expect(side?.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(0);
+    expect(side?.querySelector(".sb-screen-summary__ride-log")).toBeNull();
   });
 
   it("re-uses the same graph node when the layout flips wide and back", async () => {

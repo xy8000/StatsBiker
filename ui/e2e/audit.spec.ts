@@ -141,18 +141,27 @@ test("the ride details render the upload facts and open the per-ride audit log",
   const summary = page.locator("sb-screen-summary");
   await expect(summary).toBeVisible();
   await expect(summary).toHaveAttribute("data-mode", "historical");
-  const upload = summary.locator(".sb-screen-summary__upload-row");
-  await expect(upload).toHaveCount(1);
-  await expect(upload.locator(".sb-screen-summary__upload-destination")).toHaveText("Intervals.icu");
-  await expect(upload.locator(".sb-screen-summary__upload-remote")).toHaveText("remote 8f3c2a1");
-  await expect(upload.locator(".sb-screen-summary__upload-time")).toHaveText(
-    /^\d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/
+  const row = summary.locator(".sb-screen-summary__ride-log-row");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".sb-screen-summary__ride-log-destination")).toHaveText("Intervals.icu");
+  await expect(row.locator(".sb-screen-summary__ride-log-facts")).toHaveText(
+    /^remote 8f3c2a1 · \d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/
   );
-  await expect(summary.locator(".sb-screen-summary__sync-row .sb-status-chip__label")).toHaveText(
+  await expect(row.locator("sb-sync-state-chip .sb-sync-state-chip__label")).toHaveText(
     "Synced"
   );
+  // The audit link sits in the row's trailing cell: one ≥ 44 x 44 px target
+  // (issue #550) never wrapped onto its own line, its accessible name
+  // carries the destination.
+  const auditLink = row.locator(".sb-screen-summary__ride-log-audit");
+  await expect(auditLink).toHaveText("Audit log ›");
+  await expect(auditLink).toHaveAttribute("aria-label", "Audit log for this ride · Intervals.icu");
+  const linkBox = await auditLink.boundingBox();
+  if (linkBox === null) throw new Error("the audit link has no box");
+  expect(Math.round(linkBox.width)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(linkBox.height)).toBeGreaterThanOrEqual(44);
 
-  await upload.locator(".sb-screen-summary__upload-audit").click();
+  await auditLink.click();
   const audit = page.locator("sb-screen-audit-log");
   await expect(audit).toBeVisible();
   await expect(audit).toHaveAttribute("data-mode", "ride");

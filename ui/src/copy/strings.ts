@@ -455,13 +455,18 @@ export const strings = {
     },
     // cmp / sync-state-chip — the five state words of the master (D-V4-9's
     // destination words, capitalised on the chip; `importing` is the Uploading
-    // chip with an overridden label and is not a contract state).
+    // chip with an overridden label and is not a contract state). The three
+    // ride-log words of the finished-ride page (issue 550) extend the map on
+    // the same neutral dot: a destination never configured is no error.
     syncStateChip: {
       synced: "Synced",
       queued: "Queued",
       uploading: "Uploading",
       conflict: "Conflict",
-      failed: "Failed"
+      failed: "Failed",
+      notConfigured: "Not configured",
+      localOnly: "Local only",
+      pending: "Pending"
     },
     // cmp / toggle-row — the master sample label (`Metadata (FTP, max HR)`);
     // its meta and state layers ship hidden, so they carry no fallback copy.
@@ -821,9 +826,14 @@ export const strings = {
         label: "Ride menu",
         export: "Export ride · FIT"
       },
-      // The two block overlines (SectionLabel uppercases them).
+      // The block overlines (SectionLabel uppercases them).
       zonesLabel: "Zones",
       intervalsLabel: "Intervals",
+      // The one devices / sync section of the finished-ride page (issue 550
+      // design comment, 2026-12-29): its overline.
+      rideLog: {
+        label: "Devices & sync"
+      },
       // The six statistic labels, drawn uppercase by CSS like the 04 Workout
       // metric labels (the 05 master reads DURATION · AVG POWER · MAX POWER ·
       // WORK · CADENCE · HEART RATE). `heartRate` is the ride's average heart
@@ -905,30 +915,17 @@ export const strings = {
         heartRate: "Heart rate",
         speed: "Speed"
       },
-      // (SYNC-07): the destination's word while it is unconfigured and the
-      // ride's own words once it is configured (V17-5, 2026-12-25) — the
-      // `queued`/`uploading` destination words stay for the contract, the
-      // ride reads `pending`.
-      syncLabel: "Sync",
-      syncState: {
-        notConfigured: "Not configured",
-        // The ride's own words (D-V4-9, PLT-05): the same words the History
-        // row prints, in this chip group's capitalisation.
-        localOnly: "Local only",
-        pending: "Pending",
-        queued: "Queued",
-        uploading: "Uploading",
-        synced: "Synced",
-        conflict: "Conflict",
-        failed: "Failed"
-      },
       // The ride's upload facts on the summary and the ride details (UI-39,
       // SYNC-01): one row per destination naming the remote id and the upload
       // time, with the per-ride `Audit log ›` link (`sync_audit { rideId }`).
+      // `join` separates the destination facts (`remote 8f3c2a1 · 28 Dec ·
+      // 17:54`) and the destination in the audit link's accessible name
+      // (issue 550).
       uploads: {
         label: "Uploads",
         remote: "remote",
         noRemote: "not uploaded yet",
+        join: " · ",
         auditLink: "Audit log ›",
         auditLabel: "Audit log for this ride"
       }
