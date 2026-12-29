@@ -715,7 +715,7 @@ fn earlier_rides(
 /// time as `queued_at_ms`, its stored content hash), the `queued` state row
 /// and one audit row with `actor`. Answers whether anything was queued — a
 /// ride already queued or already `synced` is left as it is (BE-63).
-fn enqueue_ride(
+pub(crate) fn enqueue_ride(
     destination: SyncDestination,
     log: &dyn RideLogPort,
     queue: &mut dyn SyncQueuePort,

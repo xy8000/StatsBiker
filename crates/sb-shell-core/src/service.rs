@@ -50,19 +50,20 @@ use sb_domain::{
     NoticeAction, RideId, SourcePriority, external_id, projected_ride_sync_word, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, ClusterStateDto,
-    ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto, DeviceLineDto,
-    DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto, DuplicateCandidateDto,
-    EndDecisionAnswerDto, EndDecisionDto, EndWorkoutDto, ErrorDto, ErrorReportsDto,
-    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto,
-    HistoryDto, HistoryQueryDto, HomeDto, LibraryImports, LibraryRowImport, MergeResultDto,
-    MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto, RestoreResultDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts, SaveAthleteNameDto,
-    SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto,
-    SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto,
-    SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncStatusDto,
-    SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
-    backup_preview_dto, backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
+    AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, BatchDeleteResultDto,
+    ClusterStateDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
+    DeviceLineDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto,
+    DuplicateCandidateDto, EndDecisionAnswerDto, EndDecisionDto, EndWorkoutDto, ErrorDto,
+    ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, LibraryImports, LibraryRowImport,
+    MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto,
+    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto,
+    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
+    SyncRidesResultDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
+    athlete_settings_dto, athlete_values_dto, backup_preview_dto, backup_result_dto,
+    batch_delete_result_dto, connection_log_export_dto, connection_log_preview_dto,
     delete_ride_result_dto, delete_ride_with_remote_result_dto, device_entry_line,
     device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
     duplicate_candidates_dto, error_reports_dto, export_preview_dto, export_result_dto,
@@ -70,7 +71,8 @@ use sb_ipc::{
     pre_ride_dto, restore_preview_dto, restore_result_dto, retention_preview_dto,
     retention_state_dto, ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto,
     session_state, setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto,
-    sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto, sync_switches_from,
+    sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto, sync_rides_result_dto,
+    sync_switches_from,
 };
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
@@ -1192,6 +1194,14 @@ impl ShellInner {
                 .map_err(port_error)?
                 .map(|record| record.state);
             row.sync_state = projected_ride_sync_word(upload_on, state).word();
+            // DATA-09, SYNC-13 (issue 419): the destinations that hold a
+            // remote copy of this ride — the words the batch delete dialog
+            // offers as `Also delete in …` (read-only, no request).
+            row.remote_targets = sb_app::remote_targets(&self.sync_store, &ride)
+                .map_err(|error| to_error(&error))?
+                .into_iter()
+                .map(SyncDestination::word)
+                .collect();
         }
         Ok(dto)
     }
@@ -2447,6 +2457,43 @@ impl ShellInner {
         }
         self.sync_signal.wake();
         self.sync_status()
+    }
+
+    /// `sync_rides { rideIds }` (SYNC-08 §6, issue 419): the batch manual sync
+    /// of the History selection — queue or repair every selected ride at each
+    /// outbound destination whose `ride upload` is on (one audit row per ride
+    /// and destination, actor `manual`), skip the rides that are already
+    /// synced, in conflict or merged and the unknown/tombstoned ids, and stop
+    /// at the switch (`switchOff`) or a missing credential (`authRejected`) —
+    /// `queued: 0`, nothing written. **No upload happens in the call**: it
+    /// wakes the runner, which loads the due rows.
+    pub(crate) fn sync_rides(
+        &mut self,
+        ride_ids: &[String],
+    ) -> Result<SyncRidesResultDto, ErrorDto> {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let outcome = {
+            let ShellInner {
+                runtime,
+                sync_store,
+                ..
+            } = self;
+            sb_app::sync_rides(
+                sb_app::SyncRidesPorts {
+                    log: &runtime.log,
+                    history: &runtime.log,
+                    switches: &runtime.log,
+                    records: &runtime.log,
+                    secrets: runtime.secrets.as_ref(),
+                    queue: &mut *sync_store,
+                },
+                ride_ids,
+                now_ms,
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        self.sync_signal.wake();
+        Ok(sync_rides_result_dto(&outcome))
     }
 
     /// `set_credential { destination, apiKey }` (BE-62, BE-61, SYNC-09,
@@ -4278,6 +4325,30 @@ impl Shell {
         })?
     }
 
+    /// `delete_rides { rideIds, confirmed, remote? }` (DATA-09, SYNC-13, issue
+    /// 419): the confirmed batch delete of the History selection. Every ride
+    /// goes through the #417 path in the core — the requested remote deletes
+    /// (only `intervals`, only a `synced` ride with a remote id) before the
+    /// local tombstone, one audit row per remote delete attempt with actor
+    /// `manual` — and a failing ride becomes one `failed` entry without
+    /// stopping the batch. The blocking remote `DELETE` runs on the sync
+    /// engine thread (issue 518); the local-only batch (`remote = []`) makes
+    /// zero remote calls and is answered from the same engine pass.
+    pub fn delete_rides(
+        &self,
+        ride_ids: &[String],
+        confirmed: bool,
+        remote: &[String],
+    ) -> Result<BatchDeleteResultDto, ErrorDto> {
+        let ride_ids = ride_ids.to_vec();
+        let remote = remote.to_vec();
+        let outcome = self
+            .sync_engine
+            .call(move |sync| sync.delete_rides(&ride_ids, confirmed, &remote))??;
+        self.sync_runner.wake();
+        Ok(batch_delete_result_dto(&outcome))
+    }
+
     pub fn duplicate_candidates(&self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
         self.lane
             .call("duplicate_candidates", ShellInner::duplicate_candidates)?
@@ -4552,6 +4623,18 @@ impl Shell {
         self.lane.call("enqueue_earlier_rides", move |inner| {
             inner.enqueue_earlier_rides(&answer)
         })?
+    }
+
+    /// `sync_rides { rideIds }` (SYNC-08 §6, issue 419): the batch manual sync
+    /// of the History selection — queue/repair the selected rides at every
+    /// outbound destination whose `ride upload` is on, skip the rest with its
+    /// reason word, wake the runner and answer the batch result. No upload
+    /// happens in the call (the runner loads the due rows); the command makes
+    /// no HTTP request itself.
+    pub fn sync_rides(&self, ride_ids: &[String]) -> Result<SyncRidesResultDto, ErrorDto> {
+        let ride_ids = ride_ids.to_vec();
+        self.lane
+            .call("sync_rides", move |inner| inner.sync_rides(&ride_ids))?
     }
 
     /// `set_credential { destination, apiKey }` (BE-62, BE-61, SYNC-09;

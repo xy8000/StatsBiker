@@ -7,9 +7,15 @@
 //! dropped field fails the test. No `std::fs` here — arch rule R5 scans test
 //! code too, so the files are read with `include_str!`.
 
+use sb_app::{
+    BatchDeleteFailure, BatchDeleteOutcome, DeletionReason, RemoteDeleteRecord, RideDeletion,
+    RideWithRemoteDeletion, SyncDestination, SyncRideSkip, SyncRidesOutcome,
+};
+use sb_domain::{RemoteDeleteOutcome, RideId, SyncBatchSkip, SyncBatchStop};
 use sb_ipc::{
     DeleteRideResultDto, DuplicateCandidateDto, MergeResultDto, MergeRidesDto, RemoteDeleteDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, batch_delete_result_dto,
+    sync_rides_result_dto,
 };
 
 const DUPLICATE_CANDIDATE_GOLDEN: &str = include_str!("golden/duplicate_candidate_dto.json");
@@ -21,6 +27,10 @@ const RETENTION_STATE_GOLDEN: &str = include_str!("golden/retention_state_dto.js
 const DELETE_RIDE_RESULT_GOLDEN: &str = include_str!("golden/delete_ride_result_dto.json");
 const DELETE_RIDE_RESULT_REMOTE_GOLDEN: &str =
     include_str!("golden/delete_ride_result_remote_dto.json");
+const BATCH_DELETE_RESULT_GOLDEN: &str = include_str!("golden/batch_delete_result_dto.json");
+const SYNC_RIDES_RESULT_GOLDEN: &str = include_str!("golden/sync_rides_result_dto.json");
+const SYNC_RIDES_RESULT_STOPPED_GOLDEN: &str =
+    include_str!("golden/sync_rides_result_stopped_dto.json");
 
 fn assert_golden(actual: serde_json::Value, golden: &str) {
     let expected: serde_json::Value = serde_json::from_str(golden).expect("golden is valid JSON");
@@ -107,6 +117,63 @@ fn delete_result_with_remote() -> DeleteRideResultDto {
     }
 }
 
+/// DATA-09, SYNC-13 (issue 419): one ride deleted with its remote delete and
+/// one ride whose remote delete failed — the batch answer of `delete_rides`.
+fn batch_delete_outcome() -> BatchDeleteOutcome {
+    BatchDeleteOutcome {
+        deleted: vec![RideWithRemoteDeletion {
+            deletion: RideDeletion {
+                ride_id: RideId::new("ride-7f3a").unwrap(),
+                deleted_at_ms: 1_797_445_200_000,
+                reason: DeletionReason::Athlete,
+                content_hash: "9f2c4a1e7b0d5c68a3e1f4b2d9c7a0e6".into(),
+            },
+            remote: vec![RemoteDeleteRecord {
+                destination: SyncDestination::Intervals,
+                outcome: RemoteDeleteOutcome::Deleted,
+                http_status: Some(200),
+            }],
+        }],
+        failed: vec![BatchDeleteFailure {
+            ride_id: "ride-6c21".into(),
+            message: "remote delete failed for intervals: failed".into(),
+        }],
+    }
+}
+
+/// SYNC-08 §6 (issue 419): two rides queued, three skipped with their words
+/// and no stop.
+fn sync_rides_outcome() -> SyncRidesOutcome {
+    SyncRidesOutcome {
+        queued: 2,
+        skipped: vec![
+            SyncRideSkip {
+                ride_id: "ride-7f3a".into(),
+                reason: SyncBatchSkip::AlreadySynced,
+            },
+            SyncRideSkip {
+                ride_id: "ride-6c21".into(),
+                reason: SyncBatchSkip::Conflict,
+            },
+            SyncRideSkip {
+                ride_id: "ride-0b0e".into(),
+                reason: SyncBatchSkip::NotFound,
+            },
+        ],
+        stop: None,
+    }
+}
+
+/// SYNC-08 §6 (issue 419): a batch that stopped at the switch — `queued: 0`,
+/// no skip entries and the stop word.
+fn sync_rides_stopped() -> SyncRidesOutcome {
+    SyncRidesOutcome {
+        queued: 0,
+        skipped: Vec::new(),
+        stop: Some(SyncBatchStop::SwitchOff),
+    }
+}
+
 // --- golden JSON per type ---------------------------------------------------
 
 #[test]
@@ -173,6 +240,66 @@ fn sync13_delete_ride_result_with_remote_dto_golden() {
         serde_json::to_value(delete_result_with_remote()).unwrap(),
         DELETE_RIDE_RESULT_REMOTE_GOLDEN,
     );
+}
+
+/// DATA-09, SYNC-13 (issue 419): the golden of `delete_rides` — the deleted
+/// rides with their remote deletes and the failed rides with their message.
+#[test]
+fn data09_batch_delete_result_dto_golden() {
+    assert_golden(
+        serde_json::to_value(batch_delete_result_dto(&batch_delete_outcome())).unwrap(),
+        BATCH_DELETE_RESULT_GOLDEN,
+    );
+}
+
+/// SYNC-08 §6 (issue 419): the golden of `sync_rides` — queued count, skipped
+/// rides with their reason words and the `null` stop.
+#[test]
+fn sync08_sync_rides_result_dto_golden() {
+    assert_golden(
+        serde_json::to_value(sync_rides_result_dto(&sync_rides_outcome())).unwrap(),
+        SYNC_RIDES_RESULT_GOLDEN,
+    );
+}
+
+/// SYNC-08 §6 (issue 419): the golden of a batch sync that stopped at the
+/// switch — `queued: 0`, empty `skipped` and the stop word.
+#[test]
+fn sync08_sync_rides_result_stopped_dto_golden() {
+    assert_golden(
+        serde_json::to_value(sync_rides_result_dto(&sync_rides_stopped())).unwrap(),
+        SYNC_RIDES_RESULT_STOPPED_GOLDEN,
+    );
+}
+
+/// DATA-09, SYNC-08 §6 (issue 419): the batch answers carry every documented
+/// field and nothing else; an empty batch answers two empty lists.
+#[test]
+fn data09_batch_dto_fields_and_the_empty_batch() {
+    let deleted = serde_json::to_value(batch_delete_result_dto(&batch_delete_outcome())).unwrap();
+    assert_eq!(sorted_keys(&deleted), ["deleted", "failed"]);
+    assert_eq!(
+        sorted_keys(&deleted["deleted"][0]),
+        ["deletedAtEpochMs", "remote", "rideId"]
+    );
+    assert_eq!(sorted_keys(&deleted["failed"][0]), ["message", "rideId"]);
+    let empty = batch_delete_result_dto(&BatchDeleteOutcome::default());
+    assert!(empty.deleted.is_empty());
+    assert!(empty.failed.is_empty());
+
+    let queued = serde_json::to_value(sync_rides_result_dto(&sync_rides_outcome())).unwrap();
+    assert_eq!(sorted_keys(&queued), ["queued", "skipped", "stop"]);
+    assert_eq!(queued["stop"], serde_json::Value::Null);
+    assert_eq!(sorted_keys(&queued["skipped"][0]), ["reason", "rideId"]);
+    for skip in queued["skipped"].as_array().unwrap() {
+        assert!(
+            skip["reason"].is_string(),
+            "the skip word is a bare literal"
+        );
+    }
+    let stopped = serde_json::to_value(sync_rides_result_dto(&sync_rides_stopped())).unwrap();
+    assert_eq!(stopped["stop"], "switchOff");
+    assert_eq!(stopped["queued"], 0);
 }
 
 // --- the words are camelCase string literals, like setpoint ----------------

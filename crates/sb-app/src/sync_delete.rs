@@ -237,6 +237,94 @@ pub fn delete_ride_with_remote(
     })
 }
 
+/// One requested ride of a batch delete that did not go through (DATA-09,
+/// SYNC-13, issue 419): the ride id as the caller named it and the core's
+/// error text. The ride keeps its rows, its sync state, its remote id and its
+/// queue rows exactly as the failed attempt left them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchDeleteFailure {
+    /// The ride the caller asked to delete.
+    pub ride_id: String,
+    /// The named core error of that ride (for a refused remote delete the
+    /// destination and reason, for a failed one `remote delete failed for …`).
+    pub message: String,
+}
+
+/// What a confirmed batch delete did (DATA-09, SYNC-13, issue 419):
+/// [`BatchDeleteOutcome::deleted`] in request order and
+/// [`BatchDeleteOutcome::failed`] in request order — a ride is in exactly one
+/// of the two lists.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BatchDeleteOutcome {
+    /// Every ride that was deleted (remote copy first when asked, then the
+    /// local tombstone).
+    pub deleted: Vec<RideWithRemoteDeletion>,
+    /// Every ride whose delete was refused or failed; the batch went on.
+    pub failed: Vec<BatchDeleteFailure>,
+}
+
+/// Delete the selected rides, one through the confirmed [`delete_ride_with_remote`]
+/// path each (DATA-09, SYNC-13, issue 419).
+///
+/// The confirmation and the requested destination words are validated **once**
+/// before any ride is touched: `confirmed: false` is the non-retryable
+/// [`AppError::DeleteRefused`], an unknown or non-deletable destination word is
+/// the non-retryable [`AppError::RemoteDeleteUnavailable`], and neither reads,
+/// calls or writes anything. Duplicate ids collapse to their first appearance.
+///
+/// Then the batch loops over the ids and applies the unchanged per-ride rules
+/// of #417 (SYNC-13, Q48 = c) to each: the tombstone guard, no remote call
+/// unless the caller asks in `remote`, the requested remote deletes before the
+/// local one, one audit row per remote delete attempt with actor `manual`. A
+/// failure on one ride — a tombstoned ride, a ride not synced at the requested
+/// destination, a failed remote delete, an invalid id — is recorded in
+/// [`BatchDeleteOutcome::failed`] with the error text and the batch **goes on
+/// with the next id**: one failing ride never aborts the other rides' deletes.
+pub fn delete_rides(
+    ports: RemoteDeletePorts<'_>,
+    clock: &dyn ClockPort,
+    ride_ids: &[String],
+    confirmed: bool,
+    remote: &[String],
+) -> Result<BatchDeleteOutcome, AppError> {
+    if !confirmed {
+        return Err(AppError::DeleteRefused {
+            reason: "rides are deleted only after the explicit confirmation",
+        });
+    }
+    requested_destinations(remote)?;
+    let RemoteDeletePorts {
+        store,
+        switches,
+        records,
+        secrets,
+        remote_delete,
+    } = ports;
+    let mut outcome = BatchDeleteOutcome::default();
+    let mut seen: Vec<&str> = Vec::with_capacity(ride_ids.len());
+    for ride_id in ride_ids {
+        if seen.contains(&ride_id.as_str()) {
+            continue;
+        }
+        seen.push(ride_id.as_str());
+        let ports = RemoteDeletePorts {
+            store: &mut *store,
+            switches,
+            records,
+            secrets,
+            remote_delete,
+        };
+        match delete_ride_with_remote(ports, clock, ride_id, true, remote) {
+            Ok(deleted) => outcome.deleted.push(deleted),
+            Err(error) => outcome.failed.push(BatchDeleteFailure {
+                ride_id: ride_id.clone(),
+                message: error.to_string(),
+            }),
+        }
+    }
+    Ok(outcome)
+}
+
 /// Parse and validate the requested destination words: each must name a
 /// destination that offers a remote delete; duplicates collapse, order stays.
 fn requested_destinations(remote: &[String]) -> Result<Vec<SyncDestination>, AppError> {

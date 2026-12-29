@@ -425,6 +425,39 @@ impl SyncState {
             .map_err(|error| to_error(&error))
     }
 
+    /// `delete_rides { rideIds, confirmed, remote? }` (DATA-09, SYNC-13, issue
+    /// 419), on the sync engine thread (issue 518): the confirmed batch delete
+    /// over the same store, switches, credential record, keystore and
+    /// Intervals.icu client (the runtime's upload base URL) as
+    /// [`SyncState::delete_ride_with_remote`]. One failing ride is a `failed`
+    /// entry of the answer and never aborts the other rides.
+    pub(super) fn delete_rides(
+        &mut self,
+        ride_ids: &[String],
+        confirmed: bool,
+        remote: &[String],
+    ) -> Result<sb_app::BatchDeleteOutcome, ErrorDto> {
+        let client = sb_adapter_sync::IntervalsUpload::new(
+            self.destination_base_url(SyncDestination::Intervals),
+        );
+        let Self {
+            log,
+            sync_store,
+            secrets,
+            clock,
+            ..
+        } = self;
+        let ports = sb_app::RemoteDeletePorts {
+            store: &mut *sync_store,
+            switches: &*log,
+            records: &*log,
+            secrets: &*secrets,
+            remote_delete: &client,
+        };
+        sb_app::delete_rides(ports, clock.as_ref(), ride_ids, confirmed, remote)
+            .map_err(|error| to_error(&error))
+    }
+
     /// The Garmin Connect import run (BE-83, SYNC-10) over the engine's own
     /// store connections, keystore and the `GarminConnect` client pointed at
     /// the Garmin destination's base URL: one run of `sb_app::run_import`

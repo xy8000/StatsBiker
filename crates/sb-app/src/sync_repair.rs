@@ -171,7 +171,7 @@ pub fn repair(
 
 /// Append the repair's own audit row: category `rideUpload`, event `repair`,
 /// outcome `queued`, actor `manual`, no HTTP status and no error text.
-fn append_repair_audit(
+pub(crate) fn append_repair_audit(
     queue: &mut dyn SyncQueuePort,
     ride: &RideId,
     destination: SyncDestination,

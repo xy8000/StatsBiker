@@ -62,6 +62,7 @@ fn planned_ride() -> HistoryRideDto {
         free_ride: false,
         has_plan: true,
         merged_from: Vec::new(),
+        remote_targets: Vec::new(),
     }
 }
 
@@ -80,6 +81,7 @@ fn legacy_ride() -> HistoryRideDto {
         free_ride: false,
         has_plan: false,
         merged_from: Vec::new(),
+        remote_targets: Vec::new(),
     }
 }
 
@@ -89,6 +91,23 @@ fn history() -> HistoryDto {
         workouts: vec![sweet_spot_3x20()],
         matched_count: 2,
     }
+}
+
+/// DATA-09, SYNC-13 (issue 419): the history row's `remoteTargets` is a JSON
+/// array of destination words in the contract order.
+#[test]
+fn data09_history_ride_remote_targets_are_destination_words() {
+    let mut ride = planned_ride();
+    ride.remote_targets = vec!["intervals", "strava"];
+    let json = serde_json::to_value(&ride).unwrap();
+    assert_eq!(
+        json["remoteTargets"],
+        serde_json::json!(["intervals", "strava"])
+    );
+    assert!(
+        sorted_keys(&json).contains(&"remoteTargets"),
+        "the field is part of the row"
+    );
 }
 
 // --- golden JSON per type ---------------------------------------------------
@@ -164,12 +183,13 @@ fn every_ride_field_is_consumed_by_ui_25_or_ui_26() {
             "freeRide",         // UI-25/UI-26: a free ride carries no template.
             "hasPlan",          // UI-25/UI-26: template or `—`.
             "mergedFrom",       // UI-26 merged row names both sources.
-            "rideId",           // UI-25 opens 05 Summary, UI-26 opens L11.
+            "remoteTargets", // UI-26 batch delete dialog: `Also delete in Intervals.icu (N of M synced)`.
+            "rideId",        // UI-25 opens 05 Summary, UI-26 opens L11.
             "startedAtEpochMs", // UI-25 month header/date line, UI-26 DATE column.
-            "syncState",        // UI-25 `local only` word, UI-26 SYNC column.
-            "workKj",           // UI-25 row line, UI-26 WORK column (`N.A.` when null).
-            "workoutId",        // UI-25/UI-26 template chip filter value.
-            "workoutName",      // UI-25 template line, UI-26 WORKOUT column (`—` when null).
+            "syncState",     // UI-25 `local only` word, UI-26 SYNC column.
+            "workKj",        // UI-25 row line, UI-26 WORK column (`N.A.` when null).
+            "workoutId",     // UI-25/UI-26 template chip filter value.
+            "workoutName",   // UI-25 template line, UI-26 WORKOUT column (`—` when null).
         ]
     );
 }

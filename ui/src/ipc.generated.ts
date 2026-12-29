@@ -933,7 +933,17 @@ hasPlan: boolean,
  * The duplicate ride ids merged into this row (DATA-07); empty unless
  * merged (BE-41 fills it) — UI-26's merged row names both sources.
  */
-mergedFrom: Array<string>, };
+mergedFrom: Array<string>, 
+/**
+ * The outbound destinations that hold a remote copy of this ride
+ * (DATA-09, SYNC-13, issue 419): the destination words (`intervals`,
+ * `strava`) whose stored state is `synced` with a non-blank remote id, in
+ * the contract order. The batch delete dialog offers `Also delete in
+ * Intervals.icu (N of M synced)` from it; empty when the ride has no
+ * remote copy. Filled by the shell's `ride_history` read from the
+ * `sb_app::remote_targets` use case — the history port keeps the rows.
+ */
+remoteTargets: Array<string>, };
 
 export type HistoryWorkoutDto = { 
 /**
@@ -1240,6 +1250,61 @@ deletedAtEpochMs: number,
  * delete.
  */
 remote: Array<RemoteDeleteDto>, };
+
+export type BatchItemFailureDto = { 
+/**
+ * The ride the caller asked to delete.
+ */
+rideId: string, 
+/**
+ * The named core error of that ride — for a refused remote delete the
+ * destination and reason, for a failed one `remote delete failed for …`.
+ */
+message: string, };
+
+export type BatchDeleteResultDto = { 
+/**
+ * Every ride that was deleted (its remote copy first when the caller
+ * asked in `remote`, then the local tombstone), in request order. UI-26
+ * drops these rows from the list.
+ */
+deleted: Array<DeleteRideResultDto>, 
+/**
+ * Every ride whose delete was refused or failed, in request order. The UI
+ * keeps these rows selected and prints the reason.
+ */
+failed: Array<BatchItemFailureDto>, };
+
+export type SyncItemSkipDto = { 
+/**
+ * The ride the caller named in `rideIds`.
+ */
+rideId: string, 
+/**
+ * `alreadySynced` (the destination holds the ride), `conflict` (the
+ * remote copy differs or is gone), `merged` (a duplicate merged into a
+ * primary) or `notFound` (no finalised ride with this id — unknown,
+ * unfinished or tombstoned).
+ */
+reason: string, };
+
+export type SyncRidesResultDto = { 
+/**
+ * How many requested rides are queued after the command — newly queued,
+ * repaired or already pending — counted once per ride.
+ */
+queued: number, 
+/**
+ * One entry per ride that is queued at no active destination.
+ */
+skipped: Array<SyncItemSkipDto>, 
+/**
+ * Why the batch stopped instead of queueing: `switchOff` (no outbound
+ * destination has `ride upload` on) or `authRejected` (no usable
+ * credential); `null` when the batch ran. A stopped batch has
+ * `queued: 0` and an empty `skipped`.
+ */
+stop: string | null, };
 
 export type DiscoveredDeviceDto = { 
 /**

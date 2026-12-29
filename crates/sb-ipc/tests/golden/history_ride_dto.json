@@ -9,5 +9,6 @@
   "syncState": "localOnly",
   "freeRide": false,
   "hasPlan": true,
-  "mergedFrom": []
+  "mergedFrom": [],
+  "remoteTargets": []
 }

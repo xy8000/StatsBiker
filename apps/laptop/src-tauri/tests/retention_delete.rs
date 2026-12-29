@@ -453,3 +453,97 @@ fn duplicate_candidates_and_merge_rides_round_trip_through_the_service() {
     assert!(!refused.retryable);
     shell.shutdown();
 }
+
+/// DATA-09, SYNC-13 (issue 419 BE): the batch delete over the service and the
+/// fake Intervals.icu server — the first ride's remote delete answers 500 and
+/// keeps that ride with its `synced` state and one `remoteDeleteFailed` audit
+/// row, the second ride is deleted remotely and locally, and the default local
+/// batch afterwards makes zero further requests.
+#[test]
+fn data09_a_batch_delete_keeps_a_ride_whose_remote_delete_failed_and_deletes_the_rest() {
+    use sb_app::CREDENTIAL_REFERENCE;
+    use sb_ports::{
+        RideDeletion, Secret, SecretPort, SyncCredentialsPort, SyncDestination, SyncQueuePort,
+        SyncSwitchKind, SyncSwitchesPort,
+    };
+    use sb_testkit::{FakeAnswer, FakeIntervalsServer, InMemorySecrets};
+
+    let server = FakeIntervalsServer::start();
+    server.script(FakeAnswer::new(500, "boom"));
+    server.script(FakeAnswer::new(200, r#"{"id":"i55751785"}"#));
+    let dir = DataDir::new("batch-delete");
+    let first = seed_finalised_free_ride(&dir, "ride-batch-a", NOW_MS);
+    let second = seed_finalised_free_ride(&dir, "ride-batch-b", NOW_MS + 60_000);
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).expect("the store opens");
+        for (ride, remote) in [(&first, "i55751784"), (&second, "i55751785")] {
+            store
+                .set_sync_switch(SyncDestination::Intervals, SyncSwitchKind::RideUpload, true)
+                .expect("ride upload switches on");
+            store
+                .save_credential_record(SyncDestination::Intervals, CREDENTIAL_REFERENCE, "7f2a", 1)
+                .expect("the credential record is saved");
+            store
+                .record_uploaded(ride, SyncDestination::Intervals, remote, 1)
+                .expect("the ride is marked synced");
+        }
+    }
+    let clock = Arc::new(ManualClock::new(NOW_MS));
+    let mut secrets = InMemorySecrets::new();
+    secrets
+        .store(CREDENTIAL_REFERENCE, &Secret::new("test-key-not-real"))
+        .expect("the fake keystore holds the key");
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn sb_ports::ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens"),
+        trainer: Box::new(FakeTrainer::new(sb_ports::Capabilities::default())),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
+        library: WorkoutLibrary::starter(),
+        upload_base_url: server.base_url(),
+        secrets: Box::new(secrets),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    let answer = shell
+        .delete_rides(
+            &["ride-batch-a".to_owned(), "ride-batch-b".to_owned()],
+            true,
+            &["intervals".to_owned()],
+        )
+        .expect("the batch answers");
+    assert_eq!(answer.deleted.len(), 1);
+    assert_eq!(answer.deleted[0].ride_id, "ride-batch-b");
+    assert_eq!(answer.deleted[0].remote.len(), 1);
+    assert_eq!(answer.deleted[0].remote[0].outcome, "deleted");
+    assert_eq!(answer.failed.len(), 1);
+    assert_eq!(answer.failed[0].ride_id, "ride-batch-a");
+    assert!(
+        answer.failed[0]
+            .message
+            .contains("remote delete failed for intervals"),
+        "{}",
+        answer.failed[0].message
+    );
+    assert_eq!(server.request_count(), 2, "one DELETE per ride");
+    assert_eq!(
+        tombstone(&dir, "ride-batch-a").map(|deletion: RideDeletion| deletion.ride_id),
+        None,
+        "the failed ride stays"
+    );
+    assert!(tombstone(&dir, "ride-batch-b").is_some());
+
+    // The default local batch makes zero further requests.
+    let local = shell
+        .delete_rides(&["ride-batch-a".to_owned()], true, &[])
+        .expect("the local batch delete succeeds");
+    assert_eq!(local.deleted.len(), 1);
+    assert!(local.deleted[0].remote.is_empty());
+    assert!(local.failed.is_empty());
+    assert_eq!(
+        server.request_count(),
+        2,
+        "the local batch makes no remote call"
+    );
+    assert!(tombstone(&dir, "ride-batch-a").is_some());
+    shell.shutdown();
+}

@@ -56,6 +56,7 @@ function ride(overrides: Partial<HistoryRideDto>): HistoryRideDto {
     freeRide: false,
     hasPlan: true,
     mergedFrom: [],
+    remoteTargets: [],
     ...overrides
   };
 }

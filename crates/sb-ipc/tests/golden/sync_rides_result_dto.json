@@ -1,0 +1,18 @@
+{
+  "queued": 2,
+  "skipped": [
+    {
+      "rideId": "ride-7f3a",
+      "reason": "alreadySynced"
+    },
+    {
+      "rideId": "ride-6c21",
+      "reason": "conflict"
+    },
+    {
+      "rideId": "ride-0b0e",
+      "reason": "notFound"
+    }
+  ],
+  "stop": null
+}

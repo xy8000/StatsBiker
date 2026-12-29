@@ -769,6 +769,138 @@ pub fn projected_ride_sync_word(ride_upload_on: bool, state: Option<SyncState>) 
     ride_sync_word(state)
 }
 
+/// Whether a destination holds a remote copy of the ride that a confirmed
+/// delete may offer to remove with it (DATA-09, SYNC-13, issue 419): the
+/// stored state is `synced` **and** the remote id is present and not blank.
+///
+/// Only a destination with the activity's id is a remote target of the batch
+/// delete dialog: a `conflict` (the remote copy differs or is gone), a
+/// `failed`, `queued` or `uploading` row, or a state with no id is not one,
+/// and an id of only whitespace is no id at all.
+pub fn holds_remote_copy(state: Option<SyncState>, remote_id: Option<&str>) -> bool {
+    state == Some(SyncState::Synced) && remote_id.is_some_and(|id| !id.trim().is_empty())
+}
+
+/// The ride-level gate of the batch manual sync (`sync_rides`, SYNC-08 §6,
+/// issue 419): a ride with no finalisation row — unknown, unfinished or
+/// tombstoned, because the confirmed delete removes the row with the ride's
+/// data — is [`SyncBatchSkip::NotFound`]; a duplicate merged into a primary is
+/// [`SyncBatchSkip::Merged`]; every other finalised ride is evaluated per
+/// destination with [`batch_sync_step`].
+pub fn batch_sync_gate(finalised: bool, merged: bool) -> Option<SyncBatchSkip> {
+    if !finalised {
+        Some(SyncBatchSkip::NotFound)
+    } else if merged {
+        Some(SyncBatchSkip::Merged)
+    } else {
+        None
+    }
+}
+
+/// Why the batch manual sync (`sync_rides`, SYNC-08 §6, issue 419) skipped one
+/// ride of the selection: `alreadySynced`, `conflict`, `merged` or `notFound`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncBatchSkip {
+    /// The destination already holds the ride (state `synced`).
+    AlreadySynced,
+    /// The remote copy differs or is gone (state `conflict`): a batch sync
+    /// never resolves or overwrites a conflict — that is the conflict dialog's
+    /// decision.
+    Conflict,
+    /// The ride is a duplicate merged into a primary; the primary uploads.
+    Merged,
+    /// No finalised ride with this id (unknown, unfinished or tombstoned): a
+    /// tombstoned ride is never queued.
+    NotFound,
+}
+
+impl SyncBatchSkip {
+    /// Every skip word, in the order the contract lists them.
+    pub const ALL: [SyncBatchSkip; 4] = [
+        SyncBatchSkip::AlreadySynced,
+        SyncBatchSkip::Conflict,
+        SyncBatchSkip::Merged,
+        SyncBatchSkip::NotFound,
+    ];
+
+    /// The contract's literal: `alreadySynced`, `conflict`, `merged` or
+    /// `notFound`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            SyncBatchSkip::AlreadySynced => "alreadySynced",
+            SyncBatchSkip::Conflict => "conflict",
+            SyncBatchSkip::Merged => "merged",
+            SyncBatchSkip::NotFound => "notFound",
+        }
+    }
+
+    /// Parse the wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "alreadySynced" => Some(SyncBatchSkip::AlreadySynced),
+            "conflict" => Some(SyncBatchSkip::Conflict),
+            "merged" => Some(SyncBatchSkip::Merged),
+            "notFound" => Some(SyncBatchSkip::NotFound),
+            _ => None,
+        }
+    }
+}
+
+/// What the batch manual sync (`sync_rides`, SYNC-08 §6, issue 419) does with
+/// one requested ride at one outbound destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchSyncStep {
+    /// Never queued or synced there yet (`localOnly`): queue it (audit
+    /// `queue` / `queued`, actor `manual`).
+    Queue,
+    /// The last attempt failed: reset the backoff and queue it again (audit
+    /// `repair` / `queued`, actor `manual`).
+    Repair,
+    /// Already waiting in the queue (`queued` or `uploading`): keep it as it
+    /// is — no second queue row and no second audit row.
+    Pending,
+    /// Nothing to do at this destination; the ride is reported with this skip
+    /// word when no destination queues it.
+    Skip(SyncBatchSkip),
+}
+
+/// The per-destination step of the batch manual sync (`sync_rides`, SYNC-08
+/// §6, issue 419): `localOnly` (no stored state) is queued; `failed` is reset
+/// for repair and queued; `queued`/`uploading` stay pending; `synced` and
+/// `conflict` are skipped (`alreadySynced` / `conflict`).
+pub fn batch_sync_step(state: Option<SyncState>) -> BatchSyncStep {
+    match state {
+        None => BatchSyncStep::Queue,
+        Some(SyncState::Queued | SyncState::Uploading) => BatchSyncStep::Pending,
+        Some(SyncState::Synced) => BatchSyncStep::Skip(SyncBatchSkip::AlreadySynced),
+        Some(SyncState::Conflict) => BatchSyncStep::Skip(SyncBatchSkip::Conflict),
+        Some(SyncState::Failed) => BatchSyncStep::Repair,
+    }
+}
+
+/// Why the batch manual sync stopped instead of queueing anything (`sync_rides`,
+/// SYNC-08 §6, issue 419): `switchOff` or `authRejected`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SyncBatchStop {
+    /// No outbound destination has `ride upload` on: nothing is queued and
+    /// nothing is read per ride (SYNC-16).
+    SwitchOff,
+    /// An outbound destination with `ride upload` on has no usable credential
+    /// (`none`, `rejected`, no key in the keystore): nothing is queued
+    /// (SYNC-09).
+    AuthRejected,
+}
+
+impl SyncBatchStop {
+    /// The contract's literal: `switchOff` or `authRejected`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            SyncBatchStop::SwitchOff => "switchOff",
+            SyncBatchStop::AuthRejected => "authRejected",
+        }
+    }
+}
+
 /// The stable external id a destination sees for `ride` (SYNC-01, SYNC-03,
 /// D-V4-7): `statsbiker:<ride id>`.
 ///
@@ -1287,5 +1419,86 @@ mod tests {
             AUDIT_OUTCOME_REMOTE_DELETE_FAILED
         );
         assert_eq!(RemoteDeleteOutcome::parse("somethingElse"), None);
+    }
+
+    /// DATA-09, SYNC-13 (issue 419): a destination is a remote target of a
+    /// delete only while its stored state is `synced` and it carries a
+    /// non-blank remote id — the batch delete dialog offers `Also delete in
+    /// Intervals.icu` only for such a destination.
+    #[test]
+    fn data09_only_a_synced_destination_with_a_remote_id_is_a_remote_target() {
+        assert!(holds_remote_copy(
+            Some(SyncState::Synced),
+            Some("i55751783")
+        ));
+        assert!(
+            !holds_remote_copy(Some(SyncState::Synced), None),
+            "synced without a remote id"
+        );
+        assert!(
+            !holds_remote_copy(Some(SyncState::Synced), Some("   ")),
+            "a blank remote id is no id"
+        );
+        assert!(!holds_remote_copy(None, Some("i55751783")));
+        for state in [
+            SyncState::Queued,
+            SyncState::Uploading,
+            SyncState::Conflict,
+            SyncState::Failed,
+        ] {
+            assert!(
+                !holds_remote_copy(Some(state), Some("i55751783")),
+                "{state:?} holds no remote copy the delete may offer"
+            );
+        }
+    }
+
+    /// SYNC-08 §6 (issue 419): `sync_rides` queues a never-synced ride,
+    /// resets a failed one for repair and queues it again, leaves a pending
+    /// one alone, and skips `synced`/`conflict` with their named word.
+    #[test]
+    fn sync08_the_batch_sync_step_maps_every_destination_state() {
+        assert_eq!(batch_sync_step(None), BatchSyncStep::Queue);
+        assert_eq!(
+            batch_sync_step(Some(SyncState::Failed)),
+            BatchSyncStep::Repair
+        );
+        assert_eq!(
+            batch_sync_step(Some(SyncState::Queued)),
+            BatchSyncStep::Pending
+        );
+        assert_eq!(
+            batch_sync_step(Some(SyncState::Uploading)),
+            BatchSyncStep::Pending
+        );
+        assert_eq!(
+            batch_sync_step(Some(SyncState::Synced)),
+            BatchSyncStep::Skip(SyncBatchSkip::AlreadySynced)
+        );
+        assert_eq!(
+            batch_sync_step(Some(SyncState::Conflict)),
+            BatchSyncStep::Skip(SyncBatchSkip::Conflict)
+        );
+        assert_eq!(
+            SyncBatchSkip::ALL.map(SyncBatchSkip::word),
+            ["alreadySynced", "conflict", "merged", "notFound"]
+        );
+        for skip in SyncBatchSkip::ALL {
+            assert_eq!(SyncBatchSkip::parse(skip.word()), Some(skip));
+        }
+        assert_eq!(SyncBatchSkip::parse("pending"), None);
+    }
+
+    /// SYNC-08 §6 (issue 419): the ride gate skips an unknown or tombstoned
+    /// ride as `notFound` and a merged duplicate as `merged`; the missing ride
+    /// wins when both apply (a merged ride that is gone is not found).
+    #[test]
+    fn sync08_the_batch_sync_gate_skips_unknown_and_merged_rides() {
+        assert_eq!(batch_sync_gate(true, false), None);
+        assert_eq!(batch_sync_gate(false, false), Some(SyncBatchSkip::NotFound));
+        assert_eq!(batch_sync_gate(false, true), Some(SyncBatchSkip::NotFound));
+        assert_eq!(batch_sync_gate(true, true), Some(SyncBatchSkip::Merged));
+        assert_eq!(SyncBatchStop::SwitchOff.word(), "switchOff");
+        assert_eq!(SyncBatchStop::AuthRejected.word(), "authRejected");
     }
 }

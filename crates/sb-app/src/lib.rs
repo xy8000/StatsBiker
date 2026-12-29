@@ -56,6 +56,7 @@ pub mod settings;
 pub mod setup;
 pub mod signals;
 pub mod sync_audit_export;
+pub mod sync_batch;
 pub mod sync_conflict;
 pub mod sync_credential;
 pub mod sync_dedupe;
@@ -172,6 +173,7 @@ pub use signals::{
     SignalTracker, observe_plan_block,
 };
 pub use sync_audit_export::{read_sync_audit_for_export, sync_audit_suggested_file_name};
+pub use sync_batch::{SyncRideSkip, SyncRidesOutcome, SyncRidesPorts, remote_targets, sync_rides};
 pub use sync_conflict::{ConflictView, ResolvedConflict, resolve, sync_conflict};
 pub use sync_credential::{
     CredentialView, credential_reference, credential_state, credential_state_for, mark_rejected,
@@ -179,8 +181,8 @@ pub use sync_credential::{
 };
 pub use sync_dedupe::{Suppressed, suppress_duplicate};
 pub use sync_delete::{
-    RemoteDeletePorts, RemoteDeleteRecord, RideDeleteStore, RideWithRemoteDeletion,
-    delete_ride_with_remote,
+    BatchDeleteFailure, BatchDeleteOutcome, RemoteDeletePorts, RemoteDeleteRecord, RideDeleteStore,
+    RideWithRemoteDeletion, delete_ride_with_remote, delete_rides,
 };
 pub use sync_field_mapping::FieldMappingSettings;
 pub use sync_probe::{
