@@ -96,7 +96,7 @@ import {
   type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { deviceNoteLabel } from "../lib/contention";
+import { contentionNote, deviceLimitNote } from "../lib/contention";
 import {
   deviceRoleLabel,
   deviceStateBusy,
@@ -230,6 +230,7 @@ interface PreRideParts {
   mode: HTMLElement;
   control: SegmentedControl;
   devices: HTMLElement;
+  contention: HTMLParagraphElement;
   deviceList: HTMLUListElement;
   missing: HTMLDivElement;
   footer: HTMLDivElement;
@@ -460,6 +461,13 @@ export class ScreenPreRideCheck extends SbElement {
 
     parts.control.applyProps({ mode: this.controlMode, action: PRE_RIDE_ACTIONS.mode });
 
+    // issue 553: the contention suspicion is one page-level hint in the
+    // devices block, never repeated under every device line.
+    const contention = contentionNote(dto.devices);
+    parts.contention.hidden = contention === null;
+    parts.contention.textContent = contention?.label ?? "";
+    parts.contention.setAttribute("data-contention", contention?.word ?? "");
+
     parts.deviceList.replaceChildren(
       ...dto.devices.map((device) => this.createDeviceLine(device))
     );
@@ -528,12 +536,11 @@ export class ScreenPreRideCheck extends SbElement {
       busy: deviceStateBusy(device.state)
     });
     item.append(row);
-    const note = deviceNoteLabel(device);
-    if (note !== "") {
+    const limit = deviceLimitNote(device);
+    if (limit !== "") {
       const line = document.createElement("p");
       line.className = "sb-screen-pre-ride-check__device-note";
-      line.setAttribute("data-contention", device.contention ?? "");
-      line.textContent = note;
+      line.textContent = limit;
       item.append(line);
     }
     return item;
@@ -644,10 +651,15 @@ export class ScreenPreRideCheck extends SbElement {
     const deviceList = document.createElement("ul");
     deviceList.className = "sb-screen-pre-ride-check__device-list";
 
+    // issue 553: one page-level contention hint under the devices label.
+    const contention = document.createElement("p");
+    contention.className = "sb-screen-pre-ride-check__contention-note";
+    contention.hidden = true;
+
     const missing = document.createElement("div");
     missing.className = "sb-screen-pre-ride-check__missing";
 
-    devices.append(devicesLabel, deviceList, missing);
+    devices.append(devicesLabel, contention, deviceList, missing);
 
     body.append(plan, values, mode, devices);
 
@@ -681,6 +693,7 @@ export class ScreenPreRideCheck extends SbElement {
       mode,
       control,
       devices,
+      contention,
       deviceList,
       missing,
       footer,
