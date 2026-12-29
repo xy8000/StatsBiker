@@ -17,7 +17,7 @@
 
 use sb_ipc::{
     AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
-    BootFailureDto, CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto,
+    BatchDeleteResultDto, BootFailureDto, CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
     DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto,
     ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto,
@@ -26,8 +26,8 @@ use sb_ipc::{
     SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto,
     SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
     SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
-    SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto, WorkoutLibraryDto, athlete_value_run_dto,
-    workout_import_run_dto,
+    SyncRidesResultDto, SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto, WorkoutLibraryDto,
+    athlete_value_run_dto, workout_import_run_dto,
 };
 use tauri::State;
 
@@ -905,6 +905,33 @@ pub async fn delete_ride(
     .await
 }
 
+/// Delete the selected rides after the explicit confirmation (DATA-09,
+/// SYNC-13, issue 419; UI-26 batch `Delete N…`): one command for the whole
+/// selection — the core loops over the ids and applies the #417 delete path
+/// per ride (requested remote deletes first, then the local tombstone, one
+/// audit row per remote delete attempt with actor `manual`). The JS payload is
+/// `{ rideIds, confirmed, remote? }`; `remote` is the list of destinations the
+/// athlete asked to delete the uploaded copy at (`["intervals"]`),
+/// default/omitted = the local delete only, which makes **zero** remote calls.
+/// Without `confirmed: true` the command refuses and nothing changes. One
+/// failing ride is a `failed` entry of the answer and never aborts the other
+/// rides; the answer never carries an export file.
+#[tauri::command]
+pub async fn delete_rides(
+    state: State<'_, AppState>,
+    ride_ids: Vec<String>,
+    confirmed: bool,
+    remote: Option<Vec<String>>,
+) -> Result<BatchDeleteResultDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        let remote = remote.unwrap_or_default();
+        shell.delete_rides(&ride_ids, confirmed, &remote)
+    })
+    .await
+}
+
 /// Delete every ride the store's own retention eligibility query names for
 /// `policy` (DATA-09, Q29 = a, Q30 = a, BE-42; UI-31 `Delete old rides…`),
 /// through the explicit confirmed path with `DeletionReason::Retention`. The
@@ -1208,6 +1235,27 @@ pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncStatusDto, Error
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.sync_now()
+    })
+    .await
+}
+
+/// Queue or repair the selected rides (SYNC-08 §6, issue 419; UI-26 batch
+/// `Sync N`): one command for the whole selection — the core queues the
+/// `localOnly` rides, resets the backoff of the `failed` rides, leaves pending
+/// ones alone, skips `synced`/`conflict`/`merged`/`notFound` with their
+/// reason word and stops with `switchOff`/`authRejected` when nothing may be
+/// queued. Nothing is uploaded in the call; the runner loads the due rows.
+/// The JS payload is `{ rideIds }` (Tauri maps it to `ride_ids`); the answer
+/// is the batch result.
+#[tauri::command]
+pub async fn sync_rides(
+    state: State<'_, AppState>,
+    ride_ids: Vec<String>,
+) -> Result<SyncRidesResultDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.sync_rides(&ride_ids)
     })
     .await
 }

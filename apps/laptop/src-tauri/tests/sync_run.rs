@@ -225,6 +225,58 @@ fn script_unchanged_ride(server: &FakeIntervalsServer, remote_id: &str, dir: &Da
     server.script_activity(remote_id, &name, &start, duration_s);
 }
 
+/// Seed one finalised free ride straight into the store with its own id and
+/// start time (the batch-sync rehearsal seeds two rides the same clock cannot
+/// produce through the flow: the flow's id is the epoch millisecond).
+fn seed_finalised_free_ride(dir: &DataDir, raw: &str, started_at_ms: u64, power_w: u16) -> String {
+    use sb_ports::RideLogPort;
+
+    let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+    let ride = sb_domain::RideId::new(raw).expect("the ride id parses");
+    let header = sb_domain::RideHeader::at_start(
+        ride.clone(),
+        started_at_ms,
+        sb_domain::Watt::new(225).unwrap(),
+        0,
+        sb_domain::ControlMode::Erg,
+        sb_domain::StartModeSource::Carried,
+    )
+    .with_free_ride()
+    .with_devices(vec![sb_domain::RideDevice::new(
+        sb_domain::DeviceId::new("kickr"),
+        "Simulated trainer".to_string(),
+        [sb_domain::DeviceRole::Power, sb_domain::DeviceRole::Cadence],
+    )]);
+    store.open_ride(&header).expect("the free ride opens");
+    let sample = |seq: u64, t_ms: i64| sb_domain::Sample {
+        seq,
+        at: sb_domain::Millis::from_millis(t_ms),
+        source: sb_domain::SourceId::new(
+            sb_domain::DeviceId::new("kickr"),
+            sb_domain::Metric::Power,
+        ),
+        power: Some(sb_domain::Watt::new(power_w).unwrap()),
+        cadence_rpm: Some(90),
+        heart_rate_bpm: Some(150),
+        speed_kmh: None,
+    };
+    store
+        .append(&ride, &[sample(1, 0), sample(2, 1_000)])
+        .expect("the samples commit");
+    store
+        .append_intervention(
+            &ride,
+            &sb_domain::RideIntervention::new(
+                sb_domain::Millis::from_millis(2_000),
+                0,
+                sb_domain::InterventionKind::EndedBy(sb_domain::EndedBy::Athlete),
+            ),
+        )
+        .expect("the end mark commits");
+    store.finalise(&ride).expect("the ride finalises");
+    raw.to_string()
+}
+
 /// The last upload (POST) request the fake server captured: the remote-check
 /// pass appends its GET after the run, so `last_request` alone no longer names
 /// the upload.
@@ -958,4 +1010,101 @@ fn the_shell_open_starts_the_sync_runner_and_shuts_it_down() {
     );
     shell.shutdown();
     assert!(!shell.sync_thread_running());
+}
+
+/// SYNC-08 §6, DATA-09 (issue 419 BE): `sync_rides` queues only the selected
+/// ride at the store, the runner uploads exactly that ride with its
+/// `statsbiker:<id>` external id, and a second batch skips the synced ride
+/// with `alreadySynced` and queues the remaining one — `ride_history` then
+/// reports `remoteTargets` and the ride sync words.
+#[test]
+fn batch_sync_queues_only_the_selection_and_the_runner_uploads_it() {
+    let server = FakeIntervalsServer::start();
+    server.script_upload_created("i55751790");
+    let dir = DataDir::new("batch-sync");
+    let first = seed_finalised_free_ride(&dir, "ride-batch-a", EPOCH_MS, 210);
+    let second = seed_finalised_free_ride(&dir, "ride-batch-b", EPOCH_MS + 600_000, 220);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::clone(&clock), server.base_url()),
+        SLOW_TICK,
+    )
+    .expect("the shell opens");
+    shell
+        .set_credential("intervals", DUMMY_KEY)
+        .expect("the key saves");
+    shell
+        .set_sync_switch("rideUpload", true)
+        .expect("ride upload switches on");
+    let now_ms = i64::try_from(EPOCH_MS).unwrap();
+    let history_query = || HistoryQueryDto {
+        range: "all".to_string(),
+        workout_id: None,
+        sort: "newest".to_string(),
+    };
+
+    // Queue only the first ride of the two; nothing is uploaded by the call.
+    let answer = shell
+        .sync_rides(std::slice::from_ref(&first))
+        .expect("sync_rides answers");
+    assert_eq!(answer.queued, 1);
+    assert!(answer.skipped.is_empty());
+    assert_eq!(answer.stop, None);
+    let queued = shell.sync_status().expect("sync_status answers");
+    assert_eq!(queued.queued_count, 1);
+    assert_eq!(queued.queue[0].ride_id, first);
+    assert_eq!(server.request_count(), 0, "the command uploads nothing");
+
+    // The runner wakes and uploads exactly the selected ride.
+    script_unchanged_ride(&server, "i55751790", &dir, &first);
+    shell.start_sync_runner();
+    let settled = wait_until_synced(&shell, now_ms);
+    wait_until_requests(&server, 2);
+    assert_eq!(settled.queued_count, 0);
+    let upload = last_upload(&server);
+    upload.assert_external_id(&first);
+    upload.assert_basic_auth(DUMMY_KEY);
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    let row = |raw: &str| {
+        history
+            .rides
+            .iter()
+            .find(|row| row.ride_id == raw)
+            .unwrap_or_else(|| panic!("ride {raw} is listed"))
+    };
+    assert_eq!(row(&first).sync_state, "synced");
+    assert_eq!(row(&first).remote_targets, vec!["intervals"]);
+    assert_eq!(row(&second).sync_state, "localOnly");
+    assert!(row(&second).remote_targets.is_empty());
+
+    // A second batch skips the synced ride (`alreadySynced`) and queues the
+    // other one; the runner uploads it with its own external id.
+    server.script_upload_created("i55751791");
+    let answer = shell
+        .sync_rides(&[first.clone(), second.clone()])
+        .expect("sync_rides answers");
+    assert_eq!(answer.queued, 1);
+    assert_eq!(answer.skipped.len(), 1);
+    assert_eq!(answer.skipped[0].ride_id, first);
+    assert_eq!(answer.skipped[0].reason, "alreadySynced");
+    let settled = wait_until_synced(&shell, now_ms);
+    assert_eq!(settled.queued_count, 0);
+    wait_until_requests(&server, 3);
+    assert_eq!(
+        last_upload(&server).external_id().as_deref(),
+        Some(format!("statsbiker:{second}").as_str())
+    );
+    let history = shell
+        .ride_history(&history_query())
+        .expect("history answers");
+    let second_row = history
+        .rides
+        .iter()
+        .find(|row| row.ride_id == second)
+        .expect("the second ride is listed");
+    assert_eq!(second_row.sync_state, "synced");
+    assert_eq!(second_row.remote_targets, vec!["intervals"]);
+    shell.shutdown();
 }

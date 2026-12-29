@@ -158,12 +158,14 @@ pub use sync::{
     AUDIT_EVENT_UPLOAD, AUDIT_OUTCOME_ALREADY_SYNCED, AUDIT_OUTCOME_AUTH_REJECTED,
     AUDIT_OUTCOME_FAILED, AUDIT_OUTCOME_QUEUED, AUDIT_OUTCOME_RATE_LIMITED,
     AUDIT_OUTCOME_REMOTE_DELETE_FAILED, AUDIT_OUTCOME_REMOTE_DELETED, AUDIT_OUTCOME_SUPPRESSED,
-    AUDIT_OUTCOME_UPLOADED, CONFLICT_FIELD_DURATION, CONFLICT_FIELD_NAME, CONFLICT_FIELD_START,
-    ConflictResolution, EXTERNAL_ID_PREFIX, REMOTE_CHECK_INTERVAL_MS, RETRY_LADDER, RemoteActivity,
-    RemoteCheck, RemoteDeleteOutcome, RideSyncWord, SyncConflictField, SyncConflictReason,
-    SyncCredentialState, SyncState, UploadOutcome, WrittenActivity, compare_remote_activity,
-    external_id, format_duration_hms, format_utc_stamp, next_wait, projected_ride_sync_word,
-    remote_check_due, retry_after, ride_sync_word, state_for_outcome, stops_queue,
+    AUDIT_OUTCOME_UPLOADED, BatchSyncStep, CONFLICT_FIELD_DURATION, CONFLICT_FIELD_NAME,
+    CONFLICT_FIELD_START, ConflictResolution, EXTERNAL_ID_PREFIX, REMOTE_CHECK_INTERVAL_MS,
+    RETRY_LADDER, RemoteActivity, RemoteCheck, RemoteDeleteOutcome, RideSyncWord, SyncBatchSkip,
+    SyncBatchStop, SyncConflictField, SyncConflictReason, SyncCredentialState, SyncState,
+    UploadOutcome, WrittenActivity, batch_sync_gate, batch_sync_step, compare_remote_activity,
+    external_id, format_duration_hms, format_utc_stamp, holds_remote_copy, next_wait,
+    projected_ride_sync_word, remote_check_due, retry_after, ride_sync_word, state_for_outcome,
+    stops_queue,
 };
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt, validate_ftp};
 pub use workout_import::{

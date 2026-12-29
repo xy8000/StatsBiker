@@ -290,6 +290,7 @@ fn history_row(sync_state: &'static str) -> HistoryRideDto {
         free_ride: false,
         has_plan: true,
         merged_from: Vec::new(),
+        remote_targets: Vec::new(),
     }
 }
 

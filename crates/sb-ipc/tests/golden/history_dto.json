@@ -11,7 +11,8 @@
       "syncState": "localOnly",
       "freeRide": false,
       "hasPlan": true,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     },
     {
       "rideId": "ride-0b0e",
@@ -24,7 +25,8 @@
       "syncState": "localOnly",
       "freeRide": false,
       "hasPlan": false,
-      "mergedFrom": []
+      "mergedFrom": [],
+      "remoteTargets": []
     }
   ],
   "workouts": [

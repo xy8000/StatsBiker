@@ -3135,6 +3135,14 @@ pub struct HistoryRideDto {
     /// The duplicate ride ids merged into this row (DATA-07); empty unless
     /// merged (BE-41 fills it) — UI-26's merged row names both sources.
     pub merged_from: Vec<String>,
+    /// The outbound destinations that hold a remote copy of this ride
+    /// (DATA-09, SYNC-13, issue 419): the destination words (`intervals`,
+    /// `strava`) whose stored state is `synced` with a non-blank remote id, in
+    /// the contract order. The batch delete dialog offers `Also delete in
+    /// Intervals.icu (N of M synced)` from it; empty when the ride has no
+    /// remote copy. Filled by the shell's `ride_history` read from the
+    /// `sb_app::remote_targets` use case — the history port keeps the rows.
+    pub remote_targets: Vec<&'static str>,
 }
 
 /// One template the history's template chip offers (DATA-03): a distinct
@@ -3356,6 +3364,79 @@ pub struct RemoteDeleteDto {
     pub http_status: Option<u16>,
 }
 
+/// One ride of a batch delete that did not go through (DATA-09, SYNC-13, issue
+/// 419): the requested ride id and the core's error text. The UI keeps such a
+/// row selected and shows the reason over the list; the ride itself is
+/// untouched.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BatchItemFailureDto {
+    /// The ride the caller asked to delete.
+    pub ride_id: String,
+    /// The named core error of that ride — for a refused remote delete the
+    /// destination and reason, for a failed one `remote delete failed for …`.
+    pub message: String,
+}
+
+/// The answer of the confirmed `delete_rides` (DATA-09, SYNC-13, issue 419):
+/// one [`DeleteRideResultDto`] per deleted ride and one
+/// [`BatchItemFailureDto`] per ride that was refused or failed, both in
+/// request order — a ride is in exactly one of the two lists, and one failing
+/// ride never aborts the others. The answer never carries an export file
+/// (Q29 = a).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct BatchDeleteResultDto {
+    /// Every ride that was deleted (its remote copy first when the caller
+    /// asked in `remote`, then the local tombstone), in request order. UI-26
+    /// drops these rows from the list.
+    pub deleted: Vec<DeleteRideResultDto>,
+    /// Every ride whose delete was refused or failed, in request order. The UI
+    /// keeps these rows selected and prints the reason.
+    pub failed: Vec<BatchItemFailureDto>,
+}
+
+/// One ride a batch manual sync did not queue (SYNC-08 §6, issue 419): the
+/// ride id and the named skip word.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncItemSkipDto {
+    /// The ride the caller named in `rideIds`.
+    pub ride_id: String,
+    /// `alreadySynced` (the destination holds the ride), `conflict` (the
+    /// remote copy differs or is gone), `merged` (a duplicate merged into a
+    /// primary) or `notFound` (no finalised ride with this id — unknown,
+    /// unfinished or tombstoned).
+    pub reason: &'static str,
+}
+
+/// The answer of `sync_rides { rideIds }` (SYNC-08 §6, issue 419): how many
+/// rides of the selection are queued after the command, which rides were
+/// skipped and why, and whether the batch stopped before evaluating any ride.
+///
+/// The command queues and resets the backoff only — nothing is uploaded in
+/// the call; the runner wakes and uploads the due rows. The invariant of a
+/// batch that ran (`stop` is `null`) is
+/// `queued + skipped.length == distinct requested ids`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncRidesResultDto {
+    /// How many requested rides are queued after the command — newly queued,
+    /// repaired or already pending — counted once per ride.
+    pub queued: u32,
+    /// One entry per ride that is queued at no active destination.
+    pub skipped: Vec<SyncItemSkipDto>,
+    /// Why the batch stopped instead of queueing: `switchOff` (no outbound
+    /// destination has `ride upload` on) or `authRejected` (no usable
+    /// credential); `null` when the batch ran. A stopped batch has
+    /// `queued: 0` and an empty `skipped`.
+    pub stop: Option<&'static str>,
+}
+
 /// The history use case's answer (BE-34 use case, BE-35 command) mapped into
 /// the RC-04 contract: one [`HistoryRideDto`] per finalised ride in the
 /// query's sort order, the distinct templates for the chip, and
@@ -3386,6 +3467,10 @@ fn history_ride_dto(ride: &HistoryRide) -> HistoryRideDto {
         free_ride: ride.free_ride,
         has_plan: ride.has_plan,
         merged_from: ride.merged_from.clone(),
+        // The history port answers no sync facts; the shell's `ride_history`
+        // fills `remote_targets` from the `sb_app::remote_targets` use case
+        // (issue 419) on the same rows it fills `sync_state` on.
+        remote_targets: Vec::new(),
     }
 }
 
@@ -3826,6 +3911,45 @@ pub fn delete_ride_with_remote_result_dto(
                 http_status: record.http_status,
             })
             .collect(),
+    }
+}
+
+/// The answer of `delete_rides` as the RC-07 wire type (DATA-09, SYNC-13,
+/// issue 419): every deleted ride with its remote deletes, in request order,
+/// and every failed ride with the core's error text. Never an export file.
+pub fn batch_delete_result_dto(outcome: &sb_app::BatchDeleteOutcome) -> BatchDeleteResultDto {
+    BatchDeleteResultDto {
+        deleted: outcome
+            .deleted
+            .iter()
+            .map(|deleted| delete_ride_with_remote_result_dto(&deleted.deletion, &deleted.remote))
+            .collect(),
+        failed: outcome
+            .failed
+            .iter()
+            .map(|failure| BatchItemFailureDto {
+                ride_id: failure.ride_id.clone(),
+                message: failure.message.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// The answer of `sync_rides` as the wire type (SYNC-08 §6, issue 419): the
+/// queued count, the skipped rides with their skip word and the optional stop
+/// word (`switchOff` / `authRejected`).
+pub fn sync_rides_result_dto(outcome: &sb_app::SyncRidesOutcome) -> SyncRidesResultDto {
+    SyncRidesResultDto {
+        queued: outcome.queued,
+        skipped: outcome
+            .skipped
+            .iter()
+            .map(|skip| SyncItemSkipDto {
+                ride_id: skip.ride_id.clone(),
+                reason: skip.reason.word(),
+            })
+            .collect(),
+        stop: outcome.stop.map(|stop| stop.word()),
     }
 }
 

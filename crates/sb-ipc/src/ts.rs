@@ -25,6 +25,12 @@ use crate::{
     SyncCredentialDto, SyncDestinationRowDto, SyncProbeDto, SyncQueueRowDto, SyncStatusDto,
 };
 use crate::{
+    BatchDeleteResultDto, BatchItemFailureDto, DeleteRideResultDto, DuplicateCandidateDto,
+    ExportFormatDto, ExportPreviewDto, ExportResultDto, HrZoneTimeDto, MergeResultDto,
+    MergeRidesDto, RemoteDeleteDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
+    SyncItemSkipDto, SyncRidesResultDto,
+};
+use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
     LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
@@ -45,11 +51,6 @@ use crate::{
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
-};
-use crate::{
-    DeleteRideResultDto, DuplicateCandidateDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
-    HrZoneTimeDto, MergeResultDto, MergeRidesDto, RemoteDeleteDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto,
 };
 use crate::{
     DeviceMetricReadingDto, DeviceReadingRowDto, DeviceReadingsDto, DeviceRowDto, DevicesDto,
@@ -135,6 +136,10 @@ pub fn typescript() -> String {
         RetentionStateDto::decl(&cfg),
         RemoteDeleteDto::decl(&cfg),
         DeleteRideResultDto::decl(&cfg),
+        BatchItemFailureDto::decl(&cfg),
+        BatchDeleteResultDto::decl(&cfg),
+        SyncItemSkipDto::decl(&cfg),
+        SyncRidesResultDto::decl(&cfg),
         DiscoveredDeviceDto::decl(&cfg),
         ScanResultDto::decl(&cfg),
         DeviceRowDto::decl(&cfg),
