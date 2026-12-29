@@ -34,7 +34,7 @@ interface ZoneLegendItemParts {
 }
 
 export class ZoneLegendItem extends SbElement {
-  static observedAttributes = ["zone", "label"];
+  static readonly observedAttributes = ["zone", "label"];
 
   #zone = "z1";
   #label = t("components.zoneLegendItem.label");

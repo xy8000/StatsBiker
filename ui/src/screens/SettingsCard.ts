@@ -45,7 +45,7 @@ interface SettingsCardParts {
 }
 
 export class SettingsCard extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "label",
     "value",
     "unit",
@@ -54,7 +54,7 @@ export class SettingsCard extends SbElement {
     "action-label",
     "action-name"
   ];
-  static override booleanAttributes = ["muted"];
+  static override readonly booleanAttributes = ["muted"];
 
   #label = "";
   #value = "";

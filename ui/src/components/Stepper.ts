@@ -104,7 +104,7 @@ export function parseStepperText(text: string): number | null {
 }
 
 export class Stepper extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "label",
     "value",
     "unit",
@@ -121,7 +121,7 @@ export class Stepper extends SbElement {
     "input-label",
     "disabled"
   ];
-  static override booleanAttributes = ["editable", "disabled"];
+  static override readonly booleanAttributes = ["editable", "disabled"];
 
   #label = t("components.stepper.label");
   #name = "";

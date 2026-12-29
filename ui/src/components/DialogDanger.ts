@@ -60,7 +60,7 @@ interface DialogDangerParts {
 }
 
 export class DialogDanger extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "body",
     "primary-label",

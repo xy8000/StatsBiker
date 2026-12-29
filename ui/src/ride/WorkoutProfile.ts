@@ -780,7 +780,7 @@ export function render(
 
 /** <sb-workout-profile> — the light-DOM host of one rendered scene. */
 export class WorkoutProfile extends SbElement {
-  static observedAttributes = ["mode"];
+  static readonly observedAttributes = ["mode"];
 
   #profile: WorkoutProfileDto = { blocks: [], repeat: null, ftpW: 0 };
   #mode: ProfileMode = "thumbnail";

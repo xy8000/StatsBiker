@@ -49,7 +49,7 @@ interface CurrentBlockParts {
 }
 
 export class CurrentBlock extends SbElement {
-  static observedAttributes = ["name", "sub", "duration", "zone", "progress-permille"];
+  static readonly observedAttributes = ["name", "sub", "duration", "zone", "progress-permille"];
 
   #name = t("components.currentBlock.name");
   #sub = t("components.currentBlock.sub");

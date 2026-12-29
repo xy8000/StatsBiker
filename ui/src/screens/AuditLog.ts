@@ -233,8 +233,8 @@ interface AuditParts {
 }
 
 export class ScreenAuditLog extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #rideId = "";

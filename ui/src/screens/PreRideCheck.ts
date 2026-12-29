@@ -253,8 +253,8 @@ function clampValue(value: number, min: number, max: number): number {
 }
 
 export class ScreenPreRideCheck extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: PreRideDto | null = null;
   #error: ErrorDto | null = null;

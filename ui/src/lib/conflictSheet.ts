@@ -80,8 +80,8 @@ interface ConflictSheetParts {
 }
 
 export class ConflictSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #dto: SyncConflictDto | null = null;
   #busy = false;

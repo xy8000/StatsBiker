@@ -25,8 +25,8 @@ import {
 } from "./element";
 
 export abstract class SbButton extends SbElement {
-  static observedAttributes = ["label", "disabled", "action"];
-  static override booleanAttributes = ["disabled"];
+  static readonly observedAttributes = ["label", "disabled", "action"];
+  static override readonly booleanAttributes = ["disabled"];
 
   /** Root class of the variant, e.g. `sb-button-primary`. */
   abstract readonly baseClass: string;

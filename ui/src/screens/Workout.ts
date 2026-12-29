@@ -339,8 +339,8 @@ export type { ModeHint } from "./workout/readouts";
 export type { WorkoutClock } from "./workout/clock";
 
 export class ScreenWorkout extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: SessionStateDto | null = null;
   #parts: WorkoutParts | null = null;

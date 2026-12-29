@@ -391,8 +391,8 @@ function deviceIdFrom(event: Event): string | null {
 }
 
 export class ScreenPair extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #arrangement = "";

@@ -1109,8 +1109,8 @@ function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): vo
 }
 
 export class ScreenSummary extends SbElement {
-  static observedAttributes = ["wide", "historical"];
-  static override booleanAttributes = ["wide", "historical"];
+  static readonly observedAttributes = ["wide", "historical"];
+  static override readonly booleanAttributes = ["wide", "historical"];
 
   #dto: SummaryDto | null = null;
   #error: ErrorDto | null = null;

@@ -373,8 +373,8 @@ interface DiagnosticsParts {
 let sheetSequence = 0;
 
 export class ScreenDiagnostics extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: DiagnosticsParts | null = null;

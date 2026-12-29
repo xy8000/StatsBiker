@@ -66,7 +66,7 @@ interface DialogFormParts {
 }
 
 export class DialogForm extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "body",
     "closable",
@@ -78,7 +78,7 @@ export class DialogForm extends SbElement {
     "secondary-label",
     "secondary-name"
   ];
-  static override booleanAttributes = ["closable", "primary-disabled"];
+  static override readonly booleanAttributes = ["closable", "primary-disabled"];
 
   #title = t("components.dialogForm.title");
   #body = t("components.dialogForm.body");

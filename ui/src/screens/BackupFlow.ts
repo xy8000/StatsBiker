@@ -156,7 +156,7 @@ export function restoreSkippedLine(report: RestoreResultDto): string {
 }
 
 export class BackupFlow extends SbElement {
-  static observedAttributes = ["mode"];
+  static readonly observedAttributes = ["mode"];
 
   #mode: BackupFlowMode = "backup";
   #state: BackupFlowState = "choose";

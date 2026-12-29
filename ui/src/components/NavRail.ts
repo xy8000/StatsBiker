@@ -157,8 +157,8 @@ interface NavRailParts {
 }
 
 export class NavRail extends SbElement {
-  static observedAttributes = ["active", "collapsed", "athlete"];
-  static override booleanAttributes = ["collapsed"];
+  static readonly observedAttributes = ["active", "collapsed", "athlete"];
+  static override readonly booleanAttributes = ["collapsed"];
 
   #active = "history";
   #collapsed = false;

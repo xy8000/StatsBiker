@@ -279,8 +279,8 @@ interface SetupParts {
 }
 
 export class ScreenSetup extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: SetupParts | null = null;

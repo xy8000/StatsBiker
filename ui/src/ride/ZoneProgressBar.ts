@@ -166,8 +166,8 @@ function segmentSignature(segments: ReadonlyArray<ZoneSegmentInput>): string {
 
 /** <sb-zone-progress-bar> — the light-DOM host of the bar. */
 export class ZoneProgressBar extends SbElement {
-  static observedAttributes = ["progress-permille", "static"];
-  static override booleanAttributes = ["static"];
+  static readonly observedAttributes = ["progress-permille", "static"];
+  static override readonly booleanAttributes = ["static"];
 
   #segments: ReadonlyArray<ZoneSegmentInput> = [];
   #signature = "";

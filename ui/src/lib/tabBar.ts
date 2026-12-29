@@ -58,7 +58,7 @@ interface TabSlotParts {
 }
 
 export class SbTabBar extends SbElement {
-  static observedAttributes = ["active"];
+  static readonly observedAttributes = ["active"];
 
   #active = "home";
   #parts: TabSlotParts[] | null = null;

@@ -62,7 +62,7 @@ interface ZoneRowParts {
 }
 
 export class ZoneRow extends SbElement {
-  static observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
+  static readonly observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
 
   #zone = "z1";
   #name = t("components.zoneRow.name");

@@ -941,8 +941,8 @@ export function samePlotData(left: PlottedColumns | null, right: PlotData): bool
 }
 
 export class RideGraph extends SbElement {
-  static observedAttributes = ["mode", "rail-state", "variant", "free"];
-  static override booleanAttributes = ["free"];
+  static readonly observedAttributes = ["mode", "rail-state", "variant", "free"];
+  static override readonly booleanAttributes = ["free"];
 
   #mode: GraphWindowMode = "whole";
   #railState: RailState = "empty";

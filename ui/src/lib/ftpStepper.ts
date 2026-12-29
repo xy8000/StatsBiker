@@ -93,7 +93,7 @@ interface FtpStepperParts {
 }
 
 export class FtpStepper extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "value",
     "min",
     "max",
@@ -102,7 +102,7 @@ export class FtpStepper extends SbElement {
     "decrease-name",
     "increase-name"
   ];
-  static override booleanAttributes = ["editable"];
+  static override readonly booleanAttributes = ["editable"];
 
   // The raw text of the value: the display value or the number field's draft.
   #value = "";

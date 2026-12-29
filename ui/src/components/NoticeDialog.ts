@@ -125,7 +125,7 @@ interface NoticeDialogParts {
 }
 
 export class NoticeDialog extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "tone",
     "title",
     "body",

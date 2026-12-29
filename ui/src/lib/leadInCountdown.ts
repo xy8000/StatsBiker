@@ -91,7 +91,7 @@ interface LeadInCountdownParts {
 }
 
 export class LeadInCountdown extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "caption",
     "figure",
     "context",
@@ -101,7 +101,7 @@ export class LeadInCountdown extends SbElement {
     "self-running",
     "centered"
   ];
-  static override booleanAttributes = ["surface", "self-running", "centered"];
+  static override readonly booleanAttributes = ["surface", "self-running", "centered"];
 
   #caption = "";
   #figure = "";

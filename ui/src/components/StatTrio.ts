@@ -43,7 +43,7 @@ const ATTRIBUTES: Record<CellIndex, Record<CellField, string>> = {
 };
 
 export class StatTrio extends SbElement {
-  static observedAttributes = CELL_INDEXES.flatMap((index) => [
+  static readonly observedAttributes = CELL_INDEXES.flatMap((index) => [
     ATTRIBUTES[index].label,
     ATTRIBUTES[index].value,
     ATTRIBUTES[index].sub

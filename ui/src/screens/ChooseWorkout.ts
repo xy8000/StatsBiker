@@ -293,8 +293,8 @@ interface ChooseParts {
 }
 
 export class ScreenChooseWorkout extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: WorkoutLibraryDto | null = null;
   #error: ErrorDto | null = null;

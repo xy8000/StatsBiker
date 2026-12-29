@@ -416,7 +416,7 @@ interface ShellParts {
 const BOOT_READ_DEADLINE_MS = 20_000;
 
 export class SbAppShell extends SbElement {
-  static observedAttributes = ["route", "fixture", "theme", "density"];
+  static readonly observedAttributes = ["route", "fixture", "theme", "density"];
 
   #route = "home";
   #fixture = "";

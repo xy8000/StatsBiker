@@ -51,8 +51,8 @@ interface DeviceRowParts {
 }
 
 export class DeviceRow extends SbElement {
-  static observedAttributes = ["name", "meta", "state", "tone", "busy"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["name", "meta", "state", "tone", "busy"];
+  static override readonly booleanAttributes = ["busy"];
 
   #name = t("components.deviceRow.name");
   #meta = t("components.deviceRow.meta");

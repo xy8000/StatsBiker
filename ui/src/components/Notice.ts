@@ -58,7 +58,7 @@ interface NoticeParts {
 }
 
 export class Notice extends SbElement {
-  static observedAttributes = ["tone", "label", "cause", "action"];
+  static readonly observedAttributes = ["tone", "label", "cause", "action"];
 
   #tone: NoticeTone = "warning";
   #label = t("components.notice.label");

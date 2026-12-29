@@ -40,7 +40,7 @@ export function normaliseSelected(value: unknown): SegmentIndex {
 }
 
 export class SegmentedControlThree extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "selected",
     "first-label",
     "second-label",

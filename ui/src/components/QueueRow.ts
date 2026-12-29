@@ -34,7 +34,7 @@ interface QueueRowParts {
 }
 
 export class QueueRow extends SbElement {
-  static observedAttributes = ["label", "meta", "state", "action"];
+  static readonly observedAttributes = ["label", "meta", "state", "action"];
 
   #label = t("components.queueRow.label");
   #meta = t("components.queueRow.meta");

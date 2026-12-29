@@ -113,7 +113,7 @@ interface OverviewBlockRef {
 }
 
 export class OverviewStrip extends SbElement {
-  static observedAttributes = ["progress-permille"];
+  static readonly observedAttributes = ["progress-permille"];
 
   #blocks: ReadonlyArray<OverviewBlockInput> = [];
   #signature = "";

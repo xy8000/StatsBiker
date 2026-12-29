@@ -36,8 +36,8 @@ interface ListTileParts {
 }
 
 export class ListTile extends SbElement {
-  static observedAttributes = ["title", "meta", "status", "action", "status-busy"];
-  static override booleanAttributes = ["status-busy"];
+  static readonly observedAttributes = ["title", "meta", "status", "action", "status-busy"];
+  static override readonly booleanAttributes = ["status-busy"];
 
   #title = t("components.listTile.title");
   #meta = t("components.listTile.meta");

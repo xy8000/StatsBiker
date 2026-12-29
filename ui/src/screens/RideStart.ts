@@ -114,8 +114,8 @@ interface RideStartParts {
 }
 
 export class ScreenRideStart extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: RideStartParts | null = null;

@@ -79,8 +79,8 @@ interface FieldMappingSheetParts {
 }
 
 export class FieldMappingSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #busy = false;
   #failure = "";

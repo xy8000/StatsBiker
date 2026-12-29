@@ -51,7 +51,7 @@ interface ChartPanelParts {
 }
 
 export class ChartPanel extends SbElement {
-  static observedAttributes = ["bp", "label", "meta", "axis-unit"];
+  static readonly observedAttributes = ["bp", "label", "meta", "axis-unit"];
 
   #bp: ChartPanelBp = DEFAULT_BP;
   #label = t("components.chartPanel.label");

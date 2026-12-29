@@ -35,8 +35,8 @@ interface SwitchParts {
 }
 
 export class SbSwitch extends SbElement {
-  static observedAttributes = ["checked", "label", "name"];
-  static override booleanAttributes = ["checked"];
+  static readonly observedAttributes = ["checked", "label", "name"];
+  static override readonly booleanAttributes = ["checked"];
 
   #checked = false;
   #label = t("components.switch.label");

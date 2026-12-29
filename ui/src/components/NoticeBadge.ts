@@ -70,8 +70,8 @@ interface NoticeBadgeParts {
 }
 
 export class NoticeBadge extends SbElement {
-  static observedAttributes = ["tone", "count", "cleared", "cleared-count", "action", "label"];
-  static override booleanAttributes = ["cleared"];
+  static readonly observedAttributes = ["tone", "count", "cleared", "cleared-count", "action", "label"];
+  static override readonly booleanAttributes = ["cleared"];
 
   #tone: NoticeTone = "warning";
   #count: number | null = null;

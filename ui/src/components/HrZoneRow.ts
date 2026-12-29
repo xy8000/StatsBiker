@@ -79,7 +79,7 @@ interface HrZoneRowParts {
 }
 
 export class HrZoneRow extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "index",
     "low-percent",
     "high-percent",

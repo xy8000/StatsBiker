@@ -112,8 +112,8 @@ function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): vo
 }
 
 export class ScreenFreeRideStart extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: FreeRideStartParts | null = null;

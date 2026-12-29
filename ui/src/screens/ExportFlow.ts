@@ -158,7 +158,7 @@ export function exportDestinationLine(suggestedFileName: string): string {
 type FlowState = "choice" | "written" | "failed";
 
 export class ExportFlow extends SbElement {
-  static observedAttributes = ["ride-id", "layout", "format"];
+  static readonly observedAttributes = ["ride-id", "layout", "format"];
 
   #rideId = "";
   #layout: ExportFlowLayout = "dialog";

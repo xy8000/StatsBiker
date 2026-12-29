@@ -33,8 +33,8 @@ export interface MenuRow {
 }
 
 export class SbMenu extends SbElement {
-  static observedAttributes = ["open", "label"];
-  static override booleanAttributes = ["open"];
+  static readonly observedAttributes = ["open", "label"];
+  static override readonly booleanAttributes = ["open"];
 
   #open = false;
   #label = "";

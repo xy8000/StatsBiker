@@ -211,8 +211,8 @@ interface ErrorReportsParts {
 let dialogSequence = 0;
 
 export class ScreenErrorReports extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
   #parts: ErrorReportsParts | null = null;

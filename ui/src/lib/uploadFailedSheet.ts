@@ -123,8 +123,8 @@ interface UploadFailedParts {
 }
 
 export class UploadFailedSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #row: SyncQueueRowDto | null = null;
   #queuedCount = 0;

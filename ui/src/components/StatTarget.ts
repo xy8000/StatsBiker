@@ -35,7 +35,7 @@ interface StatTargetParts {
 }
 
 export class StatTarget extends SbElement {
-  static observedAttributes = ["label", "value", "zone"];
+  static readonly observedAttributes = ["label", "value", "zone"];
 
   #label = t("components.statTarget.label");
   #value = t("components.statTarget.value");

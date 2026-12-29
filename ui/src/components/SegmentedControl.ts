@@ -60,7 +60,7 @@ export function normaliseMode(value: string | null | undefined): ControlMode {
 }
 
 export class SegmentedControl extends SbElement {
-  static observedAttributes = ["mode", "erg-label", "sim-label", "action", "label"];
+  static readonly observedAttributes = ["mode", "erg-label", "sim-label", "action", "label"];
 
   #mode: ControlMode = "erg";
   #ergLabel = "";

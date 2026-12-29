@@ -44,7 +44,7 @@ export function syncStateLabel(state: string): string {
 }
 
 export class SyncStateChip extends SbElement {
-  static observedAttributes = ["state"];
+  static readonly observedAttributes = ["state"];
 
   #state = "";
   #text: HTMLSpanElement | null = null;

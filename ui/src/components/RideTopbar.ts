@@ -64,7 +64,7 @@ interface RideTopbarParts {
 }
 
 export class RideTopbar extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "name",
     "exit-label",
     "exit-name",
@@ -75,7 +75,7 @@ export class RideTopbar extends SbElement {
     "scale-increase-name",
     "scale-hidden"
   ];
-  static override booleanAttributes = ["scale-hidden"];
+  static override readonly booleanAttributes = ["scale-hidden"];
 
   #name = t("components.rideTopbar.name");
   #exitLabel = t("components.rideTopbar.exit");
