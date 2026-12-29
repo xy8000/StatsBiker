@@ -80,6 +80,7 @@ export type {
   GarminImportDto,
   HeartRateZoneDto,
   PowerBandDto,
+  PowerCurvePointDto,
   PowerZoneDto,
   SaveMaxHrDto,
 } from "./ipc.generated";

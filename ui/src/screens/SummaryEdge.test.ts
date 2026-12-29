@@ -253,7 +253,8 @@ describe("summary element edge paths", () => {
       sync: undefined,
       graph: undefined,
       hrZoneTimes: null,
-      zones: undefined
+      zones: undefined,
+      powerCurve: undefined
     } as unknown as Partial<SummaryDto>);
     await flush();
 
@@ -262,12 +263,15 @@ describe("summary element edge paths", () => {
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
     expect(screen.querySelector(".sb-screen-summary__details")).not.toBeNull();
     expect(screen.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
+    // A read without a powerCurve array (issue 551) attaches no curve block.
+    expect(screen.querySelector(".sb-screen-summary__power-curve")).toBeNull();
     expect(screen.querySelector("sb-button-primary")).not.toBeNull();
 
     // The wide composition tolerates the same shape.
     screen.wide = true;
     await flush();
     expect(screen.querySelector(".sb-screen-summary__wide-grid")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-power-curve")).toBeNull();
     expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
   });
 
@@ -327,7 +331,8 @@ describe("summary element edge paths", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-summary__plot")?.getAttribute("data-series")).toBe(
       "hr"
     );
-    expect(plots).toHaveLength(1);
+    // The graph plot plus the power curve (issue 551) from the fixture.
+    expect(plots).toHaveLength(2);
     screen.remove();
   });
 
@@ -452,10 +457,12 @@ describe("summary element edge paths", () => {
     const screen = document.createElement("sb-screen-summary") as ScreenSummary;
     document.body.append(screen);
     screen.dto = withDto({
-      graph: { points: [{ tMs: 0, powerW: null, heartRateBpm: null }] }
+      graph: { points: [{ tMs: 0, powerW: null, heartRateBpm: null }] },
+      powerCurve: []
     } as unknown as Partial<SummaryDto>);
     await flush();
     expect(screen.querySelector(".sb-screen-summary__graph")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__power-curve")).toBeNull();
     expect(plots).toHaveLength(0);
   });
 

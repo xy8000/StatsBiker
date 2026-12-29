@@ -142,6 +142,7 @@ import {
   type DeviceLineDto,
   type ErrorDto,
   type HrZoneTimeDto,
+  type PowerCurvePointDto,
   type RideGraphDto,
   type RideUploadDto,
   type SummaryDto,
@@ -166,6 +167,14 @@ import { destinationLabel } from "../lib/syncWords";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
 import { fillRideGaps } from "../ride/traceAlign";
+import {
+  POWER_CURVE_WIDE_FALLBACK_WIDTH,
+  POWER_CURVE_WIDE_HEIGHT,
+  powerCurveData,
+  powerCurveHasCurve,
+  powerCurveOptions,
+  powerCurveSpanText
+} from "../ride/PowerCurve";
 import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
 import { formatHistoryWhen, formatHistoryWideDate } from "./History";
 import {
@@ -937,12 +946,16 @@ function summaryBodyBlocks(
   hrAttached: boolean,
   intervalCount: number,
   graphAvailable: boolean,
+  powerCurveAvailable: boolean,
   counts: RideLogCounts
 ): HTMLElement[] {
   const bodyBlocks: HTMLElement[] = [parts.stats];
   if (!freeRide) bodyBlocks.push(parts.zones);
   if (hrAttached) bodyBlocks.push(parts.hrZones);
   if (graphAvailable) bodyBlocks.push(parts.graph);
+  // The power curve sits directly under the ride graph (issue 551): the
+  // ride's two power charts read as a pair before the distributions.
+  if (powerCurveAvailable) bodyBlocks.push(parts.powerCurve);
   bodyBlocks.push(parts.details);
   if (counts.devices > 0 || counts.rows > 0) bodyBlocks.push(parts.rideLog);
   if (intervalCount > 0) bodyBlocks.push(parts.intervals);
@@ -970,6 +983,10 @@ interface SummaryParts {
   intervalBody: HTMLTableSectionElement;
   graph: HTMLElement;
   plot: HTMLDivElement;
+  /** The power-curve block (issue 551, DATA-15): the same overline + raised
+   * card anatomy as the ride graph, its plot filled by the one chart wrapper. */
+  powerCurve: HTMLElement;
+  powerPlot: HTMLDivElement;
   /** The ride-details block (L11): the merged sources line. */
   details: HTMLDivElement;
   sources: HTMLParagraphElement;
@@ -1009,6 +1026,10 @@ interface WideParts {
   chart: HTMLElement;
   panel: ChartPanel;
   graph: RideGraph;
+  /** The power curve's own ChartPanel (Wide) under the ride graph (issue 551). */
+  powerCurve: HTMLElement;
+  powerPanel: ChartPanel;
+  powerPlot: HTMLDivElement;
   actions: HTMLDivElement;
 }
 
@@ -1037,6 +1058,8 @@ export class ScreenSummary extends SbElement {
   #parts: SummaryParts | null = null;
   #plot: PlotHandle | null = null;
   #plotResize: ResizeObserver | null = null;
+  #powerPlot: PlotHandle | null = null;
+  #powerResize: ResizeObserver | null = null;
   #wide = false;
   #appliedWide: boolean | null = null;
   #wideParts: WideParts | null = null;
@@ -1274,6 +1297,12 @@ export class ScreenSummary extends SbElement {
     const graph = dto.graph ?? null;
     const graphAvailable = summaryGraphAvailable(graph);
 
+    // 5b. The power curve (issue 551, DATA-15): the best-effort curve the
+    //     read carries — attached directly under the ride graph only when it
+    //     has at least two points (empty array or one point: no overline, no
+    //     card, no axes).
+    const powerCurve = Array.isArray(dto.powerCurve) ? dto.powerCurve : [];
+
     // 6. The one devices & sync section (issue 550): the device chips line
     //    and the destination rows — attached only when the summary carries a
     //    device, a sync entry or an upload, never as an empty block.
@@ -1285,10 +1314,21 @@ export class ScreenSummary extends SbElement {
     //    `Export`, the phone's footer holds the one `Back` control (UI-28).
     this.renderFooterActions(parts, finalised);
 
-    this.renderBody(parts, dto, freeRide, hrAttached, intervalCount, graph, graphAvailable, counts);
+    this.renderBody(
+      parts,
+      dto,
+      freeRide,
+      hrAttached,
+      intervalCount,
+      graph,
+      graphAvailable,
+      powerCurve,
+      counts
+    );
 
     this.disposePlot();
     if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
+    if (powerCurveHasCurve(powerCurve)) this.mountPowerCurve(parts, powerCurve);
 
     // The phone header's `⋯` menu (UI-28): only a finalised ride has an
     // export, and the wide L04 has no `⋯` menu (the LaptopShell header owns
@@ -1454,6 +1494,7 @@ export class ScreenSummary extends SbElement {
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
+    powerCurve: readonly PowerCurvePointDto[],
     counts: RideLogCounts
   ): void {
     if (this.#wide) {
@@ -1465,20 +1506,29 @@ export class ScreenSummary extends SbElement {
         intervalCount,
         graph,
         graphAvailable,
+        powerCurve,
         counts
       );
       return;
     }
     parts.body.replaceChildren(
-      ...summaryBodyBlocks(parts, freeRide, hrAttached, intervalCount, graphAvailable, counts)
+      ...summaryBodyBlocks(
+        parts,
+        freeRide,
+        hrAttached,
+        intervalCount,
+        graphAvailable,
+        powerCurveHasCurve(powerCurve),
+        counts
+      )
     );
   }
 
   /**
    * Wide L04 Summary (UI-21): the same blocks in two columns — the stats
    * column (six tiles, then the one devices & sync card) and the content
-   * column (graph, the zone
-   * distributions, the ride-details block, intervals — page order per the
+   * column (graph, the power curve under it — issue 551 — the zone
+   * distributions, the ride-details block, intervals; page order per the
    * issue 548 design comment). The compact graph card is never mounted.
    */
   private renderWideBody(
@@ -1489,6 +1539,7 @@ export class ScreenSummary extends SbElement {
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
+    powerCurve: readonly PowerCurvePointDto[],
     counts: RideLogCounts
   ): void {
     const wide = this.ensureWideParts();
@@ -1509,6 +1560,17 @@ export class ScreenSummary extends SbElement {
         axisUnit: t("screens.summary.graph.powerAxis")
       });
       mainBlocks.push(wide.chart);
+    }
+    // The power curve's own ChartPanel directly under the ride graph (issue
+    // 551): label, covered span as meta and the plot 726 x 260.
+    if (powerCurveHasCurve(powerCurve)) {
+      wide.powerPanel.applyProps({
+        bp: "wide",
+        label: t("screens.summary.powerCurve.label"),
+        meta: powerCurveSpanText(powerCurve),
+        axisUnit: t("screens.summary.graph.powerAxis")
+      });
+      mainBlocks.push(wide.powerCurve);
     }
     if (!freeRide) mainBlocks.push(parts.zones);
     if (hrAttached) mainBlocks.push(parts.hrZones);
@@ -1586,10 +1648,39 @@ export class ScreenSummary extends SbElement {
     graph.applyProps({ variant: "detail" });
     panel.plotSlot.append(graph);
 
+    // The power curve (issue 551): its own ChartPanel (Wide) beside the ride
+    // graph's — the panel sits in its own section, not inside `wide.chart`
+    // (the graph's ChartPanel keeps its single child).
+    const powerCurve = document.createElement("section");
+    powerCurve.className = "sb-screen-summary__wide-power-curve";
+    powerCurve.setAttribute("aria-label", t("screens.summary.powerCurve.label"));
+
+    const powerPanel = document.createElement("sb-chart-panel") as ChartPanel;
+    powerPanel.classList.add("sb-screen-summary__wide-power-panel");
+
+    const powerPlot = document.createElement("div");
+    powerPlot.className = "sb-screen-summary__power-plot";
+    powerPlot.setAttribute("role", "img");
+    powerPlot.setAttribute("aria-label", t("screens.summary.powerCurve.label"));
+    powerPanel.plotSlot.append(powerPlot);
+    powerCurve.append(powerPanel);
+
     const actions = document.createElement("div");
     actions.className = "sb-screen-summary__wide-actions";
 
-    this.#wideParts = { layout, grid, side, main, chart, panel, graph, actions };
+    this.#wideParts = {
+      layout,
+      grid,
+      side,
+      main,
+      chart,
+      panel,
+      graph,
+      powerCurve,
+      powerPanel,
+      powerPlot,
+      actions
+    };
     return this.#wideParts;
   }
 
@@ -1860,7 +1951,35 @@ export class ScreenSummary extends SbElement {
     }
   }
 
-  /** Destroy the current plot and stop observing its container. */
+  /**
+   * Mount the power curve through the same ride wrapper (issue 551): the
+   * compact plot at `SUMMARY_GRAPH_HEIGHT` on the phone, the wide plot at
+   * `POWER_CURVE_WIDE_HEIGHT` in the ChartPanel; both resize with the
+   * container width through their own `ResizeObserver`.
+   */
+  private mountPowerCurve(parts: SummaryParts, points: readonly PowerCurvePointDto[]): void {
+    const target = this.#wide ? this.ensureWideParts().powerPlot : parts.powerPlot;
+    const height = this.#wide ? POWER_CURVE_WIDE_HEIGHT : SUMMARY_GRAPH_HEIGHT;
+    const fallback = this.#wide
+      ? POWER_CURVE_WIDE_FALLBACK_WIDTH
+      : SUMMARY_GRAPH_FALLBACK_WIDTH;
+    const measured = target.clientWidth > 0 ? Math.floor(target.clientWidth) : fallback;
+    target.setAttribute("data-series", "power");
+
+    this.#powerPlot = createPlot(target, powerCurveOptions(points, measured, height), powerCurveData(points));
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.#powerResize = new ResizeObserver(() => {
+        const width = target.clientWidth;
+        if (width > 0 && this.#powerPlot !== null) {
+          this.#powerPlot.setSize(Math.floor(width), height);
+        }
+      });
+      this.#powerResize.observe(target);
+    }
+  }
+
+  /** Destroy the current plots and stop observing their containers. */
   private disposePlot(): void {
     if (this.#plotResize !== null) {
       this.#plotResize.disconnect();
@@ -1869,6 +1988,14 @@ export class ScreenSummary extends SbElement {
     if (this.#plot !== null) {
       this.#plot.destroy();
       this.#plot = null;
+    }
+    if (this.#powerResize !== null) {
+      this.#powerResize.disconnect();
+      this.#powerResize = null;
+    }
+    if (this.#powerPlot !== null) {
+      this.#powerPlot.destroy();
+      this.#powerPlot = null;
     }
   }
 
@@ -1976,18 +2103,46 @@ export class ScreenSummary extends SbElement {
 
     body.append(stats);
 
-    // The ride graph block (UI-16): a raised card holding the uPlot plot. The
-    // plot carries an accessible name; the block is attached only when the
-    // summary graph has a trace.
+    // The ride graph block (UI-16, issue 551): the `Ride graph` overline over
+    // the raised card holding the uPlot plot. The plot carries an accessible
+    // name; the block is attached only when the summary graph has a trace.
     const graph = document.createElement("section");
     graph.className = "sb-screen-summary__graph";
     graph.setAttribute("aria-label", t("screens.summary.graph.label"));
+
+    const graphLabel = document.createElement("sb-section-label") as SectionLabel;
+    graphLabel.applyProps({ label: t("screens.summary.graph.label") });
+
+    const graphCard = document.createElement("div");
+    graphCard.className = "sb-screen-summary__graph-card";
 
     const plot = document.createElement("div");
     plot.className = "sb-screen-summary__plot";
     plot.setAttribute("role", "img");
     plot.setAttribute("aria-label", t("screens.summary.graph.label"));
-    graph.append(plot);
+    graphCard.append(plot);
+    graph.append(graphLabel, graphCard);
+
+    // The power-curve block (issue 551, DATA-15): the ride graph's overline +
+    // raised card anatomy, its plot filled by the one chart wrapper. Attached
+    // directly under the graph card only when the read carries at least two
+    // curve points.
+    const powerCurve = document.createElement("section");
+    powerCurve.className = "sb-screen-summary__power-curve";
+    powerCurve.setAttribute("aria-label", t("screens.summary.powerCurve.label"));
+
+    const powerCurveLabel = document.createElement("sb-section-label") as SectionLabel;
+    powerCurveLabel.applyProps({ label: t("screens.summary.powerCurve.label") });
+
+    const powerCurveCard = document.createElement("div");
+    powerCurveCard.className = "sb-screen-summary__power-curve-card";
+
+    const powerPlot = document.createElement("div");
+    powerPlot.className = "sb-screen-summary__power-plot";
+    powerPlot.setAttribute("role", "img");
+    powerPlot.setAttribute("aria-label", t("screens.summary.powerCurve.label"));
+    powerCurveCard.append(powerPlot);
+    powerCurve.append(powerCurveLabel, powerCurveCard);
 
     // The ride-details block (L11, UI-27): the merged sources line and the
     // five-band HR-zone time block (snapshot line and ANA-10 rule removed
@@ -2120,6 +2275,8 @@ export class ScreenSummary extends SbElement {
       intervalBody,
       graph,
       plot,
+      powerCurve,
+      powerPlot,
       details,
       sources,
       hrZones,

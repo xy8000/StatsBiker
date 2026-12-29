@@ -296,12 +296,26 @@
   padding-inline: var(--grid-margin);
 }
 
-/* ---- Ride graph (UI-16, WKT-23, style-guide §13) ------------------------- */
+/* ---- Ride graph and power curve (UI-16, WKT-23, style-guide §13; power
+ * curve of the finished ride: issue #551 design comment, 2026-12-29) ------- */
 
-/* The compact graph sits in the raised card of the 05 master; the height is
- * the master's 164 px and the plot width is measured from this card and
- * handed to uPlot (fluid, NFR-63). */
-.sb-screen-summary__graph {
+/* The ride's two power charts read as a pair: the overline sits over the
+ * raised card, 12 px apart (issue #551 design comment: label 20 + 12 + card
+ * 180 = 212 px per chart block). The plot height is the compact master's
+ * 164 px and the plot width is measured from the card and handed to uPlot
+ * (fluid, NFR-63). */
+.sb-screen-summary__graph,
+.sb-screen-summary__power-curve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* The raised card of both charts: color.bg.raised, radius-md, padding 8, gap
+ * 8 — the 05 master's graph card anatomy. */
+.sb-screen-summary__graph-card,
+.sb-screen-summary__power-curve-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -315,6 +329,18 @@
   inline-size: 100%;
   min-inline-size: 0;
   block-size: 164px;
+}
+
+.sb-screen-summary__power-plot {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 164px;
+}
+
+/* The laptop plot is half the wide ride graph's 520 px (issue #551 design
+ * comment); the plot lives inside the ChartPanel (Wide). */
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__power-plot {
+  block-size: 260px;
 }
 
 /* The one devices & sync section of the finished-ride page (issue 550
@@ -479,6 +505,20 @@
 
 .sb-screen-summary__wide-chart {
   min-inline-size: 0;
+}
+
+/* The power curve's own section in the content column (issue 551): directly
+ * under the ride graph's ChartPanel, 16 px apart (the wide-main gap). */
+.sb-screen-summary__wide-power-curve {
+  min-inline-size: 0;
+}
+
+/* The power curve's ChartPanel (Wide) is ≈322 px tall with its 726 x 260
+ * plot, not the Wide variant's 460 px floor (issue 551 design comment); the
+ * plot height lives in the uPlot options, so the scoped rule lifts the
+ * contract component's block minimum here only. */
+.sb-screen-summary__wide-power-curve .sb-chart-panel[data-bp="wide"] {
+  min-block-size: 0;
 }
 
 /* The six L04 stat cards: 368 x 96 (min), 16 px inset, caption 11/400 over

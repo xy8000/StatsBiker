@@ -202,7 +202,8 @@ test("the interval (laps) table closes the phone page under the devices & sync s
 }) => {
   await openSummary(page);
 
-  // The compact body's blocks in document order: the laps are the last block.
+  // The compact body's blocks in document order: the laps are the last block;
+  // the power curve sits directly under the ride graph (issue 551).
   const order = await page
     .locator(".sb-screen-summary__body")
     .evaluate((node) => [...node.children].map((child) => child.className.split(/\s+/)[0] ?? ""));
@@ -210,6 +211,7 @@ test("the interval (laps) table closes the phone page under the devices & sync s
     "sb-screen-summary__stats",
     "sb-screen-summary__zones",
     "sb-screen-summary__graph",
+    "sb-screen-summary__power-curve",
     "sb-screen-summary__details",
     "sb-screen-summary__ride-log",
     "sb-screen-summary__intervals"
@@ -259,6 +261,10 @@ test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async (
   });
 
   await openSummary(page);
+
+  // The ride graph card carries the `Ride graph` overline (issue 551).
+  const graphBlock = page.locator("sb-screen-summary .sb-screen-summary__graph");
+  await expect(graphBlock.locator("sb-section-label h2")).toHaveText("Ride graph");
 
   const plot = page.locator("sb-screen-summary .sb-screen-summary__plot");
   await expect(plot).toBeVisible();
@@ -318,6 +324,74 @@ test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async (
   expect(Math.round(rowBox.height)).toBeGreaterThanOrEqual(56);
   expect(Math.round(rowBox.width)).toBe(358);
   expect(logBox.height).toBeLessThanOrEqual(140);
+
+  expect(errors).toEqual([]);
+});
+
+test("the power curve card renders directly under the ride graph with the raised-card anatomy (issue 551)", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+
+  await openSummary(page);
+
+  const graph = page.locator("sb-screen-summary .sb-screen-summary__graph");
+  const block = page.locator("sb-screen-summary .sb-screen-summary__power-curve");
+  await expect(block).toHaveCount(1);
+  await expect(block.locator("sb-section-label h2")).toHaveText("Power curve");
+
+  // Directly under the ride graph card: 24 px body gap, no block between them.
+  const graphBox = await graph.boundingBox();
+  const blockBox = await block.boundingBox();
+  if (graphBox === null || blockBox === null) throw new Error("a chart block has no box");
+  expect(Math.round(blockBox.y - (graphBox.y + graphBox.height))).toBe(24);
+  expect(Math.round(blockBox.width)).toBe(358);
+
+  // The overline sits 12 px above the raised card of the same anatomy.
+  const labelBox = await block.locator("sb-section-label").boundingBox();
+  const card = block.locator(".sb-screen-summary__power-curve-card");
+  const cardBox = await card.boundingBox();
+  const graphCardBox = await graph.locator(".sb-screen-summary__graph-card").boundingBox();
+  if (labelBox === null || cardBox === null || graphCardBox === null) {
+    throw new Error("a chart card has no box");
+  }
+  expect(Math.round(cardBox.y - (labelBox.y + labelBox.height))).toBe(12);
+  expect(Math.round(graphCardBox.height)).toBe(Math.round(cardBox.height));
+  expect(Math.round(cardBox.height)).toBe(180);
+
+  // Same raised card: colour and 8 px padding as the ride graph card.
+  const cardStyle = await card.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      background: style.backgroundColor,
+      paddingTop: style.paddingTop,
+      radius: style.borderTopLeftRadius
+    };
+  });
+  const graphStyle = await graph.locator(".sb-screen-summary__graph-card").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor };
+  });
+  expect(cardStyle.background).toBe(graphStyle.background);
+  expect(cardStyle.paddingTop).toBe("8px");
+  expect(cardStyle.radius).toBe("8px");
+
+  // The plot: 342 x 164 (the ride graph's compact height), one canvas, two axes
+  // (x Duration + Power (W)) — no third axis, no second trace.
+  const plot = block.locator(".sb-screen-summary__power-plot");
+  await expect(plot).toHaveAttribute("role", "img");
+  await expect(plot).toHaveAttribute("aria-label", "Power curve");
+  await expect(plot).toHaveAttribute("data-series", "power");
+  await expect(plot.locator("canvas")).toHaveCount(1);
+  await expect(plot.locator(".u-axis")).toHaveCount(2);
+  const plotBox = await plot.boundingBox();
+  if (plotBox === null) throw new Error("power curve plot has no box");
+  expect(Math.round(plotBox.width)).toBe(342);
+  expect(Math.round(plotBox.height)).toBe(164);
 
   expect(errors).toEqual([]);
 });
@@ -406,6 +480,7 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(screen.locator(".sb-screen-summary__hr-zones sb-zone-row")).toHaveCount(5);
     await expect(screen.locator(".sb-screen-summary__interval-row")).toHaveCount(7);
     await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
+    await expect(screen.locator(".sb-screen-summary__power-plot canvas")).toHaveCount(1);
     await expect(screen.locator("sb-device-chip")).toHaveCount(2);
     await expect(screen.locator(".sb-screen-summary__ride-log-row")).toHaveCount(1);
     // The snapshot line and the ANA-10 rule sentence are gone (2026-12-29).

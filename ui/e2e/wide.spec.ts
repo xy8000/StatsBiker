@@ -585,12 +585,14 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   // The content column: the full-width graph in ChartPanel (Wide) on the
   // detail face of the ride graph (the ride details merged into the summary,
   // v0.1.3: 520 px, hover cursor, no notice rail, no window switch, two y
-  // axes), then the ride-details block.
+  // axes), the power curve's own ChartPanel under it (issue 551), then the
+  // ride-details block.
   const main = page.locator(".sb-screen-summary__wide-main");
-  await expect(main.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
-  await expect(main.locator(".sb-chart-panel__label")).toHaveText("Ride graph");
-  await expect(main.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
-  await expect(main.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
+  const graphChart = main.locator(".sb-screen-summary__wide-chart");
+  await expect(graphChart.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
+  await expect(graphChart.locator(".sb-chart-panel__label")).toHaveText("Ride graph");
+  await expect(graphChart.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
+  await expect(graphChart.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
   await expect(main.locator("sb-ride-graph")).toHaveAttribute("data-variant", "detail");
   expect(await page.locator("sb-ride-graph .sb-ride-graph__band").count()).toBe(0);
   expect(await page.locator("sb-ride-graph .sb-ride-graph__window-button").count()).toBe(0);
@@ -607,6 +609,34 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
     return Math.round(over.getBoundingClientRect().top - host.getBoundingClientRect().top);
   });
   expect(detailTopInset).toBe(16);
+
+  // The power curve (issue 551): its own ChartPanel (Wide) 16 px under the
+  // graph panel — label, covered span as meta, power axis unit, plot 726 x 260
+  // on two axes (Duration + Power (W)), no hover cursor.
+  const powerChart = main.locator(".sb-screen-summary__wide-power-curve");
+  await expect(powerChart).toHaveCount(1);
+  const powerPanel = powerChart.locator("sb-chart-panel");
+  await expect(powerPanel).toHaveAttribute("data-bp", "wide");
+  await expect(powerPanel.locator(".sb-chart-panel__label")).toHaveText("Power curve");
+  await expect(powerPanel.locator(".sb-chart-panel__meta")).toHaveText("1 s – 45:00");
+  await expect(powerPanel.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
+  const powerPlot = powerChart.locator(".sb-screen-summary__power-plot");
+  await expect(powerPlot).toHaveAttribute("data-series", "power");
+  await expect(powerPlot.locator("canvas")).toHaveCount(1);
+  await expect(powerPlot.locator(".u-axis")).toHaveCount(2);
+  const powerPlotBox = await powerPlot.boundingBox();
+  if (powerPlotBox === null) throw new Error("wide power curve plot has no box");
+  expect(Math.round(powerPlotBox.width)).toBe(726);
+  expect(Math.round(powerPlotBox.height)).toBe(260);
+  const powerPanelBox = await powerPanel.boundingBox();
+  const graphPanelBox = await graphChart.locator("sb-chart-panel").boundingBox();
+  if (powerPanelBox === null || graphPanelBox === null) {
+    throw new Error("a wide chart panel has no box");
+  }
+  // ≈322 px (the 460 px Wide floor is lifted for this panel only), 16 px gap.
+  expect(Math.round(powerPanelBox.height)).toBeLessThanOrEqual(330);
+  expect(Math.round(powerPanelBox.height)).toBeGreaterThanOrEqual(300);
+  expect(Math.round(powerPanelBox.y - (graphPanelBox.y + graphPanelBox.height))).toBe(16);
   // The ride-details block travels with the summary blocks: the snapshot line
   // and the ANA-10 rule sentence are gone (2026-12-29) and the live read
   // carries no HR bands, so the HR block is not attached there.
