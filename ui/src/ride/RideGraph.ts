@@ -358,7 +358,7 @@ export function planRuns(segments: readonly PlanSegment[]): PlanRun[] {
   const runs: PlanRun[] = [];
   for (const segment of segments) {
     if (!(segment.tEndMs > segment.tStartMs)) continue;
-    const last = runs[runs.length - 1];
+    const last = runs.at(-1);
     if (last !== undefined && last.zone === segment.zone && last.tEndMs === segment.tStartMs) {
       runs[runs.length - 1] = {
         zone: last.zone,

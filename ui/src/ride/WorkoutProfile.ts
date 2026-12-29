@@ -671,11 +671,11 @@ function finishTimeAxisInterior(
   // it are dropped again.
   while (
     interior.length > 0 &&
-    interior[interior.length - 1]!.right + X_LABEL_GAP > lastLabel.left
+    interior.at(-1)!.right + X_LABEL_GAP > lastLabel.left
   ) {
     interior.pop();
   }
-  const previous = interior.length > 0 ? interior[interior.length - 1]! : firstLabel;
+  const previous = interior.length > 0 ? interior.at(-1)! : firstLabel;
   if (previous.right + X_LABEL_GAP <= lastLabel.left) interior.push(lastLabel);
 }
 

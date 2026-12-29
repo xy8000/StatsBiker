@@ -131,7 +131,7 @@ function ownPoints(
   points.sort((a, b) => a.xMs - b.xMs || a.tMs - b.tMs);
   const deduped: OwnPoint[] = [];
   for (const point of points) {
-    const last = deduped[deduped.length - 1];
+    const last = deduped.at(-1);
     if (last !== undefined && last.xMs === point.xMs) {
       // Two samples of one channel on the same plot instant: the later wins.
       deduped[deduped.length - 1] = point;
@@ -199,7 +199,7 @@ function channelGeometry(
   }
   // The open tail: past 2 s at the last value the line continues dashed for at
   // most 10 s, then it ends.
-  const last = points[points.length - 1] as OwnPoint;
+  const last = points.at(-1) as OwnPoint;
   if (nowMs !== null) {
     const age = nowMs - last.xMs;
     if (age > staleAfterMs && age <= holdMaxMs) {
@@ -229,7 +229,7 @@ function solidColumn(runs: readonly (readonly OwnPoint[])[], xsMs: readonly numb
     const x = xsMs[index] as number;
     while (runIndex < runs.length) {
       const run = runs[runIndex] as readonly OwnPoint[];
-      const last = run[run.length - 1] as OwnPoint;
+      const last = run.at(-1) as OwnPoint;
       if (last.xMs >= x) break;
       runIndex += 1;
       cursor = 0;
@@ -237,7 +237,7 @@ function solidColumn(runs: readonly (readonly OwnPoint[])[], xsMs: readonly numb
     const run = runs[runIndex];
     if (run === undefined) break;
     const first = run[0] as OwnPoint;
-    const last = run[run.length - 1] as OwnPoint;
+    const last = run.at(-1) as OwnPoint;
     if (x < first.xMs || x > last.xMs) continue;
     while (cursor < run.length - 2 && (run[cursor + 1] as OwnPoint).xMs < x) cursor += 1;
     const a = run[cursor] as OwnPoint;

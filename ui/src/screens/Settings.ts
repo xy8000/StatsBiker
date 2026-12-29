@@ -1228,7 +1228,7 @@ export class ScreenSettings extends SbElement {
         !(element as HTMLButtonElement).disabled
     );
     const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const last = focusable.at(-1);
     if (first === undefined || last === undefined) return;
     const active = document.activeElement;
     const inside = active !== null && card.contains(active);

@@ -42,7 +42,7 @@ export function planTotalMs(
 ): number {
   const totalS = dto?.plan?.totalDurationS;
   if (typeof totalS === "number" && Number.isFinite(totalS) && totalS > 0) return totalS * 1000;
-  const last = plan[plan.length - 1];
+  const last = plan.at(-1);
   return last === undefined ? 0 : last.tEndMs;
 }
 
