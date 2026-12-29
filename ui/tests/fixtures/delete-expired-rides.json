@@ -1,10 +1,12 @@
 [
   {
     "rideId": "ride-7f3a",
-    "deletedAtEpochMs": 1797445200000
+    "deletedAtEpochMs": 1797445200000,
+    "remote": []
   },
   {
     "rideId": "ride-0b0e",
-    "deletedAtEpochMs": 1797445200000
+    "deletedAtEpochMs": 1797445200000,
+    "remote": []
   }
 ]

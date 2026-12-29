@@ -8,8 +8,8 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_ipc::{
-    DeleteRideResultDto, DuplicateCandidateDto, MergeResultDto, MergeRidesDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto,
+    DeleteRideResultDto, DuplicateCandidateDto, MergeResultDto, MergeRidesDto, RemoteDeleteDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
 };
 
 const DUPLICATE_CANDIDATE_GOLDEN: &str = include_str!("golden/duplicate_candidate_dto.json");
@@ -19,6 +19,8 @@ const RETENTION_POLICY_GOLDEN: &str = include_str!("golden/retention_policy_dto.
 const RETENTION_PREVIEW_GOLDEN: &str = include_str!("golden/retention_preview_dto.json");
 const RETENTION_STATE_GOLDEN: &str = include_str!("golden/retention_state_dto.json");
 const DELETE_RIDE_RESULT_GOLDEN: &str = include_str!("golden/delete_ride_result_dto.json");
+const DELETE_RIDE_RESULT_REMOTE_GOLDEN: &str =
+    include_str!("golden/delete_ride_result_remote_dto.json");
 
 fn assert_golden(actual: serde_json::Value, golden: &str) {
     let expected: serde_json::Value = serde_json::from_str(golden).expect("golden is valid JSON");
@@ -87,6 +89,21 @@ fn delete_result() -> DeleteRideResultDto {
     DeleteRideResultDto {
         ride_id: "ride-7f3a".into(),
         deleted_at_epoch_ms: 1_797_445_200_000,
+        remote: Vec::new(),
+    }
+}
+
+/// SYNC-13, Q48 = c: the same delete answer with the one remote delete that
+/// was performed — destination word, port outcome word and HTTP status.
+fn delete_result_with_remote() -> DeleteRideResultDto {
+    DeleteRideResultDto {
+        ride_id: "ride-7f3a".into(),
+        deleted_at_epoch_ms: 1_797_445_200_000,
+        remote: vec![RemoteDeleteDto {
+            destination: "intervals".into(),
+            outcome: "deleted".into(),
+            http_status: Some(200),
+        }],
     }
 }
 
@@ -145,6 +162,16 @@ fn delete_ride_result_dto_golden() {
     assert_golden(
         serde_json::to_value(delete_result()).unwrap(),
         DELETE_RIDE_RESULT_GOLDEN,
+    );
+}
+
+/// SYNC-13, Q48 = c (issue 417): the golden of a delete answer that carries
+/// the remote delete it performed.
+#[test]
+fn sync13_delete_ride_result_with_remote_dto_golden() {
+    assert_golden(
+        serde_json::to_value(delete_result_with_remote()).unwrap(),
+        DELETE_RIDE_RESULT_REMOTE_GOLDEN,
     );
 }
 
@@ -307,6 +334,7 @@ fn delete_ride_result_carries_the_tombstone_and_never_an_export_file() {
         sorted_keys(&json),
         [
             "deletedAtEpochMs", // the stored tombstone deleted_at_ms.
+            "remote",           // SYNC-13, Q48 = c: the remote deletes performed.
             "rideId",           // UI-25 drops the row, UI-27 closes the detail.
         ]
     );

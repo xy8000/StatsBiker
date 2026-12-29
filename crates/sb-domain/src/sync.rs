@@ -350,6 +350,98 @@ pub const AUDIT_EVENT_CONFLICT: &str = "conflict";
 /// card's `suppressed · sameContentHash` row — no request was made and the
 /// destination gained no new activity.
 pub const AUDIT_OUTCOME_SUPPRESSED: &str = "suppressed";
+/// The audit-log event word of one remote delete the athlete asked for at
+/// delete time (SYNC-13, Q48 = c, issue 417): one row per requested
+/// destination, category `rideUpload`, actor `manual`, outcome
+/// [`AUDIT_OUTCOME_REMOTE_DELETED`] or [`AUDIT_OUTCOME_REMOTE_DELETE_FAILED`].
+pub const AUDIT_EVENT_DELETE: &str = "delete";
+/// The audit-log outcome word of a remote delete the destination confirmed
+/// (SYNC-13, Q48 = c, issue 417): a 2xx or the destination's own 404 ("already
+/// gone" counts as gone).
+pub const AUDIT_OUTCOME_REMOTE_DELETED: &str = "remoteDeleted";
+/// The audit-log outcome word of a remote delete that failed (SYNC-13,
+/// Q48 = c, issue 417): an auth refusal, a rate limit, a server/transport
+/// failure — the ride stays local and `synced` with its remote id.
+pub const AUDIT_OUTCOME_REMOTE_DELETE_FAILED: &str = "remoteDeleteFailed";
+
+/// What one remote delete attempt answered (SYNC-13, Q48 = c, issue 417): the
+/// port's outcome vocabulary for `DELETE` of one uploaded activity.
+///
+/// Only the destination that offers an activity delete endpoint answers it
+/// (Intervals.icu, `DELETE /api/v1/activity/{id}`) — Strava has no delete
+/// operation and never answers this enum. [`RemoteDeleteOutcome::succeeded`]
+/// is the one rule the use case and the audit log share: a 2xx (`Deleted`) and
+/// the destination's 404 (`AlreadyGone`) both mean the remote copy is gone;
+/// every other outcome is a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RemoteDeleteOutcome {
+    /// The destination deleted the activity (200/204).
+    Deleted,
+    /// The destination answered 404: the remote activity is already gone.
+    AlreadyGone,
+    /// 401/403: the destination refused the credential.
+    AuthRejected,
+    /// 429: the destination rate-limited the request.
+    RateLimited,
+    /// Any other status or no HTTP answer at all (server error, transport).
+    Failed,
+}
+
+impl RemoteDeleteOutcome {
+    /// Every outcome word, in the contract's order.
+    pub const ALL: [RemoteDeleteOutcome; 5] = [
+        RemoteDeleteOutcome::Deleted,
+        RemoteDeleteOutcome::AlreadyGone,
+        RemoteDeleteOutcome::AuthRejected,
+        RemoteDeleteOutcome::RateLimited,
+        RemoteDeleteOutcome::Failed,
+    ];
+
+    /// The port's lower-case word: `deleted`, `alreadyGone`, `authRejected`,
+    /// `rateLimited` or `failed`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            RemoteDeleteOutcome::Deleted => "deleted",
+            RemoteDeleteOutcome::AlreadyGone => "alreadyGone",
+            RemoteDeleteOutcome::AuthRejected => "authRejected",
+            RemoteDeleteOutcome::RateLimited => "rateLimited",
+            RemoteDeleteOutcome::Failed => "failed",
+        }
+    }
+
+    /// Parse the port word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "deleted" => Some(RemoteDeleteOutcome::Deleted),
+            "alreadyGone" => Some(RemoteDeleteOutcome::AlreadyGone),
+            "authRejected" => Some(RemoteDeleteOutcome::AuthRejected),
+            "rateLimited" => Some(RemoteDeleteOutcome::RateLimited),
+            "failed" => Some(RemoteDeleteOutcome::Failed),
+            _ => None,
+        }
+    }
+
+    /// Whether the remote activity is gone: a 2xx delete (`Deleted`) or the
+    /// destination's 404 (`AlreadyGone`). Only a succeeded outcome lets the
+    /// use case remove the local ride.
+    pub const fn succeeded(self) -> bool {
+        matches!(
+            self,
+            RemoteDeleteOutcome::Deleted | RemoteDeleteOutcome::AlreadyGone
+        )
+    }
+
+    /// The audit-log outcome word (SYNC-07, Q48 = c): `remoteDeleted` for a
+    /// succeeded delete, `remoteDeleteFailed` for every failure.
+    pub const fn audit_word(self) -> &'static str {
+        if self.succeeded() {
+            AUDIT_OUTCOME_REMOTE_DELETED
+        } else {
+            AUDIT_OUTCOME_REMOTE_DELETE_FAILED
+        }
+    }
+}
+
 /// The audit-log event word of a conflict the athlete closed (BE-66, SYNC-05):
 /// the outcome word of the row is the choice itself
 /// ([`ConflictResolution::word`] — `keepLocal`, `keepRemoteMetadata` or
@@ -1128,5 +1220,72 @@ mod tests {
             !remote_check_due(Some(9_000), 5_000),
             "a clock moved backwards"
         );
+    }
+
+    /// SYNC-13, Q48 = c (issue 417): a remote delete answers one of five port
+    /// words, succeeds only when the activity is gone (200/204 `deleted` or the
+    /// destination's 404 `alreadyGone`), and the audit log records exactly
+    /// `remoteDeleted` on success and `remoteDeleteFailed` on every failure.
+    #[test]
+    fn sync13_the_remote_delete_outcome_maps_to_the_audit_words() {
+        assert_eq!(
+            RemoteDeleteOutcome::ALL.map(RemoteDeleteOutcome::word),
+            [
+                "deleted",
+                "alreadyGone",
+                "authRejected",
+                "rateLimited",
+                "failed",
+            ]
+        );
+        for outcome in RemoteDeleteOutcome::ALL {
+            assert_eq!(RemoteDeleteOutcome::parse(outcome.word()), Some(outcome));
+            assert_eq!(
+                outcome.succeeded(),
+                matches!(
+                    outcome,
+                    RemoteDeleteOutcome::Deleted | RemoteDeleteOutcome::AlreadyGone
+                ),
+                "{outcome:?}: only a gone activity is a success"
+            );
+        }
+        assert!(RemoteDeleteOutcome::Deleted.succeeded());
+        assert!(RemoteDeleteOutcome::AlreadyGone.succeeded());
+        for outcome in [
+            RemoteDeleteOutcome::AuthRejected,
+            RemoteDeleteOutcome::RateLimited,
+            RemoteDeleteOutcome::Failed,
+        ] {
+            assert!(!outcome.succeeded(), "{outcome:?} is not a success");
+        }
+        assert_eq!(
+            RemoteDeleteOutcome::Deleted.audit_word(),
+            AUDIT_OUTCOME_REMOTE_DELETED
+        );
+        assert_eq!(
+            RemoteDeleteOutcome::AlreadyGone.audit_word(),
+            AUDIT_OUTCOME_REMOTE_DELETED
+        );
+        assert_eq!(
+            RemoteDeleteOutcome::AuthRejected.audit_word(),
+            AUDIT_OUTCOME_REMOTE_DELETE_FAILED
+        );
+        assert_eq!(
+            RemoteDeleteOutcome::RateLimited.audit_word(),
+            AUDIT_OUTCOME_REMOTE_DELETE_FAILED
+        );
+        assert_eq!(
+            RemoteDeleteOutcome::Failed.audit_word(),
+            AUDIT_OUTCOME_REMOTE_DELETE_FAILED
+        );
+        assert_eq!(AUDIT_EVENT_DELETE, "delete");
+        assert_ne!(AUDIT_EVENT_DELETE, AUDIT_EVENT_UPLOAD);
+        assert_eq!(AUDIT_OUTCOME_REMOTE_DELETED, "remoteDeleted");
+        assert_eq!(AUDIT_OUTCOME_REMOTE_DELETE_FAILED, "remoteDeleteFailed");
+        assert_ne!(
+            AUDIT_OUTCOME_REMOTE_DELETED,
+            AUDIT_OUTCOME_REMOTE_DELETE_FAILED
+        );
+        assert_eq!(RemoteDeleteOutcome::parse("somethingElse"), None);
     }
 }

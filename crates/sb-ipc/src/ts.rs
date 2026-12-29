@@ -48,8 +48,8 @@ use crate::{
 };
 use crate::{
     DeleteRideResultDto, DuplicateCandidateDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
-    HrZoneTimeDto, MergeResultDto, MergeRidesDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto,
+    HrZoneTimeDto, MergeResultDto, MergeRidesDto, RemoteDeleteDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto,
 };
 use crate::{
     DeviceMetricReadingDto, DeviceReadingRowDto, DeviceReadingsDto, DeviceRowDto, DevicesDto,
@@ -133,6 +133,7 @@ pub fn typescript() -> String {
         RetentionPolicyDto::decl(&cfg),
         RetentionPreviewDto::decl(&cfg),
         RetentionStateDto::decl(&cfg),
+        RemoteDeleteDto::decl(&cfg),
         DeleteRideResultDto::decl(&cfg),
         DiscoveredDeviceDto::decl(&cfg),
         ScanResultDto::decl(&cfg),
