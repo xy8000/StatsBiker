@@ -29,9 +29,8 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
@@ -86,7 +85,13 @@ use crate::clock::{local_backup_stamp, local_date, local_stamp};
 #[cfg(test)]
 use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
-use crate::io::{DetachedTrainer, Io, IoCompletion, LaneSink, LaneTrainer};
+use crate::io::{DetachedTrainer, Io, IoCompletion, LaneTrainer};
+#[cfg(target_os = "android")]
+use crate::lane_runtime::LaneRadioSink;
+pub(super) use crate::lane_runtime::finish_thread;
+use crate::lane_runtime::{LANE_IDLE, Lane, Msg, SinkImpl, TickControl, lane_loop};
+#[cfg(test)]
+use crate::lane_runtime::{TickHandle, stop_tick};
 use crate::sync_runtime::{
     SharedSecrets, SharedUpload, SyncEngine, SyncRunner, SyncSignal, SyncState,
     athlete_value_state_of, sync_status_of,
@@ -138,7 +143,7 @@ struct FinishedRide {
     finalised: bool,
 }
 
-struct ShellInner {
+pub(super) struct ShellInner {
     runtime: Runtime,
     /// The second connection to the same database for the sync queue, the
     /// switch rows and the credential record (BE-62): the queue writes need
@@ -148,7 +153,7 @@ struct ShellInner {
     /// The wake handle of the `sb-sync` runner thread (BE-62): `finish_ride`
     /// wakes it after the enqueue, a switch or credential change wakes it too.
     sync_signal: Arc<SyncSignal>,
-    host: SessionHost,
+    pub(super) host: SessionHost,
     settings: AthleteSettings,
     /// The operator's per-metric source priority (DEV-04, BE-16), read from
     /// the store at start and kept beside the host's copy.
@@ -156,7 +161,7 @@ struct ShellInner {
     paired: Option<Paired>,
     /// True from a successful `go` until `finish_ride`: the tick thread ticks
     /// only while it is true.
-    ride_active: bool,
+    pub(super) ride_active: bool,
     /// The ride's sample count when the activity left the foreground (`onStop`,
     /// BE-104, PLT-22, DEV-06): `onResume` after a background/screen-off
     /// window states the suspended stack when no sample arrived in between.
@@ -503,7 +508,7 @@ impl ShellInner {
     /// While the lead-in runs the loop keeps its 1 Hz rhythm and only the last
     /// wait before the end is shortened (`min(period, remaining)`), so sample
     /// recording during the lead-in is unchanged.
-    fn next_tick_wait(&mut self, period: Duration) -> Duration {
+    pub(super) fn next_tick_wait(&mut self, period: Duration) -> Duration {
         let Self { runtime, host, .. } = self;
         match host.lead_in_remaining_ms(&*runtime.clock) {
             Some(remaining) => period.min(Duration::from_millis(remaining.max(0) as u64)),
@@ -2683,282 +2688,13 @@ pub(super) enum SyncRunKind<'a> {
     Repair(&'a str),
 }
 
-type LaneJob = Box<dyn FnOnce(&mut ShellInner) + Send>;
-
-enum Msg {
-    Job { name: &'static str, job: LaneJob },
-    Tick,
-    Shutdown,
-}
-
-/// The job name the lane reports between jobs.
-const LANE_IDLE: &str = "idle";
-
-/// How long a command waits for its answer from the session lane before it
-/// answers a retryable error naming the job that holds the lane (issue 518,
-/// the F1 start hang). Every lane job is short by design: store reads and
-/// writes and the in-memory session step. Blocking network I/O runs on the
-/// sync engine ([`SyncEngine`]), device I/O on the I/O lanes, never here — so
-/// a call past this limit is a stuck job, not a slow one.
-const LANE_CALL_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// The session owner lane (review #280, A2): one thread owns `ShellInner`;
-/// commands post a job and wait for its answer. There is no mutex over state,
-/// so no lock can ever be held across an fsync or a device call.
-///
-/// Every job carries its name and the lane records the one it is running: a
-/// call that waits past its limit answers a retryable `ErrorDto` naming the
-/// blocking job instead of waiting forever (issue 518).
-struct Lane {
-    tx: Sender<Msg>,
-    join: Mutex<Option<JoinHandle<()>>>,
-    done: Mutex<Option<Receiver<()>>>,
-    /// The job the lane thread runs right now ([`LANE_IDLE`] between jobs);
-    /// a job that panics leaves its name here so the dead lane is named too.
-    current: Arc<Mutex<&'static str>>,
-    /// The wait of one call in milliseconds: production keeps
-    /// [`LANE_CALL_TIMEOUT`], tests lower it to prove the timeout.
-    timeout_ms: AtomicU64,
-}
-
-impl Lane {
-    fn new(
-        tx: Sender<Msg>,
-        join: JoinHandle<()>,
-        done: Receiver<()>,
-        current: Arc<Mutex<&'static str>>,
-    ) -> Self {
-        Self {
-            tx,
-            join: Mutex::new(Some(join)),
-            done: Mutex::new(Some(done)),
-            current,
-            timeout_ms: AtomicU64::new(LANE_CALL_TIMEOUT.as_millis() as u64),
-        }
-    }
-
-    /// Post one named job and wait at most the lane's call limit for its
-    /// answer. A timeout answers a retryable error naming the job that holds
-    /// the lane; a dead lane answers a non-retryable error naming the job it
-    /// last ran (issue 518).
-    fn call<T: Send + 'static>(
-        &self,
-        name: &'static str,
-        job: impl FnOnce(&mut ShellInner) -> T + Send + 'static,
-    ) -> Result<T, ErrorDto> {
-        let (reply_tx, reply_rx) = mpsc::channel();
-        let posted = self.tx.send(Msg::Job {
-            name,
-            job: Box::new(move |inner| {
-                let _ = reply_tx.send(job(inner));
-            }),
-        });
-        if posted.is_err() {
-            return Err(self.stopped_error(name));
-        }
-        let wait = Duration::from_millis(self.timeout_ms.load(Ordering::SeqCst));
-        match reply_rx.recv_timeout(wait) {
-            Ok(answer) => Ok(answer),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(self.stalled_error(name, wait)),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.stopped_error(name)),
-        }
-    }
-
-    /// The job the lane thread is running right now ([`LANE_IDLE`] between
-    /// jobs), or the one that stopped it (diagnostics, tests).
-    fn current_job(&self) -> &'static str {
-        *self.current.lock().unwrap_or_else(poisoned)
-    }
-
-    /// Lower or raise the wait of one call (tests prove the timeout without
-    /// waiting the production limit; production keeps [`LANE_CALL_TIMEOUT`]).
-    #[cfg(test)]
-    fn set_timeout(&self, timeout: Duration) {
-        self.timeout_ms
-            .store(timeout.as_millis() as u64, Ordering::SeqCst);
-    }
-
-    /// A call that waited `wait` without an answer names the job holding the
-    /// lane (issue 518): retryable — the lane is busy, not broken.
-    fn stalled_error(&self, name: &'static str, wait: Duration) -> ErrorDto {
-        let running = self.current_job();
-        let message = format!(
-            "the session lane did not answer within {} ms: job '{running}' is blocking it (call '{name}')",
-            wait.as_millis()
-        );
-        eprintln!("StatsBiker: {message}");
-        ErrorDto {
-            message,
-            retryable: true,
-            reason: None,
-            copy_key: None,
-        }
-    }
-
-    /// The lane thread is gone: a job panicked or the shell shut down. The
-    /// error names the job the lane last ran — the one that died.
-    fn stopped_error(&self, name: &'static str) -> ErrorDto {
-        let running = self.current_job();
-        ErrorDto {
-            reason: None,
-            copy_key: None,
-            message: format!(
-                "the session lane stopped while running job '{running}' (call '{name}')"
-            ),
-            retryable: false,
-        }
-    }
-
-    fn post_tick(&self) {
-        let _ = self.tx.send(Msg::Tick);
-    }
-
-    fn shutdown(&self) {
-        let _ = self.tx.send(Msg::Shutdown);
-        finish_thread(
-            &self.join,
-            &self.done,
-            Duration::from_millis(1_000),
-            "sb-session",
-        );
-    }
-}
-
-impl Drop for Lane {
-    fn drop(&mut self) {
-        let _ = self.tx.send(Msg::Shutdown);
-        finish_thread(
-            &self.join,
-            &self.done,
-            Duration::from_millis(1_000),
-            "sb-session",
-        );
-    }
-}
-
-/// The shell's receiver of the Android radio signals (BE-104, PLT-22): the
-/// Kotlin `Radio` object reports the Bluetooth state changes and the
-/// activity's stop/resume over JNI, the adapter bridge calls this sink, and
-/// the sink posts the signal to the session lane as a plain job so the
-/// Android main thread never blocks on the ride. A signal that arrives after
-/// the shell shut its lane down is dropped.
-#[cfg(target_os = "android")]
-struct LaneRadioSink {
-    lane: std::sync::Weak<Lane>,
-}
-
-#[cfg(target_os = "android")]
-impl sb_ports::RadioSignalSink for LaneRadioSink {
-    fn forward(&self, signal: OsRadioSignal) {
-        let Some(lane) = self.lane.upgrade() else {
-            return;
-        };
-        let _ = lane.tx.send(Msg::Job {
-            name: "os radio signal",
-            job: Box::new(move |inner: &mut ShellInner| {
-                inner.os_radio_signal(signal);
-            }),
-        });
-    }
-}
-
-/// Wait at most `grace` for a thread's `done` signal; join it when it
-/// finished, drop the handle (detach) when the grace ran out (#281).
-pub(super) fn finish_thread(
-    join: &Mutex<Option<JoinHandle<()>>>,
-    done: &Mutex<Option<Receiver<()>>>,
-    grace: Duration,
-    name: &str,
-) {
-    let finished = match done.lock().unwrap_or_else(poisoned).take() {
-        Some(receiver) => match receiver.recv_timeout(grace) {
-            Ok(()) => true,
-            Err(_) => {
-                eprintln!("StatsBiker: {name} did not stop within {grace:?}; detaching it");
-                false
-            }
-        },
-        None => join
-            .lock()
-            .unwrap_or_else(poisoned)
-            .as_ref()
-            .is_some_and(JoinHandle::is_finished),
-    };
-    let taken = join.lock().unwrap_or_else(poisoned).take();
-    if finished && let Some(handle) = taken {
-        let _ = handle.join();
-    }
-}
-
-fn lane_loop(
-    rx: Receiver<Msg>,
-    mut inner: ShellInner,
-    done_tx: Sender<()>,
-    current: Arc<Mutex<&'static str>>,
-) {
-    while let Ok(msg) = rx.recv() {
-        match msg {
-            Msg::Job { name, job } => {
-                *current.lock().unwrap_or_else(poisoned) = name;
-                job(&mut inner);
-                *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
-            }
-            Msg::Tick => {
-                *current.lock().unwrap_or_else(poisoned) = "tick";
-                inner.tick_message();
-                *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
-            }
-            Msg::Shutdown => break,
-        }
-    }
-    let _ = done_tx.send(());
-}
-
-/// The completion sink of the I/O lanes: turns one finished lane call into a
-/// session-lane job and counts it for the test driver's idle wait.
-struct SinkImpl {
-    tx: Sender<Msg>,
-    enqueued: Arc<AtomicU64>,
-    handled: Arc<AtomicU64>,
-}
-
-impl LaneSink for SinkImpl {
-    fn complete(&self, completion: IoCompletion) {
-        self.enqueued.fetch_add(1, Ordering::SeqCst);
-        let tx = self.tx.clone();
-        let handled = Arc::clone(&self.handled);
-        let name = match &completion {
-            IoCompletion::Target { .. } => "io target write",
-            IoCompletion::Reconnect { .. } => "io reconnect",
-            IoCompletion::Remembered { .. } => "io remembered connect",
-        };
-        let job: LaneJob = Box::new(move |inner: &mut ShellInner| {
-            inner.apply_io_completion(completion);
-            handled.fetch_add(1, Ordering::SeqCst);
-        });
-        let _ = tx.send(Msg::Job { name, job });
-    }
-
-    fn completions_enqueued(&self) -> u64 {
-        self.enqueued.load(Ordering::SeqCst)
-    }
-
-    fn completions_handled(&self) -> u64 {
-        self.handled.load(Ordering::SeqCst)
-    }
-
-    fn mark_handled(&self) {
-        self.handled.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
 impl ShellInner {
     fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
         snapshot
     }
 
-    fn apply_io_completion(&mut self, completion: IoCompletion) {
+    pub(super) fn apply_io_completion(&mut self, completion: IoCompletion) {
         let (dto, paired_update) = {
             let ShellInner { runtime, host, .. } = self;
             let clock = Arc::clone(&runtime.clock);
@@ -3048,7 +2784,7 @@ impl ShellInner {
         }
     }
 
-    fn tick_message(&mut self) {
+    pub(super) fn tick_message(&mut self) {
         if !self.ride_active {
             self.standing_tick();
             return;
@@ -3231,163 +2967,6 @@ impl ShellInner {
         }
         Ok((value, self.publish(snapshot)))
     }
-}
-
-/// The handle of the running tick timer thread plus its stop/wake pair.
-struct TickHandle {
-    stop: Arc<AtomicBool>,
-    wake: Arc<(Mutex<()>, Condvar)>,
-    handle: JoinHandle<()>,
-    done: Receiver<()>,
-}
-
-/// The 1 Hz timer (review #280, A3): holds no state, posts `Msg::Tick` to the
-/// session lane and is woken by `resume` so it re-plans its next wake.
-struct TickControl {
-    period: Duration,
-    current: Mutex<Option<TickHandle>>,
-}
-
-/// How long shutdown waits for the tick thread before detaching it (#281).
-const TICK_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
-
-impl TickControl {
-    fn new(period: Duration) -> Self {
-        Self {
-            period,
-            current: Mutex::new(None),
-        }
-    }
-
-    fn start(&self, lane: Arc<Lane>) {
-        if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
-            stop_tick(previous, TICK_SHUTDOWN_GRACE);
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        let wake = Arc::new((Mutex::new(()), Condvar::new()));
-        let stop_in_thread = Arc::clone(&stop);
-        let wake_in_thread = Arc::clone(&wake);
-        let (done_tx, done_rx) = mpsc::channel();
-        let period = self.period;
-        let handle = std::thread::Builder::new()
-            .name("sb-tick".into())
-            .spawn(move || tick_loop(lane, stop_in_thread, wake_in_thread, period, done_tx))
-            .expect("the shell spawns its 1 Hz tick thread");
-        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle {
-            stop,
-            wake,
-            handle,
-            done: done_rx,
-        });
-    }
-
-    fn signal_stop(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
-            handle.stop.store(true, Ordering::SeqCst);
-            handle.wake.1.notify_all();
-        }
-    }
-
-    fn signal_wake(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
-            handle.wake.1.notify_all();
-        }
-    }
-
-    fn is_running(&self) -> bool {
-        self.current
-            .lock()
-            .unwrap_or_else(poisoned)
-            .as_ref()
-            .is_some_and(|handle| !handle.handle.is_finished())
-    }
-
-    fn shutdown(&self) {
-        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
-            stop_tick(handle, TICK_SHUTDOWN_GRACE);
-        }
-    }
-}
-
-/// Signal the tick thread to stop and wait at most `grace`; past the grace
-/// the thread is detached so closing the window never hangs (#281).
-fn stop_tick(handle: TickHandle, grace: Duration) {
-    handle.stop.store(true, Ordering::SeqCst);
-    handle.wake.1.notify_all();
-    let TickHandle {
-        handle: thread,
-        done,
-        ..
-    } = handle;
-    match done.recv_timeout(grace) {
-        Ok(()) => {
-            let _ = thread.join();
-        }
-        Err(_) => {
-            eprintln!("StatsBiker: sb-tick did not stop within {grace:?}; detaching it");
-            drop(thread);
-        }
-    }
-}
-
-impl Drop for TickControl {
-    fn drop(&mut self) {
-        let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
-        if let Some(handle) = handle {
-            stop_tick(handle, TICK_SHUTDOWN_GRACE);
-        }
-    }
-}
-
-fn tick_loop(
-    lane: Arc<Lane>,
-    stop: Arc<AtomicBool>,
-    wake: Arc<(Mutex<()>, Condvar)>,
-    period: Duration,
-    done_tx: Sender<()>,
-) {
-    loop {
-        if stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let wait = match lane.call("tick wait", move |inner| {
-            if inner.ride_active {
-                Some(inner.next_tick_wait(period))
-            } else if inner.host.remembered_work_pending() {
-                // Standing: a remembered device has not settled yet (DEV-11,
-                // device report F1), so the loop keeps its period to run the
-                // due at-rest retries.
-                Some(period)
-            } else {
-                None
-            }
-        }) {
-            Ok(wait) => wait,
-            // Another job holds the lane (#518): retry at the ride's period
-            // instead of posting ticks at a lane that cannot answer.
-            Err(_) => Some(period),
-        };
-        let Some(wait) = wait else {
-            break;
-        };
-        {
-            let guard = wake.0.lock().unwrap_or_else(poisoned);
-            if stop.load(Ordering::SeqCst) {
-                break;
-            }
-            let (guard, timed_out) = wake.1.wait_timeout(guard, wait).unwrap_or_else(poisoned);
-            let stopped = stop.load(Ordering::SeqCst);
-            drop(guard);
-            if stopped {
-                break;
-            }
-            if !timed_out.timed_out() && !wait.is_zero() {
-                continue;
-            }
-        }
-        lane.post_tick();
-    }
-    let _ = done_tx.send(());
 }
 
 /// The free space (in bytes) of the volume holding `data_dir` (BE-78,
