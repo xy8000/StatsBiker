@@ -618,29 +618,66 @@ describe("home screen screen-module lifecycle", () => {
   });
 });
 
-describe("Home Bluetooth contention note (issue 286)", () => {
-  it("shows the honest note under the device line with a contention word", async () => {
+describe("Home Bluetooth contention note (issue 553)", () => {
+  it("shows the contention hint once in the devices section, never on the device lines", async () => {
     const screen = await renderDto(
       withDto({
         devices: [
-          device({ id: "ble:kickr", name: "Kickr", state: "lost", ready: false, contention: "busy" }),
+          device({
+            id: "ble:kickr",
+            name: "Kickr",
+            state: "reconnecting",
+            ready: false,
+            contention: "noAnswer"
+          }),
           device({
             id: "ble:hrm",
             name: "HRM",
             role: "heartRate",
-            state: "ready",
-            ready: true,
-            contention: null
+            state: "reconnecting",
+            ready: false,
+            contention: "noAnswer"
+          })
+        ]
+      })
+    );
+    const notes = [...screen.querySelectorAll<HTMLElement>(".sb-screen-home__contention-note")];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.hidden).toBe(false);
+    expect(notes[0]?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
+    expect(notes[0]?.textContent).toContain("another program may be using this device");
+    expect(notes[0]?.getAttribute("data-contention")).toBe("noAnswer");
+    expect(screen.querySelectorAll(".sb-screen-home__device .sb-screen-home__device-note")).toHaveLength(0);
+    for (const line of screen.querySelectorAll(".sb-screen-home__device")) {
+      expect(line.textContent).not.toContain("another program may be using this device");
+    }
+  });
+
+  it("keeps the DEV-14 connection limit sentence on the refused device's own line", async () => {
+    const limit =
+      "2 devices are connected and this Bluetooth adapter cannot hold another connection. Disconnect a device and try again.";
+    const screen = await renderDto(
+      withDto({
+        devices: [
+          device({ id: "ble:kickr", name: "Kickr", state: "lost", ready: false, contention: null }),
+          device({
+            id: "ble:hrm",
+            name: "HRM",
+            role: "heartRate",
+            state: "lost",
+            ready: false,
+            contention: null,
+            connectionLimit: limit
           })
         ]
       })
     );
     const lines = [...screen.querySelectorAll(".sb-screen-home__device")];
-    const note = lines[0]?.querySelector(".sb-screen-home__device-note");
-    expect(note?.textContent).toBe(t("common.bluetoothContention.busy"));
-    expect(note?.getAttribute("data-contention")).toBe("busy");
-    expect(note?.textContent).toContain("another program may be using this device");
-    expect(lines[1]?.querySelector(".sb-screen-home__device-note")).toBeNull();
+    expect(lines[0]?.querySelector(".sb-screen-home__device-note")).toBeNull();
+    const note = lines[1]?.querySelector(".sb-screen-home__device-note");
+    expect(note?.textContent).toBe(limit);
+    expect(note?.textContent).not.toContain("another program");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-home__contention-note")?.hidden).toBe(true);
   });
 });
 

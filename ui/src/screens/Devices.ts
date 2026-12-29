@@ -114,7 +114,7 @@ import {
   type ValueReadingDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { deviceNoteLabel } from "../lib/contention";
+import { contentionNote, deviceLimitNote } from "../lib/contention";
 import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { createDeviceStatus, deviceTone } from "../lib/deviceStatus";
@@ -754,6 +754,7 @@ export function priorityOrderText(ids: readonly string[], devices: readonly Devi
 interface DevicesParts {
   readonly body: HTMLDivElement;
   readonly regulation: HTMLParagraphElement;
+  readonly contention: HTMLParagraphElement;
   readonly values: HTMLElement;
   readonly valueGrid: HTMLDivElement;
   readonly actionError: HTMLParagraphElement;
@@ -1260,6 +1261,14 @@ export class ScreenDevices extends SbElement {
     parts.regulation.hidden = regulation === "";
     parts.regulation.textContent = regulation;
 
+    // issue 553: the contention suspicion is one page-level hint above the
+    // table, never repeated beside every device row (the DEV-14 connection
+    // limit sentence stays on the refused device's own line).
+    const contention = contentionNote(this.#rows.map((row) => row.line));
+    parts.contention.hidden = contention === null;
+    parts.contention.textContent = contention?.label ?? "";
+    parts.contention.setAttribute("data-contention", contention?.word ?? "");
+
     this.renderValues(parts);
 
     parts.actionError.hidden = this.#panelError === null;
@@ -1512,12 +1521,11 @@ export class ScreenDevices extends SbElement {
       off.textContent = t("screens.devices.ergDisabled");
       cell.append(off);
     }
-    const note = deviceNoteLabel(row.line);
-    if (note !== "") {
+    const limit = deviceLimitNote(row.line);
+    if (limit !== "") {
       const line = document.createElement("span");
       line.className = "sb-screen-devices__connection-note";
-      line.setAttribute("data-contention", row.line.contention ?? "");
-      line.textContent = note;
+      line.textContent = limit;
       cell.append(line);
     }
     return cell;
@@ -1900,6 +1908,12 @@ export class ScreenDevices extends SbElement {
     regulation.className = "sb-screen-devices__regulation";
     regulation.hidden = true;
 
+    // issue 553: one page-level contention hint above the table (hidden until
+    // a device line carries a contention word).
+    const contention = document.createElement("p");
+    contention.className = "sb-screen-devices__contention-note";
+    contention.hidden = true;
+
     // The `Value types` strip (ISSUE-238): SectionLabel over the five-tile
     // grid, between the regulation sentence and the table/panel layout.
     const values = document.createElement("section");
@@ -1942,7 +1956,7 @@ export class ScreenDevices extends SbElement {
     errorView.classList.add("sb-screen-devices__error");
     errorView.hidden = true;
 
-    body.append(regulation, values, actionError, layout, empty, errorView);
+    body.append(regulation, contention, values, actionError, layout, empty, errorView);
 
     // The `sheet / Change role — laptop`: DialogShell + DialogForm, the role
     // radiogroup in the form's body slot.
@@ -1982,6 +1996,7 @@ export class ScreenDevices extends SbElement {
     this.#parts = {
       body,
       regulation,
+      contention,
       values,
       valueGrid,
       actionError,
