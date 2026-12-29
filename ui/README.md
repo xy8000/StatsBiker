@@ -1140,7 +1140,7 @@ components landed here — **`ZoneRow`** (`cmp / zone-row`,
 | six statistics (`__stats` > `__stat`, `data-stat`) | `durationMs`, `avgPowerW`, `maxPowerW`, `workKj`, `avgCadenceRpm`, `avgHeartRateBpm` | one under another in WKT-23 order — duration, average power, max power, work kJ, cadence, heart rate; a `null` source renders `N.A.` (never 0) and the row never collapses; 24/600 values under 11/400 overlines (52 px pitch, measured from the light 05 master) |
 | zone distribution | `zones` (Z1 → Z7) | the **static** `<sb-zone-progress-bar static>`: one segment per zone in the DTO's order (a zero-time zone stays drawn), 2 px gaps, every segment floored at 2 px (style-guide §13 rule 4), **no completed overlay**; then the `ZoneLegendItem` key of the bar (one item per zone, `Z1 Active recovery` …), one `ZoneRow` per zone (`zone · time · share` on `bg.subtle` with the 4 × 14 zone chip and a share track), then the Sweet Spot line |
 | Sweet Spot "of which" line (`__sweet-spot`, `data-band="ss"`) | `sweetSpot` | under the zone table, `of which SS · 20:30 · 41 %` (`mm:ss` + whole percent from `sharePermille`) in `--zone-ss` with the dashed key — **never an eighth segment**; not attached when `sweetSpot` is `null` |
-| interval table (`__interval-table`) | `intervals` | six columns — Block, duration, target W, average W, average cadence, average HR — and **no deviation column**; the block is detached when `intervals` is empty (free ride) |
+| interval table (`__interval-table`) | `intervals` | six columns — Block, duration, target W, average W, average cadence, average HR — and **no deviation column**; the block is detached when `intervals` is empty (free ride); **the last block of the phone body** since 2026-12-29 (operator finding 6, v0.1.25: below the graph, details, devices and sync rows; the wide `main` column already ends with it) |
 | footer | `finalised` | `Done` (`ButtonPrimary`) as the one primary action, full column width; the button is **attached only when finalised** (not merely hidden) |
 | actions | `sb-action` | `done` and `quit` both emit `{ name, route: "home" }` and discard nothing (the ride is already saved, WKT-23); both are ignored while `finalised` is false |
 
@@ -1183,6 +1183,19 @@ wrapped-command list and uses `finish_ride` as its unfixtured example.
 `formatSharePercent` (per-mille → whole percent).
 
 **Recorded conflicts / decisions (PR body).**
+
+- **The laps sit at the bottom of the phone page (2026-12-29, operator finding
+  6, v0.1.25).** The operator: *"Please move the laps at the bottom of the
+  page"*. `summaryBodyBlocks` pushes the one `parts.intervals` element last —
+  stats → zones → graph → details → devices → sync → intervals — in live and
+  historical (stored) mode; the free-ride rule is unchanged (no interval block
+  without `intervals`, so the sync block then closes the body). The wide L04
+  `mainBlocks` order (chart → details → zones → intervals) already ended with
+  the interval table and is unchanged. Columns and copy are untouched; the
+  body-order assertions live in `Summary.test.ts` (compact live, historical,
+  free ride, wide columns) and `e2e/summary.spec.ts` (document order plus the
+  measured box below the sync block). WKT-23 / DSN-05 in
+  `docs/requirements.md` record the order.
 
 - **Quit's place.** `structure-matrix.md`'s 05 row draws the header's
   `Details ›` text action and a 56 px footer bar with `Quit` 132 outline +

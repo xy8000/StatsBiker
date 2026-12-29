@@ -38,7 +38,10 @@
 //     an eighth segment; the line is not attached when `sweetSpot` is null;
 //   - the interval table (WKT-23): exactly six columns — Block, Duration,
 //     Target W, Avg W, Avg cadence, Avg HR — and NO deviation column; the
-//     block is not attached on a free ride (no intervals);
+//     block is not attached on a free ride (no intervals); the last block of
+//     the phone body since 2026-12-29 (operator finding 6, v0.1.25: "move the
+//     laps at the bottom of the page") — the wide main column already ends
+//     with it;
 //   - the ride graph (UI-16, UI-21, UI-27, WKT-23, Q25 = a): the compact
 //     uPlot plot through `ui/src/ride/uplot.ts` on the phone, and the wide
 //     `<sb-ride-graph variant="detail">` (1152 x 520, hover cursor, whole
@@ -775,7 +778,9 @@ function summaryFooterChildren(
 /**
  * The compact body's blocks in order. The ride-details block follows the
  * graph, as on the wide screen and in the L11 master (lines under the chart);
- * the devices and sync rows close the phone body.
+ * the interval (laps) table closes the phone body after the devices and sync
+ * rows (operator finding 6, v0.1.25, 2026-12-29: "move the laps at the bottom
+ * of the page") — the same position the wide main column already gives it.
  */
 function summaryBodyBlocks(
   parts: SummaryParts,
@@ -786,11 +791,11 @@ function summaryBodyBlocks(
 ): HTMLElement[] {
   const bodyBlocks: HTMLElement[] = [parts.stats];
   if (!freeRide) bodyBlocks.push(parts.zones);
-  if (intervalCount > 0) bodyBlocks.push(parts.intervals);
   if (graphAvailable) bodyBlocks.push(parts.graph);
   bodyBlocks.push(parts.details);
   if (counts.devices > 0) bodyBlocks.push(parts.devices);
   if (counts.sync > 0 || counts.uploads > 0) bodyBlocks.push(parts.sync);
+  if (intervalCount > 0) bodyBlocks.push(parts.intervals);
   return bodyBlocks;
 }
 
