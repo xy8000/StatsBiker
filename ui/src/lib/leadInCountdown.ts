@@ -46,7 +46,8 @@ import {
   SbElement,
   setAttributeIfChanged,
   setHiddenIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  textProp
 } from "./element";
 
 /** The five segments of the DSN-14 lead-in track. */
@@ -122,7 +123,7 @@ export class LeadInCountdown extends SbElement {
   }
 
   set caption(value: string | null) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#caption) return;
     this.#caption = next;
     this.reflectString("caption", next);
@@ -134,7 +135,7 @@ export class LeadInCountdown extends SbElement {
   }
 
   set figure(value: string | null) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#figure) return;
     this.#figure = next;
     this.reflectString("figure", next);
@@ -146,7 +147,7 @@ export class LeadInCountdown extends SbElement {
   }
 
   set context(value: string | null) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#context) return;
     this.#context = next;
     this.reflectString("context", next);

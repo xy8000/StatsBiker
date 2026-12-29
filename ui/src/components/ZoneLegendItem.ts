@@ -22,7 +22,7 @@
 
 import "./ZoneLegendItem.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 function normaliseZone(value: string | null | undefined): string {
   return String(value ?? "").trim().toLowerCase();
@@ -57,7 +57,7 @@ export class ZoneLegendItem extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

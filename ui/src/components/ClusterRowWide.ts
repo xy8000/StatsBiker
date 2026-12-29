@@ -37,7 +37,7 @@
 
 import "./ClusterRowWide.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 interface ClusterRowWideParts {
   dot: HTMLSpanElement;
@@ -71,7 +71,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set name(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -83,7 +83,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set role(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#role) return;
     this.#role = next;
     this.reflectString("data-role", next);
@@ -95,7 +95,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set owns(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#owns) return;
     this.#owns = next;
     this.reflectString("owns", next);
@@ -107,7 +107,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set controls(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#controls) return;
     this.#controls = next;
     this.reflectString("controls", next);
@@ -119,7 +119,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set fence(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#fence) return;
     this.#fence = next;
     this.reflectString("fence", next);
@@ -131,7 +131,7 @@ export class ClusterRowWide extends SbElement {
   }
 
   set state(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);

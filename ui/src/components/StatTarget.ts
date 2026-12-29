@@ -22,7 +22,7 @@
 
 import "./StatTarget.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 import { formatZoneLabel } from "../lib/format";
 
 interface StatTargetParts {
@@ -47,7 +47,7 @@ export class StatTarget extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -59,7 +59,7 @@ export class StatTarget extends SbElement {
   }
 
   set value(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#value) return;
     this.#value = next;
     this.reflectString("value", next);
@@ -72,7 +72,7 @@ export class StatTarget extends SbElement {
   }
 
   set zone(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#zone) return;
     this.#zone = next;
     this.reflectString("zone", next);

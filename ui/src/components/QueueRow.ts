@@ -24,7 +24,7 @@
 import "./QueueRow.css";
 import { SyncStateChip } from "./SyncStateChip";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 interface QueueRowParts {
   text: HTMLDivElement;
@@ -53,7 +53,7 @@ export class QueueRow extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -65,7 +65,7 @@ export class QueueRow extends SbElement {
   }
 
   set meta(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#meta) return;
     this.#meta = next;
     this.reflectString("meta", next);
@@ -77,7 +77,7 @@ export class QueueRow extends SbElement {
   }
 
   set state(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);
@@ -89,7 +89,7 @@ export class QueueRow extends SbElement {
   }
 
   set action(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#action) return;
     this.#action = next;
     if (next === "") this.removeAttribute("action");

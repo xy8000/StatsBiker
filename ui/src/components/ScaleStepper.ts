@@ -49,7 +49,8 @@ import {
   SbElement,
   setAttributeIfChanged,
   setHiddenIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  textProp
 } from "../lib/element";
 
 const DEFAULT_DECREASE_NAME = "decrease";
@@ -120,7 +121,7 @@ export class ScaleStepper extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -132,7 +133,7 @@ export class ScaleStepper extends SbElement {
   }
 
   set unit(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#unit) return;
     this.#unit = next;
     this.reflectString("unit", next);

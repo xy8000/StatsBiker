@@ -49,7 +49,7 @@ import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, nullableTextProp } from "../lib/element";
 import { SbTabBar } from "../lib/tabBar";
 import {
   fetchUnfinishedRideId,
@@ -155,7 +155,7 @@ export class ScreenRideStart extends SbElement {
   }
 
   set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
+    const next = nullableTextProp(value);
     if (next === this.#unfinishedRideId) return;
     this.#unfinishedRideId = next;
     this.requestRender();

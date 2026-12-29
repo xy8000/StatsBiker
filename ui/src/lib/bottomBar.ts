@@ -25,7 +25,7 @@
 
 import "./bottomBar.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement, setHiddenIfChanged, setTextIfChanged } from "./element";
+import { SbElement, setHiddenIfChanged, setTextIfChanged, textProp } from "./element";
 
 /** Emphasis of a slot: the one brand fill, or an outlined secondary. */
 export type BarSlotRole = "primary" | "secondary";
@@ -98,7 +98,7 @@ export abstract class SbBottomBar extends SbElement {
   }
 
   protected setAction(attr: string, value: string): void {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.actionFor(attr)) return;
     if (next.trim() === "") {
       this.#actions.delete(attr);

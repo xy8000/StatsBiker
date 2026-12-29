@@ -90,7 +90,7 @@ import {
   type WorkoutLibraryDto,
   type WorkoutSummaryDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, nullableTextProp } from "../lib/element";
 import { formatDuration, formatKj } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
 import {
@@ -429,7 +429,7 @@ export class ScreenChooseWorkout extends SbElement {
   }
 
   set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
+    const next = nullableTextProp(value);
     if (next === this.#unfinishedRideId) return;
     this.#unfinishedRideId = next;
     this.requestRender();

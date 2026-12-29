@@ -22,7 +22,7 @@
 
 import "./SyncStateChip.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 const DEFAULT_STATE = "synced";
 
@@ -54,7 +54,7 @@ export class SyncStateChip extends SbElement {
   }
 
   set state(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);

@@ -26,7 +26,7 @@
 
 import "./SegmentedControlThree.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 const DEFAULT_ACTION = "segment";
 const SEGMENTS = [0, 1, 2] as const;
@@ -80,7 +80,7 @@ export class SegmentedControlThree extends SbElement {
   }
 
   set firstLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#firstLabel) return;
     this.#firstLabel = next;
     this.reflectString("first-label", next);
@@ -92,7 +92,7 @@ export class SegmentedControlThree extends SbElement {
   }
 
   set secondLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#secondLabel) return;
     this.#secondLabel = next;
     this.reflectString("second-label", next);
@@ -104,7 +104,7 @@ export class SegmentedControlThree extends SbElement {
   }
 
   set thirdLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#thirdLabel) return;
     this.#thirdLabel = next;
     this.reflectString("third-label", next);
@@ -129,7 +129,7 @@ export class SegmentedControlThree extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

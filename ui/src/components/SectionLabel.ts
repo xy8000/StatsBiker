@@ -15,7 +15,7 @@
 
 import "./SectionLabel.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 export class SectionLabel extends SbElement {
   static readonly observedAttributes = ["label"];
@@ -28,7 +28,7 @@ export class SectionLabel extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

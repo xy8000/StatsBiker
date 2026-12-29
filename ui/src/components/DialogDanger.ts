@@ -41,7 +41,7 @@ import "./DialogDanger.css";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 const DEFAULT_PRIMARY_NAME = "primary";
 const DEFAULT_SECONDARY_NAME = "secondary";
@@ -83,7 +83,7 @@ export class DialogDanger extends SbElement {
   }
 
   set title(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -95,7 +95,7 @@ export class DialogDanger extends SbElement {
   }
 
   set body(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#body) return;
     this.#body = next;
     this.reflectString("body", next);
@@ -107,7 +107,7 @@ export class DialogDanger extends SbElement {
   }
 
   set primaryLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#primaryLabel) return;
     this.#primaryLabel = next;
     this.reflectString("primary-label", next);
@@ -132,7 +132,7 @@ export class DialogDanger extends SbElement {
   }
 
   set secondaryLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#secondaryLabel) return;
     this.#secondaryLabel = next;
     this.reflectString("secondary-label", next);

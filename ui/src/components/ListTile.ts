@@ -26,7 +26,7 @@
 import "./ListTile.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 interface ListTileParts {
   dot: HTMLSpanElement;
@@ -57,7 +57,7 @@ export class ListTile extends SbElement {
   }
 
   set title(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -69,7 +69,7 @@ export class ListTile extends SbElement {
   }
 
   set meta(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#meta) return;
     this.#meta = next;
     this.reflectString("meta", next);
@@ -81,7 +81,7 @@ export class ListTile extends SbElement {
   }
 
   set status(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#status) return;
     this.#status = next;
     this.reflectString("status", next);
@@ -105,7 +105,7 @@ export class ListTile extends SbElement {
   }
 
   set action(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#action) return;
     this.#action = next;
     if (next === "") this.removeAttribute("action");

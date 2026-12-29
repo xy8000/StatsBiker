@@ -18,7 +18,7 @@
 // stylesheets.
 
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, textProp } from "./element";
 
 export interface PrefRowSlots {
   label: HTMLSpanElement;
@@ -56,7 +56,7 @@ export abstract class PrefRowBase extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -68,7 +68,7 @@ export abstract class PrefRowBase extends SbElement {
   }
 
   set value(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#value) return;
     this.#value = next;
     this.reflectString("value", next);
@@ -80,7 +80,7 @@ export abstract class PrefRowBase extends SbElement {
   }
 
   set action(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#action) return;
     this.#action = next;
     if (next === "") this.removeAttribute("action");

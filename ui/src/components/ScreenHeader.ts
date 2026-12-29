@@ -37,7 +37,7 @@
 
 import "./ScreenHeader.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 import { createIconButton, type IconButton } from "../lib/iconButton";
 import { MenuButton } from "./MenuButton";
 
@@ -84,7 +84,7 @@ export class ScreenHeader extends SbElement {
   }
 
   set title(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -96,7 +96,7 @@ export class ScreenHeader extends SbElement {
   }
 
   set subtitle(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#subtitle) return;
     this.#subtitle = next;
     this.reflectString("subtitle", next);
@@ -126,7 +126,7 @@ export class ScreenHeader extends SbElement {
   }
 
   set linkLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#linkLabel) return;
     this.#linkLabel = next;
     this.reflectString("link-label", next);
@@ -152,7 +152,7 @@ export class ScreenHeader extends SbElement {
   }
 
   set actionLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#actionLabel) return;
     this.#actionLabel = next;
     this.reflectString("action-label", next);

@@ -28,7 +28,7 @@
 
 import "./CurrentBlock.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 function toPermilleOrNull(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
@@ -63,7 +63,7 @@ export class CurrentBlock extends SbElement {
   }
 
   set name(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -75,7 +75,7 @@ export class CurrentBlock extends SbElement {
   }
 
   set sub(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#sub) return;
     this.#sub = next;
     this.reflectString("sub", next);
@@ -87,7 +87,7 @@ export class CurrentBlock extends SbElement {
   }
 
   set duration(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#duration) return;
     this.#duration = next;
     this.reflectString("duration", next);
@@ -99,7 +99,7 @@ export class CurrentBlock extends SbElement {
   }
 
   set zone(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#zone) return;
     this.#zone = next;
     this.reflectString("zone", next);

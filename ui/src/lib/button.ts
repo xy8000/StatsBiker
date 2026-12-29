@@ -21,7 +21,8 @@ import {
   SbElement,
   removeAttributeIfPresent,
   setAttributeIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  textProp
 } from "./element";
 
 export abstract class SbButton extends SbElement {
@@ -50,7 +51,7 @@ export abstract class SbButton extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

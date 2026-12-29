@@ -25,7 +25,7 @@
 import "./tabBar.css";
 import "./compactFooterBar.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, textProp } from "./element";
 
 /** The sb-action name a tab emits; detail carries `{ item }` (the NavRail's). */
 export const TAB_BAR_ACTION = "nav";
@@ -69,7 +69,7 @@ export class SbTabBar extends SbElement {
   }
 
   set active(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#active) return;
     this.#active = next;
     this.reflectString("active", next);

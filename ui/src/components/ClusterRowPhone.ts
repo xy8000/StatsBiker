@@ -33,7 +33,7 @@
 
 import "./ClusterRowPhone.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 interface ClusterRowPhoneParts {
   dot: HTMLSpanElement;
@@ -58,7 +58,7 @@ export class ClusterRowPhone extends SbElement {
   }
 
   set name(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -70,7 +70,7 @@ export class ClusterRowPhone extends SbElement {
   }
 
   set meta(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#meta) return;
     this.#meta = next;
     this.reflectString("meta", next);
@@ -82,7 +82,7 @@ export class ClusterRowPhone extends SbElement {
   }
 
   set state(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);

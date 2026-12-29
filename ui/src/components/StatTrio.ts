@@ -16,7 +16,7 @@
 
 import "./StatTrio.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 interface TrioCellText {
   label: string;
@@ -158,7 +158,7 @@ export class StatTrio extends SbElement {
   }
 
   #write(index: CellIndex, field: CellField, input: string): void {
-    const next = input ?? "";
+    const next = textProp(input);
     if (next === this.#cells[index][field]) return;
     this.#cells[index][field] = next;
     this.reflectString(ATTRIBUTES[index][field], next);

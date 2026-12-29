@@ -60,7 +60,7 @@
 
 import "./Stepper.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 const DEFAULT_DECREASE_NAME = "decrease";
 const DEFAULT_INCREASE_NAME = "increase";
@@ -152,7 +152,7 @@ export class Stepper extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -164,7 +164,7 @@ export class Stepper extends SbElement {
   }
 
   set name(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#name) return;
     this.#name = next;
     if (next === "") this.removeAttribute("name");
@@ -177,7 +177,7 @@ export class Stepper extends SbElement {
   }
 
   set unit(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#unit) return;
     this.#unit = next;
     this.reflectString("unit", next);
@@ -189,7 +189,7 @@ export class Stepper extends SbElement {
   }
 
   set bounds(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#bounds) return;
     this.#bounds = next;
     this.reflectString("bounds", next);
@@ -286,7 +286,7 @@ export class Stepper extends SbElement {
   }
 
   set setLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#setLabel) return;
     this.#setLabel = next;
     if (next === "") this.removeAttribute("set-label");
@@ -312,7 +312,7 @@ export class Stepper extends SbElement {
   }
 
   set inputLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#inputLabel) return;
     this.#inputLabel = next;
     if (next === "") this.removeAttribute("input-label");

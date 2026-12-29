@@ -24,7 +24,7 @@
 
 import "./switch.css";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, textProp } from "./element";
 
 const DEFAULT_ACTION_NAME = "toggle";
 
@@ -65,7 +65,7 @@ export class SbSwitch extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -78,7 +78,7 @@ export class SbSwitch extends SbElement {
   }
 
   set name(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#actionName) return;
     this.#actionName = next;
     if (next === "") this.removeAttribute("name");

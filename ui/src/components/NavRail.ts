@@ -48,7 +48,7 @@
 import "./NavRail.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 /** The sb-action name a nav item emits; detail carries `{ item }`. */
 export const NAV_RAIL_ACTION = "nav";
@@ -171,7 +171,7 @@ export class NavRail extends SbElement {
   }
 
   set active(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#active) return;
     this.#active = next;
     this.reflectString("active", next);
@@ -216,7 +216,7 @@ export class NavRail extends SbElement {
   }
 
   set athlete(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#athlete) return;
     this.#athlete = next;
     this.reflectString("athlete", next);

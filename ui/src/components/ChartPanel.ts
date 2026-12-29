@@ -30,7 +30,7 @@
 
 import "./ChartPanel.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, textProp } from "../lib/element";
 
 export type ChartPanelBp = "compact" | "medium" | "wide";
 
@@ -76,7 +76,7 @@ export class ChartPanel extends SbElement {
   }
 
   set label(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -88,7 +88,7 @@ export class ChartPanel extends SbElement {
   }
 
   set meta(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#meta) return;
     this.#meta = next;
     this.reflectString("meta", next);
@@ -100,7 +100,7 @@ export class ChartPanel extends SbElement {
   }
 
   set axisUnit(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#axisUnit) return;
     this.#axisUnit = next;
     this.reflectString("axis-unit", next);

@@ -33,7 +33,7 @@
 
 import "./ftpStepper.css";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, textProp } from "./element";
 
 /**
  * The four FTP step deltas, left to right around the value (operator report
@@ -161,7 +161,7 @@ export class FtpStepper extends SbElement {
   }
 
   set label(value: string | null) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

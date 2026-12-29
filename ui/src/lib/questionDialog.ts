@@ -32,7 +32,7 @@
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, textProp } from "./element";
 
 const DEFAULT_CONFIRM_NAME = "confirm";
 const DEFAULT_DISMISS_NAME = "dismiss";
@@ -77,7 +77,7 @@ export class QuestionDialog extends SbElement {
   }
 
   set title(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -89,7 +89,7 @@ export class QuestionDialog extends SbElement {
   }
 
   set body(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#body) return;
     this.#body = next;
     this.reflectString("body", next);
@@ -101,7 +101,7 @@ export class QuestionDialog extends SbElement {
   }
 
   set confirmLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#confirmLabel) return;
     this.#confirmLabel = next;
     this.reflectString("confirm-label", next);
@@ -127,7 +127,7 @@ export class QuestionDialog extends SbElement {
   }
 
   set dismissLabel(value: string) {
-    const next = value ?? "";
+    const next = textProp(value);
     if (next === this.#dismissLabel) return;
     this.#dismissLabel = next;
     this.reflectString("dismiss-label", next);
