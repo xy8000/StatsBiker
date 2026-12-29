@@ -663,11 +663,23 @@ export const saveRetentionPolicy = (policy: RetentionPolicyDto) =>
  * Q30 = a, BE-42; UI-25 phone History, UI-27 L11): the core writes the
  * tombstone and removes the ride's rows in one transaction and answers the
  * tombstone; without `confirmed: true` the call is refused and nothing
- * changes. The answer never carries an export file. Payload `{ rideId,
- * confirmed }`.
+ * changes. `remote` is the list of destinations the delete also removes the
+ * uploaded copy at (SYNC-13, Q48 = c — `["intervals"]` only, and only when the
+ * dialog's checkbox is on); omitted or empty is the default local delete,
+ * which makes zero remote calls. The answer never carries an export file.
+ * Payload `{ rideId, confirmed, remote? }`.
  */
-export const deleteRide = (rideId: string, confirmed: boolean) =>
-  invoke<DeleteRideResultDto>("delete_ride", { rideId, confirmed });
+export const deleteRide = (
+  rideId: string,
+  confirmed: boolean,
+  remote?: string[]
+) =>
+  invoke<DeleteRideResultDto>(
+    "delete_ride",
+    remote === undefined || remote.length === 0
+      ? { rideId, confirmed }
+      : { rideId, confirmed, remote }
+  );
 
 /**
  * Delete every ride the store's own retention eligibility query names for

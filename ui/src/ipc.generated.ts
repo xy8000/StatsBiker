@@ -1200,6 +1200,21 @@ policy: RetentionPolicyDto,
  */
 preview: RetentionPreviewDto, };
 
+export type RemoteDeleteDto = { 
+/**
+ * The destination word the delete was sent to (`intervals`).
+ */
+destination: string, 
+/**
+ * The destination's answer word: `deleted` (2xx), `alreadyGone` (404),
+ * `authRejected`, `rateLimited` or `failed`.
+ */
+outcome: string, 
+/**
+ * The HTTP status of the answer, `null` when no HTTP answer arrived.
+ */
+httpStatus: number | null, };
+
 export type DeleteRideResultDto = { 
 /**
  * The ride that was tombstoned and deleted (UI-25 removes this row,
@@ -1211,7 +1226,14 @@ rideId: string,
  * `deleted_at_ms`) — UI-25/UI-27 use it as the confirmation of the
  * deletion and drop the row from their list.
  */
-deletedAtEpochMs: number, };
+deletedAtEpochMs: number, 
+/**
+ * The remote deletes the confirmed delete performed, in request order
+ * (SYNC-13, Q48 = c): empty for the default local delete, one entry per
+ * destination the caller asked for (`intervals`) on a succeeded remote
+ * delete.
+ */
+remote: Array<RemoteDeleteDto>, };
 
 export type DiscoveredDeviceDto = { 
 /**

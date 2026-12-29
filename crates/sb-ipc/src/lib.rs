@@ -25,9 +25,9 @@ use sb_app::{
     AthleteSettingsView, BackupFacts, BackupWritten, Capabilities, ConnectionLogExportFormat,
     ConnectionLogPreview, DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide,
     HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
-    RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion, RideDetail, RideMerge,
-    RideSignal, SchemaStatusView, SessionSnapshot, StarterRestoreDto as AppStarterRestore,
-    WorkoutLibrary, WorkoutRow,
+    RemoteDeleteRecord, RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion, RideDetail,
+    RideMerge, RideSignal, SchemaStatusView, SessionSnapshot,
+    StarterRestoreDto as AppStarterRestore, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
@@ -3333,6 +3333,27 @@ pub struct DeleteRideResultDto {
     /// `deleted_at_ms`) — UI-25/UI-27 use it as the confirmation of the
     /// deletion and drop the row from their list.
     pub deleted_at_epoch_ms: i64,
+    /// The remote deletes the confirmed delete performed, in request order
+    /// (SYNC-13, Q48 = c): empty for the default local delete, one entry per
+    /// destination the caller asked for (`intervals`) on a succeeded remote
+    /// delete.
+    pub remote: Vec<RemoteDeleteDto>,
+}
+
+/// One remote delete of a confirmed ride delete (SYNC-13, Q48 = c, issue 417):
+/// the destination the delete was sent to, the destination's answer word and
+/// the HTTP status when one reached it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RemoteDeleteDto {
+    /// The destination word the delete was sent to (`intervals`).
+    pub destination: String,
+    /// The destination's answer word: `deleted` (2xx), `alreadyGone` (404),
+    /// `authRejected`, `rateLimited` or `failed`.
+    pub outcome: String,
+    /// The HTTP status of the answer, `null` when no HTTP answer arrived.
+    pub http_status: Option<u16>,
 }
 
 /// The history use case's answer (BE-34 use case, BE-35 command) mapped into
@@ -3782,9 +3803,29 @@ pub fn retention_state_dto(
 /// `deleted_at_epoch_ms`. It never carries an export file — the delete path
 /// offers no export, zip or file.
 pub fn delete_ride_result_dto(deletion: &RideDeletion) -> DeleteRideResultDto {
+    delete_ride_with_remote_result_dto(deletion, &[])
+}
+
+/// The answer of the confirmed `delete_ride` with the remote deletes it
+/// performed (SYNC-13, Q48 = c, issue 417): the tombstone and one
+/// [`RemoteDeleteDto`] per requested destination, in request order. The
+/// default local delete ([`delete_ride_result_dto`]) answers the same shape
+/// with an empty `remote` list. It never carries an export file.
+pub fn delete_ride_with_remote_result_dto(
+    deletion: &RideDeletion,
+    remote: &[RemoteDeleteRecord],
+) -> DeleteRideResultDto {
     DeleteRideResultDto {
         ride_id: deletion.ride_id.as_str().to_owned(),
         deleted_at_epoch_ms: i64::try_from(deletion.deleted_at_ms).unwrap_or(i64::MAX),
+        remote: remote
+            .iter()
+            .map(|record| RemoteDeleteDto {
+                destination: record.destination.word().to_owned(),
+                outcome: record.outcome.word().to_owned(),
+                http_status: record.http_status,
+            })
+            .collect(),
     }
 }
 

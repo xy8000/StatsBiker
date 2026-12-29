@@ -1,0 +1,11 @@
+{
+  "rideId": "ride-7f3a",
+  "deletedAtEpochMs": 1797445200000,
+  "remote": [
+    {
+      "destination": "intervals",
+      "outcome": "deleted",
+      "httpStatus": 200
+    }
+  ]
+}

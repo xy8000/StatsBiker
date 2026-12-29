@@ -107,11 +107,31 @@ pub enum AppError {
     #[error("cannot merge a ride: {reason}")]
     MergeRefused { reason: &'static str },
 
-    /// An explicit delete was refused by the use case before reaching the
-    /// store (DATA-09, BE-42): a ride is deleted only after the explicit
+    /// DATA-09 (BE-42): an explicit delete was refused by the use case before
+    /// reaching the store: a ride is deleted only after the explicit
     /// confirmation (Q29 = a, NFR-15).
     #[error("cannot delete the ride: {reason}")]
     DeleteRefused { reason: &'static str },
+
+    /// SYNC-13, Q48 = c (issue 417): a requested remote delete was refused
+    /// before any request or write — the destination offers no remote delete
+    /// (Strava, Garmin), the ride is not `synced` there with a remote id, or
+    /// no usable credential is saved. Non-retryable: the caller's choice or the
+    /// ride's state must change first.
+    #[error("remote delete unavailable for {destination}: {reason}")]
+    RemoteDeleteUnavailable {
+        destination: String,
+        reason: &'static str,
+    },
+
+    /// SYNC-13, Q48 = c (issue 417): the destination answered a failed remote
+    /// delete (`authRejected`, `rateLimited` or `failed`). The ride stays local
+    /// and `synced` — nothing was deleted — and the athlete may retry.
+    #[error("remote delete failed for {destination}: {reason}")]
+    RemoteDeleteFailed {
+        destination: String,
+        reason: &'static str,
+    },
 
     /// The ride-upload switch is off (SYNC-16, D-V4-8, BE-56): the upload use
     /// case reads the switch before any other port call and refuses with this
@@ -184,6 +204,7 @@ impl AppError {
         match self {
             AppError::Port(e) => !e.is_permanent(),
             AppError::NoTrainer(_) => true,
+            AppError::RemoteDeleteFailed { .. } => true,
             AppError::Domain(_)
             | AppError::WorkoutNotFound(_)
             | AppError::WrongSessionState { .. }
@@ -200,6 +221,7 @@ impl AppError {
             | AppError::RideNotFound(_)
             | AppError::MergeRefused { .. }
             | AppError::DeleteRefused { .. }
+            | AppError::RemoteDeleteUnavailable { .. }
             | AppError::RideUploadOff
             | AppError::RideMerged { .. }
             | AppError::ApiKeyTooShort

@@ -2203,7 +2203,11 @@ function mountRetention(
         }
         state.rides = state.rides.filter((id) => !ids.includes(id));
         return Promise.resolve(
-          ids.map((rideId) => ({ rideId, deletedAtEpochMs: 1797445200000 }))
+          ids.map((rideId) => ({
+            rideId,
+            deletedAtEpochMs: 1797445200000,
+            remote: []
+          }))
         );
       }
       default:

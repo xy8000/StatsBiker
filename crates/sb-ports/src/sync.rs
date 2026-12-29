@@ -25,8 +25,8 @@
 use std::fmt;
 
 use sb_domain::{
-    ExportFormat, ExportModel, RideId, SyncConflictReason, SyncCredentialState, SyncState,
-    UploadOutcome, Watt,
+    ExportFormat, ExportModel, RemoteDeleteOutcome, RideId, SyncConflictReason,
+    SyncCredentialState, SyncState, UploadOutcome, Watt,
 };
 
 use crate::error::PortError;
@@ -85,6 +85,22 @@ impl SyncDestination {
         match self {
             SyncDestination::Intervals | SyncDestination::Strava => true,
             SyncDestination::Garmin => false,
+        }
+    }
+
+    /// Whether this destination offers an activity **delete** endpoint the app
+    /// may call when the athlete asks for a remote delete (SYNC-13, Q48 = c,
+    /// issue 417): only Intervals.icu (`DELETE /api/v1/activity/{id}`).
+    ///
+    /// Strava is `false`: its public API v3 has no delete-activity operation
+    /// ("Remove delete activity endpoint", changelog 2017-01-17) and Garmin is
+    /// a pull-only import source (BE-83) that uploads nothing. The use case
+    /// refuses a `remote` word naming a destination this answers `false` for
+    /// before any write or request.
+    pub const fn supports_remote_delete(self) -> bool {
+        match self {
+            SyncDestination::Intervals => true,
+            SyncDestination::Strava | SyncDestination::Garmin => false,
         }
     }
 
@@ -607,6 +623,39 @@ impl fmt::Debug for ActivityRequest {
 pub trait RemoteActivityPort {
     /// Read the remote copy of one activity (the 200/404/error mapping above).
     fn fetch_activity(&self, request: &ActivityRequest) -> Result<RemoteActivity, PortError>;
+}
+
+/// What the destination answered to one remote delete attempt (SYNC-13,
+/// Q48 = c, issue 417) — the port's whole report.
+///
+/// `http_status` is the status code of an HTTP answer and `None` when no HTTP
+/// answer arrived; `error_text` is the status line plus the answer's message
+/// for every failed outcome, with the `Authorization` value (and the key)
+/// stripped. No field can carry the credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDeleteReport {
+    /// What the destination's answer means (2xx `Deleted`, 404 `AlreadyGone`,
+    /// 401/403 `AuthRejected`, 429 `RateLimited`, else `Failed`).
+    pub outcome: RemoteDeleteOutcome,
+    /// The HTTP status of an answer, `None` when no HTTP answer arrived.
+    pub http_status: Option<u16>,
+    /// The redacted status line plus the answer's message, if any.
+    pub error_text: Option<String>,
+}
+
+/// The remote delete port (SYNC-13, Q48 = c, issue 417): one call is one
+/// `DELETE` of one uploaded activity at the request's destination.
+///
+/// A sibling of [`UploadPort`] and [`RemoteActivityPort`]: the destination
+/// that can delete remotely is Intervals.icu only
+/// ([`SyncDestination::supports_remote_delete`]); the Strava client does not
+/// implement this port. Synchronous like every port (ADR-0005); one call is
+/// one request, never retried and never queued — the athlete confirmed the
+/// delete and waits for the answer.
+pub trait RemoteDeletePort {
+    /// Delete the remote activity named by the request and map the answer to
+    /// a [`RemoteDeleteReport`]. Never retries and never sleeps.
+    fn delete_activity(&self, request: &ActivityRequest) -> Result<RemoteDeleteReport, PortError>;
 }
 
 /// One credential probe (Operator finding V17-3, 2026-12-25): a lightweight
@@ -2130,5 +2179,24 @@ mod tests {
             "401 Unauthorized: API_KEY:",
             "a marker with no token after it is left alone"
         );
+    }
+
+    #[test]
+    fn sync13_only_intervals_offers_a_remote_delete() {
+        assert!(SyncDestination::Intervals.supports_remote_delete());
+        assert!(
+            !SyncDestination::Strava.supports_remote_delete(),
+            "Strava has no delete-activity operation in its public API"
+        );
+        assert!(
+            !SyncDestination::Garmin.supports_remote_delete(),
+            "Garmin is a pull-only import source"
+        );
+        let supported: Vec<&str> = SyncDestination::EVERY
+            .iter()
+            .filter(|destination| destination.supports_remote_delete())
+            .map(|destination| destination.word())
+            .collect();
+        assert_eq!(supported, vec!["intervals"]);
     }
 }

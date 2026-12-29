@@ -33,6 +33,7 @@ pub mod secret;
 pub mod settings;
 pub mod sync_athlete_values;
 pub mod sync_credentials;
+pub mod sync_delete;
 pub mod sync_field_mapping;
 pub mod sync_queue;
 pub mod sync_remote_check;
@@ -93,6 +94,7 @@ pub use secret::{InMemorySecrets, secret_port_contract, secret_port_unavailable_
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use sync_athlete_values::{InMemoryAthleteValues, athlete_values_port_contract};
 pub use sync_credentials::{InMemorySyncCredentials, sync_credentials_port_contract};
+pub use sync_delete::{CapturedRemoteDelete, FakeRemoteDelete};
 pub use sync_field_mapping::{
     DEFAULT_FIELD_MAPPINGS, DefaultFieldMappings, InMemoryFieldMappings,
     field_mapping_port_contract,

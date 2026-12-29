@@ -113,9 +113,56 @@ fn the_delete_answer_carries_the_tombstone_and_never_an_export_file() {
         .map(String::as_str)
         .collect();
     keys.sort();
-    assert_eq!(keys, vec!["deletedAtEpochMs", "rideId"]);
+    assert_eq!(keys, vec!["deletedAtEpochMs", "remote", "rideId"]);
     let text = serde_json::to_string(&dto).unwrap();
     for forbidden in ["place", "fileName", "export", "zip", "format", "bytes"] {
         assert!(!text.contains(forbidden), "delete answer leaks {forbidden}");
     }
+}
+
+/// SYNC-13, Q48 = c (issue 417): the delete answer with a remote delete maps
+/// one record per destination — destination word, port outcome word, HTTP
+/// status — and the default answer carries an empty list.
+#[test]
+fn sync13_the_delete_answer_maps_the_remote_delete_records() {
+    use sb_app::{RemoteDeleteRecord, SyncDestination};
+    use sb_domain::RemoteDeleteOutcome;
+    use sb_ipc::delete_ride_with_remote_result_dto;
+
+    let deletion = RideDeletion {
+        ride_id: RideId::new("ride-7f3a").unwrap(),
+        deleted_at_ms: 1_797_445_200_000,
+        reason: DeletionReason::Athlete,
+        content_hash: "fnv1a64:0123456789abcdef".to_string(),
+    };
+    let records = [
+        RemoteDeleteRecord {
+            destination: SyncDestination::Intervals,
+            outcome: RemoteDeleteOutcome::Deleted,
+            http_status: Some(200),
+        },
+        RemoteDeleteRecord {
+            destination: SyncDestination::Intervals,
+            outcome: RemoteDeleteOutcome::AlreadyGone,
+            http_status: Some(404),
+        },
+    ];
+    let dto = delete_ride_with_remote_result_dto(&deletion, &records);
+    assert_eq!(dto.remote.len(), 2);
+    assert_eq!(dto.remote[0].destination, "intervals");
+    assert_eq!(dto.remote[0].outcome, "deleted");
+    assert_eq!(dto.remote[0].http_status, Some(200));
+    assert_eq!(dto.remote[1].outcome, "alreadyGone");
+    assert_eq!(dto.remote[1].http_status, Some(404));
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(
+        json["remote"][0],
+        serde_json::json!({"destination": "intervals", "outcome": "deleted", "httpStatus": 200})
+    );
+
+    let local = delete_ride_result_dto(&deletion);
+    assert!(
+        local.remote.is_empty(),
+        "the default delete has no remote list entries"
+    );
 }
