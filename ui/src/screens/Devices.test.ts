@@ -34,8 +34,11 @@ import {
   priorityOrderText,
   recordingText,
   regulationText,
+  roleCaption,
   roleLabel,
   roleOptions,
+  roleRefusalKey,
+  roleRefusalText,
   secondaryPowerText,
   sensorBatteryText,
   sensorFacts,
@@ -405,17 +408,116 @@ describe("Devices helpers (UI-34)", () => {
     expect(sensorFacts(mystery).map((entry) => entry.key)).toEqual(["bodyLocation", "battery"]);
   });
 
-  it("offers the roles a device can hold (the control role stays with the trainer)", () => {
-    expect(roleOptions(line({ role: "control", control: true }))).toEqual(["control"]);
-    expect(roleOptions(line({ role: "power", power: true, cadence: false }))).toEqual(["power"]);
-    expect(
-      roleOptions(line({ role: "cadence", power: false, cadence: true, speed: true }))
-    ).toEqual(["cadence", "speed"]);
-    // A role the flags do not report is kept in front of the metric options.
-    expect(roleOptions(line({ role: "heartRate", power: true, heartRate: false }))).toEqual([
-      "heartRate",
-      "power"
+  it("offers every role a device can hold in the fixed order with the one-holder rule", () => {
+    const control = row(
+      {
+        id: "ble:kickr",
+        name: "Wahoo Kickr",
+        role: "control",
+        control: true,
+        power: true,
+        cadence: true
+      },
+      "trainer"
+    );
+    const second = row(
+      {
+        id: "ble:core",
+        name: "KICKR CORE 87A9",
+        role: "power",
+        control: true,
+        power: true,
+        cadence: true
+      },
+      "trainer"
+    );
+    // The control trainer lists its current role only (no hand-over).
+    expect(roleOptions(control.line, [control, second])).toEqual([
+      { role: "control", disabled: false }
     ]);
+    // No control holder: the second trainer may take Control (promotion).
+    expect(roleOptions(second.line, [second])).toEqual([
+      { role: "control", disabled: false },
+      { role: "power", disabled: false },
+      { role: "cadence", disabled: false }
+    ]);
+    // Another device holds Control: the option stays visible and disabled.
+    expect(roleOptions(second.line, [control, second])).toEqual([
+      { role: "control", disabled: true },
+      { role: "power", disabled: false },
+      { role: "cadence", disabled: false }
+    ]);
+    // A metric the line does not report is hidden, never disabled; the current
+    // role stays at its canonical position.
+    expect(roleOptions(line({ role: "cadence", power: false, cadence: true, speed: true }), []))
+      .toEqual([
+        { role: "cadence", disabled: false },
+        { role: "speed", disabled: false }
+      ]);
+    expect(roleOptions(line({ role: "heartRate", power: true, heartRate: false }), [])).toEqual([
+      { role: "power", disabled: false },
+      { role: "heartRate", disabled: false }
+    ]);
+    // A metric-only meter or a read-only trainer never lists Control.
+    expect(roleOptions(line({ control: false, power: true }), [control])).toEqual([
+      { role: "power", disabled: false }
+    ]);
+    // An unknown current role still appears (canonical positions for the five
+    // known words, the leftover at the end).
+    expect(
+      roleOptions(
+        line({ role: "resistance", control: false, power: false, cadence: false, heartRate: false, speed: false }),
+        []
+      )
+    ).toEqual([{ role: "resistance", disabled: false }]);
+  });
+
+  it("captions the sheet per device shape and maps the role-refusal vocabulary", () => {
+    const control = row(
+      { id: "ble:kickr", name: "Wahoo Kickr", role: "control", control: true, power: true },
+      "trainer"
+    );
+    const second = row(
+      { id: "ble:core", name: "KICKR CORE 87A9", role: "power", control: true, power: true },
+      "trainer"
+    );
+    const strap = row(
+      { id: "ble:strap", name: "HRM-Pro Plus", role: "heartRate", heartRate: true, power: false },
+      "heartRate"
+    );
+    const meter = row({ id: "ble:meter", name: "Assioma Duo", role: "power", power: true, cadence: true });
+    expect(roleCaption(control.line, [control, second])).toBe(
+      "The control trainer keeps Control while it is connected."
+    );
+    expect(roleCaption(second.line, [control, second])).toBe("Control is held by Wahoo Kickr.");
+    expect(roleCaption(second.line, [second])).toBe("");
+    expect(roleCaption(strap.line, [control, strap])).toBe("This device measures one metric only.");
+    expect(roleCaption(meter.line, [control, meter])).toBe("");
+    expect(
+      roleRefusalKey({
+        message: "wire",
+        retryable: false,
+        copyKey: "screens.devices.roleSheet.refused.controlHeld"
+      })
+    ).toBe("screens.devices.roleSheet.refused.controlHeld");
+    expect(roleRefusalKey({ message: "wire", retryable: false, reason: "metricMissing" })).toBe(
+      "screens.devices.roleSheet.refused.metricMissing"
+    );
+    expect(
+      roleRefusalKey({
+        message: "wire",
+        retryable: false,
+        reason: "elsewhere",
+        copyKey: "other.key"
+      })
+    ).toBe("screens.devices.roleSheet.refused.unknown");
+    expect(roleRefusalKey(null)).toBe("screens.devices.roleSheet.refused.unknown");
+    expect(roleRefusalKey({ message: "wire", retryable: false })).toBe(
+      "screens.devices.roleSheet.refused.unknown"
+    );
+    expect(roleRefusalText({ message: "wire", retryable: false, reason: "notControllable" })).toBe(
+      "This device cannot take Control — it has no Control Point."
+    );
   });
 
   it("lists the editable metrics from capabilities and the priority lists", () => {
@@ -1361,12 +1463,20 @@ describe("Devices Change role sheet (UI-34)", () => {
     await flush();
     expect(world.calls.filter((call) => call.command === "set_device_role")).toHaveLength(1);
 
-    held.reject({ message: "role refused", retryable: false });
+    // A refused save answers the named reason word and its copy key; the
+    // sheet prints the catalogue sentence, never the wire message.
+    held.reject({
+      message: "role assignment refused for ble:csc: another device already holds the control role",
+      retryable: false,
+      reason: "controlHeld",
+      copyKey: "screens.devices.roleSheet.refused.controlHeld"
+    });
     await flush();
     expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
     const error = screen.querySelector<HTMLElement>(".sb-screen-devices__sheet-error");
     expect(error?.hidden).toBe(false);
-    expect(error?.textContent).toBe("role refused");
+    expect(error?.textContent).toBe("Another device now holds Control. Choose another role.");
+    expect(error?.textContent).not.toContain("role assignment refused");
     expect(
       screen
         .querySelector<HTMLElement>("sb-dialog-form sb-button-primary")
@@ -1486,6 +1596,326 @@ describe("Devices Change role sheet (UI-34)", () => {
     expect(screen.querySelector("sb-dialog-shell")).toBeNull();
     expect(screen.selectedId).toBeNull();
     expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(3);
+  });
+});
+
+describe("Devices Change role sheet options and copy (issue 554, DEV-04)", () => {
+  const kickr = (): DeviceRowDto =>
+    row(
+      {
+        id: "ble:kickr",
+        name: "Wahoo Kickr",
+        role: "control",
+        control: true,
+        power: true,
+        cadence: true
+      },
+      "trainer"
+    );
+  const core = (): DeviceRowDto =>
+    row(
+      {
+        id: "ble:core",
+        name: "KICKR CORE 87A9",
+        role: "power",
+        control: true,
+        power: true,
+        cadence: true
+      },
+      "trainer"
+    );
+  const strap = (): DeviceRowDto =>
+    row(
+      {
+        id: "ble:strap",
+        name: "HRM-Pro Plus",
+        role: "heartRate",
+        heartRate: true,
+        power: false,
+        cadence: false
+      },
+      "heartRate"
+    );
+
+  async function openSheet(
+    devices: DeviceRowDto[],
+    index: number
+  ): Promise<{ world: World; screen: ScreenDevices; root: HTMLElement }> {
+    const world = deviceWorld(dtoWith(devices));
+    const mounted = await mountScreen({ world });
+    press(mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[index], "Enter");
+    await flush();
+    click(mounted.screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    return { world, screen: mounted.screen, root: mounted.root };
+  }
+
+  it("lists the control trainer's role only with the controlKept caption", async () => {
+    const { screen } = await openSheet([kickr(), core()], 0);
+    const options = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")];
+    expect(options.map((option) => option.getAttribute("data-role"))).toEqual(["control"]);
+    expect(options[0]?.hasAttribute("disabled")).toBe(false);
+    expect(options[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(options[0]?.querySelector(".sb-screen-devices__role-radio")?.getAttribute("aria-hidden")).toBe(
+      "true"
+    );
+    const caption = screen.querySelector<HTMLElement>(".sb-screen-devices__role-caption");
+    expect(caption?.hidden).toBe(false);
+    expect(caption?.textContent).toBe("The control trainer keeps Control while it is connected.");
+    expect(caption?.id).toBe("sb-screen-devices-role-caption");
+    const group = screen.querySelector<HTMLElement>(".sb-screen-devices__role-group");
+    expect(group?.getAttribute("aria-describedby")).toBe("sb-screen-devices-role-caption");
+    expect(
+      screen
+        .querySelector<HTMLElement>("sb-dialog-form sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(true);
+  });
+
+  it("shows Control disabled with the holder caption beside a holder; a click on it changes nothing", async () => {
+    const { world, screen } = await openSheet([kickr(), core()], 1);
+    const options = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")];
+    expect(options.map((option) => option.getAttribute("data-role"))).toEqual([
+      "control",
+      "power",
+      "cadence"
+    ]);
+    expect(options[0]?.hasAttribute("disabled")).toBe(true);
+    expect(options[0]?.getAttribute("aria-disabled")).toBe("true");
+    const caption = screen.querySelector<HTMLElement>(".sb-screen-devices__role-caption");
+    expect(caption?.hidden).toBe(false);
+    expect(caption?.textContent).toBe("Control is held by Wahoo Kickr.");
+    expect(
+      screen
+        .querySelector<HTMLElement>(".sb-screen-devices__role-group")
+        ?.getAttribute("aria-describedby")
+    ).toBe("sb-screen-devices-role-caption");
+    // A press on the refused Control option leaves the draft on Power.
+    const refused = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__role-option[data-role="control"]'
+    );
+    refused?.removeAttribute("disabled");
+    click(refused);
+    await flush();
+    expect(
+      screen
+        .querySelector('.sb-screen-devices__role-option[data-role="power"]')
+        ?.getAttribute("aria-checked")
+    ).toBe("true");
+    expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
+  });
+
+  it("offers Control enabled when no other device holds it and saves the promotion", async () => {
+    const { world, screen, root } = await openSheet([core(), strap()], 0);
+    const changed: Array<Record<string, unknown>> = [];
+    root.addEventListener("sb-action", (event) => {
+      changed.push((event as CustomEvent<Record<string, unknown>>).detail);
+    });
+    const options = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")];
+    expect(options.map((option) => option.getAttribute("data-role"))).toEqual([
+      "control",
+      "power",
+      "cadence"
+    ]);
+    expect(options.every((option) => !option.hasAttribute("disabled"))).toBe(true);
+    const caption = screen.querySelector<HTMLElement>(".sb-screen-devices__role-caption");
+    expect(caption?.hidden).toBe(true);
+    expect(caption?.textContent).toBe("");
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-devices__role-group")?.hasAttribute("aria-describedby")
+    ).toBe(false);
+
+    click(options[0]);
+    await flush();
+    const save = screen.querySelector<HTMLElement>("sb-dialog-form sb-button-primary");
+    expect(save?.hasAttribute("disabled")).toBe(false);
+    click(save);
+    await flush();
+    expect(world.calls.find((call) => call.command === "set_device_role")?.args).toEqual({
+      deviceId: "ble:core",
+      role: "control"
+    });
+    expect(changed.some((detail) => detail.name === DEVICES_CHANGED_ACTION)).toBe(true);
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    const promoted = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0] as HTMLElement;
+    expect(promoted.getAttribute("data-role")).toBe("control");
+    expect(promoted.textContent).toContain("CONTROL");
+  });
+
+  it("hides metrics the line does not report and captions a single-role device", async () => {
+    const shapeOf = async (
+      entry: DeviceRowDto
+    ): Promise<{ roles: string[]; caption: string | null; described: boolean }> => {
+      const { screen } = await openSheet([entry], 0);
+      const options = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")];
+      const caption = screen.querySelector<HTMLElement>(".sb-screen-devices__role-caption");
+      const shape = {
+        roles: options.map((option) => option.getAttribute("data-role") ?? ""),
+        caption: caption?.hidden === true ? null : (caption?.textContent ?? null),
+        described:
+          screen
+            .querySelector<HTMLElement>(".sb-screen-devices__role-group")
+            ?.hasAttribute("aria-describedby") ?? false
+      };
+      Devices.unmount();
+      document.body.replaceChildren();
+      return shape;
+    };
+    expect(await shapeOf(strap())).toEqual({
+      roles: ["heartRate"],
+      caption: "This device measures one metric only.",
+      described: true
+    });
+    const meter = row({
+      id: "ble:meter",
+      name: "Assioma Duo",
+      role: "power",
+      power: true,
+      cadence: true
+    });
+    expect(await shapeOf(meter)).toEqual({
+      roles: ["power", "cadence"],
+      caption: null,
+      described: false
+    });
+    const sensor = row(
+      {
+        id: "ble:sensor",
+        name: "Wahoo cadence",
+        role: "cadence",
+        power: false,
+        cadence: true,
+        speed: true
+      },
+      "speedCadence"
+    );
+    expect(await shapeOf(sensor)).toEqual({
+      roles: ["cadence", "speed"],
+      caption: null,
+      described: false
+    });
+    // A read-only trainer never lists Control (no Control Point capability).
+    const readOnly = row(
+      { id: "ble:ro", name: "Read-only Kickr", role: "power", control: false, power: true, cadence: true },
+      "trainer"
+    );
+    expect(await shapeOf(readOnly)).toEqual({
+      roles: ["power", "cadence"],
+      caption: null,
+      described: false
+    });
+  });
+
+  it("promotes the second trainer after the holder is forgotten in the devices-roles fixture set", async () => {
+    const mounted = await mountScreen({ fixture: "devices-roles" });
+    const screen = mounted.screen;
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[1], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    expect(
+      [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")].map((option) => [
+        option.getAttribute("data-role"),
+        option.hasAttribute("disabled")
+      ])
+    ).toEqual([
+      ["control", true],
+      ["power", false],
+      ["cadence", false]
+    ]);
+    expect(screen.querySelector(".sb-screen-devices__role-caption")?.textContent).toBe(
+      "Control is held by Wahoo Kickr."
+    );
+    click(screen.querySelector("sb-dialog-form sb-button-secondary"));
+    await flush();
+
+    // Forget the holder; the re-read frees the second trainer's Control.
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(4);
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    const control = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__role-option[data-role="control"]'
+    );
+    expect(control?.hasAttribute("disabled")).toBe(false);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__role-caption")?.hidden).toBe(true);
+    click(control);
+    await flush();
+    click(screen.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    const promoted = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0] as HTMLElement;
+    expect(promoted.getAttribute("data-role")).toBe("control");
+    expect(promoted.textContent).toContain("CONTROL");
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("answers the role refusals with the core's reason word and copy key in the devices-roles set", async () => {
+    const transport = createFixtureTransport("devices-roles");
+    const ask = (deviceId: string, role: string): Promise<unknown> =>
+      transport("set_device_role", { deviceId, role });
+    await expect(ask("ble:cc:dd:ee:ff:00:11", "control")).rejects.toMatchObject({
+      reason: "controlHeld",
+      copyKey: "screens.devices.roleSheet.refused.controlHeld",
+      message: "Another device now holds Control. Choose another role."
+    });
+    await expect(ask("ble:aa:bb:cc:dd:ee:ff", "power")).rejects.toMatchObject({
+      reason: "controlKept",
+      copyKey: "screens.devices.roleSheet.refused.controlKept"
+    });
+    await expect(ask("ble:44:55:66:77:88:99", "power")).rejects.toMatchObject({
+      reason: "metricMissing",
+      copyKey: "screens.devices.roleSheet.refused.metricMissing"
+    });
+    await expect(ask("ble:44:55:66:77:88:99", "weird")).rejects.toMatchObject({
+      reason: "metricMissing"
+    });
+    await expect(ask("ble:44:55:66:77:88:99", "cadence")).rejects.toMatchObject({
+      reason: "metricMissing"
+    });
+    await expect(ask("ble:22:33:44:55:66:77", "heartRate")).rejects.toMatchObject({
+      reason: "metricMissing"
+    });
+    await expect(ask("ble:nobody", "power")).rejects.toMatchObject({
+      reason: "unknown",
+      copyKey: "screens.devices.roleSheet.refused.unknown"
+    });
+    await expect(ask("", "power")).rejects.toMatchObject({ reason: "unknown" });
+    await expect(transport("set_device_role", { deviceId: "ble:cc:dd:ee:ff:00:11", role: 7 })).rejects.toMatchObject(
+      { reason: "metricMissing" }
+    );
+    await expect(
+      transport("set_device_role", { deviceId: "ble:44:55:66:77:88:99" })
+    ).rejects.toMatchObject({ reason: "metricMissing" });
+    await expect(transport("forget_device", {})).resolves.toBeDefined();
+    // A metric the line does supply moves the role (the cadence sensor can
+    // take Speed); forgetting the power meter clears its resolved row.
+    expect((await ask("ble:22:33:44:55:66:77", "speed")) as Array<{ role: string }>).toBeDefined();
+    await transport("forget_device", { deviceId: "ble:11:22:33:44:55:66" });
+    // Forgetting the holder frees Control for the second trainer; a strap
+    // has no Control Point, so it answers `notControllable`.
+    await transport("forget_device", { deviceId: "ble:aa:bb:cc:dd:ee:ff" });
+    await expect(ask("ble:44:55:66:77:88:99", "control")).rejects.toMatchObject({
+      reason: "notControllable",
+      copyKey: "screens.devices.roleSheet.refused.notControllable"
+    });
+    const promoted = (await ask("ble:cc:dd:ee:ff:00:11", "control")) as Array<{
+      id: string;
+      role: string;
+    }>;
+    expect(promoted[0]?.id).toBe("ble:cc:dd:ee:ff:00:11");
+    expect(promoted[0]?.role).toBe("control");
+    // The same role again is a no-op; a control holder keeps Control.
+    await expect(ask("ble:cc:dd:ee:ff:00:11", "control")).resolves.toBeDefined();
+    await expect(ask("ble:cc:dd:ee:ff:00:11", "cadence")).rejects.toMatchObject({
+      reason: "controlKept"
+    });
   });
 });
 
