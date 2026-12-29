@@ -1,10 +1,11 @@
 # 16 KB page-size alignment for the Android arm64 build (arm64-v8a).
 #
-# NDK r27d — the version both Android jobs pin (`platforms.yml` android-apk and
-# `release.yml` android) — still links aarch64 shared libraries with 4 KB
-# (0x1000) segment alignment; only NDK r28+ defaults to 16 KB. Android 15 QPR+
-# and Android 16 phones use a 16 KB page size, and the APK ships
-# `lib/arm64-v8a/libsb_shell_phone_lib.so` uncompressed with
+# NDK r27d linked aarch64 shared libraries with 4 KB (0x1000) segment
+# alignment; only NDK r28+ defaults to 16 KB, and both Android jobs now pin
+# NDK r31 (`platforms.yml` android-apk and `release.yml` android). The flags
+# stay pinned here so the alignment never depends on the NDK default again:
+# Android 15 QPR+ and Android 16 phones use a 16 KB page size, and the APK
+# ships `lib/arm64-v8a/libsb_shell_phone_lib.so` uncompressed with
 # `extractNativeLibs=false`, so bionic mmaps the library straight out of the
 # APK and refuses a 4 KB-aligned ELF:
 #
