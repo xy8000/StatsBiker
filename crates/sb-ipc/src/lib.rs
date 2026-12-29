@@ -31,8 +31,9 @@ use sb_app::{
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
-    HrZoneBand, MaxHrSource, Plan, PowerBandRange, PowerZoneRange, RideDevice, RideSummary, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, hr_zones, zone_of_permille,
+    HR_ZONE_BAND_COUNT, HrZoneBand, HrZoneTime, MaxHrSource, Plan, PowerBandRange, PowerZoneRange,
+    RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    Zone, hr_zone_shares_permille, hr_zones, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -2024,9 +2025,13 @@ pub struct SummaryDto {
     /// the export contents line (UI-29) and UI-27's export entry show
     /// (`2,997 samples`), never the raw multi-source row count.
     pub sample_count: usize,
-    /// The five HR-zone bands with their stored time (Q35 = b), so the UI
-    /// does no zone arithmetic: five rows when the ride's header carried a
-    /// max HR, empty otherwise and always empty on the live `summary`.
+    /// The five HR-zone bands with their stored time and per-mille share
+    /// (Q35 = b), so the UI does no zone arithmetic: five rows when the
+    /// ride's header carried a max HR, empty otherwise and always empty on
+    /// the live `summary`. Each band's `sharePermille` is its share of the
+    /// ride's total HR-zone time (five shares add up to exactly 1 000, all
+    /// zero when the total is zero), so the HR-zone block draws the same
+    /// bar + legend + table anatomy as the power-zone block (issue 548).
     /// UI-27's five-band HR-zone time block; UI-28 never renders it.
     pub hr_zone_times: Vec<HrZoneTimeDto>,
     /// The ride's single-ride best-effort (mean-max) power curve (DATA-15,
@@ -2043,8 +2048,13 @@ pub struct SummaryDto {
 /// One row of the ride detail's five-band HR-zone time block (Q35 = b;
 /// UI-27). The band bounds are the ride's own max-HR bands (50–60 / 60–70 /
 /// 70–80 / 80–90 / 90–100 % of the max HR the header carried), carried with
-/// the stored time so the screen prints them and does no zone arithmetic
-/// (ADR-0006).
+/// the stored time and the band's per-mille share so the screen prints them
+/// and does no zone arithmetic (ADR-0006).
+///
+/// The HR block draws the same anatomy as the power-zone block (issue 548)
+/// with its own five-band heart-rate palette: the palette key is the band's
+/// own index (band 1 … 5 of the HR ramp) and never a power-zone `zone.z*`
+/// token (ANA-12).
 ///
 /// Five rows when the ride's header carried a max HR, empty otherwise and
 /// always empty on the live `summary` — the live 05 Summary keeps the one
@@ -2053,8 +2063,8 @@ pub struct SummaryDto {
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct HrZoneTimeDto {
-    /// The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-27 prints
-    /// the neutral chip from it.
+    /// The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); the block's
+    /// band word and its HR palette key derive from it.
     pub index: u8,
     /// The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
     pub low_percent: u8,
@@ -2066,8 +2076,15 @@ pub struct HrZoneTimeDto {
     /// The band's upper edge in bpm; the top band ends at the stored max HR.
     pub high_bpm: u16,
     /// Time the ride's resolved heart-rate series spent in this band,
-    /// milliseconds (UI-27 formats it `mm:ss`).
+    /// milliseconds (UI-27 formats it `mm:ss`); the block's bar segment and
+    /// its share track read it.
     pub duration_ms: i64,
+    /// This band's share of the ride's total HR-zone time in per-mille
+    /// (`0` … `1000`): the five bands of one distribution add up to exactly
+    /// `1 000`, and all five are `0` when the ride spent no time in any
+    /// band. The screen prints the share text and fills the share track
+    /// from it and computes no share itself (ADR-0006, issue 548).
+    pub share_permille: u32,
 }
 
 /// The post-ride summary as the UI contract carries it (RC-03, WKT-23):
@@ -2196,9 +2213,12 @@ pub fn ride_detail_dto(detail: &RideDetail) -> SummaryDto {
 
 /// Join the stored `ride_hr_zone_times` rows (BE-39) with the ride's own
 /// max-HR bands (BE-30, from the header's `maxHrBpm`) for the ride-detail
-/// HR-zone time block (Q35 = b). Empty when the ride had no max HR or no
-/// stored rows; five rows in band order otherwise, each carrying the band's
-/// percent and bpm bounds with its stored `durationMs`.
+/// HR-zone time block (Q35 = b, issue 548). Empty when the ride had no max HR
+/// or no stored rows; five rows in band order otherwise, each carrying the
+/// band's percent and bpm bounds with its stored `durationMs` and the band's
+/// per-mille share `sharePermille` of the ride's total HR-zone time (the
+/// largest-remainder rule of `sb_domain::hr_zone_shares_permille`, so the
+/// five shares add up to exactly 1 000 and an empty total gives five zeros).
 fn hr_zone_time_dtos(detail: &RideDetail) -> Vec<HrZoneTimeDto> {
     if detail.hr_zone_times.is_empty() {
         return Vec::new();
@@ -2206,20 +2226,29 @@ fn hr_zone_time_dtos(detail: &RideDetail) -> Vec<HrZoneTimeDto> {
     let Some(bands) = hr_zones(detail.summary.max_hr_bpm.map(u16::from)) else {
         return Vec::new();
     };
+    let stored: [Option<HrZoneTime>; HR_ZONE_BAND_COUNT] = std::array::from_fn(|i| {
+        detail
+            .hr_zone_times
+            .iter()
+            .find(|time| time.index == bands[i].index)
+            .copied()
+    });
+    let durations: [i64; HR_ZONE_BAND_COUNT] =
+        stored.map(|time| time.map_or(0, |time| time.duration_ms));
+    let shares = hr_zone_shares_permille(&durations);
     bands
         .iter()
-        .filter_map(|band| {
-            let stored = detail
-                .hr_zone_times
-                .iter()
-                .find(|time| time.index == band.index)?;
+        .zip(stored)
+        .zip(shares)
+        .filter_map(|((band, stored), share_permille)| {
             Some(HrZoneTimeDto {
                 index: band.index,
                 low_percent: band.low_percent,
                 high_percent: band.high_percent,
                 low_bpm: band.low_bpm,
                 high_bpm: band.high_bpm,
-                duration_ms: stored.duration_ms,
+                duration_ms: stored?.duration_ms,
+                share_permille,
             })
         })
         .collect()

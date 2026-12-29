@@ -192,7 +192,8 @@
       "highPercent": 60,
       "lowBpm": 93,
       "highBpm": 111,
-      "durationMs": 120000
+      "durationMs": 120000,
+      "sharePermille": 105
     },
     {
       "index": 2,
@@ -200,7 +201,8 @@
       "highPercent": 70,
       "lowBpm": 111,
       "highBpm": 130,
-      "durationMs": 300000
+      "durationMs": 300000,
+      "sharePermille": 263
     },
     {
       "index": 3,
@@ -208,7 +210,8 @@
       "highPercent": 80,
       "lowBpm": 130,
       "highBpm": 148,
-      "durationMs": 420000
+      "durationMs": 420000,
+      "sharePermille": 368
     },
     {
       "index": 4,
@@ -216,7 +219,8 @@
       "highPercent": 90,
       "lowBpm": 148,
       "highBpm": 167,
-      "durationMs": 240000
+      "durationMs": 240000,
+      "sharePermille": 211
     },
     {
       "index": 5,
@@ -224,7 +228,8 @@
       "highPercent": 100,
       "lowBpm": 167,
       "highBpm": 185,
-      "durationMs": 60000
+      "durationMs": 60000,
+      "sharePermille": 53
     }
   ],
   "powerCurve": [

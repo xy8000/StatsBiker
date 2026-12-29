@@ -4,5 +4,6 @@
   "highPercent": 80,
   "lowBpm": 130,
   "highBpm": 148,
-  "durationMs": 420000
+  "durationMs": 420000,
+  "sharePermille": 368
 }
