@@ -3508,7 +3508,7 @@ command followed by a `devices_state()` re-read.
 | Row | native `<button>` + five cells | `Category` = `kind` word (`Trainer` / `Power` / `Heart rate` / `Speed and cadence`), `Device` = name over the role word, `Connection` = state word + dot at the `kind`/`control` tone (`Ready` success, `Not ready` warning, `Disconnected`/`Error` danger), `Signal` = three bars + `Good` / `Fair` / `Poor` / `Unknown` (never a number, `signal_word` thresholds), `Priority` = `CONTROL` / `READ-ONLY` / `PRIORITY n`; a read-only line labels `Read-only · FTMS without Control Point` and `ERG disabled` |
 | Detail panel | `.sb-screen-devices__panel` (320 px beside the table) | `DSN-01 · Devices — roles and states`: title, `<kind> · <role>` meta, `FTMS CHARACTERISTICS` with the six entries and `present` / `missing` verdicts from `missingCharacteristics`, `ERG · RESISTANCE` (`Enabled` / `Disabled` + `readOnlyReason` + the reason body), `RECORDING` line (`Power + Cadence · still recorded`), `SOURCE PRIORITY` per measurable metric (`rank n`, resolved source, `Set as measurement source` → `set_source_priority(metric, [id, …rest])`), footer `Change role` + `Forget` |
 | Regulation line | `.sb-screen-devices__regulation` | `ERG regulates on <control device> · <power source> records only` assembled from `devices` + `resolved` (DEV-04); rendered only when a control device exists |
-| Change role sheet | `DialogShell` + `DialogForm` (406 px) | `Change role` / `<name> · currently <role>` / `ROLE` radio list of the roles the device's capability flags support (`power`, `cadence`, `heartRate`, `speed`; pairs hold two), `Save role` disabled until a different role is chosen; Cancel / close / scrim / Escape close without sending; `set_device_role(deviceId, role)` on confirm |
+| Change role sheet | `DialogShell` + `DialogForm` (406 px) | `Change role` / `<name> · currently <role>` / `ROLE` radio list of every role the device can hold in the fixed order control, power, cadence, heart rate, speed (`control` disabled while another device holds it, caption naming the holder; the control trainer lists `Control` only; `Save role` disabled until a different role is chosen and while saving; the refusal line prints the catalogue sentence chosen from `ErrorDto.copyKey`/`reason`, never the wire message); Cancel / close / scrim / Escape close without sending; `set_device_role(deviceId, role)` on confirm — see “Change role sheet rule (issue 554, DEV-04)” below |
 | Forget dialog | `DialogDanger` in a `DialogShell` | `Forget device?` / `<name> is removed from this device and reconnects only after pairing again.` / Cancel + `Forget device`; `forget_device(deviceId)` only on confirm; Cancel sends nothing |
 | Empty / error | `EmptyState` | `devices-empty`: `No devices yet` / `Paired devices appear here.` with `Add device` still in the toolbar; a failed read is the `EmptyState` error with `Retry` |
 | Fixture sets | `src/fixtures/transport.ts` | `devices-empty` (`tests/fixtures/devices-empty.json`) and `devices-fault` (`tests/fixtures/devices-fault.json`: read-only Kickr, Assioma power meter, HR strap, speed-and-cadence sensor with `good`/`fair`/`unknown`/`poor`) |
@@ -3536,10 +3536,11 @@ plan §6 and the v0.1.6 style):
 - Priority editing is the drawn selection (`Set as measurement source` moves
   the device to the front of the metric's order) — there is no drag handling
   and no `set_source_priority` payload beyond `{ metric, order }`.
-- The `Change role` sheet lists every role the device's capability flags
-  support except `control` when the device already holds it; the core
-  (`DeviceRegistry::assign_role`) remains the gate for every refusal and its
-  reason lands inline in the sheet.
+- The `Change role` sheet's options, disabled rows, caption and refusal copy
+  follow the role-assignment rule of DEV-04 (issue 554) — see the section
+  below; the core (`DeviceRegistry::assign_role`) remains the gate for every
+  refusal, and its named reason word (`sb_domain::RoleRefusal`) selects the
+  catalogue sentence printed inline in the sheet.
 - The `Add device` primary sits in the screen's toolbar row (wide `Add
   device` is the `pair` route inside the LaptopShell, UI-33's decision), not
   in the header bar.
@@ -3548,6 +3549,64 @@ plan §6 and the v0.1.6 style):
   roles/states the DTO has); no `roleOptions` field — the sheet derives the
   options from the capability flags; the table has no sort/filter because
   the DTO carries two-to-four rows in registry order.
+
+### Change role sheet rule (issue 554, DEV-04)
+
+- **Options** — `roleOptions(line, devices)` returns `{ role, disabled }` in
+  the core's fixed order control, power, cadence, heart rate, speed: the
+  control trainer lists `Control` only (no hand-over between two connected
+  trainers); every other device lists `Control` first when the line is
+  control-capable (`control` capability), **disabled** while another row of
+  the DTO holds `control`; then every metric role its capability flags report
+  (a metric the line does not report is hidden, never disabled); the current
+  role always sits at its canonical position. No `state` / `ready` gating: a
+  lost control holder keeps `Control` until it is forgotten.
+- **Captions** — one sentence under the list (`roleCaption`, hidden when
+  empty): `caption.controlKept` for the control trainer, `Control is held by
+  <holder>.` (`caption.controlHeldPrefix` + name) for a control-capable
+  trainer beside a holder, `caption.singleMetric` for a single-role device.
+  The visible caption is the radiogroup's `aria-describedby`
+  (`#sb-screen-devices-role-caption`); the attribute is removed while hidden.
+- **Copy** — `screens.devices.roleSheet.caption.{controlKept,controlHeldPrefix,singleMetric}`
+  and `screens.devices.roleSheet.refused.{controlHeld,controlKept,metricMissing,notControllable,unknown}`.
+  `roleRefusalKey` / `roleRefusalText` map a refused `set_device_role` by
+  `ErrorDto.copyKey` then `reason`, with `refused.unknown` as the fallback;
+  the wire `ErrorDto.message` never reaches the sheet. The vocabulary, the
+  core rule (promotion when no holder, holder keeps Control, metric and
+  control capabilities) and the DEV-04 requirement note shipped on the core
+  side (BE PR #560, `sb_domain::RoleRefusal`).
+- **Frozen-record deviation** — `sheet / Change role — laptop` draws a `ROLE`
+  `segmented`, but `cmp / segmented` is the two-option ERG/SIM mode switch
+  (style-guide §20 rule 2) and `segmented-3` has three options, no disabled
+  state and no per-option reason; the sheet offers one to five roles, so the
+  radio list stays (same row pattern as the Settings retention list).
+  Recorded drifts kept: body line 15/400 (style-guide §18 `type.body`,
+  frame 13/400), actions 44 px (NFR-63 floor, frame 48), no rule drawn,
+  card height is an instance override — measured at 1280 × 800: 406 wide
+  centred, 1 option 260, 1 option + caption 282, 2 options 312, 3 options +
+  caption 386, 5 options + caption + 2-line error ≤ 530, no page scroll.
+- **Radio state** — selected = accent border + `bg.subtle` fill + accent ring
+  with an 8 px dot (NFR-23, never colour alone); refused = native `disabled`
+  + `aria-disabled="true"`, disabled label and ring, no dot, skipped by Tab;
+  `setRoleDraft` ignores a refused or unknown role. The row `data-signature`
+  carries the disabled set and the caption, so a re-read with a changed
+  holder rebuilds the rows; selection still repaints in place (UI-34
+  Chromium trap).
+- **Fixture set** — `devices-roles` (`tests/fixtures/devices-roles.json`):
+  control trainer, second control-capable trainer (Control disabled +
+  caption), power-and-cadence meter, HR strap, cadence-and-speed sensor.
+  `createFixtureTransport` remembers `set_device_role` / `forget_device` for
+  this set only (the core's one-holder rule and refusal words mirrored), so
+  forgetting the holder frees the second trainer's `Control` in the re-read.
+  `e2e/devices.spec.ts` at 1280 × 800 drives the holder caption, the
+  forgotten holder, the promotion (`data-role="control"`, Priority `CONTROL`)
+  and the closing sheet; the `default` fixture's three rows keep their
+  singleton sheets (`[Control]`, `[Power]`, `[Heart rate]`).
+- **Tests** — `src/screens/Devices.test.ts` (the issue 554 describe: options
+  per device shape, disabled Control click guard, captions and
+  `aria-describedby`, promotion save payload + `devicesChanged` re-emit, the
+  `devices-roles` harness flow and its refusal words),
+  `tests/fixtures/devices-roles.json` in the `transport.test.ts` set array.
 
 Tests: `src/screens/Devices.test.ts` (wide/compact composition, five columns
 and cell words, signal bars, priority cell, panel characteristics and
