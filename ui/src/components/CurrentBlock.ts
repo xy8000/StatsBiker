@@ -49,7 +49,7 @@ interface CurrentBlockParts {
 }
 
 export class CurrentBlock extends SbElement {
-  static observedAttributes = ["name", "sub", "duration", "zone", "progress-permille"];
+  static readonly observedAttributes = ["name", "sub", "duration", "zone", "progress-permille"];
 
   #name = t("components.currentBlock.name");
   #sub = t("components.currentBlock.sub");
@@ -121,7 +121,7 @@ export class CurrentBlock extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-current-block");
-    this.setAttribute("data-zone", this.#zone.trim().toLowerCase());
+    this.dataset.zone = this.#zone.trim().toLowerCase();
     const parts = this.ensureParts();
 
     parts.name.hidden = this.#name === "";

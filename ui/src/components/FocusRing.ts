@@ -28,8 +28,8 @@ function isRadius(value: string): value is FocusRingRadius {
 }
 
 export class FocusRing extends SbElement {
-  static observedAttributes = ["visible", "radius"];
-  static booleanAttributes = ["visible"];
+  static readonly observedAttributes = ["visible", "radius"];
+  static readonly booleanAttributes = ["visible"];
 
   #visible = false;
   #radius: FocusRingRadius = DEFAULT_FOCUS_RING_RADIUS;

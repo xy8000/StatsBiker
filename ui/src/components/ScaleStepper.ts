@@ -85,7 +85,7 @@ function toBoundFlag(input: boolean | string | null | undefined): boolean | null
 }
 
 export class ScaleStepper extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "label",
     "value",
     "unit",

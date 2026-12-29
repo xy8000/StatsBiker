@@ -544,10 +544,12 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
   const ticks = yTicks(plot.yMaxPermille);
 
   // Axis rules: the left watts axis and the 0 W baseline.
-  parts.push(...axisRulesMarkup(metrics));
-  parts.push(...wattsTickMarkup(plot, metrics, ftpW, ticks));
-  parts.push(...timeAxisMarkup(plot, metrics));
-  parts.push(...segmentLabelsMarkup(plot, metrics));
+  parts.push(
+    ...axisRulesMarkup(metrics),
+    ...wattsTickMarkup(plot, metrics, ftpW, ticks),
+    ...timeAxisMarkup(plot, metrics),
+    ...segmentLabelsMarkup(plot, metrics)
+  );
 
   return parts.join("");
 }
@@ -669,11 +671,11 @@ function finishTimeAxisInterior(
   // it are dropped again.
   while (
     interior.length > 0 &&
-    interior[interior.length - 1]!.right + X_LABEL_GAP > lastLabel.left
+    interior.at(-1)!.right + X_LABEL_GAP > lastLabel.left
   ) {
     interior.pop();
   }
-  const previous = interior.length > 0 ? interior[interior.length - 1]! : firstLabel;
+  const previous = interior.length > 0 ? interior.at(-1)! : firstLabel;
   if (previous.right + X_LABEL_GAP <= lastLabel.left) interior.push(lastLabel);
 }
 
@@ -756,8 +758,7 @@ export function render(
   // line over them, the repeat bracket and finally the axis rules and labels
   // on top.
   if (full) {
-    parts.push(gridlineMarkup(plot, metrics));
-    parts.push(boundaryMarkup(plot, metrics));
+    parts.push(gridlineMarkup(plot, metrics), boundaryMarkup(plot, metrics));
   }
   for (const geometry of plot.blocks) {
     parts.push(segmentMarkup(geometry, metrics));
@@ -779,7 +780,7 @@ export function render(
 
 /** <sb-workout-profile> — the light-DOM host of one rendered scene. */
 export class WorkoutProfile extends SbElement {
-  static observedAttributes = ["mode"];
+  static readonly observedAttributes = ["mode"];
 
   #profile: WorkoutProfileDto = { blocks: [], repeat: null, ftpW: 0 };
   #mode: ProfileMode = "thumbnail";
@@ -840,7 +841,7 @@ export class WorkoutProfile extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-workout-profile");
-    this.setAttribute("data-mode", this.#mode);
+    this.dataset.mode = this.#mode;
     const measured = Math.floor(this.clientWidth);
     if (measured > 0) this.#renderedWidth = measured;
     const width = this.#mode === "full" && measured > 0 ? measured : undefined;

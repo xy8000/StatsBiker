@@ -30,7 +30,6 @@
 // list and the backup card its three actions there. Empty, the slot collapses
 // out of the flex gap.
 
-import "../components/ButtonSecondary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { SbElement } from "../lib/element";
 
@@ -46,7 +45,7 @@ interface SettingsCardParts {
 }
 
 export class SettingsCard extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "label",
     "value",
     "unit",
@@ -55,7 +54,7 @@ export class SettingsCard extends SbElement {
     "action-label",
     "action-name"
   ];
-  static override booleanAttributes = ["muted"];
+  static override readonly booleanAttributes = ["muted"];
 
   #label = "";
   #value = "";

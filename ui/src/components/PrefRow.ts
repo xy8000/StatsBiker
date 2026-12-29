@@ -30,7 +30,7 @@ interface PrefRowParts {
 }
 
 export class PrefRow extends SbElement {
-  static observedAttributes = ["label", "value"];
+  static readonly observedAttributes = ["label", "value"];
 
   #label = t("components.prefRow.label");
   #value = t("components.prefRow.value");

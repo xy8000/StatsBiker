@@ -416,7 +416,7 @@ interface ShellParts {
 const BOOT_READ_DEADLINE_MS = 20_000;
 
 export class SbAppShell extends SbElement {
-  static observedAttributes = ["route", "fixture", "theme", "density"];
+  static readonly observedAttributes = ["route", "fixture", "theme", "density"];
 
   #route = "home";
   #fixture = "";
@@ -1075,8 +1075,8 @@ export class SbAppShell extends SbElement {
   protected render(): void {
     this.classList.add("sb-app-shell");
     const wide = this.#wideComposition();
-    if (wide) this.setAttribute("data-layout", "wide");
-    else this.removeAttribute("data-layout");
+    if (wide) this.dataset.layout = "wide";
+    else delete this.dataset.layout;
     const parts = this.ensureParts();
     this.applyLayout(wide, parts);
 
@@ -2377,12 +2377,12 @@ export class SbAppShell extends SbElement {
   #applyDocumentTheme(): void {
     const root = document.documentElement;
     if (!this.#documentThemeTouched) {
-      this.#previousTheme = root.getAttribute("data-theme");
-      this.#previousDensity = root.getAttribute("data-density");
+      this.#previousTheme = root.dataset.theme ?? null;
+      this.#previousDensity = root.dataset.density ?? null;
       this.#documentThemeTouched = true;
     }
-    root.setAttribute("data-theme", this.#theme);
-    root.setAttribute("data-density", this.#effectiveDensity());
+    root.dataset.theme = this.#theme;
+    root.dataset.density = this.#effectiveDensity();
   }
 
   /** Wide routes run at analysis density (style-guide §19, UI-18). */
@@ -2478,7 +2478,7 @@ function chromeContains(
   footer: Element | null
 ): boolean {
   if (node === null) return false;
-  return (header !== null && header.contains(node)) || (footer !== null && footer.contains(node));
+  return Boolean(header?.contains(node) || footer?.contains(node));
 }
 
 /** The ride-command detail fields a workout-screen action may carry. */

@@ -45,7 +45,7 @@ interface ScreenHeaderPhoneParts {
 }
 
 export class ScreenHeaderPhone extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "subtitle",
     "back",
@@ -53,7 +53,7 @@ export class ScreenHeaderPhone extends SbElement {
     "action-glyph",
     "action-name"
   ];
-  static booleanAttributes = ["back"];
+  static readonly booleanAttributes = ["back"];
 
   #title = "";
   #subtitle = "";

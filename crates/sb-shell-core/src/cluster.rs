@@ -604,7 +604,7 @@ fn cluster_loop(
 
 /// The deterministic simulator cluster service of the `--features sim` build
 /// (plan §5.6: "no sockets, no thread"): one fixed device identity, no
-/// nearby devices, a fixed pairing code with the five-attempt budget. The
+/// nearby devices, a fixed pairing code with the ten-attempt budget. The
 /// window arithmetic (`rollsInMs` / `validForMs`) still comes from the
 /// `sb-app` use case over the injected clock.
 #[cfg(feature = "sim")]
@@ -1189,7 +1189,7 @@ mod tests {
         );
         // Without a session a code changes nothing.
         assert!(service.pair_with_code("peer", "000000").pairing.is_none());
-        // Five wrong codes invalidate the session.
+        // Ten wrong codes invalidate the session.
         service.start_pairing();
         let mut last = service.start_pairing();
         for _ in 0..sb_ports::PAIRING_MAX_ATTEMPTS {

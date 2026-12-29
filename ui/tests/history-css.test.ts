@@ -225,7 +225,7 @@ describe("history screen stylesheet (UI-25)", () => {
     expect(css).toMatch(/\.sb-screen-history__item\s*\{[^}]*min-block-size:\s*72px/);
     // The screen builds the checkbox column, the checked attribute and the
     // BottomBarTwoAction batch bar.
-    expect(historyTs).toContain('row.setAttribute("data-checked", checked ? "true" : "false")');
+    expect(historyTs).toContain('row.dataset.checked = checked ? "true" : "false"');
     expect(historyTs).toContain("sb-bottom-bar-two-action");
     expect(historyTs).toContain("sb-compact-footer-bar");
   });

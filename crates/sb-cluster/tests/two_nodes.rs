@@ -1,7 +1,7 @@
 //! Two `ClusterService` nodes on loopback (`127.0.0.1:0`), discovery injected
 //! instead of real mDNS, an injected clock (Cluster-Sync-MVP plan §6.1).
 //!
-//! Covered: pairing happy path (both pin, both connected), wrong code ×5
+//! Covered: pairing happy path (both pin, both connected), wrong code ×10
 //! invalidates the session, code expiry after 120 s, rejoin without a code,
 //! unpaired refused with nothing after `Refuse`, protocol/data version
 //! mismatch with reason, unpair disconnects immediately and leaves the other
@@ -244,7 +244,7 @@ fn pairing_happy_path_pins_both_certificates_and_connects_both_sides() {
 }
 
 #[test]
-fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
+fn ten_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
     let clock = clock_at(2_000_000);
     let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
     let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
@@ -253,11 +253,11 @@ fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
     let code = state.pairing.expect("code shown").code;
     let host_id = host.device_id();
 
-    for attempt in 1..=4 {
+    for attempt in 1..sb_ports::PAIRING_MAX_ATTEMPTS {
         let result = joiner.service.pair_with_code(&host_id, "000000");
         assert!(result.paired.is_empty(), "attempt {attempt} pins nothing");
         let expected = PairingOutcome::WrongCode {
-            attempts_left: (5 - attempt) as u8,
+            attempts_left: sb_ports::PAIRING_MAX_ATTEMPTS - attempt,
         };
         assert_eq!(
             result.pairing_outcome,
@@ -275,24 +275,24 @@ fn five_wrong_codes_invalidate_the_session_and_then_no_pairing_happens() {
             "attempt {attempt} reaches the admitting side too"
         );
     }
-    let fifth = joiner.service.pair_with_code(&host_id, "000000");
-    assert!(fifth.paired.is_empty());
-    assert_eq!(fifth.pairing_outcome, Some(PairingOutcome::Cancelled));
+    let tenth = joiner.service.pair_with_code(&host_id, "000000");
+    assert!(tenth.paired.is_empty());
+    assert_eq!(tenth.pairing_outcome, Some(PairingOutcome::Cancelled));
     assert_eq!(
-        fifth
+        tenth
             .refused
             .iter()
             .find(|row| row.device_id == host_id)
             .map(|row| row.reason),
         Some(RefusalReason::CodeCancelled),
-        "the fifth wrong code cancels the code on the joiner side"
+        "the tenth wrong code cancels the code on the joiner side"
     );
     let host_after = host.snapshot();
     assert!(host_after.pairing.is_none(), "pairing is null on the host");
     assert_eq!(
         host_after.pairing_outcome,
         Some(PairingOutcome::Cancelled),
-        "CLU-02: the admitting side reads `cancelled` on the fifth wrong code"
+        "CLU-02: the admitting side reads `cancelled` on the tenth wrong code"
     );
     assert_eq!(
         host_after
@@ -1132,7 +1132,7 @@ fn malformed_pair_messages_and_stray_connections_do_not_consume_the_host_session
             confirm: "00".repeat(32),
         }],
     ];
-    let mut expected_left = 4u8;
+    let mut expected_left = sb_ports::PAIRING_MAX_ATTEMPTS - 1;
     for responses in frames {
         let (mut conn, _der) = TlsConn::dial(
             "127.0.0.1",

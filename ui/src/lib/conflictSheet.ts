@@ -80,8 +80,8 @@ interface ConflictSheetParts {
 }
 
 export class ConflictSheet extends SbElement {
-  static observedAttributes = ["busy", "failure"];
-  static override booleanAttributes = ["busy"];
+  static readonly observedAttributes = ["busy", "failure"];
+  static override readonly booleanAttributes = ["busy"];
 
   #dto: SyncConflictDto | null = null;
   #busy = false;
@@ -175,7 +175,7 @@ export class ConflictSheet extends SbElement {
     const showFailure = this.#failure !== "";
     parts.failure.hidden = !showFailure;
     parts.failure.textContent = showFailure ? this.#failure : "";
-    parts.failure.setAttribute("data-busy", this.#busy ? "true" : "false");
+    parts.failure.dataset.busy = this.#busy ? "true" : "false";
   }
 
   /** The differing-field block: captions, then one row per field (rebuilt per render). */
@@ -204,7 +204,7 @@ export class ConflictSheet extends SbElement {
     for (const field of rows) {
       const row = document.createElement("div");
       row.className = "sb-conflict-sheet__field";
-      row.setAttribute("data-field", conflictFieldName(field));
+      row.dataset.field = conflictFieldName(field);
       const name = document.createElement("span");
       name.className = "sb-conflict-sheet__field-name";
       name.textContent = conflictFieldName(field);

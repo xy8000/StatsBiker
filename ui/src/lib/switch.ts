@@ -35,8 +35,8 @@ interface SwitchParts {
 }
 
 export class SbSwitch extends SbElement {
-  static observedAttributes = ["checked", "label", "name"];
-  static override booleanAttributes = ["checked"];
+  static readonly observedAttributes = ["checked", "label", "name"];
+  static override readonly booleanAttributes = ["checked"];
 
   #checked = false;
   #label = t("components.switch.label");
@@ -91,7 +91,7 @@ export class SbSwitch extends SbElement {
     const parts = this.ensureParts();
     parts.control.setAttribute("aria-checked", this.#checked ? "true" : "false");
     parts.control.setAttribute("aria-label", this.#label);
-    parts.control.setAttribute("data-state", this.#checked ? "on" : "off");
+    parts.control.dataset.state = this.#checked ? "on" : "off";
   }
 
   private ensureParts(): SwitchParts {

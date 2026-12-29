@@ -192,7 +192,6 @@
 //   - The pause target (`TARGET · 20 % HOLD` / `writtenTargetW`) is rendered
 //     from the DTO's `writtenTargetW`; a DTO without it falls back to
 //     `targetW` so the readout never blanks.
-
 import "./Workout.css";
 import "../lib/compactFooterBar.css";
 import "../lib/wideActionBar.css";
@@ -205,15 +204,12 @@ import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { Notice } from "../components/Notice";
-import { NoticeBadge, type NoticeTone } from "../components/NoticeBadge";
+import { NoticeBadge } from "../components/NoticeBadge";
 import { NoticeDialog } from "../components/NoticeDialog";
 import { OverviewStrip } from "../components/OverviewStrip";
 import { RideTopbar } from "../components/RideTopbar";
 import { ScaleStepper } from "../components/ScaleStepper";
-import {
-  SegmentedControl,
-  type ControlMode
-} from "../components/SegmentedControl";
+import { SegmentedControl, type ControlMode } from "../components/SegmentedControl";
 import { StatPower } from "../components/StatPower";
 import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
@@ -224,1174 +220,127 @@ import {
   type ErrorDto,
   type LiveReadoutDto,
   type NoticeDto,
-  type OverviewBlockDto,
   type SessionStateDto
 } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
-import {
-  LeadInCountdown,
-  LEAD_IN_SEGMENTS
-} from "../lib/leadInCountdown";
-import {
-  formatDeltaWatts,
-  formatDuration,
-  formatMetricValue,
-  formatPercent,
-  formatRampPercent,
-  formatRampWatts,
-  formatWatts,
-  formatAge,
-  formatZoneLabel
-} from "../lib/format";
+import { LeadInCountdown } from "../lib/leadInCountdown";
 import { tones } from "../lib/tone";
 import { Gauge } from "../ride/Gauge";
-import {
-  RideGraph,
-  planSegments,
-  type GraphWindowMode,
-  type PlanSegment,
-  type RailState
-} from "../ride/RideGraph";
+import { RideGraph, type GraphWindowMode } from "../ride/RideGraph";
 import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
 import type { ScreenContext } from "./screen";
-
-/** The sb-action names the workout screen emits or forwards (UI-13, UI-14, UI-20, UI-22). */
-export const WORKOUT_ACTIONS = {
-  notice: "notice",
-  reopen: "reopen",
-  sim: "sim",
-  dismiss: "dismiss",
-  next: "next",
-  pause: "pause",
-  resume: "resume",
-  end: "end",
-  scaleDown: "scaleDown",
-  scaleUp: "scaleUp",
-  mode: "mode",
-  // The free ride's manual controls (WKT-26, operator decision 2026-12-20,
-  // SIM gear since 2026-12-23): the ERG watt-target stepper (only while ERG
-  // is in force) and the SIM gear stepper 0..=9 (only while SIM is in force).
-  // The shell maps the re-emitted `targetW` / `gear` to `set_free_target` /
-  // `set_gear`.
-  freeTargetDown: "freeTargetDown",
-  freeTargetUp: "freeTargetUp",
-  resistanceDown: "resistanceDown",
-  resistanceUp: "resistanceUp",
-  // The local hint of a refused mode switch (operator report 2026-12-20): a
-  // tap on the reserved notice row dismisses it without asking the core.
-  dismissModeHint: "dismissModeHint",
-  exit: "exit",
-  window: "window",
-  // The guarded mid-workout leave (UI-22, PLT-16): `exit` opens the
-  // DialogDanger, `stay` closes it without touching the ride and `leave` is
-  // the confirm the shell answers with `finish_ride` → summary.
-  stay: "stay",
-  leave: "leave",
-  // The short-ride end dialog (SYNC-18, issue 588): the two answers the shell
-  // turns into `resolve_end_decision { decision }`, and the dialog shell's
-  // dismiss name — a backdrop tap does nothing, so the screen swallows it and
-  // no action reaches the shell.
-  discard: "discard",
-  save: "save",
-  endDecisionDismiss: "endDecisionDismiss"
-} as const;
-
-const NOTICE_TONES: readonly NoticeTone[] = ["danger", "info", "success", "warning"];
-const RESOLVED_STATE = "resolved";
-const DEFAULT_NOTICE_TONE: NoticeTone = "warning";
-
-/** One active notice as the badge shows it: its tone and how many are open. */
-export interface NoticeSummary {
-  readonly tone: NoticeTone;
-  readonly count: number;
-}
-
-/** The badge tone of a DTO severity word; an unknown word is a warning. */
-export function noticeTone(severity: string | null | undefined): NoticeTone {
-  const word = String(severity ?? "").trim().toLowerCase();
-  return (NOTICE_TONES as readonly string[]).includes(word)
-    ? (word as NoticeTone)
-    : DEFAULT_NOTICE_TONE;
-}
-
-/**
- * A notice is active while it stands or has not been resolved yet (NTC-01,
- * NTC-02): a standing entry keeps the badge up after its 8 s announcement,
- * a raised / escalated / acknowledged one is still open, a resolved one is
- * gone.
- */
-export function isActiveNotice(notice: NoticeDto): boolean {
-  return notice.standing === true || notice.state !== RESOLVED_STATE;
-}
-
-/**
- * What the notice badge shows for the DTO's notices: null when nothing is
- * standing or active (the badge is hidden), else the tone of the primary
- * notice (an actionable one first) and the number of active notices.
- */
-export function noticeSummary(
-  notices: ReadonlyArray<NoticeDto> | null | undefined
-): NoticeSummary | null {
-  const active = Array.isArray(notices) ? notices.filter(isActiveNotice) : [];
-  if (active.length === 0) return null;
-  const primary = orderPrimary(active);
-  return { tone: noticeTone(primary?.severity), count: active.length };
-}
-
-/**
- * The one notice a surface puts in front when several are open (NTC-02,
- * NTC-04): an **actionable** one first — its Pause/Sim slots are the actions
- * the athlete must be able to reach while a recoverable notice stands beside
- * it — then a standing one, else the first active record. The badge still
- * counts every active notice.
- */
-export function primaryNotice(
-  notices: ReadonlyArray<NoticeDto> | null | undefined
-): NoticeDto | null {
-  const active = Array.isArray(notices) ? notices.filter(isActiveNotice) : [];
-  return orderPrimary(active);
-}
-
-/** The ordering `primaryNotice` and the rail share: actionable, then standing, then first. */
-function orderPrimary(active: ReadonlyArray<NoticeDto>): NoticeDto | null {
-  return (
-    active.find((notice) => notice.actionability === "actionable") ??
-    active.find((notice) => notice.standing === true) ??
-    active[0] ??
-    null
-  );
-}
-
-/** A free ride: no plan, no target, no zones (WKT-26). */
-export function isFreeRide(dto: SessionStateDto | null): boolean {
-  return dto?.live?.freeRide === true;
-}
-
-// ---- notices: the standing row and the 8 s announcement (UI-14) -----------
-
-/** The uniform 8 s announcement window (NTC-01) — fallback when a record's span is unusable. */
-export const NOTICE_COOLDOWN_MS = 8000;
-
-/** A notice record is open until it resolves (§9.5 lifecycle: raised → resolved). */
-function isOpenNotice(notice: NoticeDto): boolean {
-  return notice.state !== RESOLVED_STATE;
-}
-
-/**
- * The milliseconds still left on a notice's 8 s announcement at `elapsedMs`
- * (NTC-01). `clearsAtMs` is fixed when the notice is raised and both figures
- * are ride-relative, so this is `clearsAtMs − elapsedMs`: opening, reading or
- * dismissing the dialog never restarts, extends or freezes it, and 0 means the
- * announcement has ended (`cleared automatically`).
- */
-export function noticeRemainingMs(
-  notice: Pick<NoticeDto, "clearsAtMs"> | null | undefined,
-  elapsedMs: number | null | undefined
-): number {
-  if (notice === null || notice === undefined) return 0;
-  const clears = notice.clearsAtMs;
-  const elapsed = typeof elapsedMs === "number" && Number.isFinite(elapsedMs) ? elapsedMs : 0;
-  if (!Number.isFinite(clears)) return 0;
-  const left = clears - elapsed;
-  return left > 0 ? left : 0;
-}
-
-/**
- * The whole cooldown window of one occurrence (`clearsAtMs − raisedAtMs`) —
- * the denominator of the dialog's track. Falls back to the uniform 8 s when a
- * record carries no usable span.
- */
-export function noticeCooldownMs(
-  notice: Pick<NoticeDto, "clearsAtMs" | "raisedAtMs"> | null | undefined
-): number {
-  if (notice === null || notice === undefined) return NOTICE_COOLDOWN_MS;
-  const span = notice.clearsAtMs - notice.raisedAtMs;
-  return Number.isFinite(span) && span > 0 ? span : NOTICE_COOLDOWN_MS;
-}
-
-/** The whole seconds the caption prints: what is left, rounded up (0 at the deadline). */
-export function noticeCountdownSeconds(remainingMs: number | null | undefined): number {
-  if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs) || remainingMs <= 0) return 0;
-  return Math.ceil(remainingMs / 1000);
-}
-
-/**
- * The announcement running on the live screen: an open notice whose cooldown
- * has not ended, newest occurrence first (a re-raised notice carries a new
- * `raisedAtMs` and replaces the older announcement). null once every
- * announcement has cleared or resolved — the point where the dialog closes by
- * itself (NTC-02).
- */
-export function activeAnnouncement(
-  notices: ReadonlyArray<NoticeDto> | null | undefined,
-  elapsedMs: number | null | undefined
-): NoticeDto | null {
-  const live = (Array.isArray(notices) ? notices : []).filter(
-    (notice) => isOpenNotice(notice) && noticeRemainingMs(notice, elapsedMs) > 0
-  );
-  return live.reduce<NoticeDto | null>(
-    (best, notice) => (best === null || notice.raisedAtMs > best.raisedAtMs ? notice : best),
-    null
-  );
-}
-
-/**
- * The standing state (NTC-01): a condition that outlasts its announcement,
- * read from the same record — no cooldown of its own, no action slots, gone
- * only when the condition clears or the ride ends. Shown in the phone's
- * status row (the `Notice` row inside the gauge's free lower band).
- */
-export function standingNotice(
-  notices: ReadonlyArray<NoticeDto> | null | undefined
-): NoticeDto | null {
-  const standing = (Array.isArray(notices) ? notices : []).filter(
-    (notice) => notice.standing === true && isOpenNotice(notice)
-  );
-  return standing[0] ?? null;
-}
-
-/**
- * The identity of one occurrence: the same record re-raised is a new
- * occurrence with its own 8 s (`raisedAtMs` moves), so the screen re-announces
- * it and a dismissal of the old occurrence no longer applies.
- */
-export function noticeOccurrenceKey(notice: NoticeDto): string {
-  return `${notice.id}@${notice.raisedAtMs}`;
-}
-
-/** The running block's label as the DTO carries it, or "" when there is none. */
-function runningBlockLabel(dto: SessionStateDto): string {
-  const blocks = dto.plan?.blocks ?? [];
-  const index = dto.blockIndex;
-  if (typeof index === "number" && index >= 0 && index < blocks.length) {
-    return String(blocks[index]?.label ?? "").trim();
-  }
-  return "";
-}
-
-/**
- * The ride header's block name: the running block's label (`plan.blocks` at
- * `blockIndex`), else the workout name, else "" (LIVE-04). The screen falls
- * back to the catalogue's `Free ride` when a free ride carries no name.
- */
-export function headerBlockName(dto: SessionStateDto | null): string {
-  if (dto === null) return "";
-  const label = runningBlockLabel(dto);
-  return label !== "" ? label : dto.name ?? "";
-}
-
-/** The interval context's name: the running block's label, else the workout. */
-function intervalName(dto: SessionStateDto): string {
-  const label = runningBlockLabel(dto);
-  return label !== "" ? label : String(dto.name ?? "").trim();
-}
-
-/**
- * The overview block the session is executing right now, if any: the read
- * contract's `overview[dto.blockIndex]`.
- */
-function currentOverviewBlock(
-  dto: { readonly blockIndex?: number | null } | null | undefined,
-  live: LiveReadoutDto | null | undefined
-): OverviewBlockDto | undefined {
-  const index = dto?.blockIndex;
-  return typeof index === "number" && index >= 0 ? live?.overview?.[index] : undefined;
-}
-
-/** A ramp block's endpoints from the overview: per-mille heights and resolved watts. */
-interface RampEndpoints {
-  readonly fromPermille: number;
-  readonly toPermille: number;
-  readonly fromW: number;
-  readonly toW: number;
-}
-
-/**
- * The ramp a block carries, or null for a steady block (ISSUE-324): a ramp's
- * endpoint heights differ (`fromPermille !== toPermille`); a steady block
- * repeats one height and is described by its single watt/percent figure. The
- * DTO carries both endpoints always, so no branch invents numbers — a block
- * without them reads as steady.
- */
-function rampEndpoints(block: OverviewBlockDto | undefined): RampEndpoints | null {
-  if (block === undefined) return null;
-  const fromPermille = Number(block.fromPermille);
-  const toPermille = Number(block.toPermille);
-  if (!Number.isFinite(fromPermille) || !Number.isFinite(toPermille)) return null;
-  if (fromPermille === toPermille) return null;
-  const target = Number(block.targetW);
-  const fromRaw = Number(block.fromW);
-  const toRaw = Number(block.toW);
-  const fromW = Number.isFinite(fromRaw) ? fromRaw : target;
-  const toW = Number.isFinite(toRaw) ? toRaw : target;
-  return { fromPermille, toPermille, fromW, toW };
-}
-
-/** The target's enforcement state word: paused hold, enforced in ERG, or not enforced. */
-function targetStateLabel(dto: Pick<SessionStateDto, "enforcing" | "paused">): string {
-  return dto.paused
-    ? t("screens.workout.twentyPercentHold")
-    : dto.enforcing
-      ? t("screens.workout.enforcedInErg")
-      : t("screens.workout.notEnforced");
-}
-
-/**
- * The target label rendered beside the ScaleStepper (WKT-29; LIVE-01):
- * `TARGET · ENFORCED IN ERG` while the core enforces the target,
- * `TARGET · NOT ENFORCED` otherwise, `TARGET · 20 % HOLD` while paused (DSN-14)
- * and "" without a target (free ride — the target block is hidden). A ramp
- * block names its range: `TARGET · 55–70 % · ENFORCED IN ERG` (ISSUE-324), so
- * the ramp is readable on the phone where the momentary figure alone moves
- * only slowly.
- */
-export function headerTargetLabel(
-  dto: Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> &
-    Partial<Pick<SessionStateDto, "blockIndex">> | null,
-  live?: LiveReadoutDto | null
-): string {
-  if (dto === null || dto.targetW === null) return "";
-  const base = t("screens.workout.target");
-  const state = targetStateLabel(dto);
-  const ramp = rampEndpoints(currentOverviewBlock(dto, live));
-  if (ramp !== null) {
-    return `${base} · ${formatRampPercent(ramp.fromPermille, ramp.toPermille)} · ${state}`;
-  }
-  return `${base} · ${state}`;
-}
-
-/**
- * The target figure in the band: while paused the value the trainer actually
- * holds (`writtenTargetW`, 20 % of the target — DSN-14), else the full target.
- */
-export function targetReadoutW(
-  dto: Pick<SessionStateDto, "targetW" | "writtenTargetW" | "paused"> | null
-): number | null {
-  if (dto === null || dto.targetW === null) return null;
-  if (dto.paused && typeof dto.writtenTargetW === "number" && Number.isFinite(dto.writtenTargetW)) {
-    return dto.writtenTargetW;
-  }
-  return dto.targetW;
-}
-
-/**
- * The wide L03 target cell's label (StatTarget; LIVE-01, LIVE-03, ANA-11):
- * `TARGET · Z3 · ENFORCED IN ERG`, `TARGET · Z3 · 20 % HOLD` while paused,
- * `TARGET · Z3 · NOT ENFORCED` in SIM; the zone word (the DTO's
- * `live.targetZone`) rides between the label and the state, and is omitted
- * when the DTO carries none. A ramp block adds its range after the zone:
- * `TARGET · Z3 · 55–70 % · ENFORCED IN ERG` (ISSUE-324). "" without a target
- * (free ride — the cell is not shown).
- */
-export function wideTargetLabel(
-  dto:
-    | (Pick<SessionStateDto, "targetW" | "enforcing" | "paused"> &
-        Partial<Pick<SessionStateDto, "blockIndex">>)
-    | null,
-  live: LiveReadoutDto | null | undefined
-): string {
-  if (dto === null || dto.targetW === null) return "";
-  const base = t("screens.workout.target");
-  const zone = formatZoneLabel(live?.targetZone ?? "");
-  const state = targetStateLabel(dto);
-  const ramp = rampEndpoints(currentOverviewBlock(dto, live));
-  const parts = [base];
-  if (zone !== "") parts.push(zone);
-  if (ramp !== null) parts.push(formatRampPercent(ramp.fromPermille, ramp.toPermille));
-  parts.push(state);
-  return parts.join(" · ");
-}
-
-/**
- * The wide power cell's delta line (StatPower; LIVE-03 "plus a numeric delta,
- * updated with every sample"): `+15 W · effective FTP 225 W` — the same wording
- * the gauge's delta line uses (the caller supplies the difference). "" while
- * power or target is missing.
- */
-export function powerDeltaLine(
-  powerW: number | null | undefined,
-  targetW: number | null | undefined,
-  effectiveFtpW: number | null | undefined
-): string {
-  if (typeof powerW !== "number" || !Number.isFinite(powerW)) return "";
-  if (typeof targetW !== "number" || !Number.isFinite(targetW)) return "";
-  const delta = formatDeltaWatts(powerW - targetW);
-  if (typeof effectiveFtpW !== "number" || !Number.isFinite(effectiveFtpW) || effectiveFtpW <= 0) {
-    return delta;
-  }
-  return `${delta} · ${t("components.gauge.effectiveFtp")} ${formatWatts(effectiveFtpW)}`;
-}
-
-/** The running block's duration in ms from the DTO's overview (index = blockIndex). */
-export function blockDurationMs(
-  dto: SessionStateDto | null,
-  live: LiveReadoutDto | null | undefined
-): number | null {
-  const index = dto?.blockIndex;
-  const overview = live?.overview ?? [];
-  if (typeof index !== "number" || index < 0 || index >= overview.length) return null;
-  const durationS = overview[index]?.durationS;
-  if (typeof durationS !== "number" || !Number.isFinite(durationS) || durationS <= 0) return null;
-  return Math.max(0, durationS * 1000);
-}
-
-/**
- * The current block's progress in per-mille for the CurrentBlock card: the
- * DTO's `blockRemainingMs` against the block's duration from the overview —
- * the same display ratio the gauge's dot derives from the DTO's numbers. null
- * while the block duration or remaining time is unknown (the fill is hidden).
- */
-export function blockProgressPermille(
-  dto: SessionStateDto | null,
-  live: LiveReadoutDto | null | undefined
-): number | null {
-  const durationMs = blockDurationMs(dto, live);
-  const remaining = live?.blockRemainingMs;
-  if (durationMs === null || durationMs <= 0) return null;
-  if (typeof remaining !== "number" || !Number.isFinite(remaining)) return null;
-  const elapsed = Math.min(durationMs, Math.max(0, durationMs - remaining));
-  return Math.round((elapsed / durationMs) * 1000);
-}
-
-/**
- * The current block's sub line (CurrentBlock; L03 `203 W · 90 % FTP`): the
- * block's target in watts read from the overview (the core computed it
- * against the ride's effective FTP; a steady block's wattage — the screen
- * projects no figure, ADR-0006) and its target as a `% FTP` from the same
- * block's per-mille (`heightPermille / 10`, the formatSharePercent
- * convention). A ramp block names its endpoints instead of the mean
- * (ISSUE-324): `124 → 158 W · 55–70 % FTP`, steady stays `203 W · 90 % FTP`.
- * A missing piece drops out; without an overview block the session's own
- * targetW stands in for the watts.
- */
-export function wideBlockSub(
-  dto: SessionStateDto | null,
-  live: LiveReadoutDto | null | undefined
-): string {
-  const parts: string[] = [];
-  const block = currentOverviewBlock(dto, live);
-  const ramp = rampEndpoints(block);
-  if (ramp !== null) {
-    parts.push(formatRampWatts(ramp.fromW, ramp.toW));
-    parts.push(
-      `${formatRampPercent(ramp.fromPermille, ramp.toPermille)} ${t("screens.workout.wide.ftpSuffix")}`
-    );
-    return parts.join(" · ");
-  }
-  const blockTargetW = block?.targetW;
-  if (typeof blockTargetW === "number" && Number.isFinite(blockTargetW) && blockTargetW > 0) {
-    parts.push(formatWatts(blockTargetW));
-  } else if (dto !== null && dto.targetW !== null) {
-    parts.push(formatWatts(dto.targetW));
-  }
-  const permille = block?.heightPermille;
-  if (typeof permille === "number" && Number.isFinite(permille) && permille > 0) {
-    parts.push(`${formatPercent(permille / 10)} ${t("screens.workout.wide.ftpSuffix")}`);
-  }
-  return parts.join(" · ");
-}
-
-/** The plan's whole duration in ms: the plan DTO's total, else the last segment's end. */
-export function planTotalMs(
-  dto: SessionStateDto | null,
-  plan: readonly PlanSegment[]
-): number {
-  const totalS = dto?.plan?.totalDurationS;
-  if (typeof totalS === "number" && Number.isFinite(totalS) && totalS > 0) return totalS * 1000;
-  const last = plan[plan.length - 1];
-  return last === undefined ? 0 : last.tEndMs;
-}
-
-/**
- * The one workout clock of the live ride (operator report 2026-12-19): where
- * the athlete stands inside the workout plan. The position is the core's own
- * unclamped plan clock (`live.planElapsedMs`, ISSUE-332) — the same clock the
- * graph samples are stamped with — so a ride that continues past the plan end
- * keeps moving the graph playhead and its x axis while the overview progress
- * stays clamped at 1000. Only when the DTO carries no plan clock (older
- * snapshots, fixtures) the position falls back to the clipped derivation from
- * `blockIndex`, `live.blockRemainingMs` and the overview durations. After a
- * skip the plan position jumps to the next block while the ride clock keeps
- * counting from the start.
- */
-export interface WorkoutClock {
-  /**
-   * Time inside the workout plan, not the ride clock. It passes `totalMs`
-   * while the ride continues past the plan end (ISSUE-332).
-   */
-  readonly elapsedMs: number;
-  /** The plan's full length in ms. */
-  readonly totalMs: number;
-  /** The plan position in per-mille (0 ... 1000) of `totalMs`, clamped. */
-  readonly progressPermille: number;
-}
-
-export function workoutClock(dto: SessionStateDto | null): WorkoutClock {
-  const live = dto?.live ?? null;
-  const blocks = live?.overview ?? [];
-  const durationsMs = blocks.map((block) => {
-    const duration = Number(block?.durationS);
-    return Number.isFinite(duration) && duration > 0 ? duration * 1000 : 0;
-  });
-  const totalMs = durationsMs.reduce((sum, value) => sum + value, 0);
-  if (totalMs <= 0) return { elapsedMs: 0, totalMs: 0, progressPermille: 0 };
-  const rawIndex = dto?.blockIndex;
-  const requested =
-    typeof rawIndex === "number" && Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0;
-  const index = Math.min(Math.max(requested, 0), durationsMs.length - 1);
-  let completedBefore = 0;
-  for (const duration of durationsMs.slice(0, index)) {
-    completedBefore += duration;
-  }
-  const blockMs = durationsMs.slice(index, index + 1).reduce((sum, value) => sum + value, 0);
-  const remaining = live?.blockRemainingMs;
-  const remainingMs =
-    typeof remaining === "number" && Number.isFinite(remaining)
-      ? Math.min(Math.max(remaining, 0), blockMs)
-      : blockMs;
-  // The core's plan clock is uncapped (ISSUE-332): a ride past the plan end
-  // keeps counting, so the graph's x axis grows with the ridden time.
-  const planElapsed = live?.planElapsedMs;
-  const positionMs =
-    typeof planElapsed === "number" && Number.isFinite(planElapsed)
-      ? Math.max(planElapsed, 0)
-      : Math.min(Math.max(completedBefore + (blockMs - remainingMs), 0), totalMs);
-  return {
-    elapsedMs: positionMs,
-    totalMs,
-    progressPermille: Math.min((positionMs / totalMs) * 1000, 1000)
-  };
-}
-
-/**
- * True when the ride stands on its last block (`blockIndex + 1 >= blockCount`):
- * there is no next block to skip to, so `Next` is disabled and the screen /
- * shell never send `next_block` (operator report 2026-12-20: the core's
- * `NoNextBlock` refusal crashed the app with "there is no next block"). A
- * missing index or a zero count (a free ride) is not a last block.
- */
-export function isLastBlock(dto: SessionStateDto | null | undefined): boolean {
-  const index = dto?.blockIndex;
-  const count = dto?.blockCount;
-  if (typeof index !== "number" || typeof count !== "number") return false;
-  return count > 0 && index + 1 >= count;
-}
-
-/**
- * The control mode in force on the ride (WKT-18): the DTO's `controlMode`
- * word (`erg` or `sim`) when the core carries one, falling back to `enforcing`
- * (ERG while the core enforces the target, SIM when it does not) for a DTO
- * from before the switch. In SIM the target stays a reference.
- */
-export function modeOf(
-  dto: Partial<Pick<SessionStateDto, "enforcing" | "controlMode">> | null
-): ControlMode {
-  if (dto === null) return "erg";
-  if (dto.controlMode === "erg" || dto.controlMode === "sim") return dto.controlMode;
-  return dto.enforcing ? "erg" : "sim";
-}
-
-/**
- * The hint of a refused mode switch (operator report 2026-12-20): the notice
- * row's tone, headline and cause, carried in the reserved notice box (phone
- * status row / laptop rail) instead of the shell's error state. The core's
- * device refusals keep their own words — DEV-05 "no device connected" (no
- * trainer), DEV-01 (a read-only trainer whose missing characteristic the
- * message names) and §8.8 rule 5 (a trainer without simulation control) — and
- * any other failure (a real write fault with a connected trainer) quotes the
- * core's message under the `danger` tone.
- */
-export interface ModeHint {
-  readonly tone: NoticeTone;
-  readonly label: string;
-  readonly cause: string;
-}
-
-export function modeHintFor(error: Partial<ErrorDto> | null | undefined): ModeHint {
-  const raw = typeof error?.message === "string" ? error.message.trim() : "";
-  const message = raw.replace(/^unsupported:\s*/i, "").trim();
-  const lower = message.toLowerCase();
-  const label = t("screens.workout.modeError.label");
-  if (lower.includes("no device connected")) {
-    return { tone: "warning", label, cause: t("screens.workout.modeError.noDevice") };
-  }
-  if (lower.includes("simulation control")) {
-    return { tone: "warning", label, cause: t("screens.workout.modeError.simUnsupported") };
-  }
-  if (lower.includes("read-only") || (lower.includes("ftms") && lower.includes("missing"))) {
-    return { tone: "warning", label, cause: t("screens.workout.modeError.readOnly") };
-  }
-  return {
-    tone: "danger",
-    label,
-    cause: message !== "" ? message : t("screens.workout.modeError.unknown")
-  };
-}
-
-/**
- * The hint of a refused ride command (review 280, D3): the core's reason in
- * the reserved notice box while the ride stays mounted.
- */
-export function commandHintFor(error: Partial<ErrorDto> | null | undefined): ModeHint {
-  const message = typeof error?.message === "string" ? error.message.trim() : "";
-  return {
-    tone: "warning",
-    label: t("screens.workout.commandError.label"),
-    cause: message !== "" ? message : t("screens.workout.commandError.unknown")
-  };
-}
-
-/**
- * The hint for a stretch of failed session polls (issue 287): the ride keeps its
- * last snapshot and the poll keeps retrying; this warning names the state in
- * the reserved notice box without the shell error screen.
- */
-export function pollHintFor(): ModeHint {
-  return {
-    tone: "warning",
-    label: t("screens.workout.pollError.label"),
-    cause: t("screens.workout.pollError.cause")
-  };
-}
-
-/**
- * The ERG-02 tolerance band half-width of the current target in whole watts,
- * `max(10 W, 5 % of target)` (ERG-02, §9.3, LIVE-01) — read straight from the
- * read contract (`LiveReadoutDto.toleranceW`), never computed here: the core
- * owns the one rule the D1 fault decision shares. `null` with no live readout,
- * no target, or a non-positive figure.
- */
-export function liveToleranceW(live: LiveReadoutDto | null | undefined): number | null {
-  if (live === null || live === undefined) return null;
-  const figure = live.toleranceW;
-  return typeof figure === "number" && Number.isFinite(figure) && figure > 0 ? figure : null;
-}
-
-/**
- * The LIVE-06 stale marker label: the metric's own label, and when the source
- * is stale ` · STALE <age>` (DSN-02 `POWER · STALE 18 s`).
- */
-export function metricLabel(base: string, stale: boolean, ageMs: number | null): string {
-  if (!stale) return base;
-  return `${base} · ${t("common.stale")} ${formatAge(ageMs)}`;
-}
-
-/**
- * The SIM gear bounds and step of the free ride's gear stepper (WKT-26,
- * operator decision 2026-12-23): ten gear steps mirror `sb_domain::gear`
- * (`0..=9`, `0` = no resistance); the step is the UI's stepper step. The DTO
- * carries the gear level only (no bounds fields), so they live here as layout
- * constants; the ERG watt target takes its bounds and step from the DTO
- * (`freeTargetMinW/MaxW/StepW`).
- */
-export const GEAR_MIN = 0;
-export const GEAR_MAX = 9;
-export const GEAR_STEP = 1;
-
-/** The free-ride subtitle line for a mode: `Manual resistance` (SIM) or `Manual target` (ERG). */
-export function freeRideSubtitle(mode: ControlMode): string {
-  return t(
-    mode === "erg" ? "screens.workout.manualTarget" : "screens.workout.manualResistance"
-  );
-}
-
-/**
- * The DSN-14 paused card's one context line: `Sweet Spot · interval 6 of 7`
- * on a planned ride, `Free ride · Manual resistance` in SIM and
- * `Free ride · Manual target` in ERG (no interval, no block).
- */
-export function pauseContext(dto: SessionStateDto | null): string {
-  if (dto === null) return "";
-  const freeRide = isFreeRide(dto);
-  if (freeRide) {
-    return `${t("screens.workout.freeRide")} · ${freeRideSubtitle(modeOf(dto))}`;
-  }
-  const name = intervalName(dto);
-  const index = dto.blockIndex;
-  const count = dto.blockCount;
-  if (typeof index !== "number" || count <= 0) return name;
-  const interval = `${t("screens.workout.intervalOf")} ${index + 1} ${t("screens.workout.of")} ${count}`;
-  return name === "" ? interval : `${name} · ${interval}`;
-}
-
-/**
- * The seconds left on the 5 s lead-in as the resuming card prints them
- * (`Resuming in 3`, LIVE-12): the DTO's `leadInRemainingMs` rounded up to
- * whole seconds, clamped to 1…5; a missing readout means the full 5 s.
- * The lead-in track itself is the shared <sb-lead-in-countdown>.
- */
-export function resumeSeconds(live: LiveReadoutDto | null | undefined): number {
-  const ms = live?.leadInRemainingMs;
-  if (typeof ms !== "number" || !Number.isFinite(ms)) return LEAD_IN_SEGMENTS;
-  if (ms <= 0) return 1;
-  return Math.min(LEAD_IN_SEGMENTS, Math.max(1, Math.ceil(ms / 1000)));
-}
-
-interface FigureParts {
-  root: HTMLSpanElement;
-  value: HTMLSpanElement;
-  unit: HTMLSpanElement;
-}
-
-interface MetricRowParts {
-  row: HTMLDivElement;
-  label: HTMLSpanElement;
-  current: FigureParts;
-  average: FigureParts;
-}
-
-interface TimeRowParts {
-  row: HTMLDivElement;
-  label: HTMLSpanElement;
-  cell: FigureParts;
-}
-
-interface WorkoutParts {
-  top: HTMLDivElement;
-  header: RideHeader;
-  mode: SegmentedControl;
-  gaugeRegion: HTMLDivElement;
-  gauge: Gauge;
-  badge: NoticeBadge;
-  noticeRow: Notice;
-  bar: ZoneProgressBar;
-  stats: HTMLElement;
-  power: MetricRowParts;
-  heartRate: MetricRowParts;
-  cadence: MetricRowParts;
-  intervalLeft: TimeRowParts;
-  workoutLeft: TimeRowParts;
-  band: HTMLDivElement;
-  scale: ScaleStepper;
-  freeStepper: Stepper;
-  target: HTMLDivElement;
-  targetLabel: HTMLParagraphElement;
-  targetValue: HTMLParagraphElement;
-  actions: BottomBarTwoAction;
-  scrim: HTMLDivElement;
-  dialog: DialogForm;
-  countdown: LeadInCountdown;
-  noticeShell: DialogShell;
-  noticeDialog: NoticeDialog;
-  leaveShell: DialogShell;
-  leaveDialog: DialogDanger;
-  endShell: DialogShell;
-  endDialog: DialogForm;
-}
-
-/** The wide L03 Ride elements (UI-20): the Laptop-shell-free full-screen block. */
-interface WideParts {
-  topbar: RideTopbar;
-  body: HTMLDivElement;
-  stats: HTMLElement;
-  power: StatPower;
-  target: StatTarget;
-  trio: StatTrio;
-  current: CurrentBlock;
-  chart: HTMLElement;
-  panel: ChartPanel;
-  graph: RideGraph;
-  overview: OverviewStrip;
-  bar: HTMLDivElement;
-  railContent: HTMLDivElement;
-  railNotice: Notice;
-  railCount: HTMLSpanElement;
-  railPause: ButtonPrimary;
-  railSim: ButtonSecondary;
-}
-
-/** Replace `host`'s children only when the sequence differs (keeps identities). */
-function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): void {
-  const current = host.children;
-  if (current.length === children.length) {
-    let same = true;
-    for (let index = 0; index < children.length; index += 1) {
-      if (current[index] !== children[index]) {
-        same = false;
-        break;
-      }
-    }
-    if (same) return;
-  }
-  host.replaceChildren(...children);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function makeFigure(className: string): FigureParts {
-  const root = document.createElement("span");
-  root.className = className;
-
-  const value = document.createElement("span");
-  value.className = "sb-screen-workout__value";
-
-  const unit = document.createElement("span");
-  unit.className = "sb-screen-workout__unit";
-
-  root.append(value, unit);
-  return { root, value, unit };
-}
-
-function makeMetricRow(metric: string, labelText: string): MetricRowParts {
-  const row = document.createElement("div");
-  row.className = "sb-screen-workout__row";
-  row.setAttribute("data-metric", metric);
-
-  const label = document.createElement("span");
-  label.className = "sb-screen-workout__label";
-  label.textContent = labelText;
-
-  const values = document.createElement("div");
-  values.className = "sb-screen-workout__values";
-
-  const current = makeFigure("sb-screen-workout__current");
-  const average = makeFigure("sb-screen-workout__average");
-  values.append(current.root, average.root);
-
-  row.append(label, values);
-  return { row, label, current, average };
-}
-
-function makeTimeRow(metric: string, labelText: string): TimeRowParts {
-  const row = document.createElement("div");
-  row.className = "sb-screen-workout__row sb-screen-workout__row-time";
-  row.setAttribute("data-metric", metric);
-
-  const label = document.createElement("span");
-  label.className = "sb-screen-workout__label";
-  label.textContent = labelText;
-
-  const values = document.createElement("div");
-  values.className = "sb-screen-workout__values";
-
-  const cell = makeFigure("sb-screen-workout__average");
-  values.append(cell.root);
-
-  row.append(label, values);
-  return { row, label, cell };
-}
-
-/** The render state one pass derives from the DTO and the control mode. */
-interface WorkoutRenderState {
-  readonly freeRide: boolean;
-  readonly resuming: boolean;
-  readonly paused: boolean;
-  readonly pauseOverlay: boolean;
-  readonly mode: ControlMode;
-  readonly gear: number | null;
-  readonly hasFreeTarget: boolean;
-  readonly hasResistance: boolean;
-  readonly hasGearStepper: boolean;
-  readonly targetW: number | null;
-  readonly hasTarget: boolean;
-}
-
-/**
- * The SIM gear control (WKT-26, operator decision 2026-12-23; both ride
- * kinds in SIM since issue 346): ERG shows the ERG control — the ScaleStepper
- * on a planned ride, the manual watt-target stepper on a free ride — and
- * SIM always shows the gear stepper. Both values are the DTO's; nothing
- * is derived here.
- */
-function workoutGear(mode: ControlMode, live: LiveReadoutDto | null): number | null {
-  if (mode !== "sim") return null;
-  // SIM governs the gear stepper on both ride kinds (issue 346); ERG
-  // reports no gear, so the same check keeps the two modes apart.
-  const reportedGear = live?.gearLevel ?? null;
-  return isFiniteNumber(reportedGear) ? reportedGear : null;
-}
-
-/**
- * The one "a watt target exists" rule (WKT-26, LIVE-01, issue 348): a
- * planned ride always carries one; a free ride only once its manual ERG
- * target is set — enforced in ERG, kept as the SIM reference after the
- * round trip. It gates the gauge's greyed state, the wide StatTarget cell
- * and the wide delta line: no free-ride special case.
- */
-function workoutTargetW(dto: SessionStateDto | null): number | null {
-  const target = dto?.targetW ?? null;
-  if (!isFiniteNumber(target)) return null;
-  return target;
-}
-
-/** Whether the free ride's manual ERG watt target is set on this DTO. */
-function freeRideTargetSet(
-  dto: SessionStateDto | null,
-  freeRide: boolean,
-  mode: ControlMode
-): boolean {
-  if (!freeRide || mode !== "erg") return false;
-  return isFiniteNumber(dto?.targetW ?? null);
-}
-
-/** Derive the render state of one pass: ride kind, mode, gear and targets. */
-function workoutRenderState(
-  dto: SessionStateDto | null,
-  live: LiveReadoutDto | null,
-  mode: ControlMode
-): WorkoutRenderState {
-  const resuming = dto?.inLeadIn === true;
-  const paused = !resuming && dto?.paused === true;
-  const freeRide = isFreeRide(dto);
-  const gear = workoutGear(mode, live);
-  const hasFreeTarget = freeRideTargetSet(dto, freeRide, mode);
-  const hasResistance = gear !== null;
-  const targetW = workoutTargetW(dto);
-  return {
-    freeRide,
-    resuming,
-    paused,
-    pauseOverlay: paused || resuming,
-    mode,
-    gear,
-    hasFreeTarget,
-    hasResistance,
-    hasGearStepper: hasFreeTarget || hasResistance,
-    targetW,
-    hasTarget: targetW !== null
-  };
-}
-
-/** The header's block name: the DTO's block name, else the free ride word. */
-function workoutHeaderName(dto: SessionStateDto | null, freeRide: boolean): string {
-  const name = headerBlockName(dto);
-  if (name !== "") return name;
-  return freeRide ? t("screens.workout.freeRide") : "";
-}
-
-/** The 1-based block index the header prints, or null when the DTO has none. */
-function headerBlockIndex(dto: SessionStateDto | null): number | null {
-  const index = dto?.blockIndex ?? null;
-  if (index === null) return null;
-  return index + 1;
-}
-
-/** The dialog's occurrence key; the empty string while no announcement runs. */
-function noticeOccurrence(announcement: NoticeDto | null): string {
-  return announcement === null ? "" : noticeOccurrenceKey(announcement);
-}
-
-/** The notice dialog's actionability word: `recoverable`, else `actionable`. */
-function noticeActionability(announcement: NoticeDto): "recoverable" | "actionable" {
-  return announcement.actionability === "recoverable" ? "recoverable" : "actionable";
-}
-
-/**
- * The action slots the notice DTO carries (NTC-04, NFR-30): `["pause", "sim"]`
- * in ERG, `["pause"]` in SIM, empty while the notice is recoverable. The
- * screen renders exactly these slots — the core owns the rule, the screen
- * derives no slot from the control mode.
- */
-function noticeActionSlots(announcement: NoticeDto | null | undefined): string[] {
-  return Array.isArray(announcement?.actions) ? announcement.actions : [];
-}
-
-/** The free ride's ELAPSED row text: the ride time, or the not-available word. */
-function freeRideElapsedText(dto: SessionStateDto | null): string {
-  if (dto === null) return t("common.notAvailable");
-  if (typeof dto.elapsedMs !== "number") return t("common.notAvailable");
-  if (!Number.isFinite(dto.elapsedMs)) return t("common.notAvailable");
-  return formatDuration(dto.elapsedMs);
-}
-
-/** The wide topbar's ride name: the DTO's name, the block name, the free ride word. */
-function wideBaseName(dto: SessionStateDto | null, freeRide: boolean): string {
-  const name = String(dto?.name ?? "").trim();
-  if (name !== "") return name;
-  const blockName = headerBlockName(dto);
-  if (blockName !== "") return blockName;
-  return freeRide ? t("screens.workout.freeRide") : "";
-}
-
-/**
- * Q6 (issue 348): after issue 349 drops the stepper label the wide topbar carries
- * the mode line, the same `Free ride · Manual …` context the pause card
- * prints, so the word resistance stays on the wide free ride.
- */
-function wideTopbarName(baseName: string, freeRide: boolean, mode: ControlMode): string {
-  if (!freeRide || baseName === "") return baseName;
-  return `${baseName} · ${freeRideSubtitle(mode)}`;
-}
-
-/** One cell of the wide `StatTrio` card. */
-interface WideMetricCell {
-  readonly label: string;
-  readonly value: string;
-  readonly sub: string;
-}
-
-/** One metric cell: the stale-aware label, the figure and its unit word. */
-function wideMetricCell(
-  labelText: string,
-  reading: number | null,
-  stale: boolean,
-  ageMs: number | null,
-  unit: string
-): WideMetricCell {
-  return {
-    label: metricLabel(labelText, stale, ageMs),
-    value: formatMetricValue(reading),
-    sub: isFiniteNumber(reading) ? unit : ""
-  };
-}
-
-/**
- * The third cell: the elapsed ride time on a free ride (SIM and ERG —
- * operator report 2026-12-20: the ride time was nowhere on the wide
- * screen in SIM; the manual resistance is the footer stepper).
- */
-function freeRideElapsedCell(elapsedMs: number): WideMetricCell {
-  const label = t("screens.workout.elapsed");
-  if (!isFiniteNumber(elapsedMs)) {
-    return { label, value: t("common.notAvailable"), sub: "" };
-  }
-  return { label, value: formatDuration(elapsedMs), sub: t("screens.workout.unit.time") };
-}
-
-/** The plan segments of the wide graph: none on a free ride. */
-function widePlan(live: LiveReadoutDto | null, freeRide: boolean): PlanSegment[] {
-  if (freeRide) return [];
-  return planSegments(live?.overview ?? []);
-}
-
-/**
- * One clock for both components (operator report 2026-12-19): the graph
- * playhead and the overview strip cursor read the same plan position — the
- * ride-clock `elapsedMs` no longer drives the playhead, so a skip moves
- * both markers to the next block together. The clock is the core's
- * uncapped plan clock (ISSUE-332), so a ride past the plan end keeps the
- * graph's x axis growing while `progressPermille` stays at 1000.
- */
-function wideGraphElapsedMs(freeRide: boolean, elapsedMs: number, clock: WorkoutClock): number {
-  if (!freeRide) return clock.elapsedMs;
-  return isFiniteNumber(elapsedMs) ? elapsedMs : 0;
-}
-
-function wideGraphTotalMs(freeRide: boolean, clock: WorkoutClock): number {
-  return freeRide ? 0 : clock.totalMs;
-}
-
-/**
- * The delta line reads against an existing target only (issue 348, Befund A):
- * on a SIM free ride before the first visit to ERG there is none, so the
- * line stays empty instead of measuring against a hidden target. A
- * manual target shows the plain `+x W`; the effective-FTP suffix belongs
- * to the planned ride.
- */
-function widePowerDelta(
-  dto: SessionStateDto | null,
-  powerW: number | null,
-  targetW: number | null,
-  hasTarget: boolean,
-  freeRide: boolean
-): string {
-  if (freeRide) return powerDeltaLine(powerW, hasTarget ? targetW : null, null);
-  return powerDeltaLine(powerW, targetW, dto?.effectiveFtpW ?? null);
-}
-
-/** The rail state of an open notice queue: queued, actionable or recoverable. */
-function railActiveState(activeCount: number, actionable: boolean): RailState {
-  if (activeCount > 1) return "queued";
-  return actionable ? "actionable" : "recoverable";
-}
-
-/**
- * Coming back from the wide footer the steppers return to the band: the
- * one element of each travels between the two slots (no second stepper).
- * Planned ERG: [scale, target]; planned SIM: [gearStepper, target]; free
- * ERG: [freeStepper, target] (the readout stands beside the stepper only
- * while a target exists); free SIM: [freeStepper].
- */
-function bandChildren(
-  parts: WorkoutParts,
-  freeRide: boolean,
-  mode: ControlMode,
-  hasFreeTarget: boolean,
-  hasResistance: boolean
-): HTMLElement[] {
-  if (!freeRide) {
-    if (mode === "sim") {
-      return hasResistance ? [parts.freeStepper, parts.target] : [parts.target];
-    }
-    return [parts.scale, parts.target];
-  }
-  if (hasFreeTarget) return [parts.freeStepper, parts.target];
-  if (hasResistance) return [parts.freeStepper];
-  return [];
-}
-
-/** The memo key of one layout arrangement. */
-function workoutLayoutKey(
-  wide: boolean,
-  freeRide: boolean,
-  mode: ControlMode,
-  hasFreeTarget: boolean,
-  hasResistance: boolean,
-  hasTarget: boolean
-): string {
-  const control = `${mode}:${hasFreeTarget ? "target" : ""}${hasResistance ? "resist" : ""}`;
-  // The target's existence is part of the key: a SIM free ride gains the
-  // StatTarget card the moment its reference target exists (issue 348).
-  return `${wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}:${control}:${hasTarget ? "t" : "-"}`;
-}
-
-/** The compact screen's top-level children in order. */
-function workoutScreenChildren(
-  parts: WorkoutParts,
-  freeRide: boolean,
-  gearStepper: boolean
-): HTMLElement[] {
-  const children: HTMLElement[] = [parts.top, parts.gaugeRegion];
-  if (!freeRide) children.push(parts.bar);
-  children.push(parts.stats);
-  if (!freeRide || gearStepper) children.push(parts.band);
-  // The notice shell sits before the DSN-14 scrim, so the pause scrim stays
-  // the screen's last layer; both are fixed overlays (z-index in Workout.css).
-  // The guarded-leave shell (UI-22) is attached only while it stands.
-  children.push(parts.actions, parts.noticeShell, parts.scrim);
-  return children;
-}
-
-/** The `detail` of an `sb-action` event, or null when it carries none. */
-function workoutActionDetail(event: Event): object | null {
-  const detail = (event as CustomEvent<unknown>).detail;
-  if (typeof detail !== "object") return null;
-  if (detail === null) return null;
-  return detail;
-}
-
-/** The ERG/SIM mode a `mode` action requests, or null for an unknown word. */
-function requestedControlMode(detail: object): ControlMode | null {
-  const requested = (detail as { mode?: unknown }).mode;
-  if (requested !== "erg" && requested !== "sim") return null;
-  return requested;
-}
-
-/** The graph window a `window` action requests, or null for an unknown word. */
-function requestedGraphWindow(detail: object): GraphWindowMode | null {
-  const requested = (detail as { mode?: unknown }).mode;
-  if (requested !== "10min" && requested !== "whole") return null;
-  return requested;
-}
-
-/**
- * The stepped value of a `{ name, delta }` stepper action: the DTO's current
- * value plus the delta, or null when either is unusable.
- */
-function steppedValue(detail: object, current: number | null): number | null {
-  const delta = (detail as { delta?: unknown }).delta;
-  if (typeof delta !== "number") return null;
-  if (!Number.isFinite(delta)) return null;
-  if (!isFiniteNumber(current)) return null;
-  return current + delta;
-}
+import {
+  WORKOUT_ACTIONS,
+  requestedControlMode,
+  requestedGraphWindow,
+  steppedValue,
+  workoutActionDetail
+} from "./workout/actions";
+import { blockDurationMs, isLastBlock } from "./workout/clock";
+import { renderActionBar, renderSteppers } from "./workout/controlZone";
+import {
+  renderEndDecision,
+  renderLeaveGuard,
+  renderPauseOverlay
+} from "./workout/dialogs";
+import {
+  renderGauge,
+  renderHeader,
+  renderMetricRows,
+  renderProgressBar
+} from "./workout/instruments";
+import {
+  activeAnnouncement,
+  applyNoticeDialog,
+  noticeOccurrence,
+  primaryNotice,
+  renderNoticeBadge,
+  renderRail,
+  showHintNoticeRow,
+  showStandingNoticeRow
+} from "./workout/notices";
+import {
+  bandChildren,
+  ensureChildren,
+  makeMetricRow,
+  makeTimeRow,
+  workoutLayoutKey,
+  workoutRenderState,
+  workoutScreenChildren,
+  type WideParts,
+  type WorkoutParts,
+  type WorkoutRenderState
+} from "./workout/parts";
+import {
+  commandHintFor,
+  isFreeRide,
+  modeHintFor,
+  modeOf,
+  pollHintFor,
+  targetReadoutW,
+  wideBaseName,
+  type ModeHint
+} from "./workout/readouts";
+import {
+  renderWideChart,
+  renderWideCurrent,
+  renderWidePower,
+  renderWideTarget,
+  renderWideTrio,
+  renderWideTopbar
+} from "./workout/wide";
+
+// The screen module keeps its public export surface: the helpers live in the
+// concern modules beside it (ui/src/screens/workout/) and are re-exported here.
+export { WORKOUT_ACTIONS } from "./workout/actions";
+export {
+  NOTICE_COOLDOWN_MS,
+  activeAnnouncement,
+  isActiveNotice,
+  noticeCooldownMs,
+  noticeCountdownSeconds,
+  noticeOccurrenceKey,
+  noticeRemainingMs,
+  noticeSummary,
+  noticeTone,
+  primaryNotice,
+  standingNotice
+} from "./workout/notices";
+export {
+  GEAR_MAX,
+  GEAR_MIN,
+  GEAR_STEP,
+  commandHintFor,
+  freeRideSubtitle,
+  headerBlockName,
+  headerTargetLabel,
+  isFreeRide,
+  liveToleranceW,
+  metricLabel,
+  modeHintFor,
+  modeOf,
+  pauseContext,
+  powerDeltaLine,
+  resumeSeconds,
+  targetReadoutW,
+  wideBlockSub,
+  wideTargetLabel
+} from "./workout/readouts";
+export {
+  blockDurationMs,
+  blockProgressPermille,
+  isLastBlock,
+  planTotalMs,
+  workoutClock
+} from "./workout/clock";
+export type { NoticeSummary } from "./workout/notices";
+export type { ModeHint } from "./workout/readouts";
+export type { WorkoutClock } from "./workout/clock";
 
 export class ScreenWorkout extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide"];
+  static override readonly booleanAttributes = ["wide"];
 
   #dto: SessionStateDto | null = null;
   #parts: WorkoutParts | null = null;
@@ -1604,7 +553,7 @@ export class ScreenWorkout extends SbElement {
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
     // in its right-hand space (WKT-29, WKT-18).
-    this.renderHeader(parts, dto, state);
+    renderHeader(parts, dto, state);
 
     // The gauge (UI-11) — the same instrument as a planned ride (LIVE-01,
     // LIVE-02): greyed while no watt target exists, and live with the band,
@@ -1613,10 +562,10 @@ export class ScreenWorkout extends SbElement {
     // (`live.toleranceW`, ERG-02), never computed in the UI. The effective-FTP
     // suffix belongs to the planned ride; a manual target shows the plain
     // delta.
-    this.renderGauge(parts, dto, live, state);
+    renderGauge(parts, dto, live, state);
 
     // The notice badge in the gauge's free upper-right space (NTC-02).
-    this.renderNoticeBadge(parts, live);
+    renderNoticeBadge(parts, live);
 
     // The standing status row (NTC-01, UI-14): the `Notice` row for a
     // condition that outlasts its announcement — no action slots, reopens the
@@ -1641,10 +590,10 @@ export class ScreenWorkout extends SbElement {
     // 2026-12-24). Its cursor reads the one workout clock, like the graph
     // playhead. The clock is sampled once per render pass, so every consumer
     // sees the same position.
-    this.renderProgressBar(parts, dto, live, state.freeRide);
+    renderProgressBar(parts, dto, live, state.freeRide);
 
     // The four-row / ten-number body (LIVE-01) with the LIVE-06 stale markers.
-    this.renderMetricRows(parts, dto, live, state.freeRide);
+    renderMetricRows(parts, dto, live, state.freeRide);
 
     // The control band (compact 04): in SIM the shared `Stepper` carries the
     // gear with the target readout beside it on a planned ride (WKT-26, issue 346)
@@ -1653,17 +602,17 @@ export class ScreenWorkout extends SbElement {
     // beside it (bounds, step and value from the DTO). In the wide composition
     // the same two stepper elements sit in the footer and the planned ride's
     // target lives in the `StatTarget` cell.
-    this.renderSteppers(parts, dto, live, state);
+    renderSteppers(parts, dto, live, state);
 
     // The action bar: Next | Pause on a planned ride (forward only — no
     // Previous anywhere), Pause only on a free ride (the 07 frame). On the
     // last block there is nothing to skip to, so Next stays visible but is
     // disabled (operator report 2026-12-20: skipping past the last block
     // crashed the app with "there is no next block").
-    this.renderActionBar(parts, dto, state.freeRide);
+    renderActionBar(parts, dto, state.freeRide);
 
     // The DSN-14 paused / resuming card over the frozen screen.
-    this.renderPauseOverlay(parts, dto, live, state);
+    renderPauseOverlay(parts, dto, live, state, this.#endDecisionOpen);
 
     // The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger over the
     // real screen. No command is sent while it stands, so the poll keeps
@@ -1672,11 +621,11 @@ export class ScreenWorkout extends SbElement {
     // shell is attached only while the guard stands, so a ride that is not
     // being left carries no dialog element at all (the wide L03 "no dialog on
     // the laptop" contract, NTC-02).
-    this.renderLeaveGuard(parts);
+    renderLeaveGuard(parts, this.#leaveOpen, this);
 
     // The short-ride end dialog (SYNC-18, issue 588): the Discard/Save answer
     // the shell asked for after the core's `decisionRequired`.
-    this.renderEndDecision(parts);
+    renderEndDecision(parts, this.#endDecisionOpen, this);
 
     // The wide L03 block (UI-20) renders from the same DTO pass.
     if (this.#wide) {
@@ -1691,48 +640,6 @@ export class ScreenWorkout extends SbElement {
     setAttributeIfChanged(this, "data-free-stepper", state.hasGearStepper ? "true" : "false");
   }
 
-  /** The top row: the ride header plus the ERG↔SIM switch (WKT-29). */
-  private renderHeader(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    state: WorkoutRenderState
-  ): void {
-    parts.header.applyProps({
-      blockName: workoutHeaderName(dto, state.freeRide),
-      blockIndex: headerBlockIndex(dto),
-      blockCount: dto?.blockCount ?? null,
-      subtitle: state.freeRide ? freeRideSubtitle(state.mode) : ""
-    });
-    parts.mode.applyProps({ mode: state.mode, action: WORKOUT_ACTIONS.mode });
-  }
-
-  /** The gauge (UI-11): greyed without a watt target, live with one. */
-  private renderGauge(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    state: WorkoutRenderState
-  ): void {
-    parts.gauge.applyProps({
-      powerW: live?.powerW ?? null,
-      targetW: state.targetW,
-      toleranceW: liveToleranceW(live),
-      effectiveFtpW: state.freeRide ? null : dto?.effectiveFtpW ?? null,
-      greyed: !state.hasTarget
-    });
-  }
-
-  /** The notice count badge in the gauge's free upper-right space (NTC-02). */
-  private renderNoticeBadge(parts: WorkoutParts, live: LiveReadoutDto | null): void {
-    const notice = noticeSummary(live?.notices);
-    setHiddenIfChanged(parts.badge, notice === null);
-    if (notice === null) return;
-    parts.badge.applyProps({
-      tone: notice.tone,
-      count: notice.count > 1 ? notice.count : null
-    });
-  }
-
   /** The local hint in force: a refused switch / command or a poll warning. */
   private currentHint(): ModeHint | null {
     return this.#modeHint ?? this.#pollHint;
@@ -1742,48 +649,15 @@ export class ScreenWorkout extends SbElement {
   private renderNoticeRow(parts: WorkoutParts, live: LiveReadoutDto | null): void {
     const hint = this.currentHint();
     if (hint !== null) {
-      this.showHintNoticeRow(parts, hint);
+      showHintNoticeRow(parts, hint);
       return;
     }
     const standing = this.#wide ? null : primaryNotice(live?.notices);
     if (standing !== null) {
-      this.showStandingNoticeRow(parts, standing);
+      showStandingNoticeRow(parts, standing);
       return;
     }
     parts.noticeRow.remove();
-  }
-
-  private showHintNoticeRow(parts: WorkoutParts, hint: ModeHint): void {
-    // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
-    // kriege überhaupt kein Feedback") or a stretch of failed polls (issue 287)
-    // takes the reserved status row while it stands — even when a core
-    // notice is standing — so neither is ever invisible. The switch fell
-    // back to the DTO's mode and the row names the cause; a tap dismisses
-    // the local hint and the core's standing notice (still counted by the
-    // badge) returns.
-    parts.noticeRow.applyProps({
-      tone: hint.tone,
-      label: hint.label,
-      cause: hint.cause,
-      action: WORKOUT_ACTIONS.dismissModeHint
-    });
-    this.attachNoticeRow(parts);
-  }
-
-  private showStandingNoticeRow(parts: WorkoutParts, standing: NoticeDto): void {
-    parts.noticeRow.applyProps({
-      tone: noticeTone(standing.severity),
-      label: standing.title ?? "",
-      cause: standing.body ?? "",
-      action: WORKOUT_ACTIONS.reopen
-    });
-    this.attachNoticeRow(parts);
-  }
-
-  private attachNoticeRow(parts: WorkoutParts): void {
-    if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
-      parts.gaugeRegion.append(parts.noticeRow);
-    }
   }
 
   /** The 8 s announcement on the dialog (NTC-02, NTC-04, UI-14). */
@@ -1799,7 +673,7 @@ export class ScreenWorkout extends SbElement {
     const showNotice = this.noticeAnnouncementVisible(occurrenceKey, announcement, state.pauseOverlay);
     setHiddenIfChanged(parts.noticeShell, !showNotice);
     if (showNotice && announcement !== null) {
-      this.applyNoticeDialog(parts, announcement, dto?.elapsedMs);
+      applyNoticeDialog(parts, announcement, dto?.elapsedMs);
     }
   }
 
@@ -1821,282 +695,6 @@ export class ScreenWorkout extends SbElement {
     return !pauseOverlay;
   }
 
-  private applyNoticeDialog(
-    parts: WorkoutParts,
-    announcement: NoticeDto,
-    elapsedMs: number | undefined
-  ): void {
-    parts.noticeDialog.applyProps({
-      tone: noticeTone(announcement.severity),
-      title: announcement.title ?? "",
-      body: announcement.body ?? "",
-      actionability: noticeActionability(announcement),
-      actions: noticeActionSlots(announcement),
-      pauseName: WORKOUT_ACTIONS.pause,
-      simName: WORKOUT_ACTIONS.sim,
-      countdownMs: noticeRemainingMs(announcement, elapsedMs),
-      cooldownMs: noticeCooldownMs(announcement)
-    });
-  }
-
-  /** The zone progress bar directly under the gauge (LIVE-11) — plan rides only. */
-  private renderProgressBar(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean
-  ): void {
-    // The clock is sampled once per render pass, so every consumer sees the
-    // same position.
-    const clock = workoutClock(dto);
-    if (freeRide) return;
-    parts.bar.applyProps({
-      segments: (live?.overview ?? []).map((block) => ({
-        zone: block.zone,
-        durationS: block.durationS
-      })),
-      progressPermille: clock.progressPermille
-    });
-  }
-
-  /** The four-row / ten-number body (LIVE-01) with the LIVE-06 stale markers. */
-  private renderMetricRows(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean
-  ): void {
-    const intervalAvg = live?.intervalAvg;
-    this.renderMetric(
-      parts.power,
-      t("screens.workout.metric.power"),
-      live?.powerW ?? null,
-      intervalAvg?.powerW ?? null,
-      t("screens.workout.unit.power"),
-      live?.powerStale === true,
-      live?.powerAgeMs ?? null
-    );
-    this.renderMetric(
-      parts.heartRate,
-      t("screens.workout.metric.heartRate"),
-      live?.heartRateBpm ?? null,
-      intervalAvg?.heartRateBpm ?? null,
-      t("screens.workout.unit.heartRate"),
-      live?.heartRateStale === true,
-      live?.heartRateAgeMs ?? null
-    );
-    this.renderMetric(
-      parts.cadence,
-      t("screens.workout.metric.cadence"),
-      live?.cadenceRpm ?? null,
-      intervalAvg?.cadenceRpm ?? null,
-      t("screens.workout.unit.cadence"),
-      live?.cadenceStale === true,
-      live?.cadenceAgeMs ?? null
-    );
-    if (freeRide) this.renderFreeRideRows(parts, dto, live);
-    else this.renderPlannedRows(parts, live);
-  }
-
-  private renderFreeRideRows(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null
-  ): void {
-    // WKT-26 / the 07 frame: `ELAPSED` and `RESISTANCE` replace the two
-    // remaining-time rows.
-    this.renderSingle(
-      parts.intervalLeft,
-      t("screens.workout.elapsed"),
-      freeRideElapsedText(dto),
-      dto !== null ? t("screens.workout.unit.time") : ""
-    );
-    const resistanceValue = live?.gearLevel ?? null;
-    const hasResistanceRow = isFiniteNumber(resistanceValue);
-    this.renderSingle(
-      parts.workoutLeft,
-      t("screens.workout.metric.resistance"),
-      formatMetricValue(resistanceValue),
-      hasResistanceRow ? t("screens.workout.unit.resistance") : ""
-    );
-  }
-
-  private renderPlannedRows(parts: WorkoutParts, live: LiveReadoutDto | null): void {
-    this.renderSingle(
-      parts.intervalLeft,
-      t("screens.workout.metric.intervalLeft"),
-      this.timeText(live, live?.blockRemainingMs ?? null),
-      this.timeUnit(live, live?.blockRemainingMs ?? null)
-    );
-    this.renderSingle(
-      parts.workoutLeft,
-      t("screens.workout.metric.workoutLeft"),
-      this.timeText(live, live?.workoutRemainingMs ?? null),
-      this.timeUnit(live, live?.workoutRemainingMs ?? null)
-    );
-  }
-
-  /** The control band: the scale, the manual target / gear stepper and readout. */
-  private renderSteppers(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    state: WorkoutRenderState
-  ): void {
-    if (!state.freeRide && !state.hasResistance) this.renderScaleStepper(parts, dto);
-    this.renderBandStepper(parts, dto, state);
-    this.renderTargetReadout(parts, dto, live, state);
-  }
-
-  private renderScaleStepper(parts: WorkoutParts, dto: SessionStateDto | null): void {
-    // The footer/band stepper shows no `SCALE` word (operator report
-    // 2026-12-20: "unten steht 'scale 100%' — scale streichen"): the value
-    // with its `%` speaks for itself, and without the label the stepper is
-    // the same 44 px box as Next/Pause and ERG/SIM on the footer line.
-    parts.scale.applyProps({
-      label: "",
-      value: dto?.scalePercent ?? 100,
-      canDecrease: dto === null ? null : dto.canScaleDown,
-      canIncrease: dto === null ? null : dto.canScaleUp,
-      decreaseName: WORKOUT_ACTIONS.scaleDown,
-      increaseName: WORKOUT_ACTIONS.scaleUp
-    });
-  }
-
-  private renderBandStepper(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    state: WorkoutRenderState
-  ): void {
-    if (state.freeRide && state.hasFreeTarget && dto !== null && isFiniteNumber(dto.targetW)) {
-      parts.freeStepper.applyProps({
-        label: "",
-        // The same element was the gear stepper a moment ago (SIM): the
-        // accessible subject moves with the mode, so the watt target reads
-        // `Increase POWER`, never a stale `RESISTANCE`.
-        name: t("screens.workout.metric.power"),
-        value: dto.targetW,
-        unit: t("screens.workout.unit.power"),
-        // No bounds line under the watt stepper (operator report 2026-12-20:
-        // "25 bis 1500 Watt unten unter der Wattzahl ... weg damit").
-        bounds: "",
-        min: dto.freeTargetMinW,
-        max: dto.freeTargetMaxW,
-        step: dto.freeTargetStepW,
-        decreaseName: WORKOUT_ACTIONS.freeTargetDown,
-        increaseName: WORKOUT_ACTIONS.freeTargetUp
-      });
-      return;
-    }
-    if (state.gear === null) return;
-    parts.freeStepper.applyProps({
-      // No label line above the gear stepper (issue 349, operator report
-      // 2026-12-24: „re-designe bitte die Resistance-Auswahl, sodass sie
-      // nicht höher als die Watt-Anzahl ist. Es ist eigentlich klar, dass
-      // hier Resistance eingestellt wird."): with the label hidden the
-      // stepper is the same 44 px box as the ERG watt stepper right above
-      // and the compact band keeps its 56 px in both modes (NFR-27). The
-      // unit `/ 9` stays inline; `name` keeps the subject in the controls'
-      // accessible names, which the hidden label no longer supplies.
-      label: "",
-      name: t("screens.workout.metric.resistance"),
-      value: state.gear,
-      unit: t("screens.workout.unit.resistance"),
-      // No bounds line under the gear stepper either (same report).
-      bounds: "",
-      min: GEAR_MIN,
-      max: GEAR_MAX,
-      step: GEAR_STEP,
-      decreaseName: WORKOUT_ACTIONS.resistanceDown,
-      increaseName: WORKOUT_ACTIONS.resistanceUp
-    });
-  }
-
-  private renderTargetReadout(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    state: WorkoutRenderState
-  ): void {
-    if (state.freeRide && !state.hasFreeTarget) return;
-    const label = headerTargetLabel(dto, live);
-    const targetW = targetReadoutW(dto);
-    setHiddenIfChanged(parts.targetLabel, label === "");
-    parts.targetLabel.textContent = label;
-    setHiddenIfChanged(parts.targetValue, targetW === null);
-    parts.targetValue.textContent = targetW === null ? "" : formatWatts(targetW);
-    setHiddenIfChanged(parts.target, label === "" && targetW === null);
-  }
-
-  private renderActionBar(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    freeRide: boolean
-  ): void {
-    parts.actions.applyProps({
-      secondaryLabel: freeRide ? "" : t("common.next"),
-      secondaryAction: WORKOUT_ACTIONS.next,
-      secondaryDisabled: !freeRide && isLastBlock(dto),
-      primaryLabel: t("common.pause"),
-      primaryAction: WORKOUT_ACTIONS.pause
-    });
-  }
-
-  private renderPauseOverlay(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    state: WorkoutRenderState
-  ): void {
-    // The short-ride end dialog replaces the paused card while it stands
-    // (SYNC-18): ONE dialog on screen, never two stacked cards.
-    setHiddenIfChanged(parts.scrim, !state.pauseOverlay || this.#endDecisionOpen);
-    if (state.pauseOverlay) this.renderPauseCard(parts, dto, live, state.resuming);
-    else parts.countdown.seconds = 0;
-  }
-
-  /** The guarded mid-workout leave dialog over the real screen (UI-22, PLT-16). */
-  private renderLeaveGuard(parts: WorkoutParts): void {
-    if (!this.#leaveOpen) {
-      parts.leaveShell.remove();
-      return;
-    }
-    parts.leaveDialog.applyProps({
-      title: t("screens.workout.leave.title"),
-      body: t("screens.workout.leave.body"),
-      secondaryLabel: t("screens.workout.leave.stay"),
-      secondaryName: WORKOUT_ACTIONS.stay,
-      primaryLabel: t("screens.workout.leave.end"),
-      primaryName: WORKOUT_ACTIONS.leave
-    });
-    if (parts.leaveShell.parentElement !== this) this.append(parts.leaveShell);
-    parts.leaveShell.hidden = false;
-  }
-
-  /**
-   * The short-ride end dialog (SYNC-18, issue 588): the DSN-14 paused pattern
-   * again — a `DialogForm` inside a `DialogShell`, no close control and no
-   * third action, above the guarded leave. Attached only while it stands, so a
-   * ride that does not ask carries no dialog element at all (NTC-02).
-   */
-  private renderEndDecision(parts: WorkoutParts): void {
-    if (!this.#endDecisionOpen) {
-      parts.endShell.remove();
-      return;
-    }
-    parts.endDialog.applyProps({
-      title: t("screens.workout.endDecision.title"),
-      body: t("screens.workout.endDecision.body"),
-      closable: false,
-      secondaryLabel: t("screens.workout.endDecision.discard"),
-      secondaryName: WORKOUT_ACTIONS.discard,
-      primaryLabel: t("screens.workout.endDecision.save"),
-      primaryName: WORKOUT_ACTIONS.save
-    });
-    if (parts.endShell.parentElement !== this) this.append(parts.endShell);
-    parts.endShell.hidden = false;
-  }
-
   // ---- wide L03 Ride (UI-20) ------------------------------------------------
 
   /** Fill the wide topbar, stats column, chart panel and reserved notice rail. */
@@ -2114,353 +712,25 @@ export class ScreenWorkout extends SbElement {
     const readoutW = targetReadoutW(dto);
     const durationMs = freeRide ? null : blockDurationMs(dto, live);
 
-    this.renderWideTopbar(wide, freeRide, mode, baseName);
-    this.renderWidePower(wide, dto, live, freeRide, hasTarget, targetW);
-    this.renderWideTarget(wide, dto, live, freeRide, hasTarget, readoutW);
-    this.renderWideTrio(wide, live, freeRide, elapsedMs, durationMs);
-    this.renderWideCurrent(wide, dto, live, freeRide, mode, baseName, durationMs);
-    this.renderWideChart(wide, dto, live, freeRide, elapsedMs);
+    renderWideTopbar(wide, freeRide, mode, baseName);
+    renderWidePower(wide, dto, live, freeRide, hasTarget, targetW);
+    renderWideTarget(wide, dto, live, freeRide, hasTarget, readoutW);
+    renderWideTrio(wide, live, freeRide, elapsedMs, durationMs);
+    renderWideCurrent(wide, dto, live, freeRide, mode, baseName, durationMs);
+    renderWideChart(wide, dto, live, freeRide, elapsedMs, this.#graphWindow);
     this.renderRail(live?.notices);
-  }
-
-  private renderWideTopbar(
-    wide: WideParts,
-    freeRide: boolean,
-    mode: ControlMode,
-    baseName: string
-  ): void {
-    wide.topbar.applyProps({
-      name: wideTopbarName(baseName, freeRide, mode),
-      exitLabel: t("components.rideTopbar.exit"),
-      exitName: WORKOUT_ACTIONS.exit,
-      // The scale control lives in the footer since v0.1.6 (operator report
-      // 2026-12-20): the topbar keeps its contract slot, the screen hides it.
-      scaleHidden: true
-    });
-  }
-
-  /** StatPower (64/700 + the LIVE-03 delta line). */
-  private renderWidePower(
-    wide: WideParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean,
-    hasTarget: boolean,
-    targetW: number | null
-  ): void {
-    // The delta is measured against the plan's target (`dto.targetW`) in every
-    // state, never the 20 % hold the target cell shows while paused (DSN-14):
-    // the frozen L03 behind the paused scrim keeps its delta line, and
-    // dropping the line would move the power cell and the stats column by
-    // 24 px (NFR-27).
-    const powerW = live?.powerW ?? null;
-    wide.power.applyProps({
-      label: metricLabel(
-        t("screens.workout.wide.powerLabel"),
-        live?.powerStale === true,
-        live?.powerAgeMs ?? null
-      ),
-      value: formatMetricValue(powerW),
-      unit: isFiniteNumber(powerW) ? t("screens.workout.unit.power") : "",
-      delta: widePowerDelta(dto, powerW, targetW, hasTarget, freeRide),
-      stale: live?.powerStale === true
-    });
-  }
-
-  /**
-   * StatTarget: label with the zone word, value 32/600, zone chip. On a free
-   * ride it stands in the target position whenever a watt target exists
-   * (WKT-26, issue 348): the enforced manual target in ERG, and the reference the
-   * core keeps in SIM after the first ERG visit; a SIM free ride before that
-   * has no target and no card.
-   */
-  private renderWideTarget(
-    wide: WideParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean,
-    hasTarget: boolean,
-    readoutW: number | null
-  ): void {
-    if (freeRide && !hasTarget) return;
-    wide.target.applyProps({
-      label: wideTargetLabel(dto, live),
-      value: readoutW === null ? "" : formatWatts(readoutW),
-      zone: live?.targetZone ?? ""
-    });
-  }
-
-  /** StatTrio: HEART RATE · CADENCE · INTERVAL LEFT (planned) / ELAPSED (free). */
-  private renderWideTrio(
-    wide: WideParts,
-    live: LiveReadoutDto | null,
-    freeRide: boolean,
-    elapsedMs: number,
-    durationMs: number | null
-  ): void {
-    // The free ride's third cell is the elapsed ride time in both modes
-    // (WKT-26, operator report 2026-12-20: the ride time was nowhere on the
-    // wide screen in SIM; the resistance stays on the footer stepper).
-    const heartRateCell = wideMetricCell(
-      t("screens.workout.metric.heartRate"),
-      live?.heartRateBpm ?? null,
-      live?.heartRateStale === true,
-      live?.heartRateAgeMs ?? null,
-      t("screens.workout.unit.heartRate")
-    );
-    const cadenceCell = wideMetricCell(
-      t("screens.workout.metric.cadence"),
-      live?.cadenceRpm ?? null,
-      live?.cadenceStale === true,
-      live?.cadenceAgeMs ?? null,
-      t("screens.workout.unit.cadence")
-    );
-    const thirdCell = freeRide
-      ? freeRideElapsedCell(elapsedMs)
-      : this.plannedThirdCell(live, durationMs);
-    wide.trio.applyProps({
-      cell0Label: heartRateCell.label,
-      cell0Value: heartRateCell.value,
-      cell0Sub: heartRateCell.sub,
-      cell1Label: cadenceCell.label,
-      cell1Value: cadenceCell.value,
-      cell1Sub: cadenceCell.sub,
-      cell2Label: thirdCell.label,
-      cell2Value: thirdCell.value,
-      cell2Sub: thirdCell.sub
-    });
-  }
-
-  /** The interval's remaining time on a planned ride, with its block length. */
-  private plannedThirdCell(live: LiveReadoutDto | null, durationMs: number | null): WideMetricCell {
-    return {
-      label: t("screens.workout.metric.intervalLeft"),
-      value: this.timeText(live, live?.blockRemainingMs ?? null),
-      sub:
-        durationMs === null
-          ? ""
-          : `${t("screens.workout.wide.blockOf")} ${formatDuration(durationMs)}`
-    };
-  }
-
-  private renderWideCurrent(
-    wide: WideParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean,
-    mode: ControlMode,
-    baseName: string,
-    durationMs: number | null
-  ): void {
-    if (freeRide) {
-      // CurrentBlock: the same card as a planned ride (Q5, issue 348) — the ride
-      // name and its mode line, with no plan block to draw: empty duration
-      // and zone, no progress fill (the track box stays, NFR-59).
-      wide.current.applyProps({
-        name: baseName,
-        sub: freeRideSubtitle(mode),
-        duration: "",
-        zone: "",
-        progressPermille: null
-      });
-      return;
-    }
-    // CurrentBlock: the running block's card (LIVE-04, LIVE-11).
-    wide.current.applyProps({
-      name: headerBlockName(dto),
-      sub: wideBlockSub(dto, live),
-      duration: durationMs === null ? "" : formatDuration(durationMs),
-      zone: live?.targetZone ?? "",
-      progressPermille: blockProgressPermille(dto, live)
-    });
-  }
-
-  /**
-   * The chart column: ChartPanel(Wide) + RideGraph (+ the OverviewStrip on a
-   * planned ride — a free ride has no plan strip). A free ride draws the
-   * watts actually ridden in the same live graph: no plan band, no zones,
-   * no window switch, but the playhead follows the ride time from 0:00
-   * (WKT-26, LIVE-02; operator decisions 2026-12-20).
-   */
-  private renderWideChart(
-    wide: WideParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    freeRide: boolean,
-    elapsedMs: number
-  ): void {
-    const clock = workoutClock(dto);
-    wide.graph.applyProps({
-      mode: this.#graphWindow,
-      free: freeRide,
-      samples: live?.graph?.samples ?? [],
-      plan: widePlan(live, freeRide),
-      elapsedMs: wideGraphElapsedMs(freeRide, elapsedMs, clock),
-      totalMs: wideGraphTotalMs(freeRide, clock),
-      // The playhead's value markers (ISSUE-275): the same readings as the
-      // metric slots, with their stale flags; a missing value hides its dot.
-      powerW: live?.powerW ?? null,
-      heartRateBpm: live?.heartRateBpm ?? null,
-      powerStale: live?.powerStale === true,
-      heartRateStale: live?.heartRateStale === true
-    });
-    wide.panel.applyProps({
-      bp: "wide",
-      // The `LIVE RIDE GRAPH` overline and the duration line in the top right
-      // (`10 MIN · 27:30 – 37:30` / `WHOLE RIDE · 00:00 – 50:00`) are gone
-      // (operator report 2026-12-20): "" hides both in the contract panel;
-      // the `Power (W)` caption above the plot is gone since 2026-12-19 and
-      // the vertical axis titles of the plot stay.
-      label: "",
-      meta: "",
-      axisUnit: ""
-    });
-    if (!freeRide) this.renderWideOverview(wide, live, clock);
-  }
-
-  private renderWideOverview(
-    wide: WideParts,
-    live: LiveReadoutDto | null,
-    clock: WorkoutClock
-  ): void {
-    wide.overview.blocks = (live?.overview ?? []).map((block) => ({
-      label: block.label,
-      zone: block.zone,
-      durationS: block.durationS
-    }));
-    wide.overview.progressPermille = clock.progressPermille;
   }
 
   /**
    * The reserved notice rail (NTC-02, NTC-04, NFR-27, NFR-30, requirements
-   * §9.6): one notice row at a time — an actionable one first, then the
-   * standing one — a `N open` queue count when more are open, the two fixed
-   * slots Pause then Sim only while the notice is actionable. No dialog on the
-   * laptop. Nothing is attached or removed from the band — the rows toggle
-   * `hidden`, so the band keeps its 56 px in all five states.
+   * §9.6): the graph's rail state and the notice its slots act on. The rail
+   * function itself lives in `workout/notices.ts`.
    */
   private renderRail(notices: ReadonlyArray<NoticeDto> | null | undefined): void {
     const wide = this.ensureWideParts();
-    const list = Array.isArray(notices) ? notices : [];
-    const active = list.filter(isActiveNotice);
-    const state = this.renderRailContent(wide, list, active);
-    wide.graph.railState = state;
-  }
-
-  private renderRailContent(
-    wide: WideParts,
-    list: ReadonlyArray<NoticeDto>,
-    active: ReadonlyArray<NoticeDto>
-  ): RailState {
-    const hint = this.currentHint();
-    if (hint !== null) return this.showRailHint(wide, hint);
-    if (active.length > 0) return this.showRailNotices(wide, active);
-    return this.showRailEmpty(wide, list);
-  }
-
-  private showRailHint(wide: WideParts, hint: ModeHint): RailState {
-    // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
-    // kriege überhaupt kein Feedback") or a stretch of failed polls (issue 287)
-    // takes the rail while it stands, even when the core has an open notice
-    // — never a silent refusal. No dialog on the laptop, no action slots; a
-    // tap dismisses the local hint and the core's notice (still counted by
-    // the badge) returns.
-    wide.railNotice.applyProps({
-      tone: hint.tone,
-      label: hint.label,
-      cause: hint.cause,
-      action: WORKOUT_ACTIONS.dismissModeHint
-    });
-    setHiddenIfChanged(wide.railNotice, false);
-    setHiddenIfChanged(wide.railCount, true);
-    wide.railCount.textContent = "";
-    setHiddenIfChanged(wide.railPause, true);
-    setHiddenIfChanged(wide.railSim, true);
-    this.#railActionNoticeId = null;
-    return "recoverable";
-  }
-
-  private showRailNotices(wide: WideParts, active: ReadonlyArray<NoticeDto>): RailState {
-    const primary = orderPrimary(active);
-    // NTC-04, NFR-30: the rail draws the slots the notice carries — Pause only
-    // while the ride is in SIM, Pause then Sim in ERG, none while recoverable.
-    const slots = noticeActionSlots(primary);
-    const pause = slots.includes(WORKOUT_ACTIONS.pause);
-    const sim = slots.includes(WORKOUT_ACTIONS.sim);
-    const actionable = pause || sim;
-    const state = railActiveState(active.length, actionable);
-    wide.railNotice.applyProps({
-      tone: noticeTone(primary?.severity),
-      label: primary?.title ?? "",
-      cause: primary?.body ?? "",
-      action: WORKOUT_ACTIONS.reopen
-    });
-    setHiddenIfChanged(wide.railNotice, false);
-    setHiddenIfChanged(wide.railCount, active.length <= 1);
-    wide.railCount.textContent =
-      active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
-    setHiddenIfChanged(wide.railPause, !pause);
-    setHiddenIfChanged(wide.railSim, !sim);
-    this.#railActionNoticeId = actionable && primary !== null ? primary.id : null;
-    return state;
-  }
-
-  private showRailEmpty(wide: WideParts, list: ReadonlyArray<NoticeDto>): RailState {
-    const hasResolved = list.some((notice) => notice.state === RESOLVED_STATE);
-    setHiddenIfChanged(wide.railNotice, true);
-    setHiddenIfChanged(wide.railCount, true);
-    wide.railCount.textContent = "";
-    setHiddenIfChanged(wide.railPause, true);
-    setHiddenIfChanged(wide.railSim, true);
-    this.#railActionNoticeId = null;
-    return hasResolved ? "resolved" : "empty";
-  }
-
-  // ---- DSN-14 paused / resuming card ---------------------------------------
-
-  private renderPauseCard(
-    parts: WorkoutParts,
-    dto: SessionStateDto | null,
-    live: LiveReadoutDto | null,
-    resuming: boolean
-  ): void {
-    const seconds = resumeSeconds(live);
-    parts.dialog.applyProps({
-      title: t("screens.workout.paused"),
-      body: "",
-      closable: false,
-      secondaryLabel: resuming ? "" : t("screens.workout.endWorkout"),
-      secondaryName: WORKOUT_ACTIONS.end,
-      primaryLabel: resuming
-        ? `${t("screens.workout.resumingIn")} ${seconds}`
-        : t("common.continue"),
-      primaryName: WORKOUT_ACTIONS.resume,
-      primaryDisabled: resuming
-    });
-
-    // The frozen time is the DTO's elapsedMs — the core freezes the clock on
-    // pause and through the lead-in; the screen owns no timer of its own and
-    // hands the shared <sb-lead-in-countdown> the DTO-driven values.
-    //
-    // Resuming (LIVE-12 lead-in, v0.1.8 operator report 2026-12-20: "mir
-    // fehlt nur die Zahl 5-4-3-2-1, so wie vorher"): the big 44/600 figure is
-    // the remaining seconds 5 … 1 from the core's `leadInRemainingMs` (one
-    // number per second, the same figure the free-ride start shows), the
-    // frozen ELAPSED time moves into the caption line (`ELAPSED 37:30`) and
-    // `seconds` of the five segments stay lit. Paused (no lead-in) keeps the
-    // frozen time as the big figure and hides the track (seconds = 0).
-    const elapsedMs = dto?.elapsedMs;
-    const elapsedFigure =
-      typeof elapsedMs === "number" && Number.isFinite(elapsedMs)
-        ? formatDuration(elapsedMs)
-        : t("common.notAvailable");
-    const elapsedCaption = t("screens.workout.elapsed");
-    parts.countdown.applyProps({
-      caption: resuming ? `${elapsedCaption} ${elapsedFigure}` : elapsedCaption,
-      figure: resuming ? String(seconds) : elapsedFigure,
-      context: pauseContext(dto),
-      seconds: resuming ? seconds : 0
-    });
+    const outcome = renderRail(wide, notices, this.currentHint());
+    this.#railActionNoticeId = outcome.noticeId;
+    wide.graph.railState = outcome.state;
   }
 
   // ---- layout ---------------------------------------------------------------
@@ -2534,8 +804,7 @@ export class ScreenWorkout extends SbElement {
 
     const statsChildren: HTMLElement[] = [wide.power];
     if (!freeRide || hasTarget) statsChildren.push(wide.target);
-    statsChildren.push(wide.trio);
-    statsChildren.push(wide.current);
+    statsChildren.push(wide.trio, wide.current);
     ensureChildren(wide.stats, statsChildren);
 
     if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);
@@ -2649,52 +918,6 @@ export class ScreenWorkout extends SbElement {
       railSim
     };
     return this.#wideParts;
-  }
-
-  // ---- stats rows -----------------------------------------------------------
-
-  private renderMetric(
-    row: MetricRowParts,
-    label: string,
-    current: number | null,
-    average: number | null,
-    unit: string,
-    stale: boolean,
-    ageMs: number | null
-  ): void {
-    row.row.setAttribute("data-stale", stale ? "true" : "false");
-    row.label.textContent = metricLabel(label, stale, ageMs);
-    this.renderFigure(row.current, current, unit);
-    this.renderFigure(row.average, average, unit);
-  }
-
-  private renderFigure(figure: FigureParts, reading: number | null, unit: string): void {
-    const value = formatMetricValue(reading);
-    figure.value.textContent = value;
-    // A missing source reads N.A. and carries no unit (LIVE-01: `N.A.`, no
-    // unit, never 0); the cell keeps its box so the row never collapses.
-    const unitHidden = reading === null || reading === undefined || !Number.isFinite(reading);
-    figure.unit.hidden = unitHidden;
-    figure.unit.textContent = unitHidden ? "" : unit;
-  }
-
-  private timeText(live: LiveReadoutDto | null, ms: number | null): string {
-    return live !== null && typeof ms === "number" && Number.isFinite(ms)
-      ? formatDuration(ms)
-      : t("common.notAvailable");
-  }
-
-  private timeUnit(live: LiveReadoutDto | null, ms: number | null): string {
-    return live !== null && typeof ms === "number" && Number.isFinite(ms)
-      ? t("screens.workout.unit.time")
-      : "";
-  }
-
-  private renderSingle(row: TimeRowParts, label: string, value: string, unit: string): void {
-    row.label.textContent = label;
-    row.cell.value.textContent = value;
-    row.cell.unit.hidden = unit === "";
-    row.cell.unit.textContent = unit;
   }
 
   // ---- parts ----------------------------------------------------------------
@@ -3141,7 +1364,7 @@ export class ScreenWorkout extends SbElement {
     if (name !== WORKOUT_ACTIONS.pause && name !== WORKOUT_ACTIONS.sim) return null;
     if (target === null) return null;
     const parts = this.#parts;
-    if (parts !== null && parts.noticeShell.contains(target)) {
+    if (parts?.noticeShell.contains(target)) {
       return this.currentAnnouncement()?.id ?? null;
     }
     const wide = this.#wideParts;
@@ -3181,7 +1404,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   tones.reset();
   const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
   screen.className = "sb-screen sb-screen-workout";
-  screen.setAttribute("data-route", ctx.route);
+  screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);

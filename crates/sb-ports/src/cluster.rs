@@ -87,7 +87,7 @@ impl ClusterDiscoveryState {
 pub const PAIRING_ROLL_MS: i64 = 30_000;
 
 /// How many wrong codes invalidate the running pairing session (CLU-02).
-pub const PAIRING_MAX_ATTEMPTS: u8 = 5;
+pub const PAIRING_MAX_ATTEMPTS: u8 = 10;
 
 /// The currently shown code plus the three previous roll codes are the four
 /// valid codes of the session (120 s / 30 s, plan §5.3.5).
@@ -111,7 +111,7 @@ pub enum ClusterError {
     /// The six-digit code did not match.
     #[error("wrong code")]
     WrongCode,
-    /// Five wrong codes or `cancel_pairing` invalidated the session.
+    /// Ten wrong codes or `cancel_pairing` invalidated the session.
     #[error("code cancelled")]
     CodeInvalidated,
     /// The peer speaks another wire protocol or store schema version.
@@ -204,7 +204,7 @@ pub enum RefusalReason {
     DataVersion,
     /// The pairing code was presented after the 120 s window closed.
     CodeExpired,
-    /// The pairing session was cancelled or invalidated (five wrong codes,
+    /// The pairing session was cancelled or invalidated (ten wrong codes,
     /// or `cancel_pairing`).
     CodeCancelled,
 }
@@ -322,7 +322,7 @@ pub enum PairingOutcome {
     /// The code's 120 s window closed (`code expired`).
     Expired,
     /// The session was cancelled: `cancel_pairing` on the admitting device, or
-    /// the fifth wrong code (`code cancelled`).
+    /// the tenth wrong code (`code cancelled`).
     Cancelled,
     /// The peer refused the attempt for a reason that is not the code itself
     /// (`not in the trust list`, `protocol version`, `data version`).
@@ -740,7 +740,7 @@ pub trait ClusterServicePort {
     fn scan_discovery(&self);
 
     /// Open a pairing session: a new 16-byte secret, the code shown now, valid
-    /// 120 s, rolling every 30 s; five wrong codes invalidate it (CLU-02).
+    /// 120 s, rolling every 30 s; ten wrong codes invalidate it (CLU-02).
     fn start_pairing(&self) -> ClusterSnapshot;
 
     /// Close the running pairing session immediately (`code cancelled`).

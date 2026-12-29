@@ -67,7 +67,7 @@ tauri-plugin-dialog = "2.9"
 # byte copy of BE-69 (PLT-09, D-V4-13) — it copies the pages through the
 # write-ahead log a crashed session left behind, which a plain file copy of
 # `statsbiker.db` alone would miss.
-rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 rustyfit = "0.11"
 embedded-io = "0.7"
 # The FIT decoder of the Garmin Connect import (BE-83, SYNC-10): `fitparser`
@@ -122,10 +122,12 @@ rcgen = "=0.14.12"
 spake2 = "=0.4.0"
 rustls = "0.23"
 # The fingerprint hash (SHA-256 hex of the certificate DER) and the code-roll
-# derivation (HKDF-SHA256 of the 16-byte pairing secret); `hkdf` 0.12 is the
-# same major spake2 0.4 uses.
-sha2 = "0.10"
-hkdf = "0.12"
+# derivation (HKDF-SHA256 of the 16-byte pairing secret). The current majors —
+# the same ones rcgen 0.14 / rustls 0.23 already pull in — spake2 0.4 still
+# carries its own `hkdf` 0.12 / `sha2` 0.10 copy in the lock, which does not
+# reach this crate.
+sha2 = "0.11"
+hkdf = "0.13"
 # The OS CSPRNG for the 128-bit device id and the 16-byte pairing secret
-# (already in the lockfile through the Android stack).
-getrandom = "0.2"
+# (already in the lockfile through rcgen / the Android stack).
+getrandom = "0.4"

@@ -40,7 +40,7 @@ export function normaliseSelected(value: unknown): SegmentIndex {
 }
 
 export class SegmentedControlThree extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "selected",
     "first-label",
     "second-label",
@@ -154,7 +154,7 @@ export class SegmentedControlThree extends SbElement {
     this.classList.add("sb-segmented-control-three");
     this.setAttribute("role", "group");
     this.setAttribute("aria-label", this.displayLabel);
-    this.setAttribute("data-selected", String(this.#selected));
+    this.dataset.selected = String(this.#selected);
 
     const labels = this.displayLabels;
     const options: HTMLButtonElement[] = [];
@@ -163,7 +163,7 @@ export class SegmentedControlThree extends SbElement {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "sb-segmented-control-three__option";
-      option.setAttribute("data-option", String(index));
+      option.dataset.option = String(index);
       const active = index === this.#selected;
       option.classList.toggle("sb-segmented-control-three__option-active", active);
       option.setAttribute("aria-pressed", active ? "true" : "false");
@@ -185,7 +185,7 @@ export class SegmentedControlThree extends SbElement {
     if (target === null) return;
     for (const index of SEGMENTS) {
       const option = this.#options[index];
-      if (option === undefined || !option.contains(target)) continue;
+      if (!option?.contains(target)) continue;
       if (index === this.#selected) return;
       this.emit("sb-action", { name: this.action, index });
       return;

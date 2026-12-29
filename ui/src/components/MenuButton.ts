@@ -22,7 +22,7 @@ const DEFAULT_ACTION = "menu";
 const DOT_COUNT = 3;
 
 export class MenuButton extends SbElement {
-  static observedAttributes = ["label", "action"];
+  static readonly observedAttributes = ["label", "action"];
 
   #label = "";
   #action = DEFAULT_ACTION;

@@ -45,7 +45,7 @@ const SLOTS: readonly BarSlotSpec[] = [
 ];
 
 export class BottomBarThreeAction extends SbBottomBar {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "prev-label",
     "prev-action",
     "primary-label",

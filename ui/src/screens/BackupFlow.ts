@@ -156,7 +156,7 @@ export function restoreSkippedLine(report: RestoreResultDto): string {
 }
 
 export class BackupFlow extends SbElement {
-  static observedAttributes = ["mode"];
+  static readonly observedAttributes = ["mode"];
 
   #mode: BackupFlowMode = "backup";
   #state: BackupFlowState = "choose";
@@ -443,13 +443,13 @@ export class BackupFlow extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-backup-flow");
-    this.setAttribute("data-mode", this.#mode);
-    this.setAttribute("data-state", this.#state);
+    this.dataset.mode = this.#mode;
+    this.dataset.state = this.#state;
     this.setAttribute("aria-busy", this.#busy || this.#previewLoading ? "true" : "false");
 
     const scrim = document.createElement("div");
     scrim.className = "sb-backup-flow__scrim";
-    scrim.setAttribute("data-role", "scrim");
+    scrim.dataset.role = "scrim";
     scrim.setAttribute("aria-hidden", "true");
     scrim.addEventListener("click", this.onScrim);
 
@@ -551,8 +551,9 @@ export class BackupFlow extends SbElement {
       this.#preview === null ? "" : backupDestinationLine(this.#preview.suggestedFileName)
     );
     destination.hidden = destination.textContent === "";
-    nodes.push(destination, this.rule());
     nodes.push(
+      destination,
+      this.rule(),
       this.actions(
         this.secondary(
           t("screens.backupFlow.backup.failed.cancel"),

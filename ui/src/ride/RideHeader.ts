@@ -49,7 +49,7 @@ interface RideHeaderParts {
 }
 
 export class RideHeader extends SbElement {
-  static observedAttributes = ["block-name", "block-index", "block-count", "subtitle"];
+  static readonly observedAttributes = ["block-name", "block-index", "block-count", "subtitle"];
 
   #blockName = "";
   #blockIndex: number | null = null;

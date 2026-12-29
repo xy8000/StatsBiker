@@ -48,7 +48,7 @@ interface ErrorDialogParts {
 }
 
 export class ErrorDialog extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "body",
     "note",

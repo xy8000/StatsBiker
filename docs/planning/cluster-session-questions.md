@@ -1,12 +1,18 @@
 # Cluster-Session — open questions (Q62–Q67)
 
-**Status:** every question in this file is **open** (`Status: open`). Nothing here is answered by the plan.
+**Status:** **all questions answered (2026-12-29)** — Q62 = a, Q63 = a, Q64 = a, Q65 = a (the operator's
+later answer of 2026-12-29: the cluster grants handover itself, the user does not notice — the
+user-facing `Take over` action and the `cluster_take_over` command become unneeded), Q66 = b, Q67 = a;
+and §11's **Q15–Q23 plus Q58 and Q60** are answered too (recorded at the bottom as the record). Nothing
+here is answered by the plan.
 **Answers:** answer by number in chat — e.g. `Q62 = a, Q63 = a`. The answer is recorded under the
 question as an `Answer (<date>): …` line; the recommendation stays as the evidence.
 **Companion:** [`cluster-session-plan.md`](cluster-session-plan.md) (spec, contract, cards CS-01…CS-18).
 **Numbering:** continues at **Q62** — Q61 is the last number in the repo
 ([`cluster-sync-questions.md`](cluster-sync-questions.md)). Q15–Q23 (`docs/requirements.md` §11) and
-Q58, Q60, Q61 are still open and are **re-surfaced at the bottom** — not renumbered, not answered here.
+Q58 and Q60 are **answered on 2026-12-29** and are re-surfaced at the bottom as the record — not
+renumbered, not re-decided here. Q58 is answered **(a)** (2026-12-29, the cluster-link decisions) and
+Q61 is answered (2026-12-29).
 **What this file is not:** a plan, a card list or code; no Kanban card is filed by this file. Each
 question has a `Blocks:` line; no card decides one of these questions itself.
 
@@ -17,9 +23,12 @@ question has a `Blocks:` line; no card decides one of these questions itself.
   CLU-19 shows presence before Start. Plan §4.8.
 - **How a session comes into being** — automatically on an `Accepted` trust channel between two paired
   devices; no `cluster_start_session` command (plan §4.8).
-- **The command count** — one new command (`cluster_take_over`), registry 8 → 9 (plan §4.6).
-- **Migration number** — `0037` is free (`main` ends at 0036, no open PRs on 2026-12-29); the tables are
-  device-local and go into full-store-export §9.2 in the same commit, format stays 3 (plan §4.5).
+- **The command count** — no new command at all after the 2026-12-29 answers: the planned
+  `cluster_take_over` is dropped (Q65 = a: the cluster grants the handover itself, the user does not
+  notice); the registry stays at **8** (plan §4.6).
+- **Migration number** — not fixed here: `0037` is taken on `main` (`0037_ride_discard.sql`, 2026-12-29),
+  so the CS-03 card re-checks the next free number on `main` and in open PRs before pushing. The tables
+  are device-local and go into full-store-export §9.2 in the same commit, format stays 3 (plan §4.5).
 - **Frame size and chunking** — `SessMsg` chunks of 1900 raw bytes (hex) under the 4 KiB frame limit;
   `SESSION_MAX_MESSAGE_BYTES = 1 MiB`; same arithmetic as `REP_CHUNK_RAW_BYTES` (plan §4.2).
 - **The internal weight** — never a DTO field, never a screen node; `reach` is not in the DTO either
@@ -31,7 +40,10 @@ question has a `Blocks:` line; no card decides one of these questions itself.
 
 ### Q62. Which maintained CRDT library carries the replicated session state (§13.2 / PLT-20)?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". `loro = "1.21"` carries the
+replicated session state; no MSRV move.
 
 CLU-08 says the replicated session state is carried "by the maintained CRDT/state-synchronisation
 implementation named in §13 (PLT-20)". §13.2 names Automerge, Loro, `yrs` and Yjs, with their licences
@@ -63,7 +75,11 @@ dependency.
 
 ### Q63. May the Raft library (`openraft`, async) run inside `sb-cluster` — and is the async ban lifted for that crate?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". `openraft` 0.10 + `tokio`
+inside `sb-cluster` behind the `session` feature; the async ban is lifted for `sb-cluster` only;
+`sb-ports` / `sb-app` / `sb-ipc` stay synchronous.
 
 PLT-20 / §13.1 require a maintained Raft implementation; the only Rust row is `openraft` 0.10.2
 (MIT OR Apache-2.0, MSRV 1.88). `openraft` is async (`futures-util`); it is runtime-agnostic
@@ -99,7 +115,10 @@ keep `sb-ports` / `sb-app` / `sb-ipc` synchronous.
 
 ### Q64. Does a member that restarts mid-session rejoin the same session by itself?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "Yes". A member that restarts mid-session rejoins the same
+session automatically; guard: a session whose state is `finished` is never rejoined.
 
 CLU-09 defines the late joiner's snapshot and TV-08 says a TV rejoins the same session after the Main
 restarts, but nothing says what a **phone or laptop** does when its own app restarts (crash, OS kill, an
@@ -130,7 +149,13 @@ rejoin).
 
 ### Q65. What does `Take over` grant — and who decides it?
 
-**Status: open.**
+**Status:** answered.
+
+**Answer (2026-12-29, later answer):** **(a)** — the quorum grants it, and further: **the cluster grants
+the handover itself and the user does not notice** (an election / a failed Main heals itself, Q16 = c;
+a write permit is re-granted to whoever owns the peripheral). The user-facing `Take over` action and the
+`cluster_take_over` command become unneeded — CS-03, CS-10 and CS-13 drop both, and the command count
+stays at **8** (`cluster-sync-plan.md` §7 rows 7/18, §9).
 
 CLU-10: "offers one `Take over` action that requests an explicit handover of session authority (PLT-03,
 ≤ 2 s)". PLT-03: "an explicit handover makes the previous holder read-only within 2 s". DSN-10's
@@ -161,7 +186,13 @@ non-owner controller, but PLT-03 speaks of the trainer lease, not of the role.
 
 ### Q66. Does "devices synchronised" mean only the live-linked peripherals (CLU-15), or also the remembered device list?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(b)** — operator wording, verbatim: "Q66: Yes" (read as: yes, the remembered
+device list is shown on every member too, not only the live-linked peripherals). The remembered device
+list is published as a read-only `KNOWN` section on every member (names, roles, priority; no control, no
+score); `remembered_devices` stays device-local in the store replication (the cluster-link decisions of
+2026-12-29 keep it local) — the read-only `KNOWN` section rides the session state.
 
 The operator asked for the devices to be synchronised and shown on all devices ("Ich will die devices
 synchronisieren"). CLU-15 publishes **only** peripherals a member currently holds a live link to, and
@@ -193,7 +224,11 @@ remembered list visible on every member.
 
 ### Q67. If the slice runs long, where is the split point?
 
-**Status: open.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **(a)** — operator: "I follow your recommendation". Split at the stop point:
+v0.1.28 ships the session core and the surfaces (orders 1–14); failover, owner-loss/claim and the NFR
+trial loops land in v0.1.29.
 
 The plan has 18 cards and a stop point after order 14 (the session core and both surfaces, i.e. the
 operator's A-on-laptop / B-on-phone scenario). Phase 4 (failover, owner loss, the trial loops) follows
@@ -221,87 +256,100 @@ names in CLU-10 and leaves a Mirrored device with no way back.
 
 ---
 
-## Still open in the repo — re-surfaced, not answered here
+## §11 questions — answered 2026-12-29 (operator, binding)
 
-These are open in `docs/requirements.md` §11 or in `cluster-sync-questions.md`. The plan is written
-against the stated assumption; nothing here re-decides them. Each `Blocks:` line names the card that
-would change if the answer differs.
+The §11 questions of `docs/requirements.md` (roles, quorum, pairing, the Mirrored device, owner
+suspension, lossy links, TV Main, score-1 peripherals) were answered by the operator on 2026-12-29.
+They are closed and recorded in `docs/requirements.md` §11; the plan's assumptions below are now
+replaced by the answers. **Also answered: Q58 = a and Q60 = retention-based pruning**
+(`cluster-sync-questions.md`), so every open question of this slice and of the store replication is
+closed.
 
-### Q15 — May a device with the best connection but no screen be Main? (`docs/requirements.md` §11, **OPEN**)
+### Q15 — May a device with the best connection but no screen be Main? (`docs/requirements.md` §11, **ANSWERED 2026-12-29: a**)
 
-Plan assumption: **(a) as the requirement encodes it** — any member may be Main, including one owning
-nothing; the role badge and the strip name the Main. No code path for "Main must have a screen".
-**Blocks:** CS-07 (eligibility needs no screen criterion), CS-12 (member row shows the role only).
+**Answer (2026-12-29): (a)** — any member may be Main, including one that owns nothing and has no
+screen; the role badge and the strip name the Main on every Mirrored screen. No code path for "Main
+must have a screen". **Blocks:** CS-07 (eligibility needs no screen criterion), CS-12 (member row shows
+the role only).
 
-### Q16 — May the operator force Main manually? (§11, **OPEN**)
+### Q16 — May the operator force Main manually? (§11, **ANSWERED 2026-12-29: c**)
 
-Plan assumption: **no override in this slice** — PLT-03's explicit handover (`Take over`, Q65) is the
-only manual path. If the answer is (a), a second command (`cluster_make_main` + a visible `auto`
-restore) is a new card, not an edit of CS-03.
-**Blocks:** nothing in this slice; a later command card.
+**Answer (2026-12-29): (c)** — no override and no manual action: **the cluster elects and heals itself,
+with no user involvement**. There is no `Make this device Main` and (with Q65 = a) no `Take over`
+either; the weight election decides at session start and on failure. **Blocks:** nothing — CS-03,
+CS-10 and CS-13 drop `cluster_take_over`; the registry stays at 8 commands.
 
-### Q17 — How is pairing and trust established on an untrusted LAN? (§11, **OPEN**)
+### Q17 — How is pairing and trust established on an untrusted LAN? (§11, **ANSWERED 2026-12-29: a, ten wrong attempts per code**)
 
-Plan assumption: **unchanged** — CLU-02 is built (code + pinning + 120 s + five attempts) and this
-slice adds no pairing step. A pending pairing request appears as a notice kind (CLU-12).
-**Blocks:** nothing in this slice.
+**Answer (2026-12-29): (a), with CLU-02 changed** — the six-digit code, key pinning and 120 s validity
+as written, but **ten wrong attempts per code**; then the code is invalidated and connections are
+blocked for that code until a new code is shown (blocking as a whole is fine, per code). **Blocks:**
+nothing in this slice; CLU-02 and the pairing outcome words (`wrong code` with remaining attempts) are
+amended in `docs/requirements.md`.
 
-### Q18 — May the Mirrored device pause? (§11, **OPEN**)
+### Q18 — May the Mirrored device pause? (§11, **ANSWERED 2026-12-29: c**)
 
-Plan assumption: **CLU-10 as written** — Mirrored is read-only apart from `Take over`. The proposal
-path carries a forwarded action already, so option (b) `Pause · controller only` is a small addition
-(a command variant + one enabled control) rather than a redesign.
-**Blocks:** CS-13 (one control enabled on a Mirrored device), CS-03 if the DTO needs a `canForwardPause`
-flag.
+**Answer (2026-12-29): (c)** — every member shows the same workout screen with every control — pause,
+`Next`, scaling, stop, ride end; a control pressed on a non-Main is forwarded to the Main, the Main
+orders and applies it and the control waits for the Main's acknowledgement before it is shown as
+applied (spinner while pending, no optimistic apply; ~5 s timeout → quiet `not applied` notice, screen
+unchanged). The single writer stays (CLU-06/CLU-07 permit). There is no read-only Mirrored layout.
+**Blocks:** CS-10 (forwarded action + ack), CS-12, CS-13 (one screen, spinner, notice).
 
-### Q19 — Does a Mirrored device keep the session alive when Main drops? (§11, **OPEN**)
+### Q19 — Does a Mirrored device keep the session alive when Main drops? (§11, **ANSWERED 2026-12-29: a with the drop rule**)
 
-Plan assumption: **(a) as written** — the survivor records, does not control, re-elects when quorum
-allows; at N = 2 nothing is granted.
-**Blocks:** CS-15 (the N = 2 Main-lost path).
+**Answer (2026-12-29): (a) with the drop rule** — the survivor records, does not control, re-elects
+when quorum allows; at N = 2 nothing is granted. **Drop rule:** a non-Main drops values it no longer
+receives from the Main, and the Main drops values it received from the secondary device; the overview
+states `reconnecting cluster`; device info (incl. Watt/gear changes) is resynced via `loro`; `Skip` is
+**not** disabled while the cluster is reconnecting — the control spins and follows the ack rule.
+**Blocks:** CS-08, CS-09 (the drop rule and the resync), CS-13 (`reconnecting cluster` state).
 
-### Q20 — What happens when the owner device sleeps or backgrounds the app? (§11, **OPEN**)
+### Q20 — What happens when the owner device sleeps or backgrounds the app? (§11, **ANSWERED 2026-12-29: like Q19**)
 
-Plan assumption: **(a) for the inventory** — a peripheral leaves the inventory when the owner's app is
-suspended and returns on foreground; **plus the existing Android foreground service** during an active
-ride (`RideRecordingService`, PLT-22) so a locked phone mid-ride keeps its links. A `suspended` row
-state and a background-BLE capability row (PLT-12) are not added unless the answer is (b).
-**Blocks:** CS-08 (row state `suspended`), CS-07 (background-BLE capability in the report).
+**Answer (2026-12-29): like Q19** — the same drop rule applies: values no longer received are dropped,
+the overview states `reconnecting cluster`, device info is resynced via `loro`, and the existing
+Android foreground service (`RideRecordingService`, PLT-22) keeps a locked phone mid-ride in the
+cluster. **Blocks:** CS-08, CS-09, CS-13.
 
-### Q21 — May the mesh use a peripheral over a lossy link, with a visible quality warning? (§11, **OPEN**)
+### Q21 — May the mesh use a peripheral over a lossy link, with a visible quality warning? (§11, **ANSWERED 2026-12-29: floor dropped**)
 
-Plan assumption: **(b) without a floor and without a dismissible warning** — the peripheral is
-published, the stream and the lease row carry the proxied label and the provenance is recorded; a
-score-1 link stays usable (Q23). If (a) is chosen, the publication gate moves into CS-08.
-**Blocks:** CS-11 (the proxied label / the provenance), CS-07 (a floor).
+**Answer (2026-12-29): the floor is dropped** — a weak link is usable locally and through the cluster
+alike, same rule as Q23: no refusal floor, no dismissible warning gate; the one-bar/peripheral labels
+and stale handling (LIVE-06) stay. **Blocks:** CS-07 (no floor), CS-11 (labels and provenance).
 
-### Q22 — May a TV-class device be Main while owning nothing, and what if its only owner drops? (§11, **OPEN**)
+### Q22 — May a TV-class device be Main while owning nothing, and what if its only owner drops? (§11, **ANSWERED 2026-12-29: b**)
 
-Plan assumption: **(a) as written** — authority stays where the election put it; the notice says the
-trainer is gone; the session continues record-only.
-**Blocks:** CS-15 (the owner-of-nothing Main losing its owner).
+**Answer (2026-12-29): (b)** — when the only owner leaves, **authority falls to the best remaining
+member that owns a peripheral** (a second election with ownership as criterion 1). Operator reason,
+verbatim: "Because TVs have not so much cpu power". **No preemption:** authority gained this way is
+kept while that member is healthy; the weight election decides at session start and on failure; a
+returning owner does not preempt. **Blocks:** CS-15 (owner-loss fallback), CS-02 (domain rule).
 
-### Q23 — May a peripheral with a link score of 1 still be owned and controlled? (§11, **OPEN**)
+### Q23 — May a peripheral with a link score of 1 still be owned and controlled? (§11, **ANSWERED 2026-12-29: a**)
 
-Plan assumption: **(a) as written** — yes, with the one-bar score visible before Start; the lease
-separates who writes from how good the link is.
-**Blocks:** CS-07 (eligibility), CS-12 (the one-bar row is drawn, not blocked).
+**Answer (2026-12-29): (a) as written** — yes, with the one-bar score visible before Start; the permit
+separates who writes from how good the link is. Same rule as Q21 (no floor). **Blocks:** CS-07
+(eligibility), CS-12 (the one-bar row is drawn, not blocked).
 
-### Q58 — Does the CRDT clause of §13.2 / PLT-20 cover store replication or only the session state? (`cluster-sync-questions.md`, **OPEN**)
+### Q58 — Does the CRDT clause of §13.2 / PLT-20 cover store replication or only the session state? (`cluster-sync-questions.md`, **ANSWERED 2026-12-29: (a)**)
 
-Plan assumption: **unchanged reading (a)** — store replication stays the HLC delta exchange of
-`sb-cluster::replication`; **the session state is CRDT-carried under every reading**, so this slice does
-not wait for the answer. If the answer is (b), the library pinned in CS-01 should be the same one that
-carries store replication.
-**Blocks:** CS-01 (the pin) only if the answer changes the library; otherwise nothing.
+**Answer (2026-12-29): (a)** — store replication stays the CLU-21 delta exchange with HLC/LWW; no CRDT
+library for the store (`loro` stays session-only, Q62 = a). **Blocks:** nothing — CS-01 pins `loro` for
+the session state only.
 
-### Q60 — May tombstones be cleaned up later? (`cluster-sync-questions.md`, **OPEN**)
+### Q60 — May tombstones be cleaned up later? (`cluster-sync-questions.md`, **ANSWERED 2026-12-29: retention-based pruning**)
 
-Plan assumption: **untouched** — the session slice writes no tombstone.
-**Blocks:** nothing in this slice.
+**Answer (2026-12-29):** cluster tombstones follow `settings.retention_policy` (`keepForever` never
+prunes; `months12` / `months6` prune tombstones older than the window); `settings.retention_policy`
+replicates as an LWW setting, so every paired device prunes on the same window. A peer offline beyond
+the window could reintroduce an older deleted ride; the `keepForever` default keeps the strict
+guarantee. **Blocks:** nothing in the session slice (the session writes no tombstone).
 
-### Q61 — What word does the History carry for a ride that arrived via the cluster? (`cluster-sync-questions.md`, **OPEN**)
+### Q61 — What word does the History carry for a ride that arrived via the cluster? (`cluster-sync-questions.md`, **ANSWERED 2026-12-29**)
 
-Plan assumption: **untouched** — a session ride is recorded locally on every member under the same ride
-id, so the History word for a replicated ride (Q61) is a separate question and stays open.
+**Answer (2026-12-29):** the History reads one cluster-wide upload state — the per-ride upload state and
+the remote ID converge across the paired devices; a ride no destination holds reads `local only`; no new
+word (`cluster-sync-plan.md` §10.10). A session ride is still recorded locally on every member under the
+same ride id.
 **Blocks:** nothing in this slice.

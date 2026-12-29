@@ -36,8 +36,8 @@ interface StatPowerParts {
 }
 
 export class StatPower extends SbElement {
-  static observedAttributes = ["label", "value", "unit", "delta", "stale"];
-  static override booleanAttributes = ["stale"];
+  static readonly observedAttributes = ["label", "value", "unit", "delta", "stale"];
+  static override readonly booleanAttributes = ["stale"];
 
   #label = t("components.statPower.label");
   #value = t("components.statPower.value");
@@ -108,7 +108,7 @@ export class StatPower extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-stat-power");
-    this.setAttribute("data-stale", this.#stale ? "true" : "false");
+    this.dataset.stale = this.#stale ? "true" : "false";
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

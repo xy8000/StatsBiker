@@ -11,7 +11,7 @@
 //!   self-signed 10-year device certificate from `rcgen`), certificate pin as
 //!   SHA-256 of the DER, JSON frames ≤ 4 KiB (`protocol`).
 //! * **pairing/trust** — six-digit code, 120 s window, rolls every 30 s,
-//!   five wrong codes invalidate the session, SPAKE2 (`spake2` 0.4) binds the
+//!   ten wrong codes invalidate the session, SPAKE2 (`spake2` 0.4) binds the
 //!   code to the TLS certificates, both sides pin after the code matched,
 //!   paired devices rejoin without a code (`trust`, `service`).
 //!

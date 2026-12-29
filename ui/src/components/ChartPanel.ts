@@ -51,7 +51,7 @@ interface ChartPanelParts {
 }
 
 export class ChartPanel extends SbElement {
-  static observedAttributes = ["bp", "label", "meta", "axis-unit"];
+  static readonly observedAttributes = ["bp", "label", "meta", "axis-unit"];
 
   #bp: ChartPanelBp = DEFAULT_BP;
   #label = t("components.chartPanel.label");
@@ -117,7 +117,7 @@ export class ChartPanel extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-chart-panel");
-    this.setAttribute("data-bp", this.#bp);
+    this.dataset.bp = this.#bp;
     const parts = this.ensureParts();
 
     parts.label.hidden = this.#label === "";

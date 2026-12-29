@@ -35,7 +35,7 @@ interface EmptyStateParts {
 }
 
 export class EmptyState extends SbElement {
-  static observedAttributes = ["title", "body", "action-label", "action-name"];
+  static readonly observedAttributes = ["title", "body", "action-label", "action-name"];
 
   #title = t("components.emptyState.title");
   #body = t("components.emptyState.body");

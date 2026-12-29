@@ -33,8 +33,8 @@ export interface MenuRow {
 }
 
 export class SbMenu extends SbElement {
-  static observedAttributes = ["open", "label"];
-  static override booleanAttributes = ["open"];
+  static readonly observedAttributes = ["open", "label"];
+  static override readonly booleanAttributes = ["open"];
 
   #open = false;
   #label = "";
@@ -90,7 +90,7 @@ export class SbMenu extends SbElement {
 
     const scrim = document.createElement("div");
     scrim.className = "sb-menu__scrim";
-    scrim.setAttribute("data-role", "scrim");
+    scrim.dataset.role = "scrim";
     scrim.setAttribute("aria-hidden", "true");
     scrim.addEventListener("click", this.onScrim);
 
@@ -104,7 +104,7 @@ export class SbMenu extends SbElement {
       button.type = "button";
       button.className = "sb-menu__row";
       button.setAttribute("role", "menuitem");
-      button.setAttribute("data-action", row.action);
+      button.dataset.action = row.action;
       button.textContent = row.label;
       button.addEventListener("click", () => {
         this.emit("sb-action", { name: row.action });

@@ -62,7 +62,7 @@ export function fetchUnfinishedRideId(): Promise<string | null> {
 }
 
 export class SbUnfinishedRideOffer extends SbElement {
-  static observedAttributes = ["ride-id"];
+  static readonly observedAttributes = ["ride-id"];
 
   #rideId = "";
   #built = false;

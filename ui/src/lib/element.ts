@@ -16,7 +16,7 @@
 
 export abstract class SbElement extends HTMLElement {
   // Attribute names whose presence means boolean true (`disabled`, ...).
-  static booleanAttributes: readonly string[] = [];
+  static readonly booleanAttributes: readonly string[] = [];
 
   #renderQueued = false;
 

@@ -79,7 +79,7 @@ export function capabilityRowState(
 ): string {
   const list = Array.isArray(rows) ? rows : [];
   const match = list.find(
-    (entry) => entry !== null && entry !== undefined && entry.row === row
+    (entry) => entry?.row === row
   );
   return match === undefined ? "" : capabilityStateOf(match);
 }

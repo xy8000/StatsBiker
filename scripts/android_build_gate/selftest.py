@@ -46,7 +46,7 @@ def self_test() -> list[str]:
     plant("no platform package", lambda s: s.__setitem__("platforms", s["platforms"].replace('sdkmanager "platform-tools" "platforms;android-37.0"', 'sdkmanager "platform-tools"')), "platforms;android-")
     plant("no build-tools", lambda s: s.__setitem__("platforms", s["platforms"].replace("build-tools;${BUILD_TOOLS}", "extra")), "build-tools;")
     plant("no NDK_HOME", lambda s: s.__setitem__("platforms", s["platforms"].replace("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "FOO: bar")), "NDK_HOME")
-    plant("wrong NDK pin", lambda s: s.__setitem__("platforms", s["platforms"].replace("ndk-version: r27d", "ndk-version: r26b")), "r27d")
+    plant("wrong NDK pin", lambda s: s.__setitem__("platforms", s["platforms"].replace("ndk-version: r30", "ndk-version: r26b")), "r30")
     plant("missing android rust target", lambda s: s.__setitem__("platforms", s["platforms"].replace("targets: aarch64-linux-android", "targets: x86_64-unknown-linux-gnu")), "aarch64-linux-android")
     plant("no ui build", lambda s: s.__setitem__("platforms", s["platforms"].replace("          npm ci\n          npm run build\n", "")), "ui npm ci")
     plant("no tauri-cli install", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo install --locked tauri-cli --version '^2'", "cargo install tauri-cli")), "tauri-cli install")
@@ -434,7 +434,7 @@ def self_test() -> list[str]:
     def drop_agp_verification_component(s: dict[str, Any]) -> None:
         text = s["verification_metadata"]
         start = text.index(
-            '      <component group="com.android.tools.build" name="gradle" version="9.5.2">'
+            '      <component group="com.android.tools.build" name="gradle" version="9.5.3">'
         )
         end = text.index("      </component>\n", start) + len("      </component>\n")
         s["verification_metadata"] = text[:start] + text[end:]
@@ -442,7 +442,7 @@ def self_test() -> list[str]:
     plant(
         "verification metadata loses the pinned AGP checksum",
         drop_agp_verification_component,
-        "com.android.tools.build:gradle:9.5.2 has no sha256 checksum entry",
+        "com.android.tools.build:gradle:9.5.3 has no sha256 checksum entry",
     )
     plant(
         "apk job loses the verification metadata assertion",
@@ -1349,9 +1349,9 @@ def self_test() -> list[str]:
     )
     release_plant(
         "release android NDK pin lost",
-        "          ndk-version: r27d",
+        "          ndk-version: r30",
         "          ndk-version: r26b",
-        "pinned NDK r27d",
+        "pinned NDK r30",
     )
     release_plant(
         "release android NDK_HOME lost",

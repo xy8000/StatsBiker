@@ -91,7 +91,7 @@ interface LeadInCountdownParts {
 }
 
 export class LeadInCountdown extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "caption",
     "figure",
     "context",
@@ -101,7 +101,7 @@ export class LeadInCountdown extends SbElement {
     "self-running",
     "centered"
   ];
-  static override booleanAttributes = ["surface", "self-running", "centered"];
+  static override readonly booleanAttributes = ["surface", "self-running", "centered"];
 
   #caption = "";
   #figure = "";
@@ -307,7 +307,7 @@ export class LeadInCountdown extends SbElement {
     for (let index = 0; index < this.#segments; index += 1) {
       const segment = document.createElement("span");
       segment.className = "sb-lead-in-countdown__segment";
-      segment.setAttribute("data-lit", "false");
+      segment.dataset.lit = "false";
       segments.push(segment);
     }
     parts.track.replaceChildren(...segments);

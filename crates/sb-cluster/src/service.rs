@@ -16,7 +16,7 @@
 //! * `rejoin` needs a paired device and a matching certificate pin.
 //! * `pair` needs a running pairing session on the accepting side; the joiner
 //!   sends the six-digit code through SPAKE2 against up to four offered roll
-//!   messages; five wrong codes invalidate the session.
+//!   messages; ten wrong codes invalidate the session.
 //! * `unpair` removes the trust row, sends `Refuse { not in the trust list }`
 //!   on the open connection and closes it. It is never a remote wipe.
 //! * **replication** (replication plan §4.4): every installed link (only

@@ -67,10 +67,6 @@
 
 import "./LaptopShell.css";
 import "../lib/wideActionBar.css";
-import "./ButtonPrimary";
-import "./ButtonSecondary";
-import "./NavRail";
-import "./ScreenHeader";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 import { ButtonPrimary } from "./ButtonPrimary";
@@ -109,7 +105,7 @@ interface LaptopShellParts {
 }
 
 export class LaptopShell extends SbElement {
-  static observedAttributes = [
+  static readonly observedAttributes = [
     "title",
     "subtitle",
     "active-nav",
@@ -124,7 +120,7 @@ export class LaptopShell extends SbElement {
     "footer-action",
     "footer-disabled"
   ];
-  static override booleanAttributes = ["back", "menu", "footer-disabled"];
+  static override readonly booleanAttributes = ["back", "menu", "footer-disabled"];
 
   #title = t("components.laptopShell.title");
   #subtitle = "";
@@ -526,8 +522,8 @@ export function sameFooterActions(
   if (next.length !== current.length) return false;
   return next.every((item, index) => {
     const other = current[index];
+    if (other === undefined) return false;
     return (
-      other !== undefined &&
       item.label === other.label &&
       item.action === other.action &&
       (item.variant ?? "secondary") === (other.variant ?? "secondary") &&
