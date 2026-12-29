@@ -563,7 +563,7 @@ export class ScreenDiagnostics extends SbElement {
   }
 
   /** `pick_export_destination` with the suggested name, then `export_diagnostics`. */
-  private runReportExport(format: DiagnosticsFormat): void {
+  private async runReportExport(format: DiagnosticsFormat): Promise<void> {
     if (this.#reportBusy) return;
     const generation = this.#generation;
     this.#reportBusy = true;
@@ -571,38 +571,27 @@ export class ScreenDiagnostics extends SbElement {
     this.#reportResult = null;
     this.#reportError = null;
     this.requestRender();
-    pickExportDestination(diagnosticsReportName(format)).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          // A cancelled save dialog writes nothing and is not an error.
-          this.#reportBusy = false;
-          this.requestRender();
-          return;
-        }
-        exportDiagnostics(format, chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#reportBusy = false;
-            this.#reportResult = answer;
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#reportBusy = false;
-            this.#reportError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
+    try {
+      const path = await pickExportDestination(diagnosticsReportName(format));
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        // A cancelled save dialog writes nothing and is not an error.
         this.#reportBusy = false;
-        this.#reportError = toErrorDto(error).message;
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportDiagnostics(format, chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#reportBusy = false;
+      this.#reportResult = answer;
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#reportBusy = false;
+      this.#reportError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   /** `Retry` on a failed report write: the save dialog and the write again. */
@@ -641,7 +630,7 @@ export class ScreenDiagnostics extends SbElement {
   }
 
   /** The save dialog with the preview's name, then `export_connection_log`. */
-  private runLogExport(format: DiagnosticsFormat): void {
+  private async runLogExport(format: DiagnosticsFormat): Promise<void> {
     if (!this.#logOpen || this.#logState === "busy") return;
     const preview = this.previewOrNull();
     if (!canExportDiagnosticsConnectionLog(preview)) return;
@@ -653,37 +642,26 @@ export class ScreenDiagnostics extends SbElement {
     this.#logResult = null;
     this.#logError = "";
     this.requestRender();
-    pickExportDestination(suggested).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          this.#logState = "choice";
-          this.requestRender();
-          return;
-        }
-        exportConnectionLog(rideId, format, chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#logState = "written";
-            this.#logResult = answer;
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#logState = "failed";
-            this.#logError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        this.#logState = "failed";
-        this.#logError = toErrorDto(error).message;
+    try {
+      const path = await pickExportDestination(suggested);
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        this.#logState = "choice";
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportConnectionLog(rideId, format, chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#logState = "written";
+      this.#logResult = answer;
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#logState = "failed";
+      this.#logError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   private retryLogExport(): void {

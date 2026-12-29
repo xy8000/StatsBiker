@@ -337,45 +337,34 @@ export class ScreenErrorReports extends SbElement {
     });
   }
 
-  private runExport(fileName: string | null): void {
+  private async runExport(fileName: string | null): Promise<void> {
     if (this.#busy) return;
     const generation = this.#generation;
     this.#busy = true;
     this.#status = "";
     this.#actionError = "";
     this.requestRender();
-    pickExportDestination(errorReportsExportName(fileName)).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          // A cancelled save dialog writes nothing and is not an error.
-          this.#busy = false;
-          this.requestRender();
-          return;
-        }
-        exportErrorReports(fileName, chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.#status = errorReportsWrittenText(answer);
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.#actionError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
+    try {
+      const path = await pickExportDestination(errorReportsExportName(fileName));
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        // A cancelled save dialog writes nothing and is not an error.
         this.#busy = false;
-        this.#actionError = toErrorDto(error).message;
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportErrorReports(fileName, chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.#status = errorReportsWrittenText(answer);
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.#actionError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   private openDeleteDialog(): void {

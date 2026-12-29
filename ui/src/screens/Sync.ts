@@ -1074,46 +1074,35 @@ export class ScreenSync extends SbElement {
    * answer to the switch-on prompt was `upload`, queue the earlier rides next
    * and render the status the command answers.
    */
-  private writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): void {
+  private async writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): Promise<void> {
     const generation = this.#generation;
     this.#busy = true;
     this.clearProbe();
     this.requestRender();
-    setSyncSwitch("rideUpload", enabled).then(
-      (switches) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const dto = this.#dto;
-        if (dto !== null) {
-          this.#dto = { ...dto, switches };
-          this.requestRender();
-        }
-        if (answer !== "upload") {
-          this.#busy = false;
-          this.requestRender();
-          this.load();
-          return;
-        }
-        enqueueEarlierRides(answer).then(
-          (status) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.applyDto(status);
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.#actionError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        this.#busy = false;
-        this.#actionError = toErrorDto(error).message;
+    try {
+      const switches = await setSyncSwitch("rideUpload", enabled);
+      if (generation !== this.#generation || !this.isConnected) return;
+      const dto = this.#dto;
+      if (dto !== null) {
+        this.#dto = { ...dto, switches };
         this.requestRender();
       }
-    );
+      if (answer !== "upload") {
+        this.#busy = false;
+        this.requestRender();
+        this.load();
+        return;
+      }
+      const status = await enqueueEarlierRides(answer);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.applyDto(status);
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.#actionError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   /** Apply the switch-on prompt's answer: write the switch on, then upload. */
@@ -1571,7 +1560,7 @@ export class ScreenSync extends SbElement {
    * arrives as a proposal; `off` makes zero requests and deletes nothing.
    * A second press while the chain runs is ignored.
    */
-  private requestDirection(word: AthleteDirectionWord): void {
+  private async requestDirection(word: AthleteDirectionWord): Promise<void> {
     const dto = this.#dto;
     if (dto === null || this.#athleteBusy || this.#proposalBusy) return;
     const current = dto.athleteValues?.direction ?? "off";
@@ -1591,37 +1580,29 @@ export class ScreenSync extends SbElement {
       this.#actionError = toErrorDto(error).message;
       this.requestRender();
     };
-    setSyncSwitch("metadata", opening).then(
-      (switches) => {
-        if (stale()) return;
-        const currentDto = this.#dto;
-        if (currentDto !== null) this.#dto = { ...currentDto, switches };
-        setAthleteValueDirection(word).then(
-          (answer: AthleteValuesDto) => {
-            if (stale()) return;
-            const answered = this.#dto;
-            if (answered !== null) {
-              this.#dto = { ...answered, athleteValues: answer };
-            }
-            if (!opening) {
-              this.#athleteBusy = false;
-              this.requestRender();
-              return;
-            }
-            syncAthleteValues().then(
-              (run) => {
-                if (stale()) return;
-                this.#athleteBusy = false;
-                this.applyAthleteRun(run);
-              },
-              fail
-            );
-          },
-          fail
-        );
-      },
-      fail
-    );
+    try {
+      const switches = await setSyncSwitch("metadata", opening);
+      if (stale()) return;
+      const currentDto = this.#dto;
+      if (currentDto !== null) this.#dto = { ...currentDto, switches };
+      const answer = await setAthleteValueDirection(word);
+      if (stale()) return;
+      const answered = this.#dto;
+      if (answered !== null) {
+        this.#dto = { ...answered, athleteValues: answer };
+      }
+      if (!opening) {
+        this.#athleteBusy = false;
+        this.requestRender();
+        return;
+      }
+      const run = await syncAthleteValues();
+      if (stale()) return;
+      this.#athleteBusy = false;
+      this.applyAthleteRun(run);
+    } catch (error: unknown) {
+      fail(error);
+    }
   }
 
   /** Apply one athlete-value read answer to the status and re-render. */
