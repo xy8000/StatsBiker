@@ -139,9 +139,7 @@ pub fn launch_breadcrumb_line(epoch: u64, pid: u32, version: &str) -> String {
 /// line (`<epoch-ms> launch pid=<pid> version=<version>`).
 fn launch_breadcrumb_pid(line: &str) -> Option<u32> {
     let mut words = line.split_whitespace();
-    if parse_epoch(words.next()?).is_none() {
-        return None;
-    }
+    parse_epoch(words.next()?)?;
     if words.next() != Some("launch") {
         return None;
     }
