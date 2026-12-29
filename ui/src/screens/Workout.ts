@@ -1364,7 +1364,7 @@ export class ScreenWorkout extends SbElement {
     if (name !== WORKOUT_ACTIONS.pause && name !== WORKOUT_ACTIONS.sim) return null;
     if (target === null) return null;
     const parts = this.#parts;
-    if (parts !== null && parts.noticeShell.contains(target)) {
+    if (parts?.noticeShell.contains(target)) {
       return this.currentAnnouncement()?.id ?? null;
     }
     const wide = this.#wideParts;

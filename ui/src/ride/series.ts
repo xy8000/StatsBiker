@@ -132,7 +132,7 @@ function ownPoints(
   const deduped: OwnPoint[] = [];
   for (const point of points) {
     const last = deduped.at(-1);
-    if (last !== undefined && last.xMs === point.xMs) {
+    if (last?.xMs === point.xMs) {
       // Two samples of one channel on the same plot instant: the later wins.
       deduped[deduped.length - 1] = point;
       continue;

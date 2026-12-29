@@ -185,7 +185,7 @@ export class SegmentedControlThree extends SbElement {
     if (target === null) return;
     for (const index of SEGMENTS) {
       const option = this.#options[index];
-      if (option === undefined || !option.contains(target)) continue;
+      if (!option?.contains(target)) continue;
       if (index === this.#selected) return;
       this.emit("sb-action", { name: this.action, index });
       return;

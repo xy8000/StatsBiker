@@ -605,7 +605,7 @@ export function remoteDeleteAvailable(dto: Pick<SummaryDto, "sync" | "uploads">)
   const entry = sync.find(
     (row) => rideLogDestination(String(row.destination ?? "")) === intervals
   );
-  if (entry === undefined || entry.state !== "synced") return false;
+  if (entry?.state !== "synced") return false;
   const upload = uploads.find(
     (row) => rideLogDestination(String(row.destination ?? "")) === intervals
   );

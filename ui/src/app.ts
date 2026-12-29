@@ -2478,7 +2478,7 @@ function chromeContains(
   footer: Element | null
 ): boolean {
   if (node === null) return false;
-  return (header !== null && header.contains(node)) || (footer !== null && footer.contains(node));
+  return Boolean(header?.contains(node) || footer?.contains(node));
 }
 
 /** The ride-command detail fields a workout-screen action may carry. */

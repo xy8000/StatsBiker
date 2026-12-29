@@ -266,14 +266,14 @@ export function valueEntryOf(
 
 /** The tile state of one value type: live value, stale value or absent. */
 export function valueTileState(entry: ValueReadingDto | null): "live" | "stale" | "absent" {
-  if (entry === null || entry.value === null) return "absent";
+  if (entry?.value == null) return "absent";
   return entry.stale ? "stale" : "live";
 }
 
 /** The device id encoded in `ergRegulatesOn` (`<device>:power`), or null. */
 export function ergRegulatesOnDeviceId(dto: DeviceReadingsDto | null): string | null {
   const key = dto?.ergRegulatesOn ?? null;
-  if (key === null || !key.endsWith(":power")) return null;
+  if (!key?.endsWith(":power")) return null;
   const deviceId = key.slice(0, -":power".length);
   return deviceId === "" ? null : deviceId;
 }
@@ -291,10 +291,10 @@ export function secondaryPowerText(
   const controlId = ergRegulatesOnDeviceId(dto);
   if (dto === null || controlId === null) return "";
   const power = valueEntryOf(dto, "power");
-  if (power === null || power.value === null || power.stale) return "";
+  if (power?.value == null || power.stale) return "";
   if (power.deviceId === null || power.deviceId === controlId) return "";
   const control = metricReadingOf(dto, controlId, "power");
-  if (control === null || control.value === null || control.stale) return "";
+  if (control?.value == null || control.stale) return "";
   const controlName = devices.find((row) => row.line.id === controlId)?.line.name ?? "";
   if (controlName === "") return "";
   return `${controlName}${t("screens.devices.live.separator")}${liveValueText("power", control.value)}`;
@@ -302,7 +302,7 @@ export function secondaryPowerText(
 
 /** The target tile's source line: `<device> · ERG` / `<device> · SIM`, or `—`. */
 export function targetSourceText(entry: ValueReadingDto | null): string {
-  if (entry === null || entry.value === null) return t("screens.devices.live.absent");
+  if (entry?.value == null) return t("screens.devices.live.absent");
   const mode = targetModeText(entry.mode);
   if (entry.deviceName === null || mode === "") return t("screens.devices.live.absent");
   return `${entry.deviceName}${t("screens.devices.live.separator")}${mode}`;
@@ -310,7 +310,7 @@ export function targetSourceText(entry: ValueReadingDto | null): string {
 
 /** The measured tile's source line: the resolving device name, or `—`. */
 export function measuredSourceText(entry: ValueReadingDto | null): string {
-  if (entry === null || entry.deviceName === null) return t("screens.devices.live.absent");
+  if (entry?.deviceName == null) return t("screens.devices.live.absent");
   return entry.deviceName;
 }
 
@@ -696,7 +696,7 @@ export function deviceMetrics(
   return METRICS.filter((metric) => {
     if (line[metric]) return true;
     const row = priorityRow(priorities, metric);
-    return row !== undefined && row.deviceIds.includes(line.id);
+    return row?.deviceIds.includes(line.id) ?? false;
   });
 }
 
@@ -1033,7 +1033,7 @@ export class ScreenDevices extends SbElement {
     const changed =
       readingRows.some((reading) => {
         const row = this.#rows.find((candidate) => candidate.line.id === reading.deviceId);
-        return row === undefined || row.line.state !== reading.state;
+        return row?.line.state !== reading.state;
       }) || this.#rows.some((row) => !readingIds.has(row.line.id));
     if (!unchanged) this.requestRender();
     if (changed) this.reloadStateOnce();

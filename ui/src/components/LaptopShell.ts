@@ -522,8 +522,8 @@ export function sameFooterActions(
   if (next.length !== current.length) return false;
   return next.every((item, index) => {
     const other = current[index];
+    if (other === undefined) return false;
     return (
-      other !== undefined &&
       item.label === other.label &&
       item.action === other.action &&
       (item.variant ?? "secondary") === (other.variant ?? "secondary") &&

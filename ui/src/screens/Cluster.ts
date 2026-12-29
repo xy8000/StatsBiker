@@ -570,7 +570,7 @@ export function refusalForOutcome(
   peerName: string,
   outcome: ClusterPairingOutcomeDto | null
 ): { title: string; body: string } | null {
-  if (outcome === null || outcome.state !== PAIRING_STATES.refused) return null;
+  if (outcome?.state !== PAIRING_STATES.refused) return null;
   const data = outcome.reason === "data version";
   if (!data && outcome.reason !== "protocol version") return null;
   const version = data ? dto?.dataVersion ?? 0 : dto?.protocolVersion ?? 0;
@@ -1040,7 +1040,7 @@ export class ScreenCluster extends SbElement {
   /** The inline failure line under the row whose control failed (issue 515). */
   private rowFailure(kind: string, deviceId: string): HTMLLIElement | null {
     const error = this.#rowError;
-    if (error === null || error.kind !== kind || error.deviceId !== deviceId) return null;
+    if (error?.kind !== kind || error.deviceId !== deviceId) return null;
     const item = document.createElement("li");
     item.className = "sb-screen-cluster__action-error";
     item.setAttribute("role", "alert");

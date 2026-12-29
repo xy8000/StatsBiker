@@ -823,7 +823,7 @@ export class ScreenPair extends SbElement {
   private applyPairAnswer(dto: DevicesDto, id: string): void {
     const rows = Array.isArray(dto.devices) ? dto.devices : [];
     const row = rows.find((candidate) => candidate.line.id === id) ?? null;
-    const ready = row !== null && row.line.ready;
+    const ready = row?.line.ready ?? false;
     this.#devices = this.#devices.map((device) =>
       device.id === id ? { ...device, paired: true, ready } : device
     );

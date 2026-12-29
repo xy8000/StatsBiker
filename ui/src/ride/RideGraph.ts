@@ -359,7 +359,7 @@ export function planRuns(segments: readonly PlanSegment[]): PlanRun[] {
   for (const segment of segments) {
     if (!(segment.tEndMs > segment.tStartMs)) continue;
     const last = runs.at(-1);
-    if (last !== undefined && last.zone === segment.zone && last.tEndMs === segment.tStartMs) {
+    if (last?.zone === segment.zone && last.tEndMs === segment.tStartMs) {
       runs[runs.length - 1] = {
         zone: last.zone,
         tStartMs: last.tStartMs,
@@ -928,7 +928,7 @@ export type PlottedColumns = ReadonlyArray<ReadonlyArray<number | null>>;
 /** True when two aligned data bodies carry the same numbers column for column. */
 export function samePlotData(left: PlottedColumns | null, right: PlotData): boolean {
   const columns = right as unknown as PlottedColumns;
-  if (left === null || left.length !== columns.length) return false;
+  if (left?.length !== columns.length) return false;
   for (let column = 0; column < columns.length; column += 1) {
     const previous = left[column] as ReadonlyArray<number | null>;
     const next = columns[column] as ReadonlyArray<number | null>;
