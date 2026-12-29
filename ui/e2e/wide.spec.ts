@@ -592,15 +592,11 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
     return Math.round(over.getBoundingClientRect().top - host.getBoundingClientRect().top);
   });
   expect(detailTopInset).toBe(16);
-  // The ride-details block travels with the summary blocks: the RC-05
-  // snapshot line, the ANA-10 rule and the HR-zone block (the live read
-  // carries no bands, so the HR block is not attached there).
-  await expect(main.locator(".sb-screen-summary__snapshot")).toContainText(
-    "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W"
-  );
-  await expect(main.locator(".sb-screen-summary__rule")).toContainText(
-    "cannot rewrite a finished ride."
-  );
+  // The ride-details block travels with the summary blocks: the snapshot line
+  // and the ANA-10 rule sentence are gone (2026-12-29) and the live read
+  // carries no HR bands, so the HR block is not attached there.
+  expect(await main.locator(".sb-screen-summary__snapshot").count()).toBe(0);
+  expect(await main.locator(".sb-screen-summary__rule").count()).toBe(0);
   expect(await main.locator(".sb-screen-summary__hr-zones").count()).toBe(0);
   // The five-column L04 zone table: header row ZONE / TIME / SHARE / AVG W /
   // AVG HR, seven rows, the averages as bare numbers right-aligned over their

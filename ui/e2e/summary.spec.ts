@@ -17,7 +17,8 @@
 //     one row `Export ride · FIT`; a 13 History row opens the same screen as
 //     the past ride — titled `Ride details` — at compact and medium width:
 //     Back as the one control, no Quit / Done, the same blocks plus the
-//     ride-details block (snapshot, rule and the five HR-zone rows).
+//     ride-details block (the five HR-zone rows; the snapshot line and the
+//     ANA-10 rule were removed 2026-12-29).
 //
 // The six-width NFR-63 layout gate for this route runs in e2e/smoke.spec.ts;
 // this spec adds the measurements the DOM runner cannot make. The harness
@@ -350,9 +351,9 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
     await expect(screen.locator("sb-device-chip")).toHaveCount(2);
     await expect(screen.locator(".sb-screen-summary__sync-row")).toHaveCount(1);
-    await expect(screen.locator(".sb-screen-summary__snapshot")).toContainText(
-      "Snapshot in this ride · FTP 225 W"
-    );
+    // The snapshot line and the ANA-10 rule sentence are gone (2026-12-29).
+    await expect(screen.locator(".sb-screen-summary__snapshot")).toHaveCount(0);
+    await expect(screen.locator(".sb-screen-summary__rule")).toHaveCount(0);
     await expect(screen.locator(".sb-screen-summary__hr-zone")).toHaveCount(5);
     await expect(screen.locator(".sb-screen-summary__hr-name")).toHaveText([
       "50–60 %",

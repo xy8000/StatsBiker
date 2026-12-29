@@ -199,11 +199,9 @@ describe("summary statistics (WKT-23)", () => {
 
   it("has no load, NP, IF, TSS or gap figure anywhere", async () => {
     const screen = await renderDto(fixtureDto());
-    // The ANA-10 rule sentence names "normalised power" ("computed from this
-    // snapshot"); it is a rule line, not a figure, so it is excluded here.
-    const rule = screen.querySelector(".sb-screen-summary__rule")?.textContent ?? "";
-    expect(rule).toBe(t("screens.rideDetail.rule"));
-    const text = (screen.textContent ?? "").replace(rule, "");
+    // The ANA-10 rule sentence is gone from the ride page (2026-12-29), so the
+    // screen text carries no "normalised" anywhere.
+    const text = screen.textContent ?? "";
     const words = text.toLowerCase().split(/\s+/);
     for (const word of ["load", "tss", "if", "np", "gap"]) {
       expect(words, word).not.toContain(word);
@@ -1197,12 +1195,12 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       )
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
     expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
-    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
-      "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W"
-    );
-    expect(screen.querySelector(".sb-screen-summary__rule")?.textContent).toBe(
-      t("screens.rideDetail.rule")
-    );
+    // The snapshot line and the ANA-10 rule sentence are gone from the ride
+    // page (operator finding 4, v0.1.25, 2026-12-29).
+    expect(screen.querySelector(".sb-screen-summary__snapshot")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__rule")).toBeNull();
+    expect(screen.textContent ?? "").not.toContain("Snapshot in this ride");
+    expect(screen.textContent ?? "").not.toContain("computed from this snapshot");
     expect(screen.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
   });
 
@@ -1735,14 +1733,11 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
     expect(graph?.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
 
-    // The ride-details block travels with the summary blocks (L11, UI-27).
-    expect(main?.querySelector(".sb-screen-summary__details .sb-screen-summary__snapshot")?.textContent).toContain(
-      "Snapshot in this ride · FTP 225 W"
-    );
-    expect(main?.querySelector(".sb-screen-summary__details .sb-screen-summary__rule")?.textContent).toBe(
-      t("screens.rideDetail.rule")
-    );
+    // The ride-details block travels with the summary blocks (L11, UI-27); the
+    // snapshot line and the ANA-10 rule are gone (2026-12-29).
     expect(main?.querySelector(".sb-screen-summary__details")).not.toBeNull();
+    expect(main?.querySelector(".sb-screen-summary__snapshot")).toBeNull();
+    expect(main?.querySelector(".sb-screen-summary__rule")).toBeNull();
 
     expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(0);
     expect(main?.querySelectorAll(".sb-screen-summary__wide-zone-row")).toHaveLength(7);

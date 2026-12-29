@@ -1038,35 +1038,15 @@ export const strings = {
     },
     // The ride-details block of the one ride screen (UI-27, merged into the
     // summary in v0.1.3): the read is `ride_detail { rideId }`; the block
-    // owns the RC-05 snapshot line (DATA-13), the ANA-10 rule, the sources
-    // line of a merged ride (Q36 = b), the Q35 = b HR-zone time block (the
-    // same neutral bands UI-30 draws), `Export` (DATA-05) and the laptop
-    // `Delete…` with its explicit confirmation (Q29 = a, DATA-09).
+    // owns the sources line of a merged ride (Q36 = b), the Q35 = b HR-zone
+    // time block (the same neutral bands UI-30 draws), `Export` (DATA-05) and
+    // the laptop `Delete…` with its explicit confirmation (Q29 = a, DATA-09).
+    // The RC-05 snapshot line and its ANA-10 rule sentence were removed from
+    // the user view on 2026-12-29 (operator finding 4, v0.1.25) — their copy
+    // keys are gone; the values stay in the ride record (DATA-13/ANA-10).
     rideDetail: {
       title: "Ride details",
       dot: " · ",
-      // The snapshot line from the ride's own RC-05 fields (DATA-13, ANA-10).
-      snapshot: {
-        prefix: "Snapshot in this ride",
-        ftp: "FTP",
-        scale: "scale",
-        effective: "effective",
-        hrMax: "HR max",
-        hrMaxNotSet: "HR max not set",
-        zones: "zones",
-        plan: "plan",
-        samples: "samples",
-        nOpen: "(n = ",
-        dSep: ", d = ",
-        close: ")",
-        valueOpen: "(",
-        source: {
-          measured: "measured",
-          estimated: "estimated"
-        }
-      },
-      // The ANA-10 rule line under the snapshot (fixes-2026-12-16-l11-snapshot-rule.md).
-      rule: "Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.",
       // A merged ride opened from History names both sources (Q36 = b).
       sources: {
         prefix: "Sources",

@@ -3,8 +3,9 @@
 // details"): the stored ride opened from History reads `ride_detail`, is
 // titled `Ride details`, carries the ride meta as its subtitle and renders
 // the L11 blocks — the whole-ride detail graph with the hover cursor, the
-// sources line of a merged ride, the RC-05 snapshot line (DATA-13), the
-// ANA-10 rule, the five-band HR-zone time block (Q35 = b), `Export` (200 x 44)
+// sources line of a merged ride, the five-band HR-zone time block (Q35 = b;
+// the RC-05 snapshot line and the ANA-10 rule sentence were removed from the
+// user view on 2026-12-29 — operator finding 4, v0.1.25), `Export` (200 x 44)
 // and `Delete…` with the explicit destructive confirmation and its
 // `delete_ride` call — plus the error / retry / lifecycle paths of the read.
 //
@@ -21,12 +22,10 @@ import {
   ScreenSummary,
   SUMMARY_ACTIONS,
   formatRideDetailMeta,
-  formatRideDetailSnapshot,
   formatRideDetailSources,
   hrZoneBandLabel,
   hrZoneBpmRange,
-  hrZoneTime,
-  maxHrSourceWord
+  hrZoneTime
 } from "./Summary";
 import * as Summary from "./Summary";
 import type { ScreenContext } from "./screen";
@@ -117,31 +116,15 @@ function mountScreen(
 }
 
 describe("ride-details formatting helpers (UI-27)", () => {
-  it("builds the ride meta, snapshot and sources lines", () => {
+  it("builds the ride meta and sources lines", () => {
     const dto = fixtureDto();
     expect(formatRideDetailMeta(dto)).toBe("15 Dec 2026 · Sweet Spot 3 × 10");
     expect(formatRideDetailMeta({ ...dto, workoutName: null })).toBe("15 Dec 2026 · —");
-    expect(formatRideDetailSnapshot(dto)).toBe(
-      "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · " +
-        "HR max 185 (measured) · zones zone model Z1–Z7 v1 · " +
-        "plan fnv1a64:0123456789abcdef · 2997 samples"
-    );
     expect(formatRideDetailSources("r-2432", ["r-2431"])).toBe(
       "Sources · r-2432 + r-2431 · both raw logs kept, nothing resampled"
     );
     expect(formatRideDetailSources("r-2432", [])).toBe("");
     expect(formatRideDetailSources("r-2432", [""])).toBe("");
-  });
-
-  it("prints HR max not set without a stored max HR and drops a blank plan checksum", () => {
-    const dto = withDto({
-      maxHrBpm: null,
-      maxHrSource: null,
-      planChecksum: null
-    });
-    expect(formatRideDetailSnapshot(dto)).toContain("HR max not set");
-    expect(formatRideDetailSnapshot(dto)).not.toContain("HR max 185");
-    expect(formatRideDetailSnapshot(dto)).not.toContain("plan ");
   });
 
   it("formats the HR bands from the DTO's own bounds and times", () => {
@@ -150,9 +133,6 @@ describe("ride-details formatting helpers (UI-27)", () => {
     expect(hrZoneBandLabel(zone)).toBe("50–60 %");
     expect(hrZoneBpmRange(zone)).toBe("93–111 bpm");
     expect(hrZoneTime(zone)).toBe("02:00");
-    expect(maxHrSourceWord("estimated")).toBe("estimated");
-    expect(maxHrSourceWord("derived")).toBe("derived");
-    expect(maxHrSourceWord(null)).toBe("");
   });
 });
 
@@ -169,18 +149,12 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     // The phone header keeps the title alone; the meta is the laptop header's.
     expect(screen.querySelector(".sb-screen-header-phone__subtitle")?.textContent ?? "").toBe("");
 
-    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
-      "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W"
-    );
-    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
-      "HR max 185 (measured)"
-    );
-    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
-      "2997 samples"
-    );
-    expect(screen.querySelector(".sb-screen-summary__rule")?.textContent).toBe(
-      t("screens.rideDetail.rule")
-    );
+    // The snapshot line and the ANA-10 rule sentence are gone from the ride
+    // page (operator finding 4, v0.1.25, 2026-12-29).
+    expect(screen.querySelector(".sb-screen-summary__snapshot")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__rule")).toBeNull();
+    expect(screen.textContent ?? "").not.toContain("Snapshot in this ride");
+    expect(screen.textContent ?? "").not.toContain("computed from this snapshot");
     // The sources line is attached only on a merged ride.
     expect(screen.querySelector<HTMLElement>(".sb-screen-summary__sources")?.hidden).toBe(true);
 
@@ -248,9 +222,6 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     const emptyLine = screen.querySelector<HTMLElement>(".sb-screen-summary__hr-empty");
     expect(emptyLine?.hidden).toBe(false);
     expect(emptyLine?.textContent).toBe("HR max not set");
-    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
-      "HR max not set"
-    );
   });
 
   it("names both sources on a merged ride opened from History", async () => {
@@ -447,28 +418,12 @@ function deferred<T>(): {
 }
 
 describe("summary screen as Ride details — edge paths (UI-27)", () => {
-  it("formats meta and snapshot lines with blank and missing fields", () => {
+  it("formats the ride meta line with blank and missing fields", () => {
     const dto = fixtureDto();
     expect(formatRideDetailMeta({ ...dto, startedAtEpochMs: Number.NaN })).toBe(
       "Sweet Spot 3 × 10"
     );
     expect(formatRideDetailMeta({ ...dto, workoutName: "   " })).toBe("15 Dec 2026 · —");
-    const bare = withDto({
-      baseFtpW: null,
-      effectiveFtpW: null,
-      startScaleN: null,
-      stepCount: null,
-      maxHrBpm: 185,
-      maxHrSource: "",
-      sampleCount: null
-    } as unknown as Partial<SummaryDto>);
-    const snapshot = formatRideDetailSnapshot(bare);
-    expect(snapshot).toContain("FTP N.A.");
-    expect(snapshot).toContain("effective N.A.");
-    expect(snapshot).toContain("scale 100 % (n = 0, d = 0)");
-    expect(snapshot).toContain("HR max 185");
-    expect(snapshot).not.toContain("HR max 185 (");
-    expect(snapshot).toContain("0 samples");
   });
 
   it("exposes the element getters and tolerates nullish setters", () => {
@@ -573,5 +528,69 @@ describe("summary screen as Ride details — edge paths (UI-27)", () => {
     expect(
       second.screen.querySelector(".sb-screen-summary__delete-error")?.textContent ?? ""
     ).toBe("");
+  });
+});
+
+describe("summary screen edge paths after the snapshot removal (2026-12-29)", () => {
+  const upload = {
+    destination: "intervals",
+    externalId: "statsbiker:ride-7f3a",
+    remoteId: "8f3c2a1",
+    uploadedAtEpochMs: 1797345900000
+  };
+
+  it("drops the upload audit link when the ride carries no string ride id", async () => {
+    const { screen } = mountScreen({ rideId: "ride-7f3a" });
+    await flush();
+    screen.dto = withDto({ uploads: [upload], rideId: null as unknown as string });
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
+    expect(screen.querySelector(".sb-screen-summary__upload-audit")).toBeNull();
+  });
+
+  it("measures the compact plot width when the layout reports one", async () => {
+    const proto = window.HTMLElement.prototype as unknown as { clientWidth?: number };
+    const original = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(window.HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 358
+    });
+    try {
+      mountScreen({ rideId: "ride-7f3a" });
+      await flush();
+      expect(plots).toHaveLength(1);
+      expect(plots[0]?.options.width).toBe(358);
+    } finally {
+      if (original !== undefined) {
+        Object.defineProperty(window.HTMLElement.prototype, "clientWidth", original);
+      } else {
+        delete proto.clientWidth;
+      }
+    }
+  });
+
+  it("keeps the detail graph mounted when the wide layout comes back", async () => {
+    const { screen } = mountScreen({ rideId: "ride-7f3a", wide: true });
+    await flush();
+    screen.wide = false;
+    await flush();
+    screen.wide = true;
+    await flush();
+    expect(screen.querySelectorAll("sb-ride-graph")).toHaveLength(1);
+  });
+
+  it("ignores Delete while no DTO is set and flips historical mode back", async () => {
+    const { screen, own } = mountScreen({ rideId: "ride-7f3a", wide: true });
+    await flush();
+    screen.dto = null;
+    await flush();
+    click(screen.querySelector(".sb-screen-summary__delete"));
+    await flush();
+    expect(own.filter((event) => event.name === SUMMARY_ACTIONS.delete)).toEqual([]);
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    screen.historical = true;
+    expect(screen.historical).toBe(true);
+    screen.historical = false;
+    expect(screen.historical).toBe(false);
   });
 });
