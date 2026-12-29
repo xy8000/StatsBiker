@@ -98,8 +98,8 @@ GRADLE_REL = f"{GEN_REL}/app/build.gradle.kts"
 VERIFICATION_METADATA_REL = f"{GEN_REL}/gradle/verification-metadata.xml"
 VERIFICATION_NAMESPACE = "https://schema.gradle.org/dependency-verification"
 PINNED_GRADLE_DEPENDENCIES = (
-    ("com.android.tools.build", "gradle", "9.5.2"),
-    ("org.jetbrains.kotlin", "kotlin-gradle-plugin", "2.2.10"),
+    ("com.android.tools.build", "gradle", "9.5.3"),
+    ("org.jetbrains.kotlin", "kotlin-gradle-plugin", "2.5.0"),
     ("androidx.webkit", "webkit", "1.14.0"),
     ("androidx.appcompat", "appcompat", "1.7.1"),
     ("androidx.activity", "activity-ktx", "1.10.1"),
