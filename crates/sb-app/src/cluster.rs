@@ -126,7 +126,7 @@ pub fn scan_discovery(
 }
 
 /// Start a pairing session on this device: six-digit code, valid 120 s,
-/// rolling every 30 s, five wrong codes invalidate it (CLU-02).
+/// rolling every 30 s, ten wrong codes invalidate it (CLU-02).
 pub fn start_pairing(
     service: &dyn ClusterServicePort,
     clock: &dyn ClockPort,
@@ -442,32 +442,32 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_code_five_times_invalidates_the_session_with_the_reason() {
+    fn a_wrong_code_ten_times_invalidates_the_session_with_the_reason() {
         let service = FakeClusterService::new(device(), 1_000_000);
         let clock = service.clock();
         service.add_nearby(peer());
         start_pairing(&service, &clock).unwrap();
         let mut last = cluster_state(&service, &clock).unwrap();
-        for attempt in 1..=5 {
+        for attempt in 1..=sb_ports::PAIRING_MAX_ATTEMPTS {
             let state = pair_with_code(&service, &clock, &peer().id, "000000").unwrap();
             assert!(state.paired.is_empty(), "attempt {attempt} pairs nothing");
-            if attempt < 5 {
+            if attempt < sb_ports::PAIRING_MAX_ATTEMPTS {
                 assert!(state.pairing.is_some(), "attempt {attempt} keeps the code");
                 assert_eq!(
                     state.pairing_outcome,
                     Some(PairingOutcome::WrongCode {
-                        attempts_left: (5 - attempt) as u8
+                        attempts_left: sb_ports::PAIRING_MAX_ATTEMPTS - attempt
                     }),
                     "attempt {attempt} carries the remaining attempts"
                 );
             }
             last = state;
         }
-        assert!(last.pairing.is_none(), "the fifth wrong code cancels");
+        assert!(last.pairing.is_none(), "the tenth wrong code cancels");
         assert_eq!(
             last.pairing_outcome,
             Some(PairingOutcome::Cancelled),
-            "CLU-02: the fifth wrong code cancels the outcome"
+            "CLU-02: the tenth wrong code cancels the outcome"
         );
         let refused = last
             .refused

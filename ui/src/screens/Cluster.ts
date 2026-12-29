@@ -744,7 +744,7 @@ export class ScreenCluster extends SbElement {
     return this.#enterError;
   }
 
-  /** True after the code was invalidated (five wrong attempts / cancelled). */
+  /** True after the code was invalidated (ten wrong attempts / cancelled). */
   get enterCancelled(): boolean {
     return this.#enterCancelled;
   }

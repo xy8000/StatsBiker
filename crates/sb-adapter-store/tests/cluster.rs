@@ -254,7 +254,7 @@ fn a_refused_row_on_a_paired_peer_never_demotes_the_pairing() {
 }
 
 #[test]
-fn the_five_attempt_refusal_reason_persists_as_code_cancelled() {
+fn the_ten_attempt_refusal_reason_persists_as_code_cancelled() {
     let dir = TempDir::new("cancelled");
     let path = db_path(&dir);
     let mut store = SqliteStore::open(&path).unwrap();
