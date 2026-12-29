@@ -84,6 +84,18 @@
   overflow-wrap: anywhere;
 }
 
+/* issue 553: the contention suspicion is one page-level hint above the
+ * table, never repeated beside every device row; quiet like the regulation
+ * line, 13/400 text.secondary. */
+.sb-screen-devices__contention-note {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* ---- the `Value types` strip (ISSUE-238, E5/E7) -------------------------- */
 
 /* Between the regulation sentence and the table/panel layout: one SectionLabel
@@ -486,7 +498,8 @@
   overflow-wrap: anywhere;
 }
 
-/* issue 286: the honest contention note under the connection state word. */
+/* DEV-14 (F4): the core's connection limit sentence on the refused device's
+ * own line (the contention suspicion is one page-level hint above the table). */
 .sb-screen-devices__connection-note {
   font-size: var(--type-caption);
   font-weight: 400;

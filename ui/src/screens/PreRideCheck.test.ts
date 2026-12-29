@@ -1357,8 +1357,48 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
   });
 });
 
-describe("Pre-ride Bluetooth contention note (issue 286)", () => {
-  it("renders the honest note under a device row with a contention word", async () => {
+describe("Pre-ride Bluetooth contention note (issue 553)", () => {
+  it("renders the contention hint once in the devices section, never on the device rows", async () => {
+    const screen = await renderDto(
+      withDto({
+        devices: [
+          device({
+            id: "ble:kickr",
+            name: "Wahoo Kickr",
+            role: "control",
+            state: "reconnecting",
+            ready: false,
+            contention: "noAnswer"
+          }),
+          device({
+            id: "ble:hrm",
+            name: "Garmin HRM",
+            role: "heartRate",
+            state: "reconnecting",
+            ready: false,
+            contention: "noAnswer"
+          })
+        ]
+      })
+    );
+    const notes = [
+      ...screen.querySelectorAll<HTMLElement>(".sb-screen-pre-ride-check__contention-note")
+    ];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.hidden).toBe(false);
+    expect(notes[0]?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
+    expect(notes[0]?.getAttribute("data-contention")).toBe("noAnswer");
+    expect(
+      screen.querySelectorAll(".sb-screen-pre-ride-check__device .sb-screen-pre-ride-check__device-note")
+    ).toHaveLength(0);
+    for (const line of screen.querySelectorAll(".sb-screen-pre-ride-check__device")) {
+      expect(line.textContent).not.toContain("another program may be using this device");
+    }
+  });
+
+  it("keeps the DEV-14 connection limit sentence on the refused device's own line", async () => {
+    const limit =
+      "2 devices are connected and this Bluetooth adapter cannot hold another connection. Disconnect a device and try again.";
     const screen = await renderDto(
       withDto({
         devices: [
@@ -1368,17 +1408,28 @@ describe("Pre-ride Bluetooth contention note (issue 286)", () => {
             role: "control",
             state: "lost",
             ready: false,
-            contention: "noAnswer"
+            contention: null
           }),
-          device({ id: "ble:hrm", name: "Garmin HRM", role: "heartRate", contention: null })
+          device({
+            id: "ble:hrm",
+            name: "Garmin HRM",
+            role: "heartRate",
+            state: "lost",
+            ready: false,
+            contention: null,
+            connectionLimit: limit
+          })
         ]
       })
     );
     const lines = [...screen.querySelectorAll(".sb-screen-pre-ride-check__device")];
-    const note = lines[0]?.querySelector(".sb-screen-pre-ride-check__device-note");
-    expect(note?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
-    expect(note?.getAttribute("data-contention")).toBe("noAnswer");
-    expect(lines[1]?.querySelector(".sb-screen-pre-ride-check__device-note")).toBeNull();
+    expect(lines[0]?.querySelector(".sb-screen-pre-ride-check__device-note")).toBeNull();
+    const note = lines[1]?.querySelector(".sb-screen-pre-ride-check__device-note");
+    expect(note?.textContent).toBe(limit);
+    expect(note?.textContent).not.toContain("another program");
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__contention-note")?.hidden
+    ).toBe(true);
   });
 });
 
