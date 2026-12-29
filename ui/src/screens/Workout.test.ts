@@ -13,6 +13,8 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sessionFixture from "../../tests/fixtures/session-state.json";
 import rampFixture from "../../tests/fixtures/session-state-ramp.json";
@@ -944,14 +946,18 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(screen.querySelector(".sb-screen-workout__target-value")?.textContent).toBe("41 W");
   });
 
-  it("emits end in one action, no confirmation, and lands on the summary", async () => {
+  it("emits end in one action and lets the shell ask the core whether the short-ride dialog is due", async () => {
     const screen = await renderDto(pausedDto());
     const own = listenOwn(screen);
 
     click(screen.querySelector("sb-dialog-form sb-button-secondary"));
     await flush();
 
-    expect(own).toEqual([{ name: WORKOUT_ACTIONS.end, route: "summary" }]);
+    // SYNC-18: the screen decides nothing — the action carries no route and
+    // opens no dialog of its own; the shell's `end_workout` answer does that.
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.end }]);
+    expect(screen.endDecisionOpen).toBe(false);
+    expect(screen.querySelector(".sb-screen-workout__end-shell")).toBeNull();
     // The card has no close control and no second confirm step.
     expect(screen.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
     expect(screen.querySelectorAll("sb-dialog-form").length).toBe(1);
@@ -980,6 +986,153 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(pauseValue(screen)).toBe("37:30");
     expect(pauseLine(screen)).toBe("Free ride · Manual resistance");
     expect((screen.textContent ?? "").toLowerCase()).not.toContain("interval");
+  });
+});
+
+describe("04 Workout screen — the short-ride end dialog (SYNC-18, issue 588)", () => {
+  function endShellOf(screen: ScreenWorkout): DialogShell | null {
+    return screen.querySelector<DialogShell>(".sb-screen-workout__end-shell");
+  }
+
+  function endCardOf(screen: ScreenWorkout): Element | null {
+    return screen.querySelector(".sb-screen-workout__end-shell sb-dialog-form");
+  }
+
+  /** The dialogs actually on screen (not hidden by the scrim or a shell). */
+  function visibleDialogs(screen: ScreenWorkout): Element[] {
+    return [...screen.querySelectorAll("sb-dialog-form")].filter(
+      (el) => el.closest("[hidden]") === null
+    );
+  }
+
+  it("stays absent until the core asks for the decision, in compact and wide", async () => {
+    const compact = await renderDto(pausedDto());
+    expect(compact.endDecisionOpen).toBe(false);
+    expect(endShellOf(compact)).toBeNull();
+
+    const wide = await renderWideScreen(pausedDto());
+    expect(wide.endDecisionOpen).toBe(false);
+    expect(endShellOf(wide)).toBeNull();
+  });
+
+  it("shows ONE dialog: Discard and Save, no close control, the paused card behind it hidden", async () => {
+    const screen = await renderDto(pausedDto());
+    screen.requestEndDecision();
+    await flush();
+
+    expect(screen.endDecisionOpen).toBe(true);
+    expect(endShellOf(screen)?.hidden).toBe(false);
+    // The DSN-14 card behind it is hidden: one dialog stands on screen.
+    expect(scrim(screen).hidden).toBe(true);
+    expect(visibleDialogs(screen).length).toBe(1);
+    const card = endCardOf(screen);
+    expect(card?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      t("screens.workout.endDecision.title")
+    );
+    expect(card?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      t("screens.workout.endDecision.body")
+    );
+    expect(card?.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
+    // Two actions only: Discard in the secondary slot (the warning tone lives
+    // in the screen CSS, like `End workout`), Save in the primary slot.
+    const actions = [...(card?.querySelectorAll("sb-button-secondary, sb-button-primary") ?? [])];
+    expect(actions.map((el) => el.textContent)).toEqual(["Discard", "Save"]);
+    expect(card?.querySelector("sb-button-secondary")?.textContent).toBe(
+      t("screens.workout.endDecision.discard")
+    );
+    expect(card?.querySelector("sb-button-primary")?.textContent).toBe(
+      t("screens.workout.endDecision.save")
+    );
+  });
+
+  it("shows the same dialog over the wide L03 layout", async () => {
+    const screen = await renderWideScreen(pausedDto());
+    screen.requestEndDecision();
+    await flush();
+
+    expect(endShellOf(screen)?.hidden).toBe(false);
+    expect(scrim(screen).hidden).toBe(true);
+    expect(visibleDialogs(screen).length).toBe(1);
+    const actions = [
+      ...(endCardOf(screen)?.querySelectorAll("sb-button-secondary, sb-button-primary") ?? [])
+    ];
+    expect(actions.map((el) => el.textContent)).toEqual(["Discard", "Save"]);
+    // The ride behind the dialog is the real wide screen, still there.
+    expect(screen.querySelector("sb-ride-graph")).not.toBeNull();
+  });
+
+  it("re-emits Discard and Save once each for the shell to send resolve_end_decision", async () => {
+    const screen = await renderDto(pausedDto());
+    screen.requestEndDecision();
+    await flush();
+    const own = listenOwn(screen);
+
+    click(endCardOf(screen)?.querySelector("sb-button-secondary") ?? null);
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.discard }]);
+    // The screen decides nothing itself: the dialog stands until the shell
+    // routes away on the core's answer.
+    expect(screen.endDecisionOpen).toBe(true);
+
+    click(endCardOf(screen)?.querySelector("sb-button-primary") ?? null);
+    await flush();
+    expect(own).toEqual([
+      { name: WORKOUT_ACTIONS.discard },
+      { name: WORKOUT_ACTIONS.save }
+    ]);
+  });
+
+  it("ignores a backdrop tap: the dialog stays up and no action reaches the shell", async () => {
+    const screen = await renderDto(pausedDto());
+    screen.requestEndDecision();
+    await flush();
+    const own = listenOwn(screen);
+
+    endShellOf(screen)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(screen.endDecisionOpen).toBe(true);
+    expect(endShellOf(screen)?.hidden).toBe(false);
+    expect(own).toEqual([]);
+  });
+
+  it("opens once and keeps the dialog across poll updates while the ride stays paused", async () => {
+    const screen = await renderDto(pausedDto());
+    screen.requestEndDecision();
+    screen.requestEndDecision();
+    await flush();
+    screen.dto = pausedDto();
+    await flush();
+
+    expect(screen.endDecisionOpen).toBe(true);
+    expect(endShellOf(screen)?.hidden).toBe(false);
+    expect(visibleDialogs(screen).length).toBe(1);
+  });
+
+  it("asks the mounted screen from the module and answers false with no screen", async () => {
+    Workout.unmount();
+    expect(Workout.requestEndDecision()).toBe(false);
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    Workout.update(pausedDto());
+    await flush();
+    expect(Workout.requestEndDecision()).toBe(true);
+    await flush();
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout | null;
+    expect(screen?.endDecisionOpen).toBe(true);
+    expect(screen?.querySelector<HTMLElement>(".sb-screen-workout__end-shell")?.hidden).toBe(false);
+    Workout.unmount();
+    expect(Workout.requestEndDecision()).toBe(false);
+  });
+
+  it("holds no five-minute threshold and no duration check: the core decides (ADR-0006)", () => {
+    for (const rel of ["src/screens/Workout.ts", "src/app.ts"]) {
+      const source = readFileSync(resolve(process.cwd(), rel), "utf8");
+      expect(source, rel).not.toMatch(/\b300[_,]?000\b/);
+      expect(source, rel).not.toMatch(/\b5\s*\*\s*60/);
+    }
   });
 });
 

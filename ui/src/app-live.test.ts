@@ -55,8 +55,10 @@ interface LiveBackend {
   home: HomeDto;
   /** The snapshot `session_state` (and the ride commands) answer with. */
   session: SessionStateDto;
-  /** Set when `finish_ride` ran; `ride_summary` rejects before that. */
+  /** Set when `finish_ride` ran (or a ride was saved); `ride_summary` rejects before that. */
   finished: SummaryDto | null;
+  /** When true `end_workout` answers `decisionRequired` (SYNC-18, short ride). */
+  endDecision: boolean;
   /** A mode switch `set_control_mode` refuses, by requested mode (the core's ErrorDto message). */
   refuseMode: Partial<Record<"erg" | "sim", string>>;
   /** A ride command refused by name (issue 287), e.g. `step_scale`: the core's ErrorDto message. */
@@ -78,6 +80,7 @@ function liveBackend(): LiveBackend {
     home: structuredClone(homeFixture) as unknown as HomeDto,
     session: structuredClone(sessionFixture) as unknown as SessionStateDto,
     finished: null,
+    endDecision: false,
     refuseMode: {},
     refuseCommand: {},
     hold: null,
@@ -281,6 +284,32 @@ function liveBackend(): LiveBackend {
         backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
         backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
         return Promise.resolve(structuredClone(backend.finished));
+      }
+      case "end_workout": {
+        // SYNC-18: the core decides whether the short-ride dialog is due.
+        if (backend.endDecision) return Promise.resolve({ outcome: "decisionRequired" });
+        backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+        backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
+        return Promise.resolve({
+          outcome: "finished",
+          summary: structuredClone(backend.finished)
+        });
+      }
+      case "resolve_end_decision": {
+        if (args?.decision === "discard") {
+          backend.finished = null;
+          backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
+          return Promise.resolve({
+            outcome: "discarded",
+            session: structuredClone(backend.session)
+          });
+        }
+        backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+        backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
+        return Promise.resolve({
+          outcome: "saved",
+          summary: structuredClone(backend.finished)
+        });
       }
       case "resume_unfinished_ride": {
         // Resume continues the same ride id (DATA-01, BE-27): the session is
@@ -666,7 +695,8 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       args: { delta: -1 }
     });
 
-    // End workout (paused card, one tap) → `finish_ride` → summary route.
+    // End workout (paused card, one tap) → `end_workout` → summary route.
+    // The ride is long enough (the core answers `finished`): no dialog.
     click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
     await flush();
     click(shell.querySelector("sb-dialog-form sb-button-secondary"));
@@ -675,8 +705,9 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     // Route 5: 05 Summary from the finalised ride (`ride_summary`).
     expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
     const afterFinish = commands(backend.calls);
-    expect(afterFinish).toContain("finish_ride");
-    expect(afterFinish.indexOf("ride_summary")).toBeGreaterThan(afterFinish.indexOf("finish_ride"));
+    expect(afterFinish).toContain("end_workout");
+    expect(afterFinish).not.toContain("resolve_end_decision");
+    expect(afterFinish.indexOf("ride_summary")).toBeGreaterThan(afterFinish.indexOf("end_workout"));
     expect(shell.querySelector("sb-screen-summary")?.textContent).toContain(
       t("screens.summary.title")
     );
@@ -1077,6 +1108,85 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
 
     const after = commands(backend.calls);
     expect(after.filter((command) => command === "finish_ride")).toHaveLength(1);
+    expect(after).toContain("ride_summary");
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+  });
+
+  it("shows the Discard/Save dialog when the core requires the decision (SYNC-18); Discard drops the ride to Home with no summary", async () => {
+    const backend = liveBackend();
+    backend.endDecision = true;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    // Pause, then `End workout` on the paused card: the core answers
+    // `decisionRequired` — nothing is finalised, the dialog takes the screen.
+    click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
+    await flush();
+    click(shell.querySelector(".sb-screen-workout__scrim sb-dialog-form sb-button-secondary"));
+    await flush();
+
+    expect(commands(backend.calls).slice(-1)).toEqual(["end_workout"]);
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-screen-workout__end-shell")?.hidden).toBe(false);
+    // The paused card behind it is hidden: ONE dialog on screen.
+    expect(shell.querySelector<HTMLElement>(".sb-screen-workout__scrim")?.hidden).toBe(true);
+    const card = shell.querySelector(".sb-screen-workout__end-shell sb-dialog-form");
+    expect(card?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      t("screens.workout.endDecision.title")
+    );
+    expect(
+      [...(card?.querySelectorAll("sb-button-secondary, sb-button-primary") ?? [])].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Discard", "Save"]);
+    // Nothing is sent while the dialog stands.
+    expect(commands(backend.calls)).not.toContain("finish_ride");
+    expect(commands(backend.calls)).not.toContain("resolve_end_decision");
+
+    // A double tap sends one `discard`; the ride is dropped and the normal
+    // post-ride destination opens — no summary, no finish.
+    const discard = shell.querySelector(".sb-screen-workout__end-shell sb-button-secondary");
+    click(discard);
+    click(discard);
+    await flush();
+
+    expect(
+      backend.calls.filter((call) => call.command === "resolve_end_decision")
+    ).toEqual([{ command: "resolve_end_decision", args: { decision: "discard" } }]);
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+    expect(commands(backend.calls)).not.toContain("finish_ride");
+    expect(commands(backend.calls)).not.toContain("ride_summary");
+  });
+
+  it("saves the short ride on Save: one resolve_end_decision save, then the summary exactly as today (SYNC-18)", async () => {
+    const backend = liveBackend();
+    backend.endDecision = true;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
+    await flush();
+    click(shell.querySelector(".sb-screen-workout__scrim sb-dialog-form sb-button-secondary"));
+    await flush();
+    expect(commands(backend.calls)).toContain("end_workout");
+
+    const save = shell.querySelector(".sb-screen-workout__end-shell sb-button-primary");
+    click(save);
+    click(save);
+    await flush();
+
+    expect(
+      backend.calls.filter((call) => call.command === "resolve_end_decision")
+    ).toEqual([{ command: "resolve_end_decision", args: { decision: "save" } }]);
+    const after = commands(backend.calls);
+    expect(after).not.toContain("finish_ride");
     expect(after).toContain("ride_summary");
     expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
     expect(shell.querySelector("sb-screen-workout")).toBeNull();

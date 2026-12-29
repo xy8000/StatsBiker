@@ -48,6 +48,7 @@ import {
   athleteSettings,
   capabilities,
   devicesState,
+  endWorkout,
   finishRide,
   go,
   homeState,
@@ -58,6 +59,7 @@ import {
   pause,
   recordBootFailure,
   reopenNotice,
+  resolveEndDecision,
   resume,
   resumeUnfinishedRide,
   rideSummary,
@@ -72,6 +74,7 @@ import {
   stepScale,
   toErrorDto,
   type BootPhaseDto,
+  type EndDecisionDto,
   type ErrorDto,
   type GoControlMode,
   type SessionStateDto,
@@ -1923,10 +1926,11 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * End the ride (the paused card's `End workout`, LIVE-12, and the guarded
-   * leave confirm, PLT-16): `finish_ride` finalises the stored ride once and
-   * answers with its summary; the shell then routes to `summary` and seeds the
-   * screen with that DTO so the summary is there the moment the route mounts.
+   * End the ride on the guarded leave confirm (PLT-16): `finish_ride`
+   * finalises the stored ride once and answers with its summary; the shell
+   * then routes to `summary` and seeds the screen with that DTO so the summary
+   * is there the moment the route mounts. The guarded leave never discards and
+   * never asks the SYNC-18 question.
    */
   private async runFinish(): Promise<void> {
     if (this.#commandBusy) return;
@@ -1935,18 +1939,80 @@ export class SbAppShell extends SbElement {
     try {
       const summary = await finishRide();
       if (token !== this.#bootToken || !this.#connected) return;
-      this.#stopPoll();
-      this.#rideActive = false;
-      this.navigate("summary");
-      await Promise.resolve();
-      if (token === this.#bootToken && this.#mounted === "summary") {
-        SCREENS.summary.update(summary);
-      }
+      await this.#openSummary(summary);
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(toErrorDto(error), "finish_ride");
     } finally {
       this.#endCommand();
     }
+  }
+
+  /**
+   * `End workout` on the paused card (LIVE-12, SYNC-18): the core's
+   * `end_workout` decides whether the short-ride dialog is due. `finished` (a
+   * ride of five minutes or more) opens the summary like any finish;
+   * `decisionRequired` hands the question to the workout screen, which renders
+   * the Discard/Save dialog. Nothing is sent while that dialog stands.
+   */
+  private async runEnd(): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const answer = await endWorkout();
+      if (token !== this.#bootToken || !this.#connected) return;
+      if (answer.outcome === "decisionRequired") {
+        Workout.requestEndDecision();
+        return;
+      }
+      await this.#openSummary(answer.summary);
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(toErrorDto(error), "end_workout");
+    } finally {
+      this.#endCommand();
+    }
+  }
+
+  /**
+   * The short-ride dialog's answer (SYNC-18): `resolve_end_decision` with
+   * `discard` or `save`. `saved` opens the summary exactly as a long ride's
+   * finish does; `discarded` leaves the ride screen for the normal post-ride
+   * destination (Home on the phone, the workout chooser on the laptop) and no
+   * summary opens.
+   */
+  private async runEndDecision(decision: EndDecisionDto): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const answer = await resolveEndDecision(decision);
+      if (token !== this.#bootToken || !this.#connected) return;
+      if (answer.outcome === "saved") {
+        await this.#openSummary(answer.summary);
+        return;
+      }
+      this.#stopPoll();
+      this.#rideActive = false;
+      this.navigate("home");
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(toErrorDto(error), "resolve_end_decision");
+    } finally {
+      this.#endCommand();
+    }
+  }
+
+  /**
+   * Route to the live summary with the core's summary DTO already seeded. Both
+   * callers checked their boot token and the connection first; `Summary.update`
+   * carries its own mounted-screen guard, so a late seed after a route change
+   * is dropped there.
+   */
+  async #openSummary(summary: SummaryDto): Promise<void> {
+    this.#stopPoll();
+    this.#rideActive = false;
+    this.navigate("summary");
+    await Promise.resolve();
+    SCREENS.summary.update(summary);
   }
 
   /**
@@ -2181,11 +2247,27 @@ export class SbAppShell extends SbElement {
   /** The mounted workout screen's actions: end, leave and the ride commands. */
   #handleWorkoutAction(name: unknown, detail: ActionDetail): boolean {
     const actions = Workout.WORKOUT_ACTIONS;
-    if (name === actions.end || name === actions.leave) {
-      // `End workout` (LIVE-12, one tap) and the guarded leave confirm
-      // (PLT-16): `finish_ride` finalises the ride, never discards it, and
-      // the summary opens as soon as its DTO is available.
+    if (name === actions.end) {
+      // `End workout` (LIVE-12, SYNC-18): the core decides whether the
+      // short-ride discard/save dialog is due before anything is finalised.
+      void this.runEnd();
+      return true;
+    }
+    if (name === actions.leave) {
+      // The guarded leave confirm (PLT-16): `finish_ride` finalises the ride,
+      // never discards it, and the summary opens as soon as its DTO is
+      // available.
       void this.runFinish();
+      return true;
+    }
+    if (name === actions.discard) {
+      // The short-ride dialog's Discard (SYNC-18): the ride is dropped at once.
+      void this.runEndDecision("discard");
+      return true;
+    }
+    if (name === actions.save) {
+      // The short-ride dialog's Save (SYNC-18): finalise and sync as usual.
+      void this.runEndDecision("save");
       return true;
     }
     const command = this.rideCommandFor(name, {

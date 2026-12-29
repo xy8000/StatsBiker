@@ -287,13 +287,19 @@ export const WORKOUT_ACTIONS = {
   // DialogDanger, `stay` closes it without touching the ride and `leave` is
   // the confirm the shell answers with `finish_ride` → summary.
   stay: "stay",
-  leave: "leave"
+  leave: "leave",
+  // The short-ride end dialog (SYNC-18, issue 588): the two answers the shell
+  // turns into `resolve_end_decision { decision }`, and the dialog shell's
+  // dismiss name — a backdrop tap does nothing, so the screen swallows it and
+  // no action reaches the shell.
+  discard: "discard",
+  save: "save",
+  endDecisionDismiss: "endDecisionDismiss"
 } as const;
 
 const NOTICE_TONES: readonly NoticeTone[] = ["danger", "info", "success", "warning"];
 const RESOLVED_STATE = "resolved";
 const DEFAULT_NOTICE_TONE: NoticeTone = "warning";
-const ROUTE_SUMMARY = "summary";
 
 /** One active notice as the badge shows it: its tone and how many are open. */
 export interface NoticeSummary {
@@ -970,6 +976,8 @@ interface WorkoutParts {
   noticeDialog: NoticeDialog;
   leaveShell: DialogShell;
   leaveDialog: DialogDanger;
+  endShell: DialogShell;
+  endDialog: DialogForm;
 }
 
 /** The wide L03 Ride elements (UI-20): the Laptop-shell-free full-screen block. */
@@ -1411,6 +1419,11 @@ export class ScreenWorkout extends SbElement {
   // DialogDanger; while it stands the ride keeps recording (the poll runs on,
   // no command is sent) until the athlete confirms or cancels.
   #leaveOpen = false;
+  // The short-ride end dialog (SYNC-18, issue 588): opened only when the core
+  // answered the paused card's `End workout` with `decisionRequired`. While it
+  // stands it is the one dialog on screen; the paused card behind it is hidden
+  // and the ride keeps its paused snapshot (nothing is sent until the answer).
+  #endDecisionOpen = false;
   // The wide L03 composition (UI-20): the layout flag, its elements and the
   // chart's window mode (the screen owns it — the graph is stateless). The
   // live trace comes from the read DTO (`live.graph.samples`), not a buffer.
@@ -1561,6 +1574,24 @@ export class ScreenWorkout extends SbElement {
     this.requestRender();
   }
 
+  /** True while the short-ride end dialog stands (SYNC-18, issue 588). */
+  get endDecisionOpen(): boolean {
+    return this.#endDecisionOpen;
+  }
+
+  /**
+   * Open the short-ride end dialog (SYNC-18, issue 588). The shell calls this
+   * only when the core answered the paused card's `End workout` with
+   * `decisionRequired`: the screen computes no duration and holds no threshold
+   * (ADR-0006). Two actions and no exit — `discard` and `save` are re-emitted
+   * for the shell's `resolve_end_decision`.
+   */
+  requestEndDecision(): void {
+    if (this.#endDecisionOpen) return;
+    this.#endDecisionOpen = true;
+    this.requestRender();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-workout");
     const parts = this.ensureParts();
@@ -1642,6 +1673,10 @@ export class ScreenWorkout extends SbElement {
     // being left carries no dialog element at all (the wide L03 "no dialog on
     // the laptop" contract, NTC-02).
     this.renderLeaveGuard(parts);
+
+    // The short-ride end dialog (SYNC-18, issue 588): the Discard/Save answer
+    // the shell asked for after the core's `decisionRequired`.
+    this.renderEndDecision(parts);
 
     // The wide L03 block (UI-20) renders from the same DTO pass.
     if (this.#wide) {
@@ -2013,7 +2048,9 @@ export class ScreenWorkout extends SbElement {
     live: LiveReadoutDto | null,
     state: WorkoutRenderState
   ): void {
-    setHiddenIfChanged(parts.scrim, !state.pauseOverlay);
+    // The short-ride end dialog replaces the paused card while it stands
+    // (SYNC-18): ONE dialog on screen, never two stacked cards.
+    setHiddenIfChanged(parts.scrim, !state.pauseOverlay || this.#endDecisionOpen);
     if (state.pauseOverlay) this.renderPauseCard(parts, dto, live, state.resuming);
     else parts.countdown.seconds = 0;
   }
@@ -2034,6 +2071,30 @@ export class ScreenWorkout extends SbElement {
     });
     if (parts.leaveShell.parentElement !== this) this.append(parts.leaveShell);
     parts.leaveShell.hidden = false;
+  }
+
+  /**
+   * The short-ride end dialog (SYNC-18, issue 588): the DSN-14 paused pattern
+   * again — a `DialogForm` inside a `DialogShell`, no close control and no
+   * third action, above the guarded leave. Attached only while it stands, so a
+   * ride that does not ask carries no dialog element at all (NTC-02).
+   */
+  private renderEndDecision(parts: WorkoutParts): void {
+    if (!this.#endDecisionOpen) {
+      parts.endShell.remove();
+      return;
+    }
+    parts.endDialog.applyProps({
+      title: t("screens.workout.endDecision.title"),
+      body: t("screens.workout.endDecision.body"),
+      closable: false,
+      secondaryLabel: t("screens.workout.endDecision.discard"),
+      secondaryName: WORKOUT_ACTIONS.discard,
+      primaryLabel: t("screens.workout.endDecision.save"),
+      primaryName: WORKOUT_ACTIONS.save
+    });
+    if (parts.endShell.parentElement !== this) this.append(parts.endShell);
+    parts.endShell.hidden = false;
   }
 
   // ---- wide L03 Ride (UI-20) ------------------------------------------------
@@ -2778,6 +2839,19 @@ export class ScreenWorkout extends SbElement {
     const leaveDialog = document.createElement("sb-dialog-danger") as DialogDanger;
     leaveShell.cardSlot.append(leaveDialog);
 
+    // The short-ride end dialog (SYNC-18, issue 588): the paused DSN-14
+    // pattern again — a DialogForm inside a DialogShell, above every other
+    // layer. No close control and no third action; the scrim tap answers
+    // `endDecisionDismiss`, which the screen swallows (a backdrop tap does
+    // nothing). Attached only while it stands, like the leave guard.
+    const endShell = document.createElement("sb-dialog-shell") as DialogShell;
+    endShell.classList.add("sb-screen-workout__end-shell");
+    endShell.hidden = true;
+    endShell.dismissName = WORKOUT_ACTIONS.endDecisionDismiss;
+
+    const endDialog = document.createElement("sb-dialog-form") as DialogForm;
+    endShell.cardSlot.append(endDialog);
+
     this.#parts = {
       top,
       header,
@@ -2806,7 +2880,9 @@ export class ScreenWorkout extends SbElement {
       noticeShell,
       noticeDialog,
       leaveShell,
-      leaveDialog
+      leaveDialog,
+      endShell,
+      endDialog
     };
     return this.#parts;
   }
@@ -2820,6 +2896,7 @@ export class ScreenWorkout extends SbElement {
     const detail = workoutActionDetail(event);
     if (detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    if (this.handleEndDecisionAction(event, name)) return;
     if (this.handleLeaveAction(event, name)) return;
     if (this.handleModeAction(event, name, detail)) return;
     if (this.handleStepperAction(event, name, detail)) return;
@@ -2856,10 +2933,34 @@ export class ScreenWorkout extends SbElement {
         this.emit("sb-action", { name: WORKOUT_ACTIONS.leave });
         return true;
       case WORKOUT_ACTIONS.end:
-        // LIVE-12: one tap in the paused card, no confirmation, lands on the
-        // summary; the shell finalises the ride with `finish_ride` first
-        // (UI-22) and navigates when the summary DTO is available.
-        this.emit("sb-action", { name: WORKOUT_ACTIONS.end, route: ROUTE_SUMMARY });
+        // LIVE-12 + SYNC-18: one tap in the paused card, no confirmation. The
+        // shell asks the core (`end_workout`): a ride of five minutes or more
+        // lands on the summary as before, a shorter one opens the Discard/Save
+        // dialog here — the screen never decides that itself.
+        event.stopPropagation();
+        this.emit("sb-action", { name: WORKOUT_ACTIONS.end });
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The short-ride end dialog's two answers and its inert backdrop (SYNC-18). */
+  private handleEndDecisionAction(event: Event, name: unknown): boolean {
+    switch (name) {
+      case WORKOUT_ACTIONS.discard:
+      case WORKOUT_ACTIONS.save: {
+        // One tap, one answer: the shell sends `resolve_end_decision` with the
+        // word and routes on the core's answer. The host's own re-emit bubbles
+        // back and is ignored by the `event.target === this` guard.
+        event.stopPropagation();
+        this.emit("sb-action", { name });
+        return true;
+      }
+      case WORKOUT_ACTIONS.endDecisionDismiss:
+        // A backdrop tap does nothing: no action reaches the shell and the
+        // dialog stays up until the athlete picks Discard or Save.
+        event.stopPropagation();
         return true;
       default:
         return false;
@@ -3118,6 +3219,18 @@ export function nextAvailable(): boolean {
 export function requestExit(): boolean {
   if (active === null) return false;
   active.requestExit();
+  return true;
+}
+
+/**
+ * Ask the mounted workout screen for the short-ride end dialog (SYNC-18,
+ * issue 588): the shell calls this only when the core answered its paused
+ * card's `End workout` with `decisionRequired`. Returns false when no workout
+ * screen is mounted.
+ */
+export function requestEndDecision(): boolean {
+  if (active === null) return false;
+  active.requestEndDecision();
   return true;
 }
 

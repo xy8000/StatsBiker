@@ -471,7 +471,7 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     expect(shell.error?.retryable).toBe(true);
   });
 
-  it("lands in the error state when finish_ride is refused", async () => {
+  it("lands in the error state when the guarded leave's finish_ride is refused", async () => {
     const backend = controlled();
     backend.answer("finish_ride", () =>
       Promise.reject({ message: "no ride to finish", retryable: false })
@@ -479,7 +479,7 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     setTransport(backend.transport);
     const shell = createShell({  route: "workout" });
     await flush();
-    act(shell, { name: WORKOUT_ACTIONS.end });
+    act(shell, { name: WORKOUT_ACTIONS.leave });
     await flush();
     expect(shell.error?.message).toBe("no ride to finish");
   });
@@ -490,12 +490,107 @@ describe("command guards — answers after a disconnect, refusals and malformed 
     setTransport(backend.transport);
     const shell = createShell({  route: "workout" });
     await flush();
-    act(shell, { name: WORKOUT_ACTIONS.end });
+    act(shell, { name: WORKOUT_ACTIONS.leave });
     await flush();
     shell.remove();
     held.reject({ message: "late finish failure", retryable: false });
     await flush();
     expect(backend.calls.filter((c) => c === "finish_ride")).toHaveLength(1);
+  });
+
+  it("issues one end_workout for a double tap while the answer is pending", async () => {
+    const backend = controlled();
+    const held = backend.hold("end_workout");
+    setTransport(backend.transport);
+    const shell = createShell({  route: "workout" });
+    await flush();
+    act(shell, { name: WORKOUT_ACTIONS.end });
+    act(shell, { name: WORKOUT_ACTIONS.end });
+    held.resolve({ outcome: "decisionRequired" });
+    await flush();
+    expect(backend.calls.filter((c) => c === "end_workout")).toHaveLength(1);
+  });
+
+  it("lands in the error state when end_workout is refused", async () => {
+    const backend = controlled();
+    backend.answer("end_workout", () =>
+      Promise.reject({ message: "no ride to end", retryable: false })
+    );
+    setTransport(backend.transport);
+    const shell = createShell({  route: "workout" });
+    await flush();
+    act(shell, { name: WORKOUT_ACTIONS.end });
+    await flush();
+    expect(shell.error?.message).toBe("no ride to end");
+  });
+
+  it("drops a late end_workout answer after a disconnect", async () => {
+    const backend = controlled();
+    const held = backend.hold("end_workout");
+    setTransport(backend.transport);
+    const shell = createShell({  route: "workout" });
+    await flush();
+    act(shell, { name: WORKOUT_ACTIONS.end });
+    await flush();
+    shell.remove();
+    held.resolve({ outcome: "decisionRequired" });
+    await flush();
+    expect(backend.calls.filter((c) => c === "end_workout")).toHaveLength(1);
+    expect(shell.error).toBeNull();
+
+    // A refusal that lands after the shell is gone is dropped the same way.
+    const second = controlled();
+    const heldRefusal = second.hold("end_workout");
+    setTransport(second.transport);
+    const other = createShell({  route: "workout" });
+    await flush();
+    act(other, { name: WORKOUT_ACTIONS.end });
+    await flush();
+    other.remove();
+    heldRefusal.reject({ message: "late end failure", retryable: false });
+    await flush();
+    expect(second.calls.filter((c) => c === "end_workout")).toHaveLength(1);
+    expect(other.error).toBeNull();
+  });
+
+  it("lands in the error state when resolve_end_decision is refused", async () => {
+    const backend = controlled();
+    backend.answer("resolve_end_decision", () =>
+      Promise.reject({ message: "the ride cannot be discarded", retryable: false })
+    );
+    setTransport(backend.transport);
+    const shell = createShell({  route: "workout" });
+    await flush();
+    act(shell, { name: WORKOUT_ACTIONS.discard });
+    await flush();
+    expect(shell.error?.message).toBe("the ride cannot be discarded");
+  });
+
+  it("drops a late resolve_end_decision answer and refusal after a disconnect", async () => {
+    const backend = controlled();
+    const held = backend.hold("resolve_end_decision");
+    setTransport(backend.transport);
+    const shell = createShell({  route: "workout" });
+    await flush();
+    act(shell, { name: WORKOUT_ACTIONS.save });
+    await flush();
+    shell.remove();
+    held.reject({ message: "late decision failure", retryable: false });
+    await flush();
+    expect(backend.calls.filter((c) => c === "resolve_end_decision")).toHaveLength(1);
+
+    const second = controlled();
+    const heldDiscard = second.hold("resolve_end_decision");
+    setTransport(second.transport);
+    const other = createShell({  route: "workout" });
+    await flush();
+    act(other, { name: WORKOUT_ACTIONS.discard });
+    await flush();
+    other.remove();
+    heldDiscard.resolve({ outcome: "discarded", session: {} });
+    await flush();
+    expect(second.calls.filter((c) => c === "resolve_end_decision")).toHaveLength(1);
+    expect(other.error).toBeNull();
   });
 
   it("keeps the ride mounted when pause is refused and clears the queued intents", async () => {
