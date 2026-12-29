@@ -15,12 +15,27 @@
  * inline `--grid-margin` on the screen footer bars, the contract bar box on
  * the BottomBarTwoAction hosts), so no screen changes its geometry.
  *
- * `inset-block-end` is the shell's gesture-band contract (issue 430): the bar
- * ends `--sb-inset-bottom` above the viewport bottom, the same edge the
- * shell's bottom padding puts the flow footer on, so the last scroll position
- * moves nothing. A sticky bar keeps its flow space, so the last content row
- * still scrolls completely clear of it (nothing is covered at the end of the
- * scroll) and the bar is one element in the DOM.
+ * ISSUE-546 (operator finding 2026-12-29 on v0.1.25: "The footer has room
+ * UNDER it ... On newer Android devices there is this 'bar' at the bottom"):
+ * the bar used to end `--sb-inset-bottom` above the viewport bottom, so the
+ * gesture band below it showed the shell canvas instead of the bar's surface.
+ * The bar is now locked to the viewport bottom edge: its box carries a
+ * transparent bottom border of `--sb-inset-bottom` (the surface fill paints
+ * under the border — background-clip defaults to border-box) and the same
+ * negative bottom margin, so the border box reaches the viewport bottom while
+ * the padding box — the controls — stays exactly where it was, clear of the
+ * gesture band. The sticky offset is measured against the border box, so
+ * `inset-block-end` is 0: the border box sits on the screen edge and the
+ * bottom border is what keeps the controls `--sb-inset-bottom` clear of the
+ * gesture bar (issue 430). The shell's own
+ * `padding-block-end: var(--sb-inset-bottom)` stays — it keeps the last flow
+ * content clear of the inset on every screen without a bar, and the negative
+ * margin lands the bar's border box in that same band (no double padding,
+ * nothing grows in flow). A caller with a fixed block size (the 56 px phone
+ * tab bar) adds the inset to its block size so the border does not shrink
+ * its content box. A sticky bar keeps its flow space, so the last content
+ * row still scrolls completely clear of it (nothing is covered at the end of
+ * the scroll) and the bar is one element in the DOM.
  *
  * No z-index: the bar stays in tree order inside the positioned layer, above
  * the scrolled content but behind the fixed overlays that come later in the
@@ -30,14 +45,19 @@
  * (`.sb-wide-action-bar`) owns the window bottom there. A screen that carries
  * its footer element into the wide layout (Summary's L04 actions band, Sync's
  * `Disconnect` at the content column's right edge, the L03 Ride bottom bar)
- * drops the pin and the bar anatomy with the reset below.
+ * drops the pin, the edge fill and the bar anatomy with the reset below.
  *
  * Layout only: every colour and spacing resolves from the token layer.
  */
 
 .sb-compact-footer-bar {
   position: sticky;
-  inset-block-end: var(--sb-inset-bottom);
+  /* ISSUE-546: sticky pins the border box, so the offset is 0 — the bottom
+   * border of `--sb-inset-bottom` is what keeps the controls clear of the
+   * gesture band and paints the surface fill through it. */
+  inset-block-end: 0;
+  margin-block-end: calc(var(--sb-inset-bottom) * -1);
+  border-block-end: var(--sb-inset-bottom) solid transparent;
   background-color: var(--color-bg-surface);
   border-block-start: 1px solid var(--color-border-subtle);
 }
@@ -45,6 +65,8 @@
 [data-layout="wide"] .sb-compact-footer-bar {
   position: static;
   inset-block-end: auto;
+  margin-block-end: 0;
+  border-block-end: 0;
   background-color: transparent;
   border-block-start: 0;
 }

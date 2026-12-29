@@ -5358,6 +5358,7 @@ is the Android card directly behind it (`t_395e53df`, `Closes #430`).
 | Viewport | `index.html` | `viewport-fit=cover` in the viewport meta (without it the WebView reports no safe area at all) |
 | Contract vars | `src/theme/base.css` (`:root`) | `--sb-inset-top: max(env(safe-area-inset-top, 0px), var(--sb-android-inset-top))`, `--sb-inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--sb-android-inset-bottom))` — the contract names are the maximum of Chromium's `env()` safe area and the Android source variables (`--sb-android-inset-*`, 0 px default) the Kotlin bridge writes inline on `<html>` (issue 457: max, not sum — no double padding and no 0 px write that erases a real `env()`); an inline `--sb-inset-*` (tests, future surfaces) still wins — plus `--sb-viewport-block: calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom))` |
 | Shell | `src/app.css` (`.sb-app-shell`) | `padding-block-start: var(--sb-inset-top)`, `padding-block-end: var(--sb-inset-bottom)`: the one place the system bars are reserved, for every screen; the canvas fill still reaches the frame edges |
+| Compact footer bars (ISSUE-546) | `src/lib/compactFooterBar.css`, `src/lib/tabBar.css` | the pinned compact footer bar (Summary, Pre-ride check, Pair, Setup, Diagnostics, Workout, phone tab bar) reaches the viewport bottom: `position: sticky; inset-block-end: 0` pins the border box to the screen edge, a transparent `border-block-end: var(--sb-inset-bottom) solid transparent` keeps the controls clear of the gesture band and paints the surface fill through it (background-clip default border-box), and a matching `margin-block-end: calc(var(--sb-inset-bottom) * -1)` keeps the flow footprint and every caller's padding box (controls) unchanged. The 56 px phone tab bar adds the inset to its `block-size` (`calc(56px + var(--sb-inset-bottom))`) so the border never shrinks its slots; `[data-layout="wide"]` resets pin, margin, border and fill |
 | Full-height screens | `src/screens/{ChooseWorkout,Workout,PreRideCheck,Summary}.css` | `min-block-size: var(--sb-viewport-block)` instead of `100dvh`: a `100dvh` screen inside the padded shell overflows the viewport by both insets and pushes its pinned footer back under the gesture bar |
 | Shell guard | `src/app.test.ts` | boot, navigation and layout switches never clear or overwrite the two inline custom properties on `<html>` |
 
@@ -5380,6 +5381,23 @@ every surface without a safe area both sources are 0 px, so desktop (laptop
 shell, Playwright's 390 x 844) is unchanged. Diagnostics log under the logcat
 tag `StatsBikerSafeArea` (attach environment, system-bar/cutout/union insets
 per change, WebView arming order — never in the UI).
+
+**ISSUE-546 (operator finding 2026-12-29 on v0.1.25):** the pinned compact
+footer bar used to stop at `--sb-inset-bottom` above the screen edge, so the
+gesture band below it showed the shell canvas — "the footer has room UNDER
+it". The shared `.sb-compact-footer-bar` rule now locks the bar to the viewport
+bottom: the sticky offset is `inset-block-end: 0` (sticky pins the border box
+to the screen edge — Chromium measures the offset against the border box, not
+the margin box), the controls stay clear of the gesture band through a
+transparent bottom border of `--sb-inset-bottom` (the surface fill paints
+under it), and a matching negative `margin-block-end` keeps the flow footprint
+and every caller's padding box unchanged. The shell's
+`padding-block-end: var(--sb-inset-bottom)` stays (no double padding: the
+border box lands inside the band the shell reserved). Only the fixed 56 px
+phone tab bar required a caller-side term
+(`block-size: calc(56px + var(--sb-inset-bottom))`); the `BottomBarTwoAction`
+hosts, the screen footers (Summary, Pre-ride check) and the wide
+`[data-layout="wide"]` reset are unchanged / reset as before.
 
 **Recorded follow-ups (out of this card, no new cards):**
 - Fixed-position overlays are laid out against the viewport, not the shell:

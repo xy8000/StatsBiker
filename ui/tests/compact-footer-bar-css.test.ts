@@ -1,11 +1,15 @@
-// ISSUE-438 — the one pinned compact footer bar.
+// ISSUE-438 — the one pinned compact footer bar; ISSUE-546 — the bar fills
+// through the Android gesture band down to the viewport bottom.
 //
 // The compact/medium screens close with a footer bar that sticks to the bottom
 // edge of the visible screen while the document scrolls: the shared
 // `.sb-compact-footer-bar` rule carries the pin and the wide bar's anatomy
 // (surface fill + 1 px color.border.subtle top rule) and nothing else, so no
-// screen changes its own padding. Wide compositions reset it through
-// `[data-layout="wide"]` and keep their own footer.
+// screen changes its own padding. ISSUE-546: the bar's border box reaches the
+// viewport bottom (a transparent bottom border of `--sb-inset-bottom` paints
+// the surface fill over the gesture band, negated by the same margin so the
+// flow footprint and the controls' box do not move). Wide compositions reset
+// it through `[data-layout="wide"]` and keep their own footer.
 
 import { describe, expect, it } from "vitest";
 import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
@@ -23,17 +27,26 @@ const OWNERS = [
   "src/lib/tabBar.ts"
 ];
 
-describe("compact footer bar stylesheet (ISSUE-438)", () => {
+describe("compact footer bar stylesheet (ISSUE-438, ISSUE-546)", () => {
   const css = stripComments(readCss(PATH));
   const rule = /\.sb-compact-footer-bar\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
 
   it(`${PATH} pins the bar to the bottom edge of the visible screen`, () => {
     expect(rule).toContain("position: sticky");
-    // The gesture band contract of issue 430: the bar ends above it, the same
-    // edge the shell's bottom padding leaves the flow footer on.
-    expect(rule).toContain("inset-block-end: var(--sb-inset-bottom)");
+    // ISSUE-546: sticky offsets are measured against the border box, which is
+    // pinned to the screen edge; the bottom border keeps the controls clear.
+    expect(rule).toContain("inset-block-end: 0");
     // No own layer: the bar stays behind the fixed overlays (menu, dialogs).
     expect(css).not.toMatch(/z-index\s*:/);
+  });
+
+  it(`${PATH} fills the surface through the gesture band down to the screen edge (ISSUE-546)`, () => {
+    // Transparent bottom border of the inset: the background paints under it
+    // (default background-clip: border-box) so the surface reaches the
+    // viewport bottom; the negated margin keeps the flow space and the
+    // controls' box unchanged.
+    expect(rule).toContain("border-block-end: var(--sb-inset-bottom) solid transparent");
+    expect(rule).toContain("margin-block-end: calc(var(--sb-inset-bottom) * -1)");
   });
 
   it(`${PATH} draws the wide bar's anatomy: surface fill and the 1 px border.subtle top rule`, () => {
@@ -46,13 +59,20 @@ describe("compact footer bar stylesheet (ISSUE-438)", () => {
     expect(css).not.toMatch(/@media/);
   });
 
-  it(`${PATH} drops the pin and the anatomy in the wide composition`, () => {
+  it(`${PATH} drops the pin, the edge fill and the anatomy in the wide composition`, () => {
     const reset =
       /\[data-layout="wide"\]\s*\.sb-compact-footer-bar\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
     expect(reset).toContain("position: static");
     expect(reset).toContain("inset-block-end: auto");
+    expect(reset).toContain("margin-block-end: 0");
+    expect(reset).toContain("border-block-end: 0");
     expect(reset).toContain("background-color: transparent");
     expect(reset).toContain("border-block-start: 0");
+  });
+
+  it("the fixed 56 px phone tab bar grows its block size by the inset (ISSUE-546)", () => {
+    const tabBar = stripComments(readCss("src/lib/tabBar.css"));
+    expect(tabBar).toContain("block-size: calc(56px + var(--sb-inset-bottom))");
   });
 
   it(`${PATH} carries no colour literal and every var() resolves`, () => {

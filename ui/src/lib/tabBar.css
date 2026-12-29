@@ -22,8 +22,12 @@
   align-items: stretch;
   inline-size: 100%;
   min-inline-size: 0;
-  /* Master 390 x 56 including the 1 px top rule (NFR-63 floor 44 below it). */
-  block-size: 56px;
+  /* Master 390 x 56 including the 1 px top rule (NFR-63 floor 44 below it).
+   * ISSUE-546: the shared `.sb-compact-footer-bar` rule paints the gesture
+   * band below the bar with a transparent bottom border of
+   * `--sb-inset-bottom`, so the border box is 56 px plus that inset and the
+   * slots keep their 55 px content box (56 px in total at a 0 px inset). */
+  block-size: calc(56px + var(--sb-inset-bottom));
   margin-block-start: auto;
   background-color: var(--color-bg-surface);
   border-block-start: 1px solid var(--color-border-subtle);
