@@ -25,6 +25,7 @@ import {
   capabilities,
   setBackBridge,
   setTransport,
+  toErrorDto,
   type DeviceLineDto,
   type DevicesDto,
   type PreRideDto,
@@ -1463,7 +1464,7 @@ describe("app shell error state", () => {
 
     expect(shell.error?.message).toContain("unknown fixture: nope");
     expect(errorView(shell)?.hidden).toBe(false);
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "not running inside the shell",
       retryable: false
     });
@@ -1485,7 +1486,7 @@ describe("app shell error state", () => {
 
     shell.remove();
     await flush();
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "not running inside the shell",
       retryable: false
     });

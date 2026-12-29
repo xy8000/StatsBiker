@@ -102,6 +102,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
+import { errorFromDto } from "../ipc";
 import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HistoryDto, HistoryQueryDto, HistoryRideDto, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
@@ -1251,7 +1252,7 @@ export function createFixtureTransport(name: string): Transport {
   };
   const handleClusterCommand: FixtureCommandHandler = (command, args) => {
     if (name === "cluster-permission" && (command === "cluster_state" || command === "cluster_scan")) {
-      return Promise.reject({ ...CLUSTER_PERMISSION_ERROR });
+      return Promise.reject(errorFromDto(CLUSTER_PERMISSION_ERROR));
     }
     if (command === "cluster_state" || command === "cluster_scan") return Promise.resolve(clusterAnswer());
     if (command === "cluster_start_pairing") {
@@ -1285,18 +1286,18 @@ export function createFixtureTransport(name: string): Transport {
   };
   const handleSetRejectionCommand: FixtureCommandHandler = (command) => {
     if (name === "error" && command === "capabilities") {
-      return Promise.reject({ ...CAPABILITIES_ERROR });
+      return Promise.reject(errorFromDto(CAPABILITIES_ERROR));
     }
     if (name === "pair-failed" && command === "scan_devices") {
-      return Promise.reject({ ...PAIR_SCAN_ERROR });
+      return Promise.reject(errorFromDto(PAIR_SCAN_ERROR));
     }
     if (name === "pair-connect-failed" && command === "pair_device") {
-      return Promise.reject({ ...PAIR_CONNECT_ERROR });
+      return Promise.reject(errorFromDto(PAIR_CONNECT_ERROR));
     }
     if (name === "backup-newer" && command === "restore_preview") {
       // UI-44: the stored refusal of a newer backup document — its message
       // names the found and the supported format version; nothing is written.
-      return Promise.reject({ ...BACKUP_NEWER_ERROR });
+      return Promise.reject(errorFromDto(BACKUP_NEWER_ERROR));
     }
     return undefined;
   };
@@ -1341,7 +1342,7 @@ export function createFixtureTransport(name: string): Transport {
     }
     if (name === "no-device" && command === "set_control_mode") {
       const asked: GoControlMode = args?.mode === "sim" ? "sim" : "erg";
-      if (asked === "erg") return Promise.reject({ ...NO_DEVICE_MODE_ERROR });
+      if (asked === "erg") return Promise.reject(errorFromDto(NO_DEVICE_MODE_ERROR));
       noDeviceMode = "sim";
       return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
     }
@@ -1693,18 +1694,18 @@ export function createFixtureTransport(name: string): Transport {
       const deviceId = typeof args?.deviceId === "string" ? args.deviceId : "";
       const role = typeof args?.role === "string" ? args.role : "";
       const entry = roleState.devices.find((row) => row.line.id === deviceId);
-      if (entry === undefined) return Promise.reject(roleRefusalAnswer("unknown"));
+      if (entry === undefined) return Promise.reject(errorFromDto(roleRefusalAnswer("unknown")));
       if (entry.line.role !== role) {
         if (role === "control") {
           const held = roleState.devices.some(
             (row) => row.line.id !== deviceId && row.line.role === "control"
           );
-          if (held) return Promise.reject(roleRefusalAnswer("controlHeld"));
-          if (!entry.line.control) return Promise.reject(roleRefusalAnswer("notControllable"));
+          if (held) return Promise.reject(errorFromDto(roleRefusalAnswer("controlHeld")));
+          if (!entry.line.control) return Promise.reject(errorFromDto(roleRefusalAnswer("notControllable")));
         } else if (entry.line.role === "control") {
-          return Promise.reject(roleRefusalAnswer("controlKept"));
+          return Promise.reject(errorFromDto(roleRefusalAnswer("controlKept")));
         } else if (!lineSupplies(entry.line, role)) {
-          return Promise.reject(roleRefusalAnswer("metricMissing"));
+          return Promise.reject(errorFromDto(roleRefusalAnswer("metricMissing")));
         }
         entry.line.role = role;
       }
@@ -1721,7 +1722,7 @@ export function createFixtureTransport(name: string): Transport {
         message: `no fixture for command: ${command}`,
         retryable: false
       };
-      return Promise.reject(error);
+      return Promise.reject(errorFromDto(error));
     }
     const answer = structuredClone(table[command]);
     return Promise.resolve(withSyncRecords(answer));
