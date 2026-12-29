@@ -23,7 +23,8 @@
         "width": 1440,
         "height": 900,
         "minWidth": 320,
-        "resizable": true
+        "resizable": true,
+        "create": false
       }
     ],
     "security": {

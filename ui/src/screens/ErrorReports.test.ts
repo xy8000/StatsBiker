@@ -142,6 +142,38 @@ describe("error report text helpers", () => {
     expect(errorReportMessage("x".repeat(200))).toHaveLength(138);
   });
 
+  /// PLT-25, issue 563: `launch.log` appends one line per process start, so a
+  /// Launch row names the NEWEST start — the oldest line still in the file
+  /// made the screen show a stale pid from an earlier process while the row's
+  /// time already read the newest one.
+  it("names the newest launch breadcrumb line for a Launch report, not the oldest", () => {
+    const breadcrumb =
+      "1798284700000 launch pid=16791 version=0.1.26\n" +
+      "1798284737000 launch pid=22514 version=0.1.26\n";
+    expect(errorReportMessage(breadcrumb, "launch")).toBe(
+      "1798284737000 launch pid=22514 version=0.1.26"
+    );
+    // CRLF line ends and blank trailing lines do not hide the newest start.
+    expect(
+      errorReportMessage(
+        "1798284700000 launch pid=1 version=0.1.26\r\n1798284737000 launch pid=2 version=0.1.26\r\n\r\n",
+        "launch"
+      )
+    ).toBe("1798284737000 launch pid=2 version=0.1.26");
+    // A one-line breadcrumb and an empty text read as before; a long line is
+    // cut at the same 140-character row budget.
+    expect(errorReportMessage(LAUNCH.text, "launch")).toBe(
+      "1798284700000 launch pid=4242 version=0.1.19"
+    );
+    expect(errorReportMessage("", "launch")).toBe("");
+    expect(errorReportMessage(`${"9".repeat(200)} launch pid=1 version=0.1.26\n`, "launch")).toHaveLength(
+      138
+    );
+    // The other kinds keep their own rule (`message:` line, else first line).
+    expect(errorReportMessage(PANIC.text, "rust-panic")).toBe("boom");
+    expect(errorReportMessage(ANDROID.text, "android-crash")).toBe("dlopen failed");
+  });
+
   it("formats the report time in local 24-hour time and names the missing one", () => {
     const stamp = new Date(2026, 11, 26, 12, 32, 0).getTime();
     expect(errorReportTimeText(stamp)).toBe("2026-12-26 12:32");
@@ -181,6 +213,24 @@ describe("the Error reports screen", () => {
     expect(text?.hidden).toBe(false);
     expect(text?.textContent).toBe(PANIC.text);
     expect(screen.querySelector<HTMLElement>(".sb-screen-error-reports__empty")?.hidden).toBe(true);
+  });
+
+  /// PLT-25, issue 563: the Launch row of a breadcrumb with several process
+  /// starts names the newest one; the detail keeps every line verbatim.
+  it("shows the newest launch breadcrumb line on the Launch row of a multi-start file", async () => {
+    const multi = report(
+      "launch.log",
+      "launch",
+      1798284737000,
+      "1798284700000 launch pid=16791 version=0.1.26\n" +
+        "1798284737000 launch pid=22514 version=0.1.26\n"
+    );
+    const { screen } = await mountScreen({ error_reports: () => ({ reports: [multi] }) });
+    const rowMessage = screen.querySelector(".sb-screen-error-reports__row-message");
+    expect(rowMessage?.textContent).toBe("1798284737000 launch pid=22514 version=0.1.26");
+    expect(screen.querySelector<HTMLPreElement>(".sb-screen-error-reports__text")?.textContent).toBe(
+      multi.text
+    );
   });
 
   it("lists many reports newest first and switches the detail on a row tap", async () => {

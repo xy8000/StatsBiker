@@ -85,3 +85,7 @@ sb-adapter-android = { workspace = true }
 # The shell's own unit tests use ManualClock (and the port doubles) so ride
 # time is advanced by hand and never read from wall clock (BE-06, BE-08).
 sb-testkit = { workspace = true }
+# issue 563: `tests/window_after_state.rs` parses both `tauri.conf.json` files
+# to pin that no window is created by Tauri's own `setup` (every window carries
+# `"create": false` and is built by our hook after `app.manage`).
+serde_json = { workspace = true }

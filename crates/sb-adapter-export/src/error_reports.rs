@@ -30,6 +30,7 @@
 //! the native library is loaded.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -124,6 +125,76 @@ pub fn write_timestamped_report(
     text: &str,
 ) -> Result<PathBuf, PortError> {
     write_report(dir, &format!("{stem}-{epoch}"), text)
+}
+
+/// The launch breadcrumb line of one process start (PLT-25): `<epoch-ms>
+/// launch pid=<pid> version=<version>` — the very line the phone's Kotlin
+/// `SbApplication.onCreate` appends (`ErrorFiles.launchBreadcrumb`), so a
+/// process that started is in the file whoever wrote the line.
+pub fn launch_breadcrumb_line(epoch: u64, pid: u32, version: &str) -> String {
+    format!("{epoch} launch pid={pid} version={version}\n")
+}
+
+/// The pid a well-formed launch breadcrumb line names, or `None` for any other
+/// line (`<epoch-ms> launch pid=<pid> version=<version>`).
+fn launch_breadcrumb_pid(line: &str) -> Option<u32> {
+    let mut words = line.split_whitespace();
+    parse_epoch(words.next()?)?;
+    if words.next() != Some("launch") {
+        return None;
+    }
+    words.next()?.strip_prefix("pid=")?.parse().ok()
+}
+
+/// Whether `existing` (the current text of `launch.log`) still lacks the start
+/// line of the process `pid`: true when no line names that pid.
+pub fn launch_breadcrumb_missing(existing: &str, pid: u32) -> bool {
+    !existing
+        .lines()
+        .any(|line| launch_breadcrumb_pid(line) == Some(pid))
+}
+
+/// Append this process's launch breadcrumb line to `dir/launch.log` when the
+/// file does not already carry it (PLT-25, issue 563: one line per process
+/// start). The phone's Kotlin `SbApplication.onCreate` line is the earliest
+/// one; this is the shared shell's own stop-gap for a process whose Kotlin
+/// line never landed, and the laptop's only launch line (both platforms share
+/// the shell). Answers whether a line was written: `false` when the pid is
+/// already there (a second call of the same process) or when the directory
+/// holds the line. Appends to the file rather than rewriting it, so a line
+/// another writer added in between stays; the directory cap is applied after.
+pub fn ensure_launch_breadcrumb(
+    dir: &Path,
+    epoch: u64,
+    pid: u32,
+    version: &str,
+) -> Result<bool, PortError> {
+    fs::create_dir_all(dir).map_err(|error| write_error(dir, &error))?;
+    let path = dir.join(LAUNCH_LOG_NAME);
+    let existing = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(read_error(&path, &error)),
+    };
+    if !launch_breadcrumb_missing(&existing, pid) {
+        return Ok(false);
+    }
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| write_error(&path, &error))?;
+    let separator = if existing.is_empty() || existing.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let line = launch_breadcrumb_line(epoch, pid, version);
+    file.write_all(separator.as_bytes())
+        .and_then(|()| file.write_all(line.as_bytes()))
+        .map_err(|error| write_error(&path, &error))?;
+    prune(dir);
+    Ok(true)
 }
 
 /// Prune `dir` to at most [`MAX_REPORT_FILES`] files and [`MAX_REPORT_BYTES`]
@@ -735,5 +806,114 @@ mod tests {
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].text.len(), MAX_REPORT_TEXT_BYTES);
         assert_eq!(reports[0].kind, ERROR_KIND_ANDROID);
+    }
+
+    /// PLT-25: a launch leaves one breadcrumb line per process start. The
+    /// phone's Kotlin `SbApplication.onCreate` writes its line at the earliest
+    /// user code; the shared shell asks here after resolving the same
+    /// directory and adds its own line only when the process's line never
+    /// landed (the laptop, which has no Kotlin layer, gets its only line this
+    /// way). One process never leaves two lines.
+    #[test]
+    fn plt25_a_launch_leaves_one_breadcrumb_line_per_process_start() {
+        let temp = TempDir::new("launch-breadcrumb");
+        let dir = temp.path();
+
+        // A fresh process on the laptop: no Kotlin layer, so the shell writes
+        // the one line, in the Kotlin writer's exact format.
+        assert!(
+            ensure_launch_breadcrumb(dir, 1_798_284_700_000, 4242, "0.1.26")
+                .expect("the breadcrumb writes")
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(LAUNCH_LOG_NAME)).expect("the breadcrumb is readable"),
+            "1798284700000 launch pid=4242 version=0.1.26\n"
+        );
+
+        // The same process asking again writes nothing: one line per process.
+        assert!(
+            !ensure_launch_breadcrumb(dir, 1_798_284_700_500, 4242, "0.1.26")
+                .expect("the second ask answers")
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(LAUNCH_LOG_NAME)).expect("the breadcrumb is readable"),
+            "1798284700000 launch pid=4242 version=0.1.26\n"
+        );
+
+        // A new process starts after `am force-stop`: its pid is not in the
+        // file, so its line is appended — the file holds every start.
+        assert!(
+            ensure_launch_breadcrumb(dir, 1_798_284_737_000, 5001, "0.1.26")
+                .expect("the next start writes")
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(LAUNCH_LOG_NAME)).expect("the breadcrumb is readable"),
+            "1798284700000 launch pid=4242 version=0.1.26\n\
+             1798284737000 launch pid=5001 version=0.1.26\n"
+        );
+        let launch = ErrorReports::new(dir)
+            .reports()
+            .expect("the reader answers")
+            .into_iter()
+            .find(|report| report.file_name == LAUNCH_LOG_NAME)
+            .expect("launch.log is listed");
+        assert_eq!(launch.timestamp_ms, Some(1_798_284_737_000));
+
+        // The phone: Kotlin already wrote this process's line at the earliest
+        // user code — the shell adds nothing (no duplicate line).
+        let kotlin = TempDir::new("launch-kotlin");
+        fs::write(
+            kotlin.join(LAUNCH_LOG_NAME),
+            "1798284737000 launch pid=6002 version=0.1.26\n",
+        )
+        .expect("the Kotlin line writes");
+        assert!(
+            !ensure_launch_breadcrumb(kotlin.path(), 1_798_284_739_000, 6002, "0.1.26")
+                .expect("the shell ask answers")
+        );
+        assert_eq!(
+            fs::read_to_string(kotlin.join(LAUNCH_LOG_NAME)).expect("the breadcrumb is readable"),
+            "1798284737000 launch pid=6002 version=0.1.26\n"
+        );
+
+        // A Kotlin line without a trailing newline still gets a line of its
+        // own, not a glued one, and a foreign line names no pid.
+        let glued = TempDir::new("launch-glued");
+        fs::write(
+            glued.join(LAUNCH_LOG_NAME),
+            "1798284737000 launch pid=6003 version=0.1.26",
+        )
+        .expect("the breadcrumb writes");
+        assert!(launch_breadcrumb_missing("garbage\n", 6004));
+        assert!(
+            ensure_launch_breadcrumb(glued.path(), 1_798_284_740_000, 6004, "0.1.26")
+                .expect("the line appends")
+        );
+        assert_eq!(
+            fs::read_to_string(glued.join(LAUNCH_LOG_NAME)).expect("the breadcrumb is readable"),
+            "1798284737000 launch pid=6003 version=0.1.26\n\
+             1798284740000 launch pid=6004 version=0.1.26\n"
+        );
+    }
+
+    /// PLT-25: the shell's own launch line is best effort — a blocked
+    /// directory (a file where `errors/` should be) answers a store error, so
+    /// the caller can ignore it without the start failing.
+    #[test]
+    fn plt25_a_blocked_launch_breadcrumb_answers_an_error() {
+        let temp = TempDir::new("launch-blocked");
+        let blocked = temp.join("errors");
+        fs::write(&blocked, b"not a directory").expect("the blocker writes");
+        let error = ensure_launch_breadcrumb(&blocked, 1_798_284_700_000, 1, "0.1.26")
+            .expect_err("the blocked directory fails the write");
+        assert!(format!("{error:?}").contains("could not write the error report"));
+
+        // A directory that holds a directory named launch.log cannot be read
+        // as text either.
+        let nested = TempDir::new("launch-dir");
+        fs::create_dir(nested.join(LAUNCH_LOG_NAME)).expect("the nested dir is created");
+        let error = ensure_launch_breadcrumb(nested.path(), 1_798_284_700_000, 1, "0.1.26")
+            .expect_err("the unreadable breadcrumb fails");
+        assert!(format!("{error:?}").contains("could not read the error reports"));
     }
 }

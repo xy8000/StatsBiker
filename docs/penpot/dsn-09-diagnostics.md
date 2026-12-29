@@ -118,7 +118,9 @@ its Diagnostics entry in the `App` section — no second Settings entry.
 **Decision 10 — newest first, one line per report, the full text one tap away.** The list row is
 the kind word (`Launch`, `Android crash`, `Rust panic`, `Start error`), the time
 (`YYYY-MM-DD HH:MM`, 24-hour, device timezone, `Unknown time` without one) and the one-line message
-(the report's `message:` line, else its first line, cut at 140 characters). The newest report is
+(the report's `message:` line, else its first line, cut at 140 characters; the launch breadcrumb,
+one line per process start, names its newest line — the start the row's time reads — not the
+oldest one still in the file). The newest report is
 open by default; tapping a row shows the full report text in a selectable monospace panel, so
 nothing has to leave the device to be read.
 
