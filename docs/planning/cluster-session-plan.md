@@ -1,16 +1,23 @@
 # Cluster-Session — session roles and the shared device inventory (CLU-03…CLU-19, CLU-14 withdrawn)
 
 **Status:** Plan v1, 2026-12-29 — source for the cards **CS-01 … CS-18**. Target **v0.1.28** (the release
-after next; v0.1.27 is the next one). The orchestrator creates the cards after this plan lands and chains
+after next; v0.1.27 is the next one); **Q67 = a**: the split point is the release gate — v0.1.28 ships the
+session core and the surfaces (orders 1–14), failover, owner-loss/claim and the NFR trial loops land in
+v0.1.29. The orchestrator creates the cards after this plan lands and chains
 order 1 behind the v0.1.27 release card.
 **Base:** `main` at `240c437` (2026-12-29): app version `0.1.26`, protocol `3`, schema `36`, highest
-migration `0036_cluster_replication.sql`, `gh pr list --state open` empty → **0037 is free**.
+migration `0036_cluster_replication.sql`, `gh pr list --state open` empty at that commit. **`0037` is
+taken on `main` since** (`0037_ride_discard.sql`): the migration number is not fixed here — the CS-03
+card re-checks the next free number on `main` and in open PRs before pushing.
 **Design input:** `docs/penpot/dsn-10-cluster.md` — **DSN-10 was approved by the operator on 2026-12-29**,
 all frames including the session frames (MEMBERS / QUORUM / LEASES, read-only, take-over, failover,
 no-quorum, restored, no-eligible-Main, record-only, proposal, claim conflict, notice band). Penpot is
 off; the written record is the source. `docs/penpot/dsn-13-pairing.md` is read for the pairing record.
-**Open questions:** [`cluster-session-questions.md`](cluster-session-questions.md) — new **Q62–Q67**, plus
-the still-open **Q15–Q23** (§11) and **Q58 / Q60 / Q61** re-surfaced there, not answered here.
+**Open questions:** [`cluster-session-questions.md`](cluster-session-questions.md) — **Q62 = a,
+Q63 = a, Q64 = a, Q66 = b and Q67 = a** answered 2026-12-29 (recorded there); **Q65 is still open**
+("Too big of a question") and blocks CS-10 and CS-13; the still-open **Q15–Q23** (§11) and **Q60** are
+re-surfaced there. **Q58 = a** and **Q61** are answered 2026-12-29 (the cluster-link decisions) and are
+not re-decided here.
 **Not in this plan:** code, Kanban cards, Penpot, changes to `docs/requirements.md`,
 `docs/style-guide.md` or `docs/roadmap.md`. Where plan and requirement differ the requirement is
 authority and the difference stands in §7 as a plan-cut.
@@ -43,12 +50,14 @@ Operator wording (verbatim, binding):
 `Record only`, `proposal`, `claim conflict`, the 56 px notice band with 8 kinds, the capability word
 `control` / `read`, the per-peripheral three bars, the `STORE —` line).
 
-**Open questions that touch this slice** (all still open, re-surfaced in the companion file):
-Q15–Q23 in `docs/requirements.md` §11 (roles, quorum, pairing, the Mirrored device, owner suspension,
-lossy links, TV Main, score-1 peripherals), **Q58** (does the CRDT clause of §13.2 / PLT-20 cover store
-replication or only the session state — still open; the session slice is CRDT-carried under **every**
-reading and does not re-decide it), **Q60** (tombstone GC — untouched), **Q61** (the History word for a
-cluster-arrived ride — untouched; a session ride is recorded locally on every member under one ride id).
+**Open questions that touch this slice** (re-surfaced in the companion file): Q15–Q23 in
+`docs/requirements.md` §11 (roles, quorum, pairing, the Mirrored device, owner suspension, lossy links,
+TV Main, score-1 peripherals) and **Q60** (tombstone GC — untouched) are still open. **Q58 is answered
+(a)** (2026-12-29, the cluster-link decisions): store replication stays the CLU-21 delta exchange with
+HLC/LWW and no CRDT library is added for the store — the session slice is not affected. **Q61 is
+answered** (2026-12-29): the History reads one cluster-wide upload state; a session ride is recorded
+locally on every member under one ride id. **Q62 = a, Q63 = a, Q64 = a, Q66 = b, Q67 = a** are answered
+2026-12-29 in the companion file; **Q65 is still open** and blocks CS-10 and CS-13.
 
 ---
 
@@ -69,8 +78,10 @@ same elapsed position under the same ride id.
 
 **Out:** CAP-09 TV client (TV-05…TV-08, v0.6), storage replication (CLU-20…CLU-23, done), Intervals.icu
 / Strava / Garmin sync, any server (PLT-06), any design-canvas work (Penpot is off), the remembered /
-paired device list as a shared list (device-local by sync-plan cut 4 — Q66 asks whether that should
-change), any manual `Make this device Main` (Q16), `Pause` from a Mirrored device (Q18).
+paired device list as a shared **store** list (`remembered_devices` stays device-local in the store
+replication — sync-plan cut 4; Q66 = b publishes it on every member only as the read-only `KNOWN`
+section of the session state, CS-08 and CS-12), any manual `Make this device Main` (Q16), `Pause` from
+a Mirrored device (Q18).
 
 **CLU-13 boundary — one card boundary, not a half-feature.** This slice owns the **roster entry and the
 quorum weight** of a display-only member on laptop and phone: the member row word (`display only`), a
@@ -170,7 +181,7 @@ authority; the maintained implementations are named where the requirement leaves
   owner's door; NFR-47 (proxied control ≤ 400 ms p95, ≤ 800 ms max, ≤ 200 ms p95 above the direct path
   over 100 setpoint changes); §8.7.5 rows for two simultaneous claims.
 
-### CLU-08 — replicated session state (PLT-20 / §13.2; Q58 open)
+### CLU-08 — replicated session state (PLT-20 / §13.2; Q58 = a)
 
 - Replicated: settings and athlete values, the adjusted plan, interval boundaries, live metrics at
   **1 Hz**, session state, and the **peripheral inventory with its owner and controller per peripheral**;
@@ -185,8 +196,9 @@ authority; the maintained implementations are named where the requirement leaves
   doc's own LWW register per key is the merge rule. Authority-bearing facts (roles, fences, leases) are
   **never** in the doc — they are Raft log entries (§13.2: "a CRDT may carry the plan and the metrics,
   never the write authority").
-- Q58 is still open and is not re-decided here: whichever way it is answered, the session state is
-  CRDT-carried; if it is answered (b) the same library should also carry the store replication (§7).
+- Q58 was answered **(a)** on 2026-12-29 (the cluster-link decisions): store replication stays the
+  CLU-21 delta exchange with HLC/LWW and no CRDT library is added for the store; `loro` (Q62 = a) is
+  session-only (§7 row 14). The session state is CRDT-carried as written above.
 - Acceptance: a Mirrored edit never appears locally before the Main's order; a concurrent edit converges
   on both sides to the same value; the tie case resolves on the Main's sequence; the metric stream ticks
   at 1 Hz and carries `via <device>` where proxied; one ride id on every member.
@@ -308,8 +320,9 @@ authority; the maintained implementations are named where the requirement leaves
 | Replicated session state, late-join snapshot | CLU-08, CLU-09, §13.2 | **loro 1.21.x** (MIT) | The document schema, the Main-sequenced proposal path, the snapshot handshake |
 | Discovery | CLU-01, §13.3 | `mdns-sd` (desktop), Android NSD | already built, unchanged |
 
-No Raft, CRDT or lease algorithm of this product ships (NFR-60). Q58's still-open status is recorded in
-§1 and the companion file and is not decided by this plan.
+No Raft, CRDT or lease algorithm of this product ships (NFR-60). Q58 is answered **(a)** (2026-12-29):
+the session slice is `loro`-carried (Q62 = a), the store stays HLC/LWW — recorded in §1 and in the
+companion file.
 
 ---
 
@@ -324,12 +337,13 @@ No Raft, CRDT or lease algorithm of this product ships (NFR-60). Q58's still-ope
 | Use case | `crates/sb-app/src/cluster_session.rs` (new) | `ClusterSessionView` → DTO-near words, the internal-weight guard (the weight never leaves the domain into a view), notice copy keys |
 | Session runtime | `crates/sb-cluster/src/session.rs` (new) + `session/raft.rs`, `session/state.rs` | Session lifecycle and lane, the openraft node (storage, network, state machine), membership / quorum / fence, lease table, inventory publish, reading and command routing, notices, snapshot. Private current-thread tokio runtime for openraft — nothing async above the port (ADR-0005 §2) |
 | Frames | `crates/sb-cluster/src/protocol.rs` | `CLUSTER_PROTOCOL_VERSION = 4`; +2 frames (§4.2) |
-| Store | `crates/sb-adapter-store/migrations/0037_cluster_session.sql` + `src/cluster_session.rs` (new) | Three device-local tables (§4.5); `CURRENT_SCHEMA_VERSION = 37` |
+| Store | `crates/sb-adapter-store/migrations/<NNNN>_cluster_session.sql` (next free number, CS-03) + `src/cluster_session.rs` (new) | Three device-local tables (§4.5); `CURRENT_SCHEMA_VERSION` = the schema on `main` + 1 (37 → 38 on `main` today) |
 | IPC | `crates/sb-ipc/src/cluster.rs` (extended), `ui/src/ipc.generated.ts` (regenerated) | `ClusterSessionDto` and its children; **one** new command `cluster_take_over` |
 | Shell | `crates/sb-shell-core/src/cluster.rs` (+ `commands.rs`, `lib.rs` handler list) | The `sb-cluster` lane feeds `publish_peripherals` from the session owner's device registry each pass; `cluster_take_over` forwarder. Never the ride lane |
 | UI | `ui/src/screens/Cluster.ts`, the ride screen, `ui/src/copy/strings.ts`, `ui/tests/fixtures/cluster-state*.json`, `ui/e2e/cluster.spec.ts` | MEMBERS / QUORUM / LEASES sections, notice band, role slot, strip/chips, read-only mirror, `Take over` |
 
-No new workspace crate is introduced (CS-01); Q63 is the one answer that would change that.
+No new workspace crate is introduced (CS-01); Q63 = a (2026-12-29) keeps that — the async ban is lifted
+inside `sb-cluster` behind the `session` feature, no third crate.
 
 ### 4.2 Wire protocol — `CLUSTER_PROTOCOL_VERSION = 4`, `SESSION_VERSION = 1`
 
@@ -361,7 +375,7 @@ is.
 - The `sim` build wires the in-process session double (no socket, no runtime, no thread), so the sim
   graph stays runtime-free (§4.4).
 
-### 4.4 Dependencies, arch rules and the async boundary (Q63)
+### 4.4 Dependencies, arch rules and the async boundary (Q63 = a)
 
 - `Cargo.toml` workspace deps gain `openraft = "0.10"`, `loro = "1.21"`, `tokio = "1"` (already in the
   lockfile through `sb-adapter-ble`) and `openraft-rt-tokio = "0.10"`; `sb-cluster` gains them as
@@ -383,7 +397,7 @@ is.
 - No other crate gains a dependency: `sb-ports` stays serde/tokio/`std::net`-free, `sb-app` stays
   `thiserror`-only, `sb-adapter-store` stays `rusqlite`/`serde`/`serde_json`.
 
-### 4.5 Store and backup impact — migration `0037_cluster_session.sql`
+### 4.5 Store and backup impact — migration `<NNNN>_cluster_session.sql` (next free number)
 
 Device-local restart cache only; the session itself is in memory (a session does not survive the
 restart of its last member):
@@ -425,7 +439,7 @@ CREATE TABLE cluster_session_leases (          -- last known lease rows
 - **Ride provenance needs no migration**: the proxy path and the claim conflict are rows in
   `ride_connection_log` (kinds `device` and `notice`, free-form `fields`), so `rides[].connection_log`
   in the export is unchanged. No ride table is altered (ADR-0004 insert-only respected).
-- `cluster_session_meta.ride_id` is what makes the resume path work (Q64): a member that restarts reads
+- `cluster_session_meta.ride_id` is what makes the resume path work (Q64 = a): a member that restarts reads
   `session_id`, rejoins as `joining` and takes a snapshot (CLU-09).
 
 ### 4.6 DTO, commands and generated types
@@ -478,7 +492,7 @@ CREATE TABLE cluster_session_leases (          -- last known lease rows
 A session forms **by itself** as soon as two paired devices hold an `Accepted` trust channel and both run
 this version: the smaller device id creates `session_id`, the other joins as `joining` and takes the
 snapshot. One member alone is a valid N = 1 session (itself Main, quorum 1, §8.7.2 clean-leave row). A
-member that restarts rejoins the session named in `cluster_session_meta` (Q64). The session ends on
+member that restarts rejoins the session named in `cluster_session_meta` (Q64 = a). The session ends on
 unpair, on a clean leave, or when the last member leaves. `ride_id` is created at Start and is the same
 on every member (CLU-08). Nothing in the operator's flow adds a button.
 
@@ -494,7 +508,7 @@ in process with no socket at all.
 |---|---|---|
 | Domain | `#[test]` in `sb-domain` | Every row of the §8.7.1 score / reach / weight tables, the ranking tie chain, the hysteresis rule, the §8.7.2 quorum table incl. the pair rule, lease / fence ordering, every §8.7.5 worked example's arithmetic |
 | Ports / app | `sb-testkit` doubles (`FakeClusterService` gains a session; new `InMemoryClusterSessionStore`) | View building, the weight never reaching a view (NFR-55 by construction), notice copy keys |
-| Store | `sb-adapter-store/tests/cluster_session.rs` | Migration 0037 on a 0036 database, `CURRENT_SCHEMA_VERSION == 37`, three tables CRUD, export round-trip without the tables and with `format_version` 3 |
+| Store | `sb-adapter-store/tests/cluster_session.rs` | Migration `<NNNN>_cluster_session.sql` (next free number) on the store at the highest migration on `main`, `CURRENT_SCHEMA_VERSION` = that schema + 1, three tables CRUD, export round-trip without the tables and with `format_version` 3 |
 | Protocol | `sb-cluster` unit tests | `SessHello` version refusal, `SessMsg` chunk bounds (every frame ≤ 4096), reassembly, `SESSION_MAX_MESSAGE_BYTES` cap, proto 3 vs 4 refusal on `Hello` |
 | Session core | loopback 2- and 3-node rigs (`crates/sb-cluster/tests/session_nodes.rs`, new) | Formation, membership convergence ≤ 1 s, quorum loss / restoration, lease grant / renew / expire, the pair rule, snapshot join, proxied reading and routed command, owner loss, two claimants |
 | Session core (loops) | in-process `SessionRig` in `sb-testkit` (no socket, `StepClock`, thousands of ticks per second) | 1,000 dual-claim trials (NFR-39/48), the 60-minute soak with 1 % loss and ±10 ms jitter (NFR-53), the 20-run failover loops |
@@ -579,14 +593,16 @@ dependency; both merge in any order.
 - Depends on: — · Serves: CLU-04, CLU-05, CLU-06 (rules), CLU-11 (hysteresis), NFR-51/53/55 ·
   Size: 50–70 calls.
 
-**3 · CS-03 — Session contract: ports, migration 0037, DTO, `cluster_take_over`, fixtures**
+**3 · CS-03 — Session contract: ports, migration (next free number), DTO, `cluster_take_over`, fixtures**
 - Scope: `sb-ports/src/cluster_session.rs` (types + `ClusterSessionStorePort`), `ClusterSnapshot.session`,
   the five new `ClusterServicePort` methods; `sb-app/src/cluster_session.rs` (view + weight guard);
-  `0037_cluster_session.sql` + `sb-adapter-store/src/cluster_session.rs` (+ `CURRENT_SCHEMA_VERSION = 37`);
+  `<NNNN>_cluster_session.sql` + `sb-adapter-store/src/cluster_session.rs` (+ `CURRENT_SCHEMA_VERSION` =
+  the schema on `main` + 1). **`0037` is taken on `main`** (`0037_ride_discard.sql`, `CURRENT_SCHEMA_VERSION`
+  = 37): the card re-checks the next free number on `main` and in open PRs before pushing;
   `full-store-export.md` §9.2 exclusion in the same commit; `sb-ipc` DTO types + `ui/src/ipc.generated.ts`;
   `cluster_take_over` command forwarder + handler list; fixtures; golden JSON.
-- Acceptance: `cargo test -p sb-ports -p sb-app -p sb-adapter-store -p sb-ipc`; migration on a 0036
-  store; export round-trip with format 3 and the three tables absent; `check-command-registry.py`
+- Acceptance: `cargo test -p sb-ports -p sb-app -p sb-adapter-store -p sb-ipc`; migration on a store at
+  the highest migration on `main`; export round-trip with format 3 and the three tables absent; `check-command-registry.py`
   (8 → 9); `export_ts` reproduces the generated file; the five fixture sets carry `session`.
 - Depends on: CS-02 · Serves: CLU-03/06/07/10/15/19 (data), PLT-03, PLT-13, §9.2 · Size: 90–120 calls.
 
@@ -630,12 +646,16 @@ dependency; both merge in any order.
 - Depends on: CS-05 · Serves: CLU-04, CLU-05, CLU-15 (score + measurements), NFR-51 ·
   Size: 70–90 calls.
 
-**8 · CS-08 — Peripheral inventory: publish, refresh, leave, record-only, late trainer**
+**8 · CS-08 — Peripheral inventory: publish, refresh, leave, record-only, late trainer; the `KNOWN` section**
 - Scope: the inventory rows (peripheral id, protocol, kind, owner, capabilities, score, measurements),
   refresh ≥ 1 Hz, removal on disconnect, the record-only session when no trainer is in the inventory at
-  Start and the notice, a trainer appearing mid-ride published and controlled without restart.
+  Start and the notice, a trainer appearing mid-ride published and controlled without restart; **the
+  read-only `KNOWN` section (Q66 = b)**: this member's remembered device list published into the session
+  state and shown on every member — names, roles, priority; **no control, no score**; `remembered_devices`
+  itself stays device-local in the store.
 - Acceptance: appears on every member ≤ 1 s, leaves ≤ 1 s; record-only start (clock and recording run,
-  no setpoint); late trainer mid-ride; capability word `control` / `read` in the DTO.
+  no setpoint); late trainer mid-ride; capability word `control` / `read` in the DTO; the `KNOWN` section
+  lists the remembered devices on every member read-only, with no control affordance and no score.
 - Depends on: CS-07 · Serves: CLU-15, DEV-05, CLU-19 (data) · Size: 60–80 calls.
 
 **9 · CS-09 — Replicated session state (loro) and the late-joiner snapshot**
@@ -674,10 +694,12 @@ dependency; both merge in any order.
 - Scope: `ui/src/screens/Cluster.ts` — the three sections above REPLICATION in the DSN-10 order
   (`MEMBERS` rows with role, presence, transport; the `Quorum 2 of 3` / pair chip and the `STORE —`
   line; `LEASES` rows with three bars, score, owner, controller + capability word, fence, TTL state,
-  `lost` + `re-claim`; the 56 px notice band, eight kinds), the role word and the empty state; strings;
-  DOM tests per state.
+  `lost` + `re-claim`; **the read-only `KNOWN` section (Q66 = b)** — the remembered device list with
+  names, roles, priority, no control and no score), the 56 px notice band, eight kinds), the role word
+  and the empty state; strings; DOM tests per state.
 - Acceptance: DOM tests per DTO state (pre-ride, running, mirrored, no quorum, no eligible Main,
-  record-only, failover, conflict); six widths; no device rating; the band holds one notice.
+  record-only, failover, conflict); six widths; no device rating; the band holds one notice; the `KNOWN`
+  section renders read-only with no control and no score.
 - Depends on: CS-03 · Serves: CLU-19 (before Start), CLU-03 (visible table), CLU-12 (screen) ·
   Size: 70–100 calls.
 
@@ -706,7 +728,8 @@ dependency; both merge in any order.
 > mirrored actions, proxied use) and both surfaces. Runnable on laptop + phone: the operator's scenario
 > (trainer on the laptop, strap on the phone, both shown and usable on both) works; the failover,
 > owner-loss and conflict paths are still open. The operator walks checklist steps 1–6 and can cut or
-> re-order the rest (Q67).
+> re-order the rest. **Q67 = a (2026-12-29):** this stop point is the release gate — v0.1.28 ships orders
+> 1–14; failover, owner-loss/claim and the NFR trial loops land in v0.1.29.
 
 ### Phase 4 — resilience (order 15–16)
 
@@ -764,12 +787,12 @@ Each deviation names the requirement text it departs from; the requirement stays
 | 6 | **CLU-13's 10-foot rendering is v0.6 (TV-03/TV-05)**; the slice delivers the roster entry, quorum weight, no-lease rule | Scope boundary stated in §2; CAP-09 is v0.6 and TV-05 is its face of CLU-13 | CLU-13 — requirement unchanged |
 | 7 | **No Mirrored `Pause` and no manual `Make this device Main`** | CLU-10 as written; Q18 and Q16 are open | CLU-10 ("read-only"), PLT-03 (handover only) — both revert if Q18 = b or Q16 = a |
 | 8 | **Shadow-log disagreement**: no merge; one `ride_connection_log` `notice` row `event=shadow_log_conflict` and the existing History detail is the review surface; no dedicated review screen | CLU-10 forbids a merge and DATA-02 has nothing to merge; a review screen is not a requirement row | CLU-10: "a shadow log that disagrees is a conflict for review, not a merge" — recorded and reviewable, without a new screen |
-| 9 | **The remembered / paired device list stays device-local** | sync-plan cut 4; CLU-15 publishes only live-linked peripherals; Q66 asks whether that is enough | CLU-15: "only while some member physically holds it" |
+| 9 | **`remembered_devices` stays device-local in the store; the remembered device list is shown on every member only as the read-only `KNOWN` section** (Q66 = b) | Q66 = b (2026-12-29): `remembered_devices` stays device-local in the store replication (sync-plan cut 4; the cluster-link decisions keep it local); the list is published as a read-only `KNOWN` section of the session state — names, roles, priority; no control, no score. CLU-15's inventory is unchanged (live-linked peripherals only) | CLU-15: "only while some member physically holds it" — `KNOWN` is additive, not inventory |
 | 10 | **NFR-34/37/38/42/46/47 timings are proven on the loopback rig**, not on real radios | no radios and no network in CI; the requirement's own acceptance column names rigs, and the 3-device checklist covers the real pass | §6 NFR acceptance columns |
 | 11 | **`Cargo.lock` gains crates**: openraft brings `openraft-macros`, `openraft-rt`, `quorum-set`, `backoff-series`, `peel-off`, `display-more`, `derive_more`, `base2histogram`, `maplit`, `itertools`, `futures-util`, `rand 0.10` (its `serde` and `clap` deps stay off); ours are `openraft-rt-tokio` and `tokio` (tokio is already in the lockfile); loro brings `loro-common`, `loro-internal`, `loro-kv-store`, `delta`, `xxhash-rust`, `ctor`, `rustc-hash`, `tracing` | §13 candidates are mandatory; all MIT / Apache-2.0 / MIT-OR-Apache-2.0 per §13; `check-licences.py` must print each | PLT-20, NFR-60 |
 | 12 | **`CLUSTER_PROTOCOL_VERSION` 3 → 4**: a v0.1.27 device is refused with `protocol version` | PLT-13 requires the refusal; the session frames cannot be optional on a version that has none | PLT-13 |
-| 13 | **Migration 0037 is claimed here**; the card re-checks `origin/main` and open PRs before pushing | the number is free on 2026-12-29 (`main` ends at 0036, no open PRs) | — (mechanical) |
-| 14 | **Q58 not answered**: the slice is CRDT-carried under both readings; if Q58 = b, the same library also carries store replication, which is a separate card | do not re-decide an open question | PLT-20, §13.2 |
+| 13 | **Migration number not fixed here**: `0037` is taken on `main` (`0037_ride_discard.sql`); the CS-03 card re-checks the next free number on `main` and in open PRs before pushing | the base `240c437` ended at 0036; `0037_ride_discard.sql` merged after this plan was written | — (mechanical) |
+| 14 | **Q58 resolved — Q58 = a (2026-12-29)**: store replication stays the CLU-21 delta exchange with HLC/LWW; no CRDT library for the store — `loro` (Q62 = a) is session-only | the cluster-link decisions of 2026-12-29 answer Q58 = a; the session slice is CRDT-carried either way | PLT-20, §13.2 |
 
 ## 8. Sources of the mechanism check (all read from `origin/main` `240c437`, 2026-12-29)
 
