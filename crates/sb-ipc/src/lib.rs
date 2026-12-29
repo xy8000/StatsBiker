@@ -1243,6 +1243,24 @@ pub struct RideGraphDto {
     pub max_heart_rate_bpm: Option<u8>,
 }
 
+/// One point of the ride's power curve (DATA-15, issue 551): the best average
+/// power the ride sustained over a standard duration.
+///
+/// `durationS` is the effort's duration in **seconds** — one of 1 s, 5 s,
+/// 10 s, 20 s, 30 s, 1 min, 2, 5, 10, 20, 30, 45, 60 min; `bestPowerW` is the
+/// best average power in **watts** over a gap-free window of that duration
+/// in the ride's stored power samples (the half-up mean over the window,
+/// never a held value across a sample gap).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct PowerCurvePointDto {
+    /// The effort's duration, seconds.
+    pub duration_s: u32,
+    /// The best average power over that duration, watts.
+    pub best_power_w: u16,
+}
+
 /// One destination's sync state on the summary (WKT-23, SYNC-07; Operator
 /// finding V17-5, 2026-12-25): `state` is the destination's word for this
 /// ride — the destination-level `notConfigured` while the destination is
@@ -1998,6 +2016,15 @@ pub struct SummaryDto {
     /// max HR, empty otherwise and always empty on the live `summary`.
     /// UI-27's five-band HR-zone time block; UI-28 never renders it.
     pub hr_zone_times: Vec<HrZoneTimeDto>,
+    /// The ride's single-ride best-effort (mean-max) power curve (DATA-15,
+    /// issue 551): one point per standard duration the ride's stored power
+    /// series covers without a gap, in ascending duration order —
+    /// `durationS` in seconds, `bestPowerW` in watts. A duration longer than
+    /// the ride, or with no gap-free window, has no point (the curve never
+    /// bridges a sample gap). Empty when the ride recorded no power source:
+    /// no zeros, no curve card. Carried by `ride_detail` and by the post-ride
+    /// `summary` alike.
+    pub power_curve: Vec<PowerCurvePointDto>,
 }
 
 /// One row of the ride detail's five-band HR-zone time block (Q35 = b;
@@ -2123,6 +2150,17 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         // Q35 = b: the live summary shows no HR-zone time; BE-40 fills the
         // five bands for ride_detail only.
         hr_zone_times: Vec::new(),
+        // DATA-15: the curve is computed from the ride's own raw power
+        // samples (BE-05's summary), so the post-ride summary and the ride
+        // detail carry the same curve.
+        power_curve: summary
+            .power_curve
+            .iter()
+            .map(|point| PowerCurvePointDto {
+                duration_s: point.duration_s,
+                best_power_w: point.best_power_w.value(),
+            })
+            .collect(),
     }
 }
 

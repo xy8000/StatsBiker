@@ -37,6 +37,7 @@ pub mod notice;
 pub mod pause;
 pub mod plan;
 pub mod plan_snapshot;
+pub mod power_curve;
 pub mod reconnect;
 pub mod record;
 pub mod ride;
@@ -119,6 +120,9 @@ pub use plan::{
     build_plan, resolve_block,
 };
 pub use plan_snapshot::{PlanSnapshotBlock, RidePlanSnapshot};
+pub use power_curve::{
+    POWER_CURVE_DURATIONS_S, POWER_CURVE_GAP_HORIZON_MS, PowerCurvePoint, power_curve,
+};
 pub use reconnect::{
     RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,
     ReconnectOutcome, reconnect_delay_ms,

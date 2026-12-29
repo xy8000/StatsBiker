@@ -273,3 +273,128 @@ fn a_finalisation_row_without_a_ride_record_is_the_same_non_retryable_not_found(
     assert!(matches!(error, AppError::RideNotFound(_)), "{error}");
     assert!(!error.is_retryable(), "the refusal is never retryable");
 }
+
+/// DATA-15: the ride-detail use case answers the single-ride power curve from
+/// the ride's stored raw power series — the full series, never the decimated
+/// graph — with the standard durations in ascending order.
+#[test]
+fn data_15_the_ride_detail_answers_the_power_curve_from_the_raw_series() {
+    let mut log = InMemoryLog::default();
+    let ride = RideId::new("ride-power-curve").unwrap();
+    let plan = seed_plan();
+    log.open_planned_ride(
+        &header(&ride, false).with_plan_checksum(plan.checksum()),
+        &RidePlanSnapshot::from_plan(&plan),
+    )
+    .unwrap();
+    // One hour at 1 Hz, 200 W, with a 3 s burst of 600 W at 100 s: 3 600
+    // stored samples, decimated by the graph to at most GRAPH_MAX_POINTS.
+    let rows: Vec<Sample> = (0..3_600)
+        .map(|second| {
+            let power_w = if (100..103).contains(&second) {
+                600
+            } else {
+                200
+            };
+            sample(second as u64 + 1, second * 1_000, power_w, "kickr")
+        })
+        .collect();
+    log.append(&ride, &rows).unwrap();
+    log.append_intervention(
+        &ride,
+        &RideIntervention::new(
+            Millis::from_millis(3_600_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::Athlete),
+        ),
+    )
+    .unwrap();
+    log.finalise(&ride).unwrap();
+
+    let detail = ride_detail(&log, &log, ride.as_str()).expect("the stored ride has a detail");
+    assert!(
+        detail.summary.graph.points.len() <= sb_domain::GRAPH_MAX_POINTS
+            && detail.summary.graph.points.len() < rows.len(),
+        "the graph is decimated over the 3 600-sample series ({} points), \
+         while the curve reads every stored second",
+        detail.summary.graph.points.len()
+    );
+    let curve: Vec<(u32, u16)> = detail
+        .summary
+        .power_curve
+        .iter()
+        .map(|point| (point.duration_s, point.best_power_w.value()))
+        .collect();
+    let durations: Vec<u32> = curve.iter().map(|(duration_s, _)| *duration_s).collect();
+    assert_eq!(
+        durations,
+        sb_domain::POWER_CURVE_DURATIONS_S.to_vec(),
+        "all thirteen standard durations, ascending, one hour of ride"
+    );
+    assert_eq!(
+        &curve[..2],
+        &[(1, 600), (5, 440)],
+        "the 3 s burst is the 1 s best effort; the 5 s window averages the 3 \
+         burst seconds with 2 s of 200 W = 440 W — only the raw 1 Hz series \
+         still holds those seconds"
+    );
+    assert_eq!(
+        curve.last(),
+        Some(&(3_600, 200)),
+        "the hour-long best effort is the ride's own 200 W with the 3 s burst \
+         diluted: (3×600 + 3 597×200) / 3 600 = 200 W"
+    );
+}
+
+/// DATA-15: a ride that recorded no power has no curve — an empty list,
+/// never zero points.
+#[test]
+fn data_15_the_ride_detail_of_a_ride_without_power_has_no_curve() {
+    let mut log = InMemoryLog::default();
+    let ride = RideId::new("ride-no-power").unwrap();
+    let plan = seed_plan();
+    log.open_planned_ride(
+        &header(&ride, false).with_plan_checksum(plan.checksum()),
+        &RidePlanSnapshot::from_plan(&plan),
+    )
+    .unwrap();
+    let rows: Vec<Sample> = (0..60)
+        .map(|second| Sample {
+            seq: second + 1,
+            at: Millis::from_millis(second as i64 * 1_000),
+            source: SourceId::new(DeviceId::new("strap"), Metric::HeartRate),
+            power: None,
+            cadence_rpm: None,
+            heart_rate_bpm: Some(140),
+            speed_kmh: None,
+        })
+        .collect();
+    log.append(&ride, &rows).unwrap();
+    log.append_intervention(
+        &ride,
+        &RideIntervention::new(
+            Millis::from_millis(60_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::Athlete),
+        ),
+    )
+    .unwrap();
+    log.finalise(&ride).unwrap();
+
+    let detail = ride_detail(&log, &log, ride.as_str()).expect("the stored ride has a detail");
+    assert!(
+        detail.summary.power_curve.is_empty(),
+        "no power source => no power curve, never a zero point"
+    );
+    assert_eq!(detail.summary.avg_power_w, None);
+}
+
+/// The stored plan snapshot of the first starter template, as `seed_planned`
+/// opens its ride.
+fn seed_plan() -> sb_domain::Plan {
+    let template = starter_templates()
+        .into_iter()
+        .find(|template| template.id.as_str() == "starter-sweet-spot-3x20")
+        .expect("the starter library holds the Sweet Spot template");
+    build_plan(&template, None).unwrap()
+}
