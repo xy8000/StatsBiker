@@ -59,6 +59,7 @@ fn every_dto_is_present() {
         "SummaryIntervalDto",
         "GraphPointDto",
         "RideGraphDto",
+        "PowerCurvePointDto",
         "SyncStateDto",
         "SummaryDto",
         "HistoryQueryDto",

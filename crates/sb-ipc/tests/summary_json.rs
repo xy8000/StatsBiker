@@ -7,8 +7,8 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_ipc::{
-    DeviceLineDto, GraphPointDto, HrZoneTimeDto, RideGraphDto, RideUploadDto, SummaryDto,
-    SummaryIntervalDto, SweetSpotDto, SyncStateDto, ZoneShareDto,
+    DeviceLineDto, GraphPointDto, HrZoneTimeDto, PowerCurvePointDto, RideGraphDto, RideUploadDto,
+    SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, ZoneShareDto,
 };
 
 const ZONE_SHARE_GOLDEN: &str = include_str!("golden/zone_share_dto.json");
@@ -17,6 +17,7 @@ const SUMMARY_INTERVAL_GOLDEN: &str = include_str!("golden/summary_interval_dto.
 const GRAPH_POINT_GOLDEN: &str = include_str!("golden/graph_point_dto.json");
 const RIDE_GRAPH_GOLDEN: &str = include_str!("golden/ride_graph_dto.json");
 const SYNC_STATE_GOLDEN: &str = include_str!("golden/sync_state_dto.json");
+const POWER_CURVE_POINT_GOLDEN: &str = include_str!("golden/power_curve_point_dto.json");
 const SUMMARY_GOLDEN: &str = include_str!("golden/summary_dto.json");
 
 fn assert_golden(actual: serde_json::Value, golden: &str) {
@@ -228,6 +229,29 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
     ]
 }
 
+/// DATA-15: the 20-minute ride's single-ride power curve — the standard
+/// durations the ride covers, best average power in watts.
+fn power_curve_points() -> Vec<PowerCurvePointDto> {
+    vec![
+        PowerCurvePointDto {
+            duration_s: 1,
+            best_power_w: 412,
+        },
+        PowerCurvePointDto {
+            duration_s: 5,
+            best_power_w: 380,
+        },
+        PowerCurvePointDto {
+            duration_s: 60,
+            best_power_w: 210,
+        },
+        PowerCurvePointDto {
+            duration_s: 1_200,
+            best_power_w: 196,
+        },
+    ]
+}
+
 /// A 20-minute ride with a trainer and a strap, 2026-12-16 18:00–18:20 UTC.
 fn summary() -> SummaryDto {
     SummaryDto {
@@ -269,6 +293,7 @@ fn summary() -> SummaryDto {
         // its two devices holds twice as many rows.
         sample_count: 1_200,
         hr_zone_times: hr_zone_times(),
+        power_curve: power_curve_points(),
     }
 }
 
@@ -330,6 +355,7 @@ fn summary_without_sources() -> SummaryDto {
         plan_checksum: None,
         sample_count: 0,
         hr_zone_times: Vec::new(),
+        power_curve: Vec::new(),
     }
 }
 
@@ -378,6 +404,14 @@ fn sync_state_dto_golden() {
 }
 
 #[test]
+fn power_curve_point_dto_golden() {
+    assert_golden(
+        serde_json::to_value(power_curve_points().swap_remove(0)).unwrap(),
+        POWER_CURVE_POINT_GOLDEN,
+    );
+}
+
+#[test]
 fn summary_dto_golden() {
     assert_golden(serde_json::to_value(summary()).unwrap(), SUMMARY_GOLDEN);
 }
@@ -407,6 +441,7 @@ fn summary_carries_every_contract_field_and_nothing_else() {
             "maxHrSource",
             "maxPowerW",
             "planChecksum",
+            "powerCurve",
             "rideId",
             "sampleCount",
             "startScaleN",
@@ -922,6 +957,28 @@ fn a_ride_without_a_max_hr_carries_an_empty_hr_zone_time_list() {
     assert!(json["workoutName"].is_null());
     assert!(json["planChecksum"].is_null());
     assert_eq!(json["sampleCount"], 0);
+}
+
+/// DATA-15: a ride that recorded no power carries no power curve — an empty
+/// list, never a zero point; a ride with power carries the curve in seconds
+/// and watts under the stable wire names.
+#[test]
+fn data_15_a_ride_without_power_carries_no_power_curve() {
+    let json = serde_json::to_value(summary_without_sources()).unwrap();
+    assert_eq!(
+        json["powerCurve"],
+        serde_json::json!([]),
+        "no power source => an empty curve, never zero points"
+    );
+
+    let json = serde_json::to_value(summary()).unwrap();
+    let curve = json["powerCurve"].as_array().expect("an array of points");
+    assert_eq!(curve.len(), 4);
+    assert_eq!(sorted_keys(&curve[0]), ["bestPowerW", "durationS"]);
+    assert_eq!(curve[0]["durationS"], 1);
+    assert_eq!(curve[0]["bestPowerW"], 412);
+    assert_eq!(curve[3]["durationS"], 1_200);
+    assert_eq!(curve[3]["bestPowerW"], 196);
 }
 
 #[test]

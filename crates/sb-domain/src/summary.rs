@@ -50,6 +50,10 @@
 //!   lowest and highest power and heart rate of that bucket — so the cap holds
 //!   and the observed extremes survive. Axis ranges are the extremes of the
 //!   emitted points.
+//! * **Power curve.** The single-ride best-effort (mean-max) curve (DATA-15)
+//!   comes from [`crate::power_curve::power_curve`] over the raw power
+//!   samples — never over the decimated graph, which is too coarse for the
+//!   short efforts. Empty when the ride recorded no power.
 //! * **No load, no NP/IF/TSS, no gap list** (Q18 = a, DATA-14, WKT-23): this
 //!   module computes only the short statistic list of WKT-23.
 
@@ -58,6 +62,7 @@ use std::collections::BTreeMap;
 use crate::hr_zone::MaxHrSource;
 use crate::plan::{Plan, PlanChecksum};
 use crate::plan_snapshot::RidePlanSnapshot;
+use crate::power_curve::{PowerCurvePoint, power_curve};
 use crate::record::{InterventionKind, RideDevice, RideHeader, RideIntervention, RideRecord};
 use crate::ride::{RideId, Sample};
 use crate::scale::FtpScale;
@@ -149,6 +154,10 @@ pub struct RideSummary {
     pub sweet_spot: Option<SweetSpotSummary>,
     pub intervals: Vec<IntervalSummary>,
     pub graph: RideGraph,
+    /// The ride's single-ride power curve (DATA-15): best-effort average
+    /// power over the standard durations, from the raw power samples — not
+    /// from the decimated graph. Empty when the ride recorded no power.
+    pub power_curve: Vec<PowerCurvePoint>,
     pub devices: Vec<RideDevice>,
     /// The executed plan's display name (WKT-10, RC-05); `None` on a free
     /// ride and on a plan-less ride (Q31 = a) — UI-27 prints `—`.
@@ -233,6 +242,9 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
             .unwrap_or_default()
     };
     let graph = graph_of(&record.samples);
+    // DATA-15: the single-ride power curve reads the raw stored power series,
+    // never the decimated graph (too coarse for the short best efforts).
+    let curve = power_curve(&record.samples, duration_ms);
     let workout_name = if free_ride {
         None
     } else {
@@ -255,6 +267,7 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
         sweet_spot,
         intervals,
         graph,
+        power_curve: curve,
         devices: header.devices.clone(),
         workout_name,
         base_ftp_w: header.base_ftp_w,

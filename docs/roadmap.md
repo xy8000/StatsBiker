@@ -222,8 +222,11 @@ analysis runs in Intervals.icu.
 
 **Not in v0.2.**
 
-- **Analysis — not in it.** CAP-05 is closed (2026-12-07): power curves, time in zone, CTL/ATL/TSB,
-  ride comparison, best efforts and chart export are not built; analysis runs in Intervals.icu.
+- **Analysis — not in it.** CAP-05 is closed (2026-12-07): a date-range power curve (ANA-01,
+  withdrawn), time in zone, CTL/ATL/TSB, ride comparison, best-effort comparison across rides and
+  chart export are not built; analysis across rides runs in Intervals.icu. The **single-ride**
+  best-effort power curve of the finished ride page is DATA-15 (CAP-04) — one ride's own stored
+  power series, not a date-range analysis.
 - Backup and restore — DATA-10 (v0.4).
 - Intervals.icu, credentials, queue, switches — CAP-06 (v0.4).
 - Installable builds, migrations, setup screen, background recording — PLT-01, PLT-05, PLT-09,
