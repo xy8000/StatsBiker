@@ -1962,3 +1962,151 @@ describe("app shell system back (issue 437)", () => {
     await flush();
   });
 });
+
+describe("back origin across the audit-log detour (issue 409)", () => {
+  const pressBack = (shell: SbAppShell): void => {
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+  };
+
+  it("keeps Settings as the sync origin: Settings → Sync → Audit → Back → Sync → Back → Settings", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+
+    click(shell.querySelector(".sb-screen-settings__sync-row"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+
+    click(shell.querySelector(".sb-screen-sync__audit-link"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.querySelector("sb-screen-audit-log")).not.toBeNull();
+
+    pressBack(shell);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+
+    // The audit detour did not overwrite the sync surface's origin.
+    pressBack(shell);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+    shell.remove();
+    await flush();
+  });
+
+  it("returns from the audit log to the same historical ride: History → Ride details → Audit log → Back", async () => {
+    const { transport } = spyTransport("synced");
+    setTransport(transport);
+    const shell = createShell({ route: "history" });
+    await flush();
+    await flush();
+
+    click(shell.querySelector(".sb-screen-history__row[data-ride-id='ride-synced']"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("summary");
+    const details = shell.querySelector("sb-screen-summary");
+    expect(details?.getAttribute("data-mode")).toBe("historical");
+    expect(details?.getAttribute("data-ride-id")).toBe("ride-synced");
+
+    click(shell.querySelector(".sb-screen-summary__ride-log-audit"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.querySelector("sb-screen-audit-log")?.getAttribute("data-mode")).toBe("ride");
+
+    pressBack(shell);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("summary");
+    const again = shell.querySelector("sb-screen-summary");
+    expect(again?.getAttribute("data-mode")).toBe("historical");
+    expect(again?.getAttribute("data-ride-id")).toBe("ride-synced");
+
+    // The ride context still belongs to the summary route: Back stays History.
+    pressBack(shell);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("history");
+    shell.remove();
+    await flush();
+  });
+
+  it("leaves the direct-entry back targets unchanged: direct sync → audit → sync → home", async () => {
+    const shell = createShell({ fixture: "default", route: "sync" });
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    // A direct boot records Home as the shell's opening route (settings rule).
+    click(shell.querySelector(".sb-screen-sync__audit-link"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    pressBack(shell);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    pressBack(shell);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("home");
+    shell.remove();
+    await flush();
+  });
+
+  it("adopts a fresh ride context when the audit log opens for a ride the details were not showing", async () => {
+    const openAuditFor = (shell: SbAppShell, rideId: string): void => {
+      shell.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: "syncAuditLog", route: "audit", rideId },
+          bubbles: true
+        })
+      );
+    };
+
+    // No ride context yet (home): the audit log adopts the ride it filters by.
+    const shell = createShell({ fixture: "synced", route: "home" });
+    await flush();
+    await flush();
+    openAuditFor(shell, "ride-synced");
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.querySelector("sb-screen-audit-log")?.getAttribute("data-ride-id")).toBe(
+      "ride-synced"
+    );
+    shell.remove();
+    await flush();
+
+    // Ride details for one ride, audit log opened for another: the ride
+    // details' context is not kept (it names a different ride).
+    setTransport(createFixtureTransport("synced"));
+    const detailsShell = createShell({ route: "history" });
+    await flush();
+    await flush();
+    click(detailsShell.querySelector(".sb-screen-history__row[data-ride-id='ride-synced']"));
+    await flush();
+    await flush();
+    await flush();
+    expect(detailsShell.route).toBe("summary");
+    openAuditFor(detailsShell, "ride-other");
+    await flush();
+    await flush();
+    await flush();
+    expect(detailsShell.route).toBe("audit");
+    expect(detailsShell.querySelector("sb-screen-audit-log")?.getAttribute("data-ride-id")).toBe(
+      "ride-other"
+    );
+    detailsShell.remove();
+    await flush();
+  });
+});

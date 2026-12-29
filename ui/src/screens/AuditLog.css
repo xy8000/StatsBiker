@@ -152,7 +152,10 @@
   min-inline-size: 0;
 }
 
-.sb-screen-audit-log__row {
+/* The compact list entry only: the wide table's `<tr>` carries the same
+ * `__row` class and must keep its table-row display (issue 414), so this rule
+ * is scoped to the compact list. */
+.sb-screen-audit-log__list .sb-screen-audit-log__row {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

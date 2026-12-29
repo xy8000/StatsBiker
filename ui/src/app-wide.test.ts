@@ -1519,4 +1519,76 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-laptop-shell sb-screen-pair")).not.toBeNull();
     expect(shell.querySelector("sb-screen-pair")?.querySelector("sb-screen-header-phone")).toBeNull();
   });
+
+  it("keeps the Settings sync origin across the audit-log detour and resets the content scroll (issue 409)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    const content = shell.querySelector<HTMLElement>("sb-laptop-shell .sb-laptop-shell__content");
+    expect(content).not.toBeNull();
+    if (content === null) return;
+    content.scrollTop = 420;
+
+    click(shell.querySelector(".sb-screen-settings__sync-row"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-sync")).not.toBeNull();
+    // A route change resets the content scroll after the new screen mounted.
+    expect(content.scrollTop).toBe(0);
+
+    content.scrollTop = 160;
+    click(shell.querySelector(".sb-screen-sync__audit-link"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-audit-log")).not.toBeNull();
+    expect(content.scrollTop).toBe(0);
+
+    // Audit → Back lands on Sync, whose origin is still Settings (no loop).
+    click(shell.querySelector("sb-laptop-shell .sb-screen-header__back"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    click(shell.querySelector("sb-laptop-shell .sb-screen-header__back"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-settings")).not.toBeNull();
+    expect(content.scrollTop).toBe(0);
+  });
+
+  it("returns from the audit log to the same historical ride on the wide layout (issue 409)", async () => {
+    setViewportWidth(1440);
+    setTransport(createFixtureTransport("synced"));
+    const shell = createShell({ route: "history" });
+    await flush();
+    await flush();
+    click(shell.querySelector(".sb-screen-history__wide-row[data-ride-id='ride-synced']"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("summary");
+    const details = shell.querySelector("sb-laptop-shell sb-screen-summary");
+    expect(details?.getAttribute("data-mode")).toBe("historical");
+    expect(details?.getAttribute("data-ride-id")).toBe("ride-synced");
+
+    click(shell.querySelector(".sb-screen-summary__ride-log-audit"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("audit");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-audit-log")).not.toBeNull();
+
+    click(shell.querySelector("sb-laptop-shell .sb-screen-header__back"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("summary");
+    const again = shell.querySelector("sb-laptop-shell sb-screen-summary");
+    expect(again?.getAttribute("data-mode")).toBe("historical");
+    expect(again?.getAttribute("data-ride-id")).toBe("ride-synced");
+  });
 });
