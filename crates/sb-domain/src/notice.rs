@@ -155,7 +155,7 @@ impl NoticeActionSlots {
     }
 
     /// How many slots the notice offers: two in ERG, one in SIM.
-    pub fn len(self) -> usize {
+    pub fn count(self) -> usize {
         if self.secondary.is_some() { 2 } else { 1 }
     }
 
@@ -1742,7 +1742,7 @@ mod tests {
             erg.iter().collect::<Vec<_>>(),
             vec![NoticeAction::Pause, NoticeAction::Sim]
         );
-        assert_eq!(erg.len(), 2);
+        assert_eq!(erg.count(), 2);
         assert!(erg.contains(NoticeAction::Pause));
         assert!(erg.contains(NoticeAction::Sim));
         assert_eq!(notice_action_slots(ControlMode::Erg, true), None);
@@ -1751,7 +1751,7 @@ mod tests {
         let sim = notice_action_slots(ControlMode::Sim, false).unwrap();
         assert_eq!(sim, sim_slots());
         assert_eq!(sim.iter().collect::<Vec<_>>(), vec![NoticeAction::Pause]);
-        assert_eq!(sim.len(), 1);
+        assert_eq!(sim.count(), 1);
         assert!(sim.contains(NoticeAction::Pause));
         assert!(
             !sim.contains(NoticeAction::Sim),
