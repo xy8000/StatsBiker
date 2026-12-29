@@ -544,107 +544,195 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
   const ticks = yTicks(plot.yMaxPermille);
 
   // Axis rules: the left watts axis and the 0 W baseline.
-  parts.push(
+  parts.push(...axisRulesMarkup(metrics));
+  parts.push(...wattsTickMarkup(plot, metrics, ftpW, ticks));
+  parts.push(...timeAxisMarkup(plot, metrics));
+  parts.push(...segmentLabelsMarkup(plot, metrics));
+
+  return parts.join("");
+}
+
+/** The two axis rules: the left watts axis and the 0 W baseline. */
+function axisRulesMarkup(metrics: Metrics): string[] {
+  return [
     `<line class="sb-workout-profile__axis" x1="${n(metrics.plotLeft)}" y1="${n(metrics.plotTop)}"` +
       ` x2="${n(metrics.plotLeft)}" y2="${n(metrics.plotBottom)}"` +
       ` stroke="var(--color-border-subtle)" stroke-width="1"/>`,
     `<line class="sb-workout-profile__axis" x1="${n(metrics.plotLeft)}" y1="${n(metrics.plotBottom)}"` +
       ` x2="${n(metrics.plotRight)}" y2="${n(metrics.plotBottom)}"` +
       ` stroke="var(--color-border-subtle)" stroke-width="1"/>`
-  );
+  ];
+}
 
-  // Watts tick labels only (operator report 2026-12-20: "die Wattzahl nur
-  // links. Die Prozentzahlen sind eigentlich egal."): the same tick heights
-  // labelled by round(permille × ftpW / 1000) (ADR-0008). The 100 % FTP tick
-  // — the athlete's current FTP — carries `data-ftp="true"` and is highlighted
-  // in `text.primary` semibold by the stylesheet. A zero or non-finite base
-  // FTP omits the labels defensively — never a "0 W" axis.
-  if (Number.isFinite(ftpW) && ftpW > 0) {
-    for (const value of ticks) {
-      const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
-      const isFtp = value === Y_TICK_MIN_PERMILLE;
-      parts.push(
-        `<text class="sb-workout-profile__axis-label-watts"${isFtp ? ` data-ftp="true"` : ""}` +
-          ` x="${n(metrics.plotLeft - FULL_WATTS_LABEL_OFFSET)}" y="${n(y + 4)}"` +
-          ` text-anchor="end">${escapeXml(formatWatts((value * ftpW) / 1000))}</text>`
-      );
-    }
+/**
+ * Watts tick labels only (operator report 2026-12-20: "die Wattzahl nur
+ * links. Die Prozentzahlen sind eigentlich egal."): the same tick heights
+ * labelled by round(permille × ftpW / 1000) (ADR-0008). The 100 % FTP tick
+ * — the athlete's current FTP — carries `data-ftp="true"` and is highlighted
+ * in `text.primary` semibold by the stylesheet. A zero or non-finite base
+ * FTP omits the labels defensively — never a "0 W" axis.
+ */
+function wattsTickMarkup(
+  plot: PlotGeometry,
+  metrics: Metrics,
+  ftpW: number,
+  ticks: readonly number[]
+): string[] {
+  if (!Number.isFinite(ftpW) || ftpW <= 0) return [];
+  const labels: string[] = [];
+  for (const value of ticks) {
+    const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
+    const isFtp = value === Y_TICK_MIN_PERMILLE;
+    labels.push(
+      `<text class="sb-workout-profile__axis-label-watts"${isFtp ? ` data-ftp="true"` : ""}` +
+        ` x="${n(metrics.plotLeft - FULL_WATTS_LABEL_OFFSET)}" y="${n(y + 4)}"` +
+        ` text-anchor="end">${escapeXml(formatWatts((value * ftpW) / 1000))}</text>`
+    );
   }
+  return labels;
+}
 
-  // Time axis: no tick marks at the block boundaries (operator report
-  // 2026-12-20: the short white strokes at every workout change are noise);
-  // the baseline rule and the labels carry the axis. Labels are placed with
-  // the measured width estimate: 0:00 (left-anchored) and the total duration
-  // (right-anchored) always print; an interior boundary prints only when its
-  // box stays inside the plot and keeps X_LABEL_GAP to the previous label and
-  // to the total — anything else would touch or leave the plot, so it is
-  // dropped (the segment labels carry the timeline).
-  const firstLabel = axisLabel(formatDuration(0), metrics.plotLeft, "start");
-  const interior: AxisLabel[] = [];
-  let previousRight = firstLabel.right;
+/** The time-axis labels' SVG markup (first, interior and total duration). */
+function timeAxisMarkup(plot: PlotGeometry, metrics: Metrics): string[] {
+  return timeAxisLabels(plot, metrics).map(axisLabelMarkup);
+}
+
+/** One axis label's SVG markup. */
+function axisLabelMarkup(label: AxisLabel): string {
+  return (
+    `<text class="sb-workout-profile__axis-label" x="${n(label.x)}"` +
+    ` y="${n(FULL_TICK_LABEL_Y)}" text-anchor="${label.anchor}">${escapeXml(label.text)}</text>`
+  );
+}
+
+/** One block's duration in seconds, or 0 for a missing/non-finite value. */
+function blockDurationS(geometry: BlockGeometry): number {
+  const duration = Number(geometry.block.durationS);
+  return Number.isFinite(duration) && duration > 0 ? duration : 0;
+}
+
+/** One interior boundary label, or null when it would leave the plot or touch. */
+function interiorAxisLabel(
+  geometry: BlockGeometry,
+  elapsedS: number,
+  metrics: Metrics,
+  previousRight: number
+): AxisLabel | null {
+  const label = axisLabel(formatDuration(elapsedS * 1000), geometry.right, "middle");
+  if (label.left < metrics.plotLeft || label.right > metrics.plotRight) return null;
+  if (label.left < previousRight + X_LABEL_GAP) return null;
+  return label;
+}
+
+interface TimeAxisScan {
+  readonly labels: AxisLabel[];
+  readonly lastX: number;
+  readonly lastSeconds: number;
+}
+
+/** Walk the blocks once: their elapsed time and the interior labels that fit. */
+function scanTimeAxisLabels(
+  plot: PlotGeometry,
+  metrics: Metrics,
+  firstRight: number
+): TimeAxisScan {
+  const labels: AxisLabel[] = [];
+  let previousRight = firstRight;
   let elapsedS = 0;
   let lastX = metrics.plotLeft;
   let lastSeconds = 0;
   const blockCount = plot.blocks.length;
 
-  plot.blocks.forEach((geometry, position) => {
-    const duration = Number(geometry.block.durationS);
-    elapsedS += Number.isFinite(duration) && duration > 0 ? duration : 0;
+  for (const [position, geometry] of plot.blocks.entries()) {
+    elapsedS += blockDurationS(geometry);
     lastX = geometry.right;
     lastSeconds = elapsedS;
-    if (position === blockCount - 1) return;
-    const label = axisLabel(formatDuration(elapsedS * 1000), geometry.right, "middle");
-    if (label.left < metrics.plotLeft || label.right > metrics.plotRight) return;
-    if (label.left < previousRight + X_LABEL_GAP) return;
-    interior.push(label);
+    if (position === blockCount - 1) continue;
+    const label = interiorAxisLabel(geometry, elapsedS, metrics, previousRight);
+    if (label === null) continue;
+    labels.push(label);
     previousRight = label.right;
-  });
+  }
+  return { labels, lastX, lastSeconds };
+}
 
+/**
+ * Drop interior labels that would touch the total duration and add the total
+ * when it keeps the gap to the last kept interior label.
+ */
+function finishTimeAxisInterior(
+  interior: AxisLabel[],
+  firstLabel: AxisLabel,
+  lastLabel: AxisLabel
+): void {
+  // The total duration yields to nothing: interior labels that would touch
+  // it are dropped again.
+  while (
+    interior.length > 0 &&
+    interior[interior.length - 1]!.right + X_LABEL_GAP > lastLabel.left
+  ) {
+    interior.pop();
+  }
+  const previous = interior.length > 0 ? interior[interior.length - 1]! : firstLabel;
+  if (previous.right + X_LABEL_GAP <= lastLabel.left) interior.push(lastLabel);
+}
+
+/**
+ * The time axis: no tick marks at the block boundaries (operator report
+ * 2026-12-20: the short white strokes at every workout change are noise);
+ * the baseline rule and the labels carry the axis. Labels are placed with
+ * the measured width estimate: 0:00 (left-anchored) and the total duration
+ * (right-anchored) always print; an interior boundary prints only when its
+ * box stays inside the plot and keeps X_LABEL_GAP to the previous label and
+ * to the total — anything else would touch or leave the plot, so it is
+ * dropped (the segment labels carry the timeline).
+ */
+function timeAxisLabels(plot: PlotGeometry, metrics: Metrics): AxisLabel[] {
+  const firstLabel = axisLabel(formatDuration(0), metrics.plotLeft, "start");
+  const scan = scanTimeAxisLabels(plot, metrics, firstLabel.right);
   const labels: AxisLabel[] = [firstLabel];
-  if (blockCount > 0) {
-    const lastLabel = axisLabel(formatDuration(lastSeconds * 1000), lastX, "end");
-    // The total duration yields to nothing: interior labels that would touch
-    // it are dropped again.
-    while (interior.length > 0 && interior[interior.length - 1]!.right + X_LABEL_GAP > lastLabel.left) {
-      interior.pop();
-    }
-    const previous = interior.length > 0 ? interior[interior.length - 1]! : firstLabel;
-    if (previous.right + X_LABEL_GAP <= lastLabel.left) interior.push(lastLabel);
+  if (plot.blocks.length > 0) {
+    const lastLabel = axisLabel(formatDuration(scan.lastSeconds * 1000), scan.lastX, "end");
+    finishTimeAxisInterior(scan.labels, firstLabel, lastLabel);
   }
-  labels.push(...interior);
-  for (const label of labels) {
-    parts.push(
-      `<text class="sb-workout-profile__axis-label" x="${n(label.x)}"` +
-        ` y="${n(FULL_TICK_LABEL_Y)}" text-anchor="${label.anchor}">${escapeXml(label.text)}</text>`
-    );
-  }
+  labels.push(...scan.labels);
+  return labels;
+}
 
-  // Segment labels: the DTO's own block label, centred under its block —
-  // single line where it fits, a single word wider than its block may overhang
-  // anchored under it while it keeps the gap, otherwise wrapped into at most
-  // two lines inside the block. A label that still does not fit, or would
-  // touch the previous printed one, is dropped and stays the segment's
-  // `<title>`.
+/** One placed segment label's SVG markup (its lines as `<tspan>` children). */
+function segmentLabelMarkup(placement: SegmentLabelPlacement): string {
+  const spans = placement.lines
+    .map(
+      (line, position) =>
+        `<tspan x="${n(placement.x)}" dy="${position === 0 ? 0 : 12}">${escapeXml(line)}</tspan>`
+    )
+    .join("");
+  return (
+    `<text class="sb-workout-profile__segment-label" x="${n(placement.x)}"` +
+    ` y="${n(FULL_SEGMENT_LABEL_Y)}" text-anchor="middle">${spans}</text>`
+  );
+}
+
+/**
+ * Segment labels: the DTO's own block label, centred under its block —
+ * single line where it fits, a single word wider than its block may overhang
+ * anchored under it while it keeps the gap, otherwise wrapped into at most
+ * two lines inside the block. A label that still does not fit, or would
+ * touch the previous printed one, is dropped and stays the segment's
+ * `<title>`.
+ */
+function segmentLabelsMarkup(plot: PlotGeometry, metrics: Metrics): string[] {
+  const labels: string[] = [];
   let segmentRight = Number.NEGATIVE_INFINITY;
-  plot.blocks.forEach((geometry) => {
+  for (const geometry of plot.blocks) {
     const label = geometry.block.label ?? "";
-    if (label === "") return;
+    if (label === "") continue;
     const placement = placeSegmentLabel(label, geometry, metrics, segmentRight);
-    if (placement === null) return;
+    if (placement === null) continue;
     segmentRight = placement.x + placement.width / 2;
-    const spans = placement.lines
-      .map(
-        (line, position) =>
-          `<tspan x="${n(placement.x)}" dy="${position === 0 ? 0 : 12}">${escapeXml(line)}</tspan>`
-      )
-      .join("");
-    parts.push(
-      `<text class="sb-workout-profile__segment-label" x="${n(placement.x)}"` +
-        ` y="${n(FULL_SEGMENT_LABEL_Y)}" text-anchor="middle">${spans}</text>`
-    );
-  });
-
-  return parts.join("");
+    labels.push(segmentLabelMarkup(placement));
+  }
+  return labels;
 }
 
 /**

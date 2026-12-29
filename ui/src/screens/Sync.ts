@@ -562,6 +562,55 @@ export function isKeystoreUnavailable(error: ErrorDto): boolean {
   return error.message.toLowerCase().includes("secret store unavailable");
 }
 
+/** Which of the sync screen's overlays are open on a live DTO. */
+interface SyncOverlays {
+  readonly prompt: boolean;
+  readonly credential: boolean;
+  readonly conflict: boolean;
+  readonly failed: boolean;
+  readonly disconnect: boolean;
+  readonly fieldMapping: boolean;
+  readonly proposal: boolean;
+}
+
+/** One arrangement marker: the letter while the overlay is open, else empty. */
+function syncArrangementMarker(open: boolean, letter: string): string {
+  return open ? letter : "";
+}
+
+/** The memo key of one composition: the width plus every open overlay's letter. */
+function syncArrangementKey(wide: boolean, open: SyncOverlays): string {
+  const width = wide ? "wide" : "compact";
+  return [
+    width,
+    syncArrangementMarker(open.prompt, "q"),
+    syncArrangementMarker(open.credential, "c"),
+    syncArrangementMarker(open.conflict, "x"),
+    syncArrangementMarker(open.failed, "u"),
+    syncArrangementMarker(open.disconnect, "d"),
+    syncArrangementMarker(open.fieldMapping, "f"),
+    syncArrangementMarker(open.proposal, "p")
+  ].join(":");
+}
+
+/** The open overlay dialogs in composition order. */
+function syncOverlayChildren(parts: SyncParts, open: SyncOverlays): HTMLElement[] {
+  const slots: Array<[boolean, HTMLElement]> = [
+    [open.prompt, parts.question],
+    [open.credential, parts.credentialDialog],
+    [open.conflict, parts.conflictSheet],
+    [open.failed, parts.failedSheet],
+    [open.disconnect, parts.disconnectSheet],
+    [open.fieldMapping, parts.fieldMappingSheet],
+    [open.proposal, parts.athleteDialog]
+  ];
+  const children: HTMLElement[] = [];
+  for (const [isOpen, child] of slots) {
+    if (isOpen) children.push(child);
+  }
+  return children;
+}
+
 /**
  * One provider's section (issue 455): its destination row (state word, tone
  * bubble, spinner and identity line), its own credential line
@@ -2029,33 +2078,37 @@ export class ScreenSync extends SbElement {
 
   /** Attach the layout's children, plus the open dialogs. */
   private compose(parts: SyncParts): void {
-    const prompt = this.#promptCount !== null;
-    const credential = this.#credentialOpen && this.#dto !== null;
-    const conflict = this.conflictOpen && this.#dto !== null;
-    const failed = this.#failedRideId !== null && this.#dto !== null;
-    const disconnect = this.#disconnectOpen && this.#dto !== null;
-    const fieldMapping = this.#fieldMappingOpen && this.#dto !== null;
-    const proposal = this.#proposalOpen && this.#dto !== null;
-    const arrangement = `${this.#wide ? "wide" : "compact"}:${prompt ? "q" : ""}:${
-      credential ? "c" : ""
-    }:${conflict ? "x" : ""}:${failed ? "u" : ""}:${disconnect ? "d" : ""}:${
-      fieldMapping ? "f" : ""
-    }:${proposal ? "p" : ""}`;
+    const open = this.openOverlays();
+    const arrangement = syncArrangementKey(this.#wide, open);
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    // The phone composition is the header over the body; the Disconnect action
-    // lives in each provider's own section (#455), so the screen carries no
-    // global footer bar any more. The wide L10 composition attaches only the
-    // body — the LaptopShell owns the header.
+    this.replaceChildren(...this.composedChildren(parts, open));
+  }
+
+  /** Which of the sync screen's overlays are open on a live DTO. */
+  private openOverlays(): SyncOverlays {
+    const hasDto = this.#dto !== null;
+    return {
+      prompt: this.#promptCount !== null,
+      credential: this.#credentialOpen && hasDto,
+      conflict: this.conflictOpen && hasDto,
+      failed: this.#failedRideId !== null && hasDto,
+      disconnect: this.#disconnectOpen && hasDto,
+      fieldMapping: this.#fieldMappingOpen && hasDto,
+      proposal: this.#proposalOpen && hasDto
+    };
+  }
+
+  /**
+   * The phone composition is the header over the body; the Disconnect action
+   * lives in each provider's own section (issue 455), so the screen carries no
+   * global footer bar any more. The wide L10 composition attaches only the
+   * body — the LaptopShell owns the header.
+   */
+  private composedChildren(parts: SyncParts, open: SyncOverlays): HTMLElement[] {
     const children: HTMLElement[] = this.#wide ? [parts.body] : [parts.header, parts.body];
-    if (prompt) children.push(parts.question);
-    if (credential) children.push(parts.credentialDialog);
-    if (conflict) children.push(parts.conflictSheet);
-    if (failed) children.push(parts.failedSheet);
-    if (disconnect) children.push(parts.disconnectSheet);
-    if (fieldMapping) children.push(parts.fieldMappingSheet);
-    if (proposal) children.push(parts.athleteDialog);
-    this.replaceChildren(...children);
+    children.push(...syncOverlayChildren(parts, open));
+    return children;
   }
 
   private ensureParts(): SyncParts {

@@ -114,6 +114,29 @@ function normaliseDeviceRow(row: NavRailDeviceRow): NavRailDeviceRow {
   return state === undefined ? { label, tone } : { label, tone, state };
 }
 
+/** One rail-foot device row element (its dot and the shared status line). */
+function deviceRowElement(entry: NavRailDeviceRow): HTMLLIElement {
+  const row = document.createElement("li");
+  row.className = "sb-nav-rail__device";
+  row.setAttribute("data-tone", entry.tone);
+  const dot = document.createElement("span");
+  dot.className = "sb-nav-rail__dot";
+  dot.setAttribute("aria-hidden", "true");
+  // The row line is the shared device status presentation: its word is
+  // the whole `<kind> · <name> · <state>` label and, while the device is
+  // connecting/reconnecting, the shared busy ring sits before it
+  // (ui/src/lib/deviceStatus.ts; style-guide §20 rules 3 and 8).
+  row.append(
+    dot,
+    createDeviceStatus({
+      state: entry.state,
+      word: entry.label,
+      wordClass: "sb-nav-rail__device-label"
+    })
+  );
+  return row;
+}
+
 interface NavItemParts {
   readonly id: NavRailItem;
   readonly item: HTMLLIElement;
@@ -208,8 +231,14 @@ export class NavRail extends SbElement {
 
     const parts = this.ensureParts();
     const collapsed = this.#collapsed;
+    this.#renderItems(parts.items, collapsed);
+    const showStrip = this.#devices.length > 0;
+    this.#renderStrip(parts, showStrip, collapsed);
+    this.#renderAthlete(parts, showStrip, collapsed);
+  }
 
-    for (const entry of parts.items) {
+  #renderItems(items: NavItemParts[], collapsed: boolean): void {
+    for (const entry of items) {
       const keys = ITEM_KEYS[entry.id];
       const label = t(keys.label);
       const active = entry.id === this.#active;
@@ -223,56 +252,38 @@ export class NavRail extends SbElement {
       if (active) entry.button.setAttribute("aria-current", "page");
       else entry.button.removeAttribute("aria-current");
     }
+  }
 
+  #renderStrip(parts: NavRailParts, showStrip: boolean, collapsed: boolean): void {
     // A strip with no row is not rendered at all (ISSUE-234): no caption
     // above an empty list and never a sample row — the app passes the real
     // `devices_state()` rows (`[]` when nothing is live).
-    const showStrip = this.#devices.length > 0;
     parts.caption.textContent = t("components.navRail.caption");
     parts.caption.hidden = collapsed || !showStrip;
     parts.devices.hidden = collapsed || !showStrip;
-    parts.devices.replaceChildren(
-      ...this.#devices.map((entry) => {
-        const row = document.createElement("li");
-        row.className = "sb-nav-rail__device";
-        row.setAttribute("data-tone", entry.tone);
-        const dot = document.createElement("span");
-        dot.className = "sb-nav-rail__dot";
-        dot.setAttribute("aria-hidden", "true");
-        // The row line is the shared device status presentation: its word is
-        // the whole `<kind> · <name> · <state>` label and, while the device is
-        // connecting/reconnecting, the shared busy ring sits before it
-        // (ui/src/lib/deviceStatus.ts; style-guide §20 rules 3 and 8).
-        row.append(
-          dot,
-          createDeviceStatus({
-            state: entry.state,
-            word: entry.label,
-            wordClass: "sb-nav-rail__device-label"
-          })
-        );
-        return row;
-      })
-    );
+    parts.devices.replaceChildren(...this.#devices.map(deviceRowElement));
+  }
+
+  #renderAthlete(parts: NavRailParts, showStrip: boolean, collapsed: boolean): void {
     // The athlete line (operator request 2026-12-20) is attached only while a
     // name is set and the rail is expanded — an empty name leaves the foot
     // caption + device rows only, with no divider and no placeholder. The
     // divider separates strip and name, so it is attached only when both are.
     const showAthlete = !collapsed && this.#athlete.trim() !== "";
-    if (showAthlete) {
-      parts.athlete.textContent = this.#athlete;
-      if (showStrip) {
-        if (parts.divider.parentElement !== parts.foot) {
-          parts.foot.append(parts.divider, parts.athlete);
-        }
-      } else {
-        parts.divider.remove();
-        if (parts.athlete.parentElement !== parts.foot) parts.foot.append(parts.athlete);
-      }
-    } else {
+    if (!showAthlete) {
       parts.divider.remove();
       parts.athlete.remove();
+      return;
     }
+    parts.athlete.textContent = this.#athlete;
+    if (showStrip) {
+      if (parts.divider.parentElement !== parts.foot) {
+        parts.foot.append(parts.divider, parts.athlete);
+      }
+      return;
+    }
+    parts.divider.remove();
+    if (parts.athlete.parentElement !== parts.foot) parts.foot.append(parts.athlete);
   }
 
   private ensureParts(): NavRailParts {

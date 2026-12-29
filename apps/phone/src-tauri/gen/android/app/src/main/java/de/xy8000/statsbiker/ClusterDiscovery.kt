@@ -234,7 +234,12 @@ object ClusterDiscovery {
                 registration.failed(errorCode)
             }
 
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+                // Intentionally empty: a successful unregistration needs no
+                // action here. stopLocked() already drops the listener and the
+                // registration answer is settled by onServiceRegistered /
+                // onRegistrationFailed, so there is nothing left to observe.
+            }
 
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 Log.w(
@@ -275,7 +280,12 @@ object ClusterDiscovery {
                 onLost(serviceInfo)
             }
 
-            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {
+                // Intentionally empty: stopping discovery is the expected end of
+                // a scan this class asked to stop, so there is nothing to log
+                // or fail. The browsing answer is settled by onDiscoveryStarted /
+                // onStartDiscoveryFailed, and a late stop has no caller waiting.
+            }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Log.w(

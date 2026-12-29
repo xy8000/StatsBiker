@@ -858,6 +858,12 @@ export function fixtureRetentionPolicy(value: unknown): RetentionPolicyDto {
   return value === "months12" || value === "months6" ? value : "keepForever";
 }
 
+/** One command-family handler of the fixture transport: undefined lets the next family try. */
+type FixtureCommandHandler = (
+  command: string,
+  args: Record<string, unknown> | undefined
+) => Promise<unknown> | undefined;
+
 /**
  * Build the transport that answers one fixture set. An unknown set name
  * throws, so the shell can surface it as its error state.
@@ -1134,7 +1140,35 @@ export function createFixtureTransport(name: string): Transport {
     dto.canFreeRide = unfinishedRideId === null;
     return dto;
   };
-  return (command, args) => {
+  const freeStartRideAnswer = (base: SessionStateDto): Promise<unknown> => {
+    freeMode = "sim";
+    freeTargetW = base.targetW;
+    freeGear = freeBaseGear;
+    return Promise.resolve(freeSnapshot());
+  };
+  const freeSetControlModeAnswer = (
+    args: Record<string, unknown> | undefined,
+    base: SessionStateDto
+  ): Promise<unknown> => {
+    freeMode = args?.mode === "sim" ? "sim" : "erg";
+    if (freeMode === "erg" && freeTargetW === null) freeTargetW = base.effectiveFtpW;
+    return Promise.resolve(freeSnapshot());
+  };
+  const freeSetFreeTargetAnswer = (
+    args: Record<string, unknown> | undefined
+  ): Promise<unknown> => {
+    if (freeMode === "erg" && typeof args?.targetW === "number" && Number.isFinite(args.targetW)) {
+      freeTargetW = Math.round(args.targetW);
+    }
+    return Promise.resolve(freeSnapshot());
+  };
+  const freeSetGearAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    if (freeMode === "sim" && typeof args?.gear === "number" && Number.isFinite(args.gear)) {
+      freeGear = Math.min(9, Math.max(0, Math.round(args.gear)));
+    }
+    return Promise.resolve(freeSnapshot());
+  };
+  const handleClusterCommand: FixtureCommandHandler = (command, args) => {
     if (name === "cluster-permission" && (command === "cluster_state" || command === "cluster_scan")) {
       return Promise.reject({ ...CLUSTER_PERMISSION_ERROR });
     }
@@ -1166,6 +1200,9 @@ export function createFixtureTransport(name: string): Transport {
       clusterUnpair(clusterArgs(args));
       return Promise.resolve(clusterAnswer());
     }
+    return undefined;
+  };
+  const handleSetRejectionCommand: FixtureCommandHandler = (command) => {
     if (name === "error" && command === "capabilities") {
       return Promise.reject({ ...CAPABILITIES_ERROR });
     }
@@ -1180,6 +1217,9 @@ export function createFixtureTransport(name: string): Transport {
       // names the found and the supported format version; nothing is written.
       return Promise.reject({ ...BACKUP_NEWER_ERROR });
     }
+    return undefined;
+  };
+  const handlePairScanTimingCommand: FixtureCommandHandler = (command) => {
     if (name === "pair-waiting" && command === "pair_device") {
       // The delayed pairing (ISSUE-272): the busy tile/sheet state stays
       // visible for PAIR_SLOW_MS before the default devices answer arrives.
@@ -1203,32 +1243,18 @@ export function createFixtureTransport(name: string): Transport {
       resolve?.({ devices: [] });
       return Promise.resolve(null);
     }
-    if (name === "free" && freeBase !== null) {
-      if (command === "start_free_ride") {
-        freeMode = "sim";
-        freeTargetW = freeBase.targetW;
-        freeGear = freeBaseGear;
-        return Promise.resolve(freeSnapshot());
-      }
-      if (command === "set_control_mode") {
-        freeMode = args?.mode === "sim" ? "sim" : "erg";
-        if (freeMode === "erg" && freeTargetW === null) freeTargetW = freeBase.effectiveFtpW;
-        return Promise.resolve(freeSnapshot());
-      }
-      if (command === "set_free_target") {
-        if (freeMode === "erg" && typeof args?.targetW === "number" && Number.isFinite(args.targetW)) {
-          freeTargetW = Math.round(args.targetW);
-        }
-        return Promise.resolve(freeSnapshot());
-      }
-      if (command === "set_gear") {
-        if (freeMode === "sim" && typeof args?.gear === "number" && Number.isFinite(args.gear)) {
-          freeGear = Math.min(9, Math.max(0, Math.round(args.gear)));
-        }
-        return Promise.resolve(freeSnapshot());
-      }
-      if (command === "session_state") return Promise.resolve(freeSnapshot());
-    }
+    return undefined;
+  };
+  const handleFreeRideCommand: FixtureCommandHandler = (command, args) => {
+    if (name !== "free" || freeBase === null) return undefined;
+    if (command === "start_free_ride") return freeStartRideAnswer(freeBase);
+    if (command === "set_control_mode") return freeSetControlModeAnswer(args, freeBase);
+    if (command === "set_free_target") return freeSetFreeTargetAnswer(args);
+    if (command === "set_gear") return freeSetGearAnswer(args);
+    if (command === "session_state") return Promise.resolve(freeSnapshot());
+    return undefined;
+  };
+  const handleNoDeviceCommand: FixtureCommandHandler = (command, args) => {
     if (name === "no-device" && command === "session_state") {
       return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
     }
@@ -1238,6 +1264,9 @@ export function createFixtureTransport(name: string): Transport {
       noDeviceMode = "sim";
       return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
     }
+    return undefined;
+  };
+  const handleSessionCommand: FixtureCommandHandler = (command, args) => {
     if (command === "step_scale") {
       const delta =
         typeof args?.delta === "number" && Number.isFinite(args.delta) ? args.delta : 0;
@@ -1264,6 +1293,9 @@ export function createFixtureTransport(name: string): Transport {
     if (command === "next_block") {
       return Promise.resolve(nextBlockAnswer(table.session_state));
     }
+    return undefined;
+  };
+  const handleRetentionCommand: FixtureCommandHandler = (command, args) => {
     if (command === "retention_state") {
       return Promise.resolve({
         policy: retentionPolicy,
@@ -1284,63 +1316,102 @@ export function createFixtureTransport(name: string): Transport {
         preview: previewFor(retentionPolicy)
       });
     }
-    if (command === "set_credential") {
-      // #455: save the typed key/token for ONE provider (the last four go on
-      // the record, never the key) and answer the status the core would read.
-      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
-      const apiKey = typeof args?.apiKey === "string" ? args.apiKey : "";
-      const status = syncBaseStatus();
+    return undefined;
+  };
+  const setCredentialAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    // #455: save the typed key/token for ONE provider (the last four go on
+    // the record, never the key) and answer the status the core would read.
+    const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+    const apiKey = typeof args?.apiKey === "string" ? args.apiKey : "";
+    const status = syncBaseStatus();
+    applyDestinationCredential(status, destination, {
+      saved: true,
+      lastFour: apiKey.slice(-4),
+      state: "saved"
+    });
+    disconnectedStatus = null;
+    syncStatusState = status;
+    return Promise.resolve(withSyncRecords(structuredClone(status)) as SyncStatusDto);
+  };
+  const probeCredentialAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    // issue 455: the set's probe outcome (`accepted` by default, `rejected`
+    // for the `sync-rejected` set) against the status the command starts
+    // from; a rejection marks that provider's credential `rejected` (the
+    // harness keeps no last-four on a rejected record).
+    const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+    const probe = table.probe_credential as SyncProbeDto;
+    const outcome = probe.outcome === "rejected" ? "rejected" : "accepted";
+    const status = syncBaseStatus();
+    if (outcome === "rejected") {
       applyDestinationCredential(status, destination, {
         saved: true,
-        lastFour: apiKey.slice(-4),
-        state: "saved"
+        lastFour: null,
+        state: "rejected"
       });
-      disconnectedStatus = null;
+    }
+    syncStatusState = status;
+    return Promise.resolve({
+      outcome,
+      httpStatus: probe.httpStatus,
+      errorText: probe.errorText,
+      status: structuredClone(status)
+    } as SyncProbeDto);
+  };
+  const disconnectAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    // #455: disconnect ONE provider — Intervals.icu's answer is the cleared
+    // status of Q42 = a (its key gone, its four switches off; the queue and
+    // every ride stay); Strava and Garmin Connect only lose their own record.
+    const destination = typeof args?.destination === "string" ? args.destination : "intervals";
+    const status = syncBaseStatus();
+    if (destination === "intervals") {
+      syncStatusState = disconnectedStatusAnswer(status);
+    } else {
+      applyDestinationCredential(status, destination, {
+        saved: false,
+        lastFour: null,
+        state: "none"
+      });
       syncStatusState = status;
-      return Promise.resolve(withSyncRecords(structuredClone(status)) as SyncStatusDto);
     }
-    if (command === "probe_credential") {
-      // issue 455: the set's probe outcome (`accepted` by default, `rejected`
-      // for the `sync-rejected` set) against the status the command starts
-      // from; a rejection marks that provider's credential `rejected` (the
-      // harness keeps no last-four on a rejected record).
-      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
-      const probe = table.probe_credential as SyncProbeDto;
-      const outcome = probe.outcome === "rejected" ? "rejected" : "accepted";
-      const status = syncBaseStatus();
-      if (outcome === "rejected") {
-        applyDestinationCredential(status, destination, {
-          saved: true,
-          lastFour: null,
-          state: "rejected"
-        });
-      }
-      syncStatusState = status;
-      return Promise.resolve({
-        outcome,
-        httpStatus: probe.httpStatus,
-        errorText: probe.errorText,
-        status: structuredClone(status)
-      } as SyncProbeDto);
-    }
-    if (command === "disconnect") {
-      // #455: disconnect ONE provider — Intervals.icu's answer is the cleared
-      // status of Q42 = a (its key gone, its four switches off; the queue and
-      // every ride stay); Strava and Garmin Connect only lose their own record.
-      const destination = typeof args?.destination === "string" ? args.destination : "intervals";
-      const status = syncBaseStatus();
-      if (destination === "intervals") {
-        syncStatusState = disconnectedStatusAnswer(status);
-      } else {
-        applyDestinationCredential(status, destination, {
-          saved: false,
-          lastFour: null,
-          state: "none"
-        });
-        syncStatusState = status;
-      }
-      return Promise.resolve(withSyncRecords(structuredClone(syncStatusState)) as SyncStatusDto);
-    }
+    return Promise.resolve(withSyncRecords(structuredClone(syncStatusState)) as SyncStatusDto);
+  };
+  const handleSyncCredentialCommand: FixtureCommandHandler = (command, args) => {
+    if (command === "set_credential") return setCredentialAnswer(args);
+    if (command === "probe_credential") return probeCredentialAnswer(args);
+    if (command === "disconnect") return disconnectAnswer(args);
+    return undefined;
+  };
+  const grantSetupRowAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    const asked = typeof args?.row === "string" ? args.row : "";
+    setupRows = setupRows.map((entry) =>
+      entry.row === asked ? { ...entry, state: "granted" } : entry
+    );
+    return Promise.resolve(setupAnswer());
+  };
+  const completeSetupAnswer = (args: Record<string, unknown> | undefined): Promise<unknown> => {
+    // UI-47: `complete_setup { ftpW, maxHrBpm, maxHrSource }` stores the
+    // values it was given, marks the first run done and answers the rebuilt
+    // DTO with `firstRun: false` — the core's validation refusals stay in
+    // the core's tests.
+    const ftpW =
+      typeof args?.ftpW === "number" && Number.isFinite(args.ftpW)
+        ? Math.round(args.ftpW)
+        : setupAthlete.ftpW;
+    const maxHrBpm =
+      typeof args?.maxHrBpm === "number" && Number.isFinite(args.maxHrBpm)
+        ? Math.round(args.maxHrBpm)
+        : null;
+    const maxHrSource =
+      maxHrBpm === null
+        ? null
+        : typeof args?.maxHrSource === "string"
+          ? args.maxHrSource
+          : setupAthlete.maxHrSource;
+    setupAthlete = { ftpW, ftpIsDefault: false, maxHrBpm, maxHrSource };
+    setupFirstRun = false;
+    return Promise.resolve(setupAnswer());
+  };
+  const handleSetupCommand: FixtureCommandHandler = (command, args) => {
     if (command === "setup_state") {
       return Promise.resolve(setupAnswer());
     }
@@ -1348,11 +1419,7 @@ export function createFixtureTransport(name: string): Transport {
       // UI-47: the harness mirrors a granted OS dialog for the row that was
       // asked for (the other rows stay); the core's refusal of an unknown row
       // word is not simulated.
-      const asked = typeof args?.row === "string" ? args.row : "";
-      setupRows = setupRows.map((entry) =>
-        entry.row === asked ? { ...entry, state: "granted" } : entry
-      );
-      return Promise.resolve(setupAnswer());
+      return grantSetupRowAnswer(args);
     }
     if (command === "open_permission_settings") {
       // UI-51 (BE-94): `open_permission_settings { row }` opens the row's OS
@@ -1360,35 +1427,14 @@ export function createFixtureTransport(name: string): Transport {
       // mirrors the grant a return from settings makes for that row (the
       // other rows stay). The refusal on a platform with no such route is
       // not simulated.
-      const asked = typeof args?.row === "string" ? args.row : "";
-      setupRows = setupRows.map((entry) =>
-        entry.row === asked ? { ...entry, state: "granted" } : entry
-      );
-      return Promise.resolve(setupAnswer());
+      return grantSetupRowAnswer(args);
     }
     if (command === "complete_setup") {
-      // UI-47: `complete_setup { ftpW, maxHrBpm, maxHrSource }` stores the
-      // values it was given, marks the first run done and answers the rebuilt
-      // DTO with `firstRun: false` — the core's validation refusals stay in
-      // the core's tests.
-      const ftpW =
-        typeof args?.ftpW === "number" && Number.isFinite(args.ftpW)
-          ? Math.round(args.ftpW)
-          : setupAthlete.ftpW;
-      const maxHrBpm =
-        typeof args?.maxHrBpm === "number" && Number.isFinite(args.maxHrBpm)
-          ? Math.round(args.maxHrBpm)
-          : null;
-      const maxHrSource =
-        maxHrBpm === null
-          ? null
-          : typeof args?.maxHrSource === "string"
-            ? args.maxHrSource
-            : setupAthlete.maxHrSource;
-      setupAthlete = { ftpW, ftpIsDefault: false, maxHrBpm, maxHrSource };
-      setupFirstRun = false;
-      return Promise.resolve(setupAnswer());
+      return completeSetupAnswer(args);
     }
+    return undefined;
+  };
+  const handleDiagnosticsCommand: FixtureCommandHandler = (command, args) => {
     if (command === "export_diagnostics") {
       // UI-45: the report write answers the written state of the format that
       // was asked for (`json` or `text`; the harness does not advance state).
@@ -1405,60 +1451,85 @@ export function createFixtureTransport(name: string): Transport {
     if (command === "export_error_reports") {
       return Promise.resolve(structuredClone(errorReportExportFixture));
     }
+    return undefined;
+  };
+  const setFieldMappingAnswer = (
+    args: Record<string, unknown> | undefined,
+    mapping: FieldMappingDto
+  ): Promise<unknown> => {
+    // UI-48 (SYNC-12): remember one field's opt-out and answer the rebuilt
+    // mapping — the count follows the toggle (`enabledCount` of
+    // `fieldCount`), the way the core counts the stored record.
+    const field = typeof args?.field === "string" ? args.field : "";
+    const enabled = args?.enabled === true;
+    const fields = mapping.fields.map((entry) =>
+      entry.field === field ? { ...entry, enabled } : { ...entry }
+    );
+    fieldMapping = {
+      ...mapping,
+      fields,
+      enabledCount: fields.filter((entry) => entry.enabled === true).length
+    };
+    return Promise.resolve(structuredClone(fieldMapping));
+  };
+  const setAthleteValueDirectionAnswer = (
+    args: Record<string, unknown> | undefined,
+    values: AthleteValuesDto
+  ): Promise<unknown> => {
+    // UI-49 (SYNC-15): remember the direction word the control wrote and
+    // answer the read after it — the stored direction and the `metadata`
+    // switch the screen moves with it.
+    const asked = typeof args?.direction === "string" ? args.direction : "off";
+    const word = asked === "download" || asked === "twoWay" ? asked : "off";
+    athleteValues = { ...values, direction: word, switchOn: word !== "off" };
+    return Promise.resolve(structuredClone(athleteValues));
+  };
+  const acceptAthleteValueProposalAnswer = (
+    values: AthleteValuesDto
+  ): Promise<unknown> => {
+    // UI-49 (SYNC-15, NFR-45): the confirmed FTP write — the proposed value
+    // becomes the stored FTP, the athlete record names `intervals` and the
+    // fetch instant, the proposal is cleared.
+    const proposal = values.proposal ?? null;
+    if (proposal !== null) {
+      athleteValues = {
+        ...values,
+        localFtpW: proposal.valueW,
+        record: {
+          destination: proposal.destination,
+          ftpW: proposal.valueW,
+          source: proposal.source,
+          atEpochMs: proposal.fetchedAtEpochMs
+        },
+        proposal: null,
+        conflict: null
+      };
+    }
+    return Promise.resolve(structuredClone(athleteValues));
+  };
+  const declineAthleteValueProposalAnswer = (
+    values: AthleteValuesDto
+  ): Promise<unknown> => {
+    // UI-49 (SYNC-15): the stored FTP stays; the proposal is no longer
+    // offered.
+    athleteValues = { ...values, proposal: null, conflict: null };
+    return Promise.resolve(structuredClone(athleteValues));
+  };
+  const handleSyncRecordCommand: FixtureCommandHandler = (command, args) => {
     if (command === "sync_status" && syncStatusState !== null) {
       return Promise.resolve(withSyncRecords(structuredClone(syncStatusState)) as SyncStatusDto);
     }
     if (command === "set_field_mapping" && fieldMapping !== null) {
-      // UI-48 (SYNC-12): remember one field's opt-out and answer the rebuilt
-      // mapping — the count follows the toggle (`enabledCount` of
-      // `fieldCount`), the way the core counts the stored record.
-      const field = typeof args?.field === "string" ? args.field : "";
-      const enabled = args?.enabled === true;
-      const fields = fieldMapping.fields.map((entry) =>
-        entry.field === field ? { ...entry, enabled } : { ...entry }
-      );
-      fieldMapping = {
-        ...fieldMapping,
-        fields,
-        enabledCount: fields.filter((entry) => entry.enabled === true).length
-      };
-      return Promise.resolve(structuredClone(fieldMapping));
+      return setFieldMappingAnswer(args, fieldMapping);
     }
     if (command === "set_athlete_value_direction" && athleteValues !== null) {
-      // UI-49 (SYNC-15): remember the direction word the control wrote and
-      // answer the read after it — the stored direction and the `metadata`
-      // switch the screen moves with it.
-      const asked = typeof args?.direction === "string" ? args.direction : "off";
-      const word = asked === "download" || asked === "twoWay" ? asked : "off";
-      athleteValues = { ...athleteValues, direction: word, switchOn: word !== "off" };
-      return Promise.resolve(structuredClone(athleteValues));
+      return setAthleteValueDirectionAnswer(args, athleteValues);
     }
     if (command === "accept_athlete_value_proposal" && athleteValues !== null) {
-      // UI-49 (SYNC-15, NFR-45): the confirmed FTP write — the proposed value
-      // becomes the stored FTP, the athlete record names `intervals` and the
-      // fetch instant, the proposal is cleared.
-      const proposal = athleteValues.proposal ?? null;
-      if (proposal !== null) {
-        athleteValues = {
-          ...athleteValues,
-          localFtpW: proposal.valueW,
-          record: {
-            destination: proposal.destination,
-            ftpW: proposal.valueW,
-            source: proposal.source,
-            atEpochMs: proposal.fetchedAtEpochMs
-          },
-          proposal: null,
-          conflict: null
-        };
-      }
-      return Promise.resolve(structuredClone(athleteValues));
+      return acceptAthleteValueProposalAnswer(athleteValues);
     }
     if (command === "decline_athlete_value_proposal" && athleteValues !== null) {
-      // UI-49 (SYNC-15): the stored FTP stays; the proposal is no longer
-      // offered.
-      athleteValues = { ...athleteValues, proposal: null, conflict: null };
-      return Promise.resolve(structuredClone(athleteValues));
+      return declineAthleteValueProposalAnswer(athleteValues);
     }
     if (command === "sync_athlete_values" && athleteValues !== null) {
       return Promise.resolve({
@@ -1467,12 +1538,18 @@ export function createFixtureTransport(name: string): Transport {
         values: structuredClone(athleteValues)
       });
     }
+    return undefined;
+  };
+  const handleUnfinishedRideCommand: FixtureCommandHandler = (command) => {
     // issue 462 finding 11 (DATA-01): the waiting ride id the set carries; Resume
     // and Start fresh clear it so the gate screens' next read lets the athlete
     // through (the core's `resume_unfinished_ride` / `start_fresh` do the same).
     if (command === "home_state" && name === "unfinished") {
       return Promise.resolve(homeAnswer());
     }
+    return undefined;
+  };
+  const tableCommandAnswer = (command: string): Promise<unknown> => {
     if (command === "resume_unfinished_ride" || command === "start_fresh") {
       unfinishedRideId = null;
     }
@@ -1486,4 +1563,26 @@ export function createFixtureTransport(name: string): Transport {
     const answer = structuredClone(table[command]);
     return Promise.resolve(withSyncRecords(answer));
   };
+  const commandHandlers: FixtureCommandHandler[] = [
+    handleClusterCommand,
+    handleSetRejectionCommand,
+    handlePairScanTimingCommand,
+    handleFreeRideCommand,
+    handleNoDeviceCommand,
+    handleSessionCommand,
+    handleRetentionCommand,
+    handleSyncCredentialCommand,
+    handleSetupCommand,
+    handleDiagnosticsCommand,
+    handleSyncRecordCommand,
+    handleUnfinishedRideCommand
+  ];
+  return (command, args) => {
+    for (const handler of commandHandlers) {
+      const answer = handler(command, args);
+      if (answer !== undefined) return answer;
+    }
+    return tableCommandAnswer(command);
+  };
 }
+
