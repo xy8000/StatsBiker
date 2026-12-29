@@ -3,7 +3,7 @@
 **Status:** Plan v1, 2026-12-27 — Quelle für die Karten 2–4 (Kern headless, UI Replikationsstatus, Release). DSN-10 ist seit 2026-12-29 freigegeben (Q59 = a, Operator-Direktive „DSN-10 freigeben“) — die DSN-10-Sperre für Karte 3 ist gefallen.
 **Abhängigkeiten:** `main` at `1f86d26` (Cluster-Sync-MVP / **v0.1.22** ist draußen; letzte Migration `0035_cluster_devices.sql`; `gh pr list --state open` am 2026-12-27: **keine offenen PRs**, `0036` ist frei).
 **Designquelle:** `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame mit der Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `proposal`-/`claim conflict`-Frames) und `docs/penpot/dsn-13-pairing.md` — geschriebene, read-only Quelle (Penpot ist seit 2026-12-20 aus). **DSN-10 ist seit 2026-12-29 freigegeben** (Q59 = a, Operator-Direktive „DSN-10 freigeben“; §4 DSN-10 Status `New` → `Specified`) — der UI-Teil (Karte 3) ist damit frei; die Session-Frames bleiben bis CLU-03…CLU-19 ungebaut.
-**Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Nummerierung nach Q57; beantwortet sind Q59 (2026-12-29) und Q61 (2026-12-29, §10.10), offen sind **Q58 und Q60**.
+**Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Nummerierung nach Q57; **alle vier sind am 2026-12-29 beantwortet** (Q59 = a, Q61 = §10.10, **Q58 = a** und **Q60** = §10.10) — nichts in dieser Datei ist offen.
 **Nicht in diesem Plan:** Code, Kanban-Karten, Penpot-Aufrufe, Änderungen an `docs/requirements.md`, `docs/style-guide.md` oder der Roadmap. Wo Plan und Requirement abweichen, gilt das Requirement; die Abweichung steht hier als Plan-Cut (§6) und nicht als Requirement-Änderung.
 
 Operator-Wortlaut 2026-12-27 (verbatim, maßgeblich): „Bitte bereite weitere Karten für den Cluster-Sync vor. Was wären deine Nächste Features?“
@@ -57,7 +57,7 @@ Beide Zustandswelten tragen das Wort `pending`, meinen aber Verschiedenes (Peer 
 - TV-Client (CAP-09), Windows/TV-Ziele.
 - QR-Kamera-Pairing (die PLT-07-Abweichung des MVP bleibt).
 - Jede Änderung am Intervals.icu-/Strava-/Garmin-Sync-Verhalten und an den `sync_*`-Tabellen.
-- Konfliktlösungs-Oberflächen, manuelles „Sync now", Tombstone-GC, Peer-Cursor-Reset-Werkzeug (Risiken §7.2).
+- Konfliktlösungs-Oberflächen, manuelles „Sync now", Tombstone-GC, Peer-Cursor-Reset-Werkzeug (Risiken §7.2). **Q60 ist am 2026-12-29 beantwortet (§10.10):** die Tombstone-Prüfung folgt der Retention-Richtlinie aus Settings — kein eigenes GC-Werkzeug.
 - Die übrigen DSN-10-Frames (MEMBERS/QUORUM/LEASES, Read-only, Take-over, Failover, Proposal, Claim conflict) — sie gehören zu CLU-03…CLU-19 und werden hier nicht gebaut.
 
 ---
@@ -117,7 +117,7 @@ Das Requirement bleibt Autorität. Jede Abweichung steht unter „Plan-Cut" und 
 | `loro` | 1.20.0, MIT | dito; sehr aktiv, aber dieselbe Semantik-Abweichung und ein Backup-Format-Bruch |
 | `yrs` / Yjs | 0.28.2 / 13.6.33, MIT | dito |
 
-**Kein handgeschriebenes Log-Protokoll:** der Abgleich ist ein **Delta-Austausch über die vorhandene, bereits spezifizierte Trust-Verbindung** mit den von CLU-21 vorgegebenen Regeln und einer dokumentierten Uhr (Kulkarni et al., HLC); es wird keine Krypto und kein Konsens erfunden, und `sha2` (schon `sb-cluster`-Dependency) liefert die Digests. NFR-60 bleibt grün: kein Raft, kein CRDT, kein mDNS im Baum. **Q58** stellt die Lesart zur Bestätigung, weil der §13.2-Beispielsatz mehrdeutig ist; der Plan ist gegen (a) geschrieben.
+**Kein handgeschriebenes Log-Protokoll:** der Abgleich ist ein **Delta-Austausch über die vorhandene, bereits spezifizierte Trust-Verbindung** mit den von CLU-21 vorgegebenen Regeln und einer dokumentierten Uhr (Kulkarni et al., HLC); es wird keine Krypto und kein Konsens erfunden, und `sha2` (schon `sb-cluster`-Dependency) liefert die Digests. NFR-60 bleibt grün: kein Raft, kein CRDT, kein mDNS im Baum. **Q58** stellt die Lesart zur Bestätigung, weil der §13.2-Beispielsatz mehrdeutig ist; der Plan ist gegen (a) geschrieben. **Q58 ist am 2026-12-29 mit (a) beantwortet** (§10.10) — dieser Abschnitt gilt wie geschrieben.
 
 ### CLU-23 — Replikationsstatus (should) — **DSN-10-gated**
 
@@ -352,7 +352,7 @@ CREATE TABLE cluster_replication_replaced (
 2. **Fahrten-Konflikt = keep local + Log:** gleiche `ride_id`, abweichender Digest → lokale Kopie bleibt, der Fall steht im Log; es gibt keinen Merge und keinen Teilschreibvorgang (DATA-02: Fahrten sind unveränderlich, es gibt nichts zu mergen).
 3. **`CLUSTER_PROTOCOL_VERSION` 1 → 2:** v0.1.22-Geräte werden mit `protocol version` abgelehnt (PLT-13 verlangt genau das). Heißt: nach dem Update ist ein gemischter Betrieb nicht möglich — beide Geräte brauchen die neue Version.
 4. **Geräte-lokale Settings bleiben lokal:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `library_seed` beschreiben die Radios/Geräte **dieses** Geräts und werden nicht repliziert; CLU-20's „settings" sind die zehn Spalten der `settings`-Zeile (FTP/Zonen-Grundlage, Max HR, Start-Skala, Modus, Audio, Athletenname). **Überholt am 2026-12-29 für `source_priority` und `trainer_gear_watts`:** beide replizieren als gewöhnliche LWW-Settings (§10.3); `remembered_devices`, `last_ridden` und `library_seed` bleiben lokal.
-5. **Kein Tombstone-GC in diesem Schnitt** (Q60): Tombstones bleiben; die Tafel wächst langsam (eine Zeile je gelöschter Datensatz, ~100 Byte).
+5. **Kein Tombstone-GC in diesem Schnitt** (Q60): Tombstones bleiben; die Tafel wächst langsam (eine Zeile je gelöschter Datensatz, ~100 Byte). **Q60 ist am 2026-12-29 beantwortet (§10.10):** die Tombstone-Prüfung folgt der Retention-Richtlinie aus Settings (`settings.retention_policy`) — dieser Cut gilt nur noch für die Vorgabe `keepForever`.
 6. **CLU-23-UI hinter DSN-10-Freigabe** (Q59): Freigabe am 2026-12-29 erteilt (Q59 = a) — Karte 3 ist frei; die UI zeigt nur den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (es gibt keine Session).
 7. **Kein neuer Command:** Replikationsstatus reist in `cluster_state`; der Abgleich startet automatisch mit dem `Accepted`-Kanal. Kein „Sync now", kein manueller Cursor-Reset.
 8. **Kein neues Crate, keine neue Dependency:** Wiederverwendung von `serde_json` (sb-cluster), `sha2` (sb-cluster), `rusqlite`/`serde_json` (Store). Hex statt base64 für die Chunks, weil `base64` keine Dependency von `sb-cluster` ist und `REP_CHUNK_RAW_BYTES = 1900` auch hexkodiert unter 4096 Byte bleibt.
@@ -380,7 +380,7 @@ Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts
 |---|---|---|
 | **Frame-Größe 4 KiB vs. Fahrtsamples** | eine Stunde mit 1-Hz-Samples ≈ 100–400 KB → ~60–200 Chunks; ein `RepRecord`-Kopf + Chunk muss sicher unter 4096 Byte bleiben | `REP_CHUNK_RAW_BYTES = 1900` (hex 3800 + Kopf), Test misst jeden `RepChunk` ≤ `CLUSTER_MAX_FRAME_BYTES`; Abgleich läuft in der Cluster-Lane, Fortschritt ist der Cursor (kein Riesenpuffer im Speicher — chunkweise aus dem Store lesen) |
 | **HLC-Uhr / Wall-Clock-Rücksprung** | eine rückwärts springende Systemuhr könnte sonst ältere Änderungen gewinnen lassen | `phys = max(now, last.phys)`; HLC läuft nie rückwärts; Einheitstest mit negativem Zeitsprung; NFR-61 (60 s Schräglauf) bleibt erfüllt |
-| **Tombstone-Wachstum** | die Tafel wächst monoton; ein GC birgt das Risiko der Wiederauferstehung | kein GC in diesem Schnitt (Q60); Zeile ≈ 100 Byte; Option (b) in Q60 nennt Horizont + bestätigte Cursor |
+| **Tombstone-Wachstum** | die Tafel wächst monoton; ein GC birgt das Risiko der Wiederauferstehung | Q60 ist am 2026-12-29 beantwortet (§10.10): die Prüfung folgt der Retention-Richtlinie aus Settings (`keepForever` prunt nie, `months12`/`months6` prunen älter als das Fenster); Zeile ≈ 100 Byte; ein Peer jenseits des Fensters kann eine ältere gelöschte Fahrt wieder mitbringen |
 | **Wechselwirkung mit dem Intervals.icu-Sync-Status** | eine per Cluster angekommene Fahrt hat auf dem Empfänger keinen Upload-Zustand; History-Wort `local only` ist dort streng genommen nicht mehr richtig (PLT-05) | Replikation liest/schreibt **keine** `sync_*`-Tabelle, kein Upload wird ausgelöst; Wortfrage als **Q61** gestellt, nicht still geändert — Q61 ist am 2026-12-29 beantwortet (§10.10): nur der Besitzer lädt hoch, der Upload-Zustand konvergiert |
 | **Migration 0036 vs. offene PRs** | Kollision der Migrationsnummer | Stand 2026-12-27: `main` endet bei 0035, `gh pr list --state open` = leer → 0036 frei; Karte 2 prüft vor dem Push erneut `git log origin/main -- crates/sb-adapter-store/migrations/` |
 | **Erstkontakt großer Stores** | ein voller Store (viele Fahrten) sendet alles auf einmal; langer Lauf über mehrere Minuten | Cursor statt Sitzung: Abriss setzt ab dem letzten `RepAck` fort; `pendingCount` zeigt den Fortschritt; kein Timeout, der den Abgleich abbricht |
@@ -423,7 +423,7 @@ Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts
 ## 10. Cluster-Link-Zustand — Link-Owner, replizierte Konfiguration, konvergenter Upload-Zustand (CLU-20 · CLU-21, SYNC-15/16, PLT-05)
 
 **Status:** Plan-Nachtrag v1, 2026-12-29 — die bindenden Operator-Entscheidungen vom 2026-12-29 (§10.1). Gilt ab `origin/main` `00f6ce36` (höchste Migration `0037_ride_discard.sql`, `CURRENT_SCHEMA_VERSION = 37`; **`0038` ist frei**).
-**Bezug:** ergänzt den Vertrag aus §4 und **überholt** die Plan-Cuts §6 Punkt 4 (zwei Settings) und Punkt 10 (History-Wortwelt) sowie die Abgrenzung in §1.1/§2 („keine Änderung am Sync-Verhalten") für den Link-Zustand. **Q61 ist mit diesen Entscheidungen beantwortet (§10.10)**; Q58 und Q60 bleiben offen.
+**Bezug:** ergänzt den Vertrag aus §4 und **überholt** die Plan-Cuts §6 Punkt 4 (zwei Settings) und Punkt 10 (History-Wortwelt) sowie die Abgrenzung in §1.1/§2 („keine Änderung am Sync-Verhalten") für den Link-Zustand. **Q61 ist mit diesen Entscheidungen beantwortet (§10.10)**; **Q58 = a und Q60 sind am 2026-12-29 ebenfalls beantwortet (§10.10)** — nichts mehr offen.
 **Designquelle:** `docs/requirements.md` (SYNC-07 · SYNC-09 · SYNC-15 · SYNC-16 · PLT-05 · CLU-20 · CLU-21) und `docs/style-guide.md`. Penpot ist aus; `docs/penpot/*` bleibt unberührt.
 
 ### 10.1 Operator-Entscheidungen (2026-12-29, bindend, Wortlaut)
@@ -586,9 +586,13 @@ Ein Gerät wurde übernommen, während es offline war; es erfährt es beim Rejoi
 
 **Gates:** `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p sb-cluster -p sb-ports -p sb-app -p sb-adapter-store -p sb-ipc`, `cargo llvm-cov`-Floor ≥ 80 % Linien, `scripts/check-architecture.sh` (+ `--self-test`), `scripts/check-licences.py`, `scripts/check-command-registry.py` (kein neuer Command), `scripts/export-openproject.py --check`, `cargo run -p sb-ipc --example export_ts` byte-gleich; Golden-JSON für `SyncLinkDto` in `crates/sb-ipc/tests/sync_core_json.rs` und die bestehenden Fixture-Sätze der UI um `link` ergänzt (Datenpflege, keine Screen-Änderung).
 
-### 10.10 Q61 — beantwortet (2026-12-29)
+### 10.10 Q61, Q58 und Q60 — beantwortet (2026-12-29)
 
-Die Entscheidungen 4 und 5 beantworten **Q61** (in [`cluster-sync-questions.md`](cluster-sync-questions.md) als `Answer (2026-12-29)` festgehalten): der Upload-Zustand ist **ein clusterweiter Zustand**. Die History liest die konvergierte Zeile aus `ride_sync_state` (vom Besitzer geschrieben, auf jedes Gerät angewendet) — Zustandswort und Remote-ID sind auf allen gepaarten Geräten gleich; **eine Fahrt, die kein Ziel hält, liest `local only`**; besteht ein Link-Record mit `ride_upload` an und ist der Upload noch nicht geschehen, liest sie `pending` — auch auf einem Gerät ohne Schlüssel. Die Wortwelt der History bleibt damit die aus PLT-05 (`local only`, `pending`, `synced`, `not synced`); es kommt kein neues Wort dazu und §6 Punkt 10 ist für die Link-Fälle überholt. Q58 und Q60 bleiben offen.
+Die Entscheidungen 4 und 5 beantworten **Q61** (in [`cluster-sync-questions.md`](cluster-sync-questions.md) als `Answer (2026-12-29)` festgehalten): der Upload-Zustand ist **ein clusterweiter Zustand**. Die History liest die konvergierte Zeile aus `ride_sync_state` (vom Besitzer geschrieben, auf jedes Gerät angewendet) — Zustandswort und Remote-ID sind auf allen gepaarten Geräten gleich; **eine Fahrt, die kein Ziel hält, liest `local only`**; besteht ein Link-Record mit `ride_upload` an und ist der Upload noch nicht geschehen, liest sie `pending` — auch auf einem Gerät ohne Schlüssel. Die Wortwelt der History bleibt damit die aus PLT-05 (`local only`, `pending`, `synced`, `not synced`); es kommt kein neues Wort dazu und §6 Punkt 10 ist für die Link-Fälle überholt.
+
+**Q58 = a (Operator 2026-12-29):** store replication stays the CLU-21 delta exchange with HLC/LWW, append-only rides and tombstones in `sb-cluster::replication`; no CRDT library for the store (`loro` is session-only, Q62 = a). §3 (PLT-20) gilt wie geschrieben.
+
+**Q60 (Operator 2026-12-29):** cluster tombstone pruning follows the athlete's retention policy in Settings (`settings.retention_policy`: `keepForever` = tombstones never pruned; `months12` / `months6` = tombstones older than the window are pruned). Because the policy now governs cluster behaviour it also replicates as an LWW setting — dieselbe Regel wie §4.5/§10.3, und die BE-Karte nimmt den Schlüssel in die geschlossene Schlüsselmenge auf, damit alle Geräte gleich prunen. Consequence: a peer returning from beyond the window may reintroduce a ride deleted longer ago than the window; the default `keepForever` keeps the strict guarantee. §6 Punkt 5 und der Risiko-Eintrag „Tombstone-Wachstum" (§7.2) gelten damit nur noch für `keepForever`.
 
 ### 10.11 Plan-Cuts dieses Schnitts und Karten
 
