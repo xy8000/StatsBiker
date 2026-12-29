@@ -8,6 +8,63 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.26 — 2026-12-29
+
+### Features
+
+- **ui**: issue 551 — power curve card on the finished-ride page (`88a492d6`)
+- **brand**: StatsBiker app icon — laptop + Android launcher (`cc61df6f`)
+- **domain,ipc**: single-ride best-effort power curve in the ride-detail contract (DATA-15, #551) (`271abbe3`)
+
+### Fixes
+
+- **brand**: render the app icons RGBA so the Tauri shell accepts them (`0ccc589c`)
+- **ui**: issue 550 — devices & sync as one ride-log section (`98eca280`)
+- **ui**: the heart-rate zone block rendered like the power-zone block (issue 548) (`4409f58d`)
+- **ui**: move the interval (laps) table to the bottom of the ride page (#552) (`c70fda8c`)
+- **ui**: remove the snapshot line and the ANA-10 rule from the ride page (#549) (`801fec7c`)
+- **rc**: HR-zone bands carry share per-mille for the zone-table parity (Q35 = b, #548) (`d533875c`)
+- **ui**: compact footer bar fills to the viewport bottom incl. the Android gesture band (#546) (`a80bc7fd`)
+- **ui**: one blue for the ride-graph power trace and the wide table band (#547) (`7dc61336`)
+- **android**: enable R8 minify/obfuscation in the release build (kotlin:S7204) (`f5875300`)
+- **ui**: remove the "not connected — 1 more step" lines from Home (#555) (`c9b22cc3`)
+- **ui**: number the contention hint once per page on Devices, Home and pre-ride check (Bluetooth 1, #553) (`5d55f04b`)
+- **ui**: align the Retention dialog option rows and destructive row (F4, #545) (`0db5ebe1`)
+- **ui**: one boot budget per start read, above the core's own bound (#543, F2) (`23eac555`)
+- UI — cluster pairing: defined reason per outcome, titled error dialog incl. unknown (F1, #542) (`2d973e9d`)
+- **devices**: controllable trainer takes the Control role when no device holds it; named role-refusal reasons (#554) (`792ac06f`)
+- **cluster**: defined pairing failure reasons on every path (CLU-02, #542) (`0d3e6937`)
+- **ui**: cluster — refused rows get Forget and Pair…, pairing refusal stays a note (CLU-02, #544) (`b3114458`)
+- **cluster**: one code entry pairs both sides; a refusal never demotes a pairing (CLU-02, #544) (`5e482087`)
+- **android**: complete the Gradle dependency verification metadata and drop the temporary workflow steps (text:S8569) (`980f6599`)
+- **android**: commit Gradle dependency verification metadata (text:S8569) (`dc0ca6ff`)
+
+### Refactoring
+
+- **be**: extract the sync runtime into sync_runtime.rs; clear rust:S1612 in sb-shell-core (`62002804`)
+- clear the remaining CRITICAL/BLOCKER Sonar findings (`0a6543ae`)
+
+### Documentation
+
+- **ui**: spell the Sync issue reference as 'issue 455' outside line comments (`470f085e`)
+
+### Tests
+
+- **shell**: stabilise the shell-sim timing flakes (`3dd9b1ab`)
+
+### Build and CI
+
+- **sonar**: wait for the SonarQube Cloud quality gate and fail the scan job when it is not OK (`d125d7bb`)
+- import the Rust and UI lcov reports into the SonarCloud scan (`9d28bd98`)
+- **android**: drop committed metadata before the metadata generation build (temporary) (`bb3d78cc`)
+- **android**: regenerate verification metadata with --rerun-tasks (temporary) (`76d813c1`)
+- **android**: exclude rust build tasks when writing verification metadata (temporary) (`6c46c7f4`)
+- **android**: temporarily write Gradle dependency verification metadata (text:S8569) (`a3e158a6`)
+
+### Other changes
+
+- Record a failed cold start as an error report with boot phase timings (PLT-25, #543 follow-up) (`0fc4e48b`)
+- Fix UI: Change role sheet offers every role per the DEV-04 rule + named refusal copy (issue 554) (`088e8e7f`)
 ## v0.1.25 — 2026-12-28
 
 ### Features
