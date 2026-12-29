@@ -107,7 +107,7 @@ fn sync18_the_athletes_answer_words_are_discard_and_save() {
 fn sync18_a_finished_end_workout_carries_the_summary_under_the_outcome_tag() {
     let summary = saved_summary();
     let json = serde_json::to_value(EndWorkoutDto::Finished {
-        summary: summary.clone(),
+        summary: Box::new(summary.clone()),
     })
     .unwrap();
     assert_eq!(json["outcome"], "finished");
@@ -119,7 +119,7 @@ fn sync18_a_finished_end_workout_carries_the_summary_under_the_outcome_tag() {
 fn sync18_the_answer_carries_the_summary_on_save_and_the_idle_session_on_discard() {
     let summary = saved_summary();
     let saved = serde_json::to_value(EndDecisionAnswerDto::Saved {
-        summary: summary.clone(),
+        summary: Box::new(summary.clone()),
     })
     .unwrap();
     assert_eq!(saved["outcome"], "saved");
@@ -134,7 +134,7 @@ fn sync18_the_answer_carries_the_summary_on_save_and_the_idle_session_on_discard
     let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
     let idle = session_state(&host.snapshot(&mut ports));
     let discarded = serde_json::to_value(EndDecisionAnswerDto::Discarded {
-        session: idle.clone(),
+        session: Box::new(idle.clone()),
     })
     .unwrap();
     assert_eq!(discarded["outcome"], "discarded");

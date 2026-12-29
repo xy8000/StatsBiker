@@ -1822,7 +1822,9 @@ impl ShellInner {
             let summary = self
                 .summary_of(finished)
                 .map_err(|error| to_error(&error))?;
-            return Ok(EndWorkoutDto::Finished { summary });
+            return Ok(EndWorkoutDto::Finished {
+                summary: Box::new(summary),
+            });
         }
         let clock = Arc::clone(&self.runtime.clock);
         if self
@@ -1833,7 +1835,9 @@ impl ShellInner {
             return Ok(EndWorkoutDto::DecisionRequired);
         }
         let summary = self.finalise_ride()?;
-        Ok(EndWorkoutDto::Finished { summary })
+        Ok(EndWorkoutDto::Finished {
+            summary: Box::new(summary),
+        })
     }
 
     /// `resolve_end_decision` (SYNC-18): the athlete's answer to the end
@@ -1849,11 +1853,15 @@ impl ShellInner {
         match decision {
             EndDecisionDto::Save => {
                 let summary = self.finalise_ride()?;
-                Ok(EndDecisionAnswerDto::Saved { summary })
+                Ok(EndDecisionAnswerDto::Saved {
+                    summary: Box::new(summary),
+                })
             }
             EndDecisionDto::Discard => {
                 let session = self.discard_ride()?;
-                Ok(EndDecisionAnswerDto::Discarded { session })
+                Ok(EndDecisionAnswerDto::Discarded {
+                    session: Box::new(session),
+                })
             }
         }
     }

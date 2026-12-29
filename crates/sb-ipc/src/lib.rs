@@ -1175,7 +1175,7 @@ pub enum EndWorkoutDto {
     /// The ride reached five minutes of wall clock (or no decision is due):
     /// today's finish path finalised it once (DATA-02) and the summary is the
     /// answer.
-    Finished { summary: SummaryDto },
+    Finished { summary: Box<SummaryDto> },
     /// The ride is strictly under five minutes of wall clock, pauses
     /// included: nothing is finalised yet — the athlete answers
     /// `resolve_end_decision` with `discard` or `save`.
@@ -1204,10 +1204,10 @@ pub enum EndDecisionAnswerDto {
     /// `save`: the ride was finalised once (DATA-02) and enqueued for every
     /// destination whose `ride upload` switch is on (SYNC-16); the summary is
     /// the answer.
-    Saved { summary: SummaryDto },
+    Saved { summary: Box<SummaryDto> },
     /// `discard`: the ride left no trace and the session is back at `Idle`
     /// with no `last_finished` ride (`session` is that idle snapshot).
-    Discarded { session: SessionStateDto },
+    Discarded { session: Box<SessionStateDto> },
 }
 
 // --- Post-ride summary: stats, zones, intervals, graph, devices, sync (RC-03) --
