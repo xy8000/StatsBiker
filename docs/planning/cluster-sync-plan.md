@@ -3,7 +3,7 @@
 **Status:** Plan v1, 2026-12-27 — Quelle für die Karten 2–4 (Kern headless, UI Replikationsstatus, Release). DSN-10 ist seit 2026-12-29 freigegeben (Q59 = a, Operator-Direktive „DSN-10 freigeben“) — die DSN-10-Sperre für Karte 3 ist gefallen.
 **Abhängigkeiten:** `main` at `1f86d26` (Cluster-Sync-MVP / **v0.1.22** ist draußen; letzte Migration `0035_cluster_devices.sql`; `gh pr list --state open` am 2026-12-27: **keine offenen PRs**, `0036` ist frei).
 **Designquelle:** `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame mit der Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `proposal`-/`claim conflict`-Frames) und `docs/penpot/dsn-13-pairing.md` — geschriebene, read-only Quelle (Penpot ist seit 2026-12-20 aus). **DSN-10 ist seit 2026-12-29 freigegeben** (Q59 = a, Operator-Direktive „DSN-10 freigeben“; §4 DSN-10 Status `New` → `Specified`) — der UI-Teil (Karte 3) ist damit frei; die Session-Frames bleiben bis CLU-03…CLU-19 ungebaut.
-**Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Q58–Q61 (Nummerierung nach Q57).
+**Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Nummerierung nach Q57; beantwortet sind Q59 (2026-12-29) und Q61 (2026-12-29, §10.10), offen sind **Q58 und Q60**.
 **Nicht in diesem Plan:** Code, Kanban-Karten, Penpot-Aufrufe, Änderungen an `docs/requirements.md`, `docs/style-guide.md` oder der Roadmap. Wo Plan und Requirement abweichen, gilt das Requirement; die Abweichung steht hier als Plan-Cut (§6) und nicht als Requirement-Änderung.
 
 Operator-Wortlaut 2026-12-27 (verbatim, maßgeblich): „Bitte bereite weitere Karten für den Cluster-Sync vor. Was wären deine Nächste Features?“
@@ -36,7 +36,7 @@ Operator-Wortlaut 2026-12-27 (verbatim, maßgeblich): „Bitte bereite weitere K
 | Wortwelt | `pending` je Peer im Cluster-Screen (CLU-23) | `local only` / `pending` / `synced` / `not synced` je Fahrt in der History (PLT-05) |
 | Berührung | **keine**: die Sync-Tabellen werden weder repliziert noch gelesen noch geschrieben; Replikation ändert kein Upload-Verhalten | unverändert |
 
-Beide Zustandswelten tragen das Wort `pending`, meinen aber Verschiedenes (Peer noch nicht auf Stand vs. Upload noch nicht durch). Die History-Wortwelt bleibt in diesem Schnitt unverändert; die Wortfrage für eine per Cluster angekommene Fahrt steht als **Q61**.
+Beide Zustandswelten tragen das Wort `pending`, meinen aber Verschiedenes (Peer noch nicht auf Stand vs. Upload noch nicht durch). Die History-Wortwelt bleibt in diesem Schnitt unverändert; die Wortfrage für eine per Cluster angekommene Fahrt steht als **Q61** — beantwortet am 2026-12-29 in §10.10 (der Upload-Zustand konvergiert, die History liest einen clusterweiten Zustand).
 
 ---
 
@@ -351,13 +351,13 @@ CREATE TABLE cluster_replication_replaced (
 1. **Geplante Workouts als Menge, Schlüssel `(workout_id, planned_on)`** — `planned_entries.id` ist ein lokaler AUTOINCREMENT und keine geräteübergreifende Identität. Ein doppelter Eintrag desselben Workouts am selben Tag konvergiert zu **einem** Eintrag (§8.10 beschreibt eine Liste, keine Dubletten).
 2. **Fahrten-Konflikt = keep local + Log:** gleiche `ride_id`, abweichender Digest → lokale Kopie bleibt, der Fall steht im Log; es gibt keinen Merge und keinen Teilschreibvorgang (DATA-02: Fahrten sind unveränderlich, es gibt nichts zu mergen).
 3. **`CLUSTER_PROTOCOL_VERSION` 1 → 2:** v0.1.22-Geräte werden mit `protocol version` abgelehnt (PLT-13 verlangt genau das). Heißt: nach dem Update ist ein gemischter Betrieb nicht möglich — beide Geräte brauchen die neue Version.
-4. **Geräte-lokale Settings bleiben lokal:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `library_seed` beschreiben die Radios/Geräte **dieses** Geräts und werden nicht repliziert; CLU-20's „settings" sind die zehn Spalten der `settings`-Zeile (FTP/Zonen-Grundlage, Max HR, Start-Skala, Modus, Audio, Athletenname).
+4. **Geräte-lokale Settings bleiben lokal:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `library_seed` beschreiben die Radios/Geräte **dieses** Geräts und werden nicht repliziert; CLU-20's „settings" sind die zehn Spalten der `settings`-Zeile (FTP/Zonen-Grundlage, Max HR, Start-Skala, Modus, Audio, Athletenname). **Überholt am 2026-12-29 für `source_priority` und `trainer_gear_watts`:** beide replizieren als gewöhnliche LWW-Settings (§10.3); `remembered_devices`, `last_ridden` und `library_seed` bleiben lokal.
 5. **Kein Tombstone-GC in diesem Schnitt** (Q60): Tombstones bleiben; die Tafel wächst langsam (eine Zeile je gelöschter Datensatz, ~100 Byte).
 6. **CLU-23-UI hinter DSN-10-Freigabe** (Q59): Freigabe am 2026-12-29 erteilt (Q59 = a) — Karte 3 ist frei; die UI zeigt nur den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (es gibt keine Session).
 7. **Kein neuer Command:** Replikationsstatus reist in `cluster_state`; der Abgleich startet automatisch mit dem `Accepted`-Kanal. Kein „Sync now", kein manueller Cursor-Reset.
 8. **Kein neues Crate, keine neue Dependency:** Wiederverwendung von `serde_json` (sb-cluster), `sha2` (sb-cluster), `rusqlite`/`serde_json` (Store). Hex statt base64 für die Chunks, weil `base64` keine Dependency von `sb-cluster` ist und `REP_CHUNK_RAW_BYTES = 1900` auch hexkodiert unter 4096 Byte bleibt.
 9. **`format_version` 2 → 3:** die zwei neuen Backup-Sektionen sind ein echter Formatwechsel (§4.7); der Reader nimmt 1/2/3.
-10. **History-Wortwelt unberührt:** `local only`/`pending`/`synced`/`not synced` bleiben, wie sie sind; die Frage, welches Wort eine per Cluster angekommene Fahrt trägt, ist **Q61**.
+10. **History-Wortwelt unberührt:** `local only`/`pending`/`synced`/`not synced` bleiben, wie sie sind; die Frage, welches Wort eine per Cluster angekommene Fahrt trägt, ist **Q61** — beantwortet am 2026-12-29 (§10.10): die History liest den konvergierten Upload-Zustand, ein neues Wort kommt nicht dazu.
 
 ---
 
@@ -381,7 +381,7 @@ Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts
 | **Frame-Größe 4 KiB vs. Fahrtsamples** | eine Stunde mit 1-Hz-Samples ≈ 100–400 KB → ~60–200 Chunks; ein `RepRecord`-Kopf + Chunk muss sicher unter 4096 Byte bleiben | `REP_CHUNK_RAW_BYTES = 1900` (hex 3800 + Kopf), Test misst jeden `RepChunk` ≤ `CLUSTER_MAX_FRAME_BYTES`; Abgleich läuft in der Cluster-Lane, Fortschritt ist der Cursor (kein Riesenpuffer im Speicher — chunkweise aus dem Store lesen) |
 | **HLC-Uhr / Wall-Clock-Rücksprung** | eine rückwärts springende Systemuhr könnte sonst ältere Änderungen gewinnen lassen | `phys = max(now, last.phys)`; HLC läuft nie rückwärts; Einheitstest mit negativem Zeitsprung; NFR-61 (60 s Schräglauf) bleibt erfüllt |
 | **Tombstone-Wachstum** | die Tafel wächst monoton; ein GC birgt das Risiko der Wiederauferstehung | kein GC in diesem Schnitt (Q60); Zeile ≈ 100 Byte; Option (b) in Q60 nennt Horizont + bestätigte Cursor |
-| **Wechselwirkung mit dem Intervals.icu-Sync-Status** | eine per Cluster angekommene Fahrt hat auf dem Empfänger keinen Upload-Zustand; History-Wort `local only` ist dort streng genommen nicht mehr richtig (PLT-05) | Replikation liest/schreibt **keine** `sync_*`-Tabelle, kein Upload wird ausgelöst; Wortfrage als **Q61** gestellt, nicht still geändert |
+| **Wechselwirkung mit dem Intervals.icu-Sync-Status** | eine per Cluster angekommene Fahrt hat auf dem Empfänger keinen Upload-Zustand; History-Wort `local only` ist dort streng genommen nicht mehr richtig (PLT-05) | Replikation liest/schreibt **keine** `sync_*`-Tabelle, kein Upload wird ausgelöst; Wortfrage als **Q61** gestellt, nicht still geändert — Q61 ist am 2026-12-29 beantwortet (§10.10): nur der Besitzer lädt hoch, der Upload-Zustand konvergiert |
 | **Migration 0036 vs. offene PRs** | Kollision der Migrationsnummer | Stand 2026-12-27: `main` endet bei 0035, `gh pr list --state open` = leer → 0036 frei; Karte 2 prüft vor dem Push erneut `git log origin/main -- crates/sb-adapter-store/migrations/` |
 | **Erstkontakt großer Stores** | ein voller Store (viele Fahrten) sendet alles auf einmal; langer Lauf über mehrere Minuten | Cursor statt Sitzung: Abriss setzt ab dem letzten `RepAck` fort; `pendingCount` zeigt den Fortschritt; kein Timeout, der den Abgleich abbricht |
 | **Template-Dateien sind keine DB-Zeilen** | Restore/Backup und Replikation müssen Datei + Meta zusammen halten | Nutzlast = Dateibytes, Digest = SHA-256, Atomik über „Datei schreiben, dann Meta/Tombstone in einer Transaktion"; Test mit zwei Templates und einer Löschung |
@@ -417,3 +417,184 @@ Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts
 - **Quellen-URLs:** crates.io/crates/loro, crates.io/crates/automerge, github.com/y-crdt/y-crdt, github.com/loro-dev/loro, github.com/automerge/automerge (nur als geprüfte §13.2-Kandidaten genannt).
 - **Gates:** docs-only; GitHub Actions ist das Gate (keine lokale Voll-CI), alle Checks grün einschließlich `coverage (80 % line gate)` und `coverage/coveralls`.
 - **follow-up:** keiner in diesem PR (die Kartenschöpfung 2–4 macht der Orchestrator nach der Freigabe; Q58–Q61 stehen in `cluster-sync-questions.md`).
+
+---
+
+## 10. Cluster-Link-Zustand — Link-Owner, replizierte Konfiguration, konvergenter Upload-Zustand (CLU-20 · CLU-21, SYNC-15/16, PLT-05)
+
+**Status:** Plan-Nachtrag v1, 2026-12-29 — die bindenden Operator-Entscheidungen vom 2026-12-29 (§10.1). Gilt ab `origin/main` `00f6ce36` (höchste Migration `0037_ride_discard.sql`, `CURRENT_SCHEMA_VERSION = 37`; **`0038` ist frei**).
+**Bezug:** ergänzt den Vertrag aus §4 und **überholt** die Plan-Cuts §6 Punkt 4 (zwei Settings) und Punkt 10 (History-Wortwelt) sowie die Abgrenzung in §1.1/§2 („keine Änderung am Sync-Verhalten") für den Link-Zustand. **Q61 ist mit diesen Entscheidungen beantwortet (§10.10)**; Q58 und Q60 bleiben offen.
+**Designquelle:** `docs/requirements.md` (SYNC-07 · SYNC-09 · SYNC-15 · SYNC-16 · PLT-05 · CLU-20 · CLU-21) und `docs/style-guide.md`. Penpot ist aus; `docs/penpot/*` bleibt unberührt.
+
+### 10.1 Operator-Entscheidungen (2026-12-29, bindend, Wortlaut)
+
+1. A device that does not hold the Intervals.icu key shows the link as `Connected through cluster` and offers `Connect on this device`, which asks for the key on this device and takes ownership (drops the other connection). The key never travels between devices.
+2. Takeover must work while the previous owner device is offline/unreachable. Once that device is reachable again it receives the newer ownership record and drops its key immediately (OS keystore and store), before any further request.
+3. The four SYNC-16 switches, the SYNC-15 direction and the field mapping are ordinary replicated last-writer-wins settings, editable on any paired device; only the credential stays with the owner device's keystore.
+4. Per-ride upload state and remote ID converge across the cluster — one upload story on every device.
+5. Only the key holder talks to Intervals.icu: rides recorded on other devices replicate to the owner and it uploads them; if the owner is offline, a non-owner's ride waits and shows `pending` until the owner is reachable.
+6. The read-only destination row names the owner device: `Connected through cluster · <Device name>`, with `Connect on this device` underneath.
+7. `trainer_gear_watts` (in the card written `tracker_gear_watts`; the table on `main` is `trainer_gear_watts`, Migration 26) and `source_priority` replicate as ordinary LWW settings too; `remembered_devices` stays device-local (it describes this device's radios). `last_ridden` and `library_seed` stay device-local operational values.
+8. SYNC-15 athlete-value proposals are visible on every paired device and can be accepted or declined on any of them; accepting writes the replicated FTP scalar, and the proposal/declined state converges so a declined proposal does not reappear on another device.
+
+### 10.2 Was `main` heute hat — und was dieser Schnitt ändert
+
+| Bereich | Stand auf `main` (`00f6ce36`) | Änderung dieses Schnitts |
+|---|---|---|
+| Entitätsarten | `EntityKind { Ride, Setting, Template, Planned }` (`sb-ports/src/cluster_replication.rs:40`), Wörter `ride\|setting\|template\|planned`; CHECKs in `cluster_replication_meta`/`_tombstones` (0036); `REP_VERSION = 1`; `CURRENT_SCHEMA_VERSION = 37` | zwei Arten mehr: **`Link`** und **`Upload`** (Wörter `link`, `upload`); `REP_VERSION = 2`; Migration `0038_cluster_link_state.sql`, `CURRENT_SCHEMA_VERSION = 38` |
+| Setting-Schlüssel | `SETTING_COLUMNS: [&str; 10]` (`sb-adapter-store/src/cluster_replication.rs:55`), `validate_setting_column`, `setting_select`/`read_setting_value`/`write_setting_value` — nur die zehn Spalten der `settings`-Zeile | geschlossene Schlüsselmenge `REPLICATED_SETTING_KEYS` mit den Sync-Konfigurations-Schlüsseln und zwei Tabellen-Arrays (§10.3); dieselbe LWW-Regel wie §4.5 |
+| Sync-Konfiguration | `sync_switches` (4 Schalter je Ziel), `sync_athlete_values` (Richtung **und** Proposal), `sync_field_mapping` (8 Felder je Ziel), `source_priority`, `trainer_gear_watts` liegen nur im Store **dieses** Geräts; `sync_credentials` hält `secret_ref`/`last_four`, der Schlüssel liegt im OS-Keystore (`SecretPort`, `statsbiker.sync.<destination>`) | alles davon repliziert als gewöhnliche LWW-Settings (§10.3, §10.5); nur die **Referenz** und der Schlüssel bleiben lokal — die Referenzzeile ist geräte-lokal und wird nie von einem Peer geschrieben |
+| Link-Besitz | kein Begriff „Owner": jedes Gerät mit `sync_credentials`-Zeile und Schlüssel lädt hoch; `set_credential` speichert, `disconnect { destination }` löscht Schlüssel + Zeile und stellt die vier Schalter auf off (Q42 = a) | `cluster_link_state` + Art `link`; `set_credential` ist der Connect **und** die Übernahme, `disconnect` schreibt „unowned" (§10.4, §10.6); **kein neuer Command** |
+| Upload-Zustand | `sync_queue` + `ride_sync_state` je Gerät; der Runner **jedes** konfigurierten Geräts lädt hoch | nur der Besitzer lädt hoch (§10.7); `ride_sync_state` konvergiert über Art `upload` (§10.4, §10.5); ein Nicht-Besitzer stellt nie eine `sync_queue`-Zeile an |
+| Backup | `format_version` 3; §9.2 schließt `cluster_self`/`cluster_peers` und die geräte-lokalen `cluster_replication_cursors`/`_replaced` aus | `cluster_link_state` tritt neben die Cursor-Zeile in §9.2 (§10.8); **kein Formatwechsel**, `format_version` bleibt 3; die konvergierten Werte liegen in Tabellen, die das Dokument schon trägt |
+
+§6 Punkt 4 bleibt für `remembered_devices`, `last_ridden`, `library_seed` in Kraft; `source_priority` und `trainer_gear_watts` replizieren ab diesem Schnitt (Entscheidung 7).
+
+### 10.3 Fixe Vertragsnamen — Entitätsarten, Schlüssel, Nutzlasten
+
+Ports `crates/sb-ports/src/cluster_replication.rs`:
+
+```rust
+pub const REP_VERSION: u16 = 2;   // war 1: das Digest-Set wächst um link und upload
+pub enum EntityKind { Ride, Setting, Template, Planned, Link, Upload }
+// Wörter: ride | setting | template | planned | link | upload
+// EntityKind::ALL in dieser Reihenfolge — die RepDigest-Reihenfolge je Abgleich.
+```
+
+**Setting-Schlüssel** — eine geschlossene Menge `REPLICATED_SETTING_KEYS` (Konstante in `sb-adapter-store/src/cluster_replication.rs`, neben `SETTING_COLUMNS`); `validate_setting_column` wird zum Resolver `setting_cell(key) -> Option<SettingCell>` und bleibt die einzige Whitelist: ein unbekannter Schlüssel ist ein lauter `PortError::Store` wie heute. `entity_id` (Art `setting`) und Wert:
+
+| `entity_id` | Nutzlast (JSON-Wert) | Spalte / Zeile |
+|---|---|---|
+| die zehn Spalten aus `SETTING_COLUMNS` (`ftp_w` … `athlete_name`) | wie heute (§4.3) | `settings`, eine Zeile `id = 1` |
+| `source_priority` | die **ganze** Tabelle als kanonisches JSON-Array, sortiert `metric ASC, rank ASC`: `[{"metric":"power","deviceId":"…","rank":0},…]`; `[]` wenn leer | `source_priority` (alle Zeilen) |
+| `trainer_gear_watts` | die **ganze** Tabelle als kanonisches JSON-Array, sortiert `device_id ASC, gear ASC`: `[{"deviceId":"…","gear":0,"watts":…,"updatedAtMs":…},…]`; `[]` wenn leer | `trainer_gear_watts` (alle Zeilen) |
+| `sync_switches.<destination>.<switch>` mit `<switch>` ∈ `metadata`, `planned_workouts`, `template_library`, `ride_upload` | `0` oder `1` | `sync_switches.<switch>` der Zielzeile (fehlende Zeile wird angelegt, wie der Schreibpfad heute `INSERT OR IGNORE` nutzt) |
+| `sync_athlete_values.<destination>.direction` | `"off"` \| `"download"` \| `"twoWay"` | `sync_athlete_values.direction` |
+| `sync_athlete_values.<destination>.proposal` | die Proposal-Zeile als kanonisches JSON-Objekt `{"ftpW":…,"source":"intervals","fetchedAtMs":…,"currentLocalW":…,"remoteUpdatedAtMs":…\|null,"declined":0\|1}` oder `null`, wenn kein Proposal ansteht | `sync_athlete_value_proposals` (eine Zeile je Ziel) |
+| `sync_field_mapping.<destination>.<field>` mit `<field>` ∈ `name_source`, `name_enabled`, `description_source`, `description_enabled`, `privacy_source`, `privacy_enabled`, `sport_type_source`, `sport_type_enabled` | Text oder `0`/`1` | `sync_field_mapping.<field>` der Zielzeile |
+
+`<destination>` ist das Literal, das die jeweilige Tabelle selbst in ihrem CHECK führt (Migrationen 30/31/33/34): `intervals`, `strava`, `garmin` für `sync_switches` und `sync_athlete_values`, nur `intervals` und `strava` für `sync_field_mapping`. Garmin ist pull-only — ein Link dort wird geführt und angezeigt, aber nie hochgeladen.
+
+**Link-Record (Art `link`, `entity_id` = Zielliteral, nur `upsert`):**
+
+```json
+{"ownerDeviceId":"9c1f0a…","ownerDeviceName":"Laptop","takenAtMs":1798581344000}
+```
+
+`ownerDeviceId`/`ownerDeviceName` beide `null` heißt **unowned** (geschrieben von `disconnect`); die HLC steht wie bei jedem Datensatz in `cluster_replication_meta`. `link` kennt **kein `delete`**: „unowned" ist eine Nutzlast, kein Tombstone — ein Tombstone würde jede spätere Übernahme mit `RejectedTombstoned` abweisen. Geschrieben wird der Record von `set_credential` (Übernahme, neue HLC) und von `disconnect` (unowned, neue HLC); der Besitzer frischt ihn mit neuer HLC auf, wenn sich sein Gerätename ändert (`cluster_self.name`).
+
+**Upload-Record (Art `upload`, `entity_id` = `<ride_id>@<destination>`, nur `upsert`):**
+
+```json
+{"state":"synced","remoteId":"i123456","uploadedAtEpochMs":1798581344000,"contentHash":"fnv1a64:…"}
+```
+
+`state` ∈ den fünf Wörtern von `ride_sync_state` (Migration 21): `queued`, `uploading`, `synced`, `conflict`, `failed`; `remoteId`/`uploadedAtEpochMs` sind beide `null` bis zum ersten erfolgreichen Upload; `contentHash` ist `null`, wenn unbekannt. `<destination>` ist hier `intervals` oder `strava` (die Tabellen 21/23/25/30 führen kein `garmin`). Auch `upload` kennt kein `delete` — eine gelöschte Fahrt trägt ihren `ride`-Tombstone, der jeden Upload-Record derselben `ride_id` mit `RejectedTombstoned` abweist.
+
+**DTO** (`crates/sb-ipc/src/sync_core.rs`, serde camelCase, ts-rs): `SyncDestinationRowDto` bekommt `link: SyncLinkDto` (immer vorhanden):
+
+```jsonc
+"link": { "ownerDeviceId": "9c1f…", "ownerDeviceName": "Laptop",
+          "connectedThroughCluster": true, "ownedHere": false, "canConnectHere": true }
+```
+
+`ownerDeviceId`/`ownerDeviceName` sind `null`, solange kein Link-Record existiert oder er unowned ist. `connectedThroughCluster` = der Record nennt einen **gepaarten** Peer (`cluster_peers.state = 'paired'`), der nicht dieses Gerät ist; `ownedHere` = er nennt dieses Gerät; `canConnectHere` = `!ownedHere`. Die Wortlaute `Connected through cluster · <Device name>` und `Connect on this device` gehören nach `ui/src/copy/strings.ts` (PLT-19), nicht ins DTO. **Kein neuer Command:** `set_credential { destination, key }` ist Connect und Übernahme, `disconnect { destination }` die Freigabe; `sync_status` trägt das neue Feld.
+
+### 10.4 Store — Migration `0038_cluster_link_state.sql` (`PRAGMA user_version` → 38, `CURRENT_SCHEMA_VERSION = 38`)
+
+```sql
+-- SQLite kann ein CHECK nicht ändern: beide Tabellen wie in Migration 3 neu
+-- aufbauen, Zeilen kopieren, Indexnamen aus 0036 wiederverwenden.
+CREATE TABLE cluster_replication_meta_new (
+    entity_kind      TEXT    NOT NULL CHECK (entity_kind IN ('ride','setting','template','planned','link','upload')),
+    entity_id        TEXT    NOT NULL CHECK (length(trim(entity_id)) > 0),
+    hlc_phys_ms      INTEGER NOT NULL CHECK (hlc_phys_ms >= 0),
+    hlc_logical      INTEGER NOT NULL CHECK (hlc_logical >= 0),
+    origin_device_id TEXT    NOT NULL,
+    local_seq        INTEGER NOT NULL CHECK (local_seq >= 1),
+    PRIMARY KEY (entity_kind, entity_id)
+) STRICT;
+INSERT INTO cluster_replication_meta_new SELECT * FROM cluster_replication_meta;
+DROP TABLE cluster_replication_meta;
+ALTER TABLE cluster_replication_meta_new RENAME TO cluster_replication_meta;
+CREATE UNIQUE INDEX cluster_replication_meta_by_seq ON cluster_replication_meta (local_seq);
+-- cluster_replication_tombstones: gleicher Neubau mit derselben erweiterten Liste,
+-- Indexname cluster_replication_tombstones_by_seq bleibt.
+
+CREATE TABLE cluster_link_state (
+    destination       TEXT    PRIMARY KEY CHECK (destination IN ('intervals', 'strava', 'garmin')),
+    owner_device_id   TEXT    CHECK (owner_device_id IS NULL OR length(owner_device_id) = 32),
+    owner_device_name TEXT    CHECK (owner_device_name IS NULL OR length(trim(owner_device_name)) > 0),
+    taken_at_ms       INTEGER NOT NULL CHECK (taken_at_ms >= 0),
+    CHECK ((owner_device_id IS NULL) = (owner_device_name IS NULL))
+) STRICT;
+```
+
+- **Keine neue Tabelle für den Upload-Zustand:** die lokale Heimat der konvergierten Werte ist `ride_sync_state` (Migration 21); `record_for(Upload, …)` baut die Nutzlast aus dieser Zeile, `apply_remote` schreibt in sie. **Konvergieren:** `state`, `remote_id`, `uploaded_at_epoch_ms`, `content_hash`. **Nur lokal** (nie Nutzlast, nie von einem Peer geschrieben): `http_status`, `error_text`, `remote_missing`, `updated_at_ms` (der Apply setzt `updated_at_ms = now_ms`).
+- **`seed_missing_meta(device_id)`** bleibt für `ride`/`setting`/`template`/`planned` wie in §4.3 und stempelt zusätzlich die neuen Setting-Schlüssel aus den vorhandenen Zeilen (HLC `(0,0,device_id)`, fortlaufende `local_seq`; fehlende Zeilen erzeugen keinen Record, die Abwesenheit bleibt „Default"). **`link` und `upload` werden nicht generisch gestempelt.** Eine `link`-Zeile entsteht beim Seed nur dort, wo dieses Gerät eine `sync_credentials`-Zeile mit `state = 'saved'` hält: sie nennt **dieses** Gerät als Besitzer (HLC `(0,0,device_id)`) — der vor-clusterzeitliche Uploader ist der erste Besitzer. Halten beide Geräte vor dem Update einen Schlüssel, entscheidet der HLC-Vergleich (kleinere Geräte-ID gewinnt); der Verlierer läuft durch die Verdrängungsreihenfolge (§10.6). Ein Gerät ohne Credential schreibt keine `link`-Zeile.
+- `Hello { proto: 2, data: 38, … }`; `REP_VERSION = 2`. Ein Peer mit `rep: 1` wird mit `Refuse { reason: "protocol version" }` abgewiesen (PLT-13, §6 Punkt 3) — beide Geräte brauchen die neue Version.
+- `docs/architecture/README.md` (Entitätsarten-Liste, Format-3-Absatz) und `docs/architecture/migrations.md` (Zeile für Migration 38) bekommen ihren Eintrag in derselben PR wie die Migration.
+- Löschpfade: eine Fahrt-Löschung entfernt die `ride_sync_state`-Zeile über den bestehenden Pfad; der `ride`-Tombstone macht jeden später eintreffenden `upload`-Record ungültig. `cluster_link_state` wird nie gelöscht. Settings werden weiter nie gelöscht (nur LWW); ein Proposal ohne Wert ist Nutzlast `null`, kein `delete`.
+
+### 10.5 Konvergenzregeln (fix)
+
+- **Link (Art `link`):** LWW auf HLC nach §4.5 (höhere `phys_ms`, dann höherer `logical`, dann **kleinere** Geräte-ID). Ein höherer Record ersetzt `cluster_link_state` roh; ein niedrigerer oder gleicher ist `RejectedStale`. Ein Record, der **dieses** Gerät nennt, ist auf dem Besitzer selbst ein No-op (`RejectedStale`), wenn der lokale Record derselbe ist. Ein Record, der ein **anderes** Gerät nennt, löst die Verdrängungsreihenfolge (§10.6) in derselben Transaktion aus. `link` erzeugt **keine** `cluster_replication_replaced`-Zeile (es gibt keinen „ersetzten lokalen Wert", den der Athlet gemeint hat — der Link ist ein Zustand, keine Eingabe).
+- **Konfigurations-Schlüssel (Art `setting`):** dieselbe Regel wie die zehn Spalten in §4.5: höhere HLC gewinnt, der Fremdwert wird **roh** geschrieben und nicht neu gestempelt, ein niedrigerer ist `RejectedStale`; ersetzt ein Fremdwert einen Wert mit `origin_device_id == eigene Geräte-ID`, entsteht eine `cluster_replication_replaced`-Zeile mit `key` = dem `entity_id` des Records (z. B. `sync_switches.intervals.ride_upload`). `local_value_of` liefert den Wert als kanonischen Text (`1`, `0`, `"twoWay"`, JSON-Array). Für `source_priority` und `trainer_gear_watts` ist der Schlüssel die **ganze Tabelle** — ein Bearbeiten auf einem Gerät und ein anderes Bearbeiten auf einem zweiten Gerät konvergieren auf die Tabelle des höheren HLC (eine Änderung verliert, die Ersetzungsmeldung nennt sie, kein Dialog); das ist der bewusste Zuschnitt „gewöhnliche LWW-Settings" und kein Zeilen-Merge.
+- **Upload (Art `upload`):** LWW auf HLC je `(ride_id, destination)` mit derselben Vergleichsregel; der Apply schreibt die vier konvergierenden Spalten von `ride_sync_state` (§10.4) und lässt die lokalen Versuchs-Spalten stehen. **Nur der Besitzer schreibt Upload-Records** (§10.7); ein Nicht-Besitzer stempelt nie eine lokale `upload`-Meta-Zeile, also konkurriert keine lokale Zeile, und ein ankommender Record ersetzt die konvergierenden Spalten ohne Rücksicht auf eine Altzeile. Ein Record zu einer Fahrt mit `ride`-Tombstone ist `RejectedTombstoned`. Ein verteilter Record (`origin_device_id` = fremd) wird an Dritte weitergereicht wie jeder andere Record.
+- **Kein neuer Konfliktpfad:** `decide_apply`/`decide_delete` in `sb-ports/src/cluster_replication.rs` bleiben die eine Entscheidung; die neuen Arten kennen nur `upsert` (kein `delete`), also bleibt `decide_delete` unberührt.
+
+### 10.6 Anwendungsreihenfolge auf dem verdrängten Gerät (fix)
+
+Ein Gerät wurde übernommen, während es offline war; es erfährt es beim Rejoin nur über den `link`-Record. Die Reihenfolge ist Teil des Vertrags, nicht der Implementierung überlassen:
+
+1. **Ein Commit:** `apply_remote` des `link`-Records, der ein anderes Gerät nennt, schreibt in **einer** Transaktion: `cluster_link_state` (den neuen Record), `DELETE FROM sync_credentials WHERE destination = ?`, `DELETE FROM sync_queue WHERE destination = ?`. Jede Fahrt, jede `ride_sync_state`-Zeile, jeder `sync_audit_log`-Eintrag und jede Einstellung bleibt.
+2. **Schlüssel sofort löschen:** die Engine ruft unmittelbar nach diesem Commit `SecretPort::delete(secret_ref)` für das Ziel (`statsbiker.sync.<destination>`), **bevor** sie irgendeinen weiteren Record oder irgendeine Anfrage bearbeitet. Ein Fehler beim Löschen ist laut und bricht den Abgleich ab (der Cursor bleibt stehen; der nächste Lauf wiederholt es) — nie ein „weiter machen".
+3. **Ein Tor vor jeder Anfrage:** `link_owner_or_refuse(destination)` läuft vor jedem Request an das Ziel (Upload-Versuch, Download von Plan/Template, Athletenwert-Abgleich, Remote-Check): es liest `cluster_link_state` und prüft `owner_device_id == eigene Geräte-ID` **und** die Existenz der `sync_credentials`-Zeile. Schlägt es fehl, wird **keine** Anfrage gesendet und der Runner dieses Ziels beendet.
+4. **Start-Abgleich `reconcile_link_ownership()`** läuft einmal je Start nach `ensure_device_identity`, vor dem ersten Tick des Sync-Runners, und nach jedem angewendeten `link`-Record: für jedes Ziel, dessen Record ein anderes Gerät nennt **oder** unowned ist, gilt — liegt eine `sync_credentials`-Zeile oder ein Keystore-Eintrag vor, wird zuerst der Schlüssel gelöscht (`SecretPort::delete`), dann die Zeile, dann die `sync_queue`-Zeilen. Idempotent. Das ist der Pfad für die Offline-Übernahme **und** für eine restaurierte Gerätekopie (§10.8).
+5. **Absturzfenster:** das Löschen des Schlüssels ist idempotent; ein Absturz zwischen Commit und Keystore-Löschen wird von (4) beim nächsten Start geheilt — weiterhin vor der ersten Anfrage. Ein Absturz vor dem Commit lässt den alten Zustand vollständig stehen; der Record wird beim nächsten `Accepted` ab dem Cursor erneut angewendet.
+
+### 10.7 Nur der Schlüsselhalter spricht mit dem Ziel (fix)
+
+- **Owner-only-Uploader:** der Upload-Runner eines Ziels läuft nur, wenn `cluster_link_state.owner_device_id == eigene Geräte-ID`. Ein Nicht-Besitzer stellt keine `sync_queue`-Zeile an, sendet keine Anfrage und schreibt keinen Upload-Record.
+- **Peer-Fahrten in die Queue des Besitzers:** der Besitzer stellt eine `sync_queue`-Zeile an, sobald eine Fahrt in seinem Store vorliegt (lokal beendet oder von einem Peer angewendet), ein Link-Record besteht, der **ihn** als Besitzer nennt, und der konvergierte `sync_switches.<destination>.ride_upload`-Schalter `1` ist — und kein konvergierter Upload-Record `synced` für `(ride, destination)` existiert. Zusätzlich beim Besitzerwechsel (`link` nennt dieses Gerät) und beim Einschalten von `ride_upload`: dieselbe Schleife über alle gespeicherten Fahrten, idempotent je `(ride, destination)` (ein vorhandener Queue-Eintrag wird nicht doppelt angelegt). Ist `ride_upload` aus, wird nichts eingestellt — kein Versuch, keine Queue-Zeile (SYNC-16).
+- **Durchsetzung auf dem Besitzer:** jede Entscheidung liest die konvergierten Werte aus dem eigenen Store (der Besitzer hat sie durch LWW angewendet): `ride_upload` aus → null Upload-Versuche; `metadata` aus → kein Metadaten-Push; `planned_workouts` aus → kein Download; `template_library` aus → kein Download; `direction = off` → keine Athletenwert-Anfrage; `sync_field_mapping.<destination>.*` → die Feldzuordnung des Uploads. Ein auf einem Nicht-Besitzer geänderter Schalter wirkt also, sobald der Besitzer ihn angewendet hat.
+- **Idempotenz (SYNC-03):** eine Übernahme lädt nicht doppelt. Upload-Records des alten Besitzers replizieren mit den Fahrten; fehlt einem Record, lädt der neue Besitzer unter demselben stabilen `external_id` (SYNC-01/SYNC-03) — eine bereits am Ziel bekannte Fahrt antwortet „already synced" mit derselben Remote-ID, es entsteht keine zweite Aktivität.
+- **Besitzer offline:** ein Record eines Nicht-Besitzers liegt beim Besitzer nicht vor (er ist nicht erreichbar) → der Nicht-Besitzer zeigt `pending`; nichts lädt lokal hoch. Sobald der Besitzer erreichbar ist, wendet er die Fahrt an, lädt einmal hoch und der Upload-Record repliziert auf alle Geräte.
+- **Beide Richtungen der Anzeige:** der Nicht-Besitzer liest den konvergierten Upload-Record (`ride_sync_state` nach Apply) und den Link-Record; die Zielzeile zeigt `Connected through cluster · <Device name>` und `Connect on this device` (Entscheidung 6), die History-Wortwelt folgt dem konvergierten Zustand (§10.10).
+
+### 10.8 Backup-Regel (`docs/architecture/full-store-export.md` §9.2, Format bleibt 3)
+
+- **`cluster_link_state` tritt in die §9.2-Ausschlussregel ein**, neben `cluster_replication_cursors`, mit demselben Grund: der Record nennt eine **Geräte-ID**; eine restaurierte Kopie ist ein neues Gerät mit leerer Trust-Liste und darf keinen Besitz erben (der Cursor-Satz gilt wörtlich — „its cursors would name peers it does not have"). Der Satz in §9.2 bekommt die Tabelle in **demselben Commit wie Migration 0038** (§9.2-Regel: „A new table is added to the document (or to this exclusion rule) in the same commit that creates it").
+- **Kein Formatwechsel:** die konvergierten Upload-Werte liegen in `ride_sync_state` (§7.3, Format 2), die Konfigurations-Schlüssel in `settings`, `sync_switches`, `sync_field_mapping`, `sync_athlete_values`, `sync_athlete_value_proposals`, `source_priority`, `trainer_gear_watts` (alle im Dokument, §4 / §7.1 / §7.9 / §7.12 / §7.13), die HLCs in `cluster_replication_meta` (§7.14, Format 3). `format_version` bleibt **3**; Writer und Reader bleiben unverändert; ein Format-3-Dokument trägt keine `cluster_link_state`-Sektion.
+- **Was ein Restore bedeutet:** die Kopie startet **unowned** (kein `cluster_link_state`). Die restaurierte `sync_credentials`-Referenz und ein auf derselben Maschine noch vorhandener Keystore-Schlüssel werden beim Start von `reconcile_link_ownership()` (§10.6 Punkt 4) gelöscht, **bevor** eine Anfrage fällt: §9.3 gilt für eine restaurierte Kopie verschärft — die Referenz wird entfernt, nicht nur verweigert, weil der Record, der dieses Gerät als Besitzer nennt, nicht existiert. Der Athlet gibt den Schlüssel mit `Connect on this device` neu ein; `set_credential` schreibt die Zeile und einen Link-Record, der dieses Gerät nennt (Übernahme).
+- **Der Schlüssel selbst** ist und bleibt nie im Dokument (§9.2/§9.3).
+
+### 10.9 Testplan
+
+**Store (`crates/sb-adapter-store/tests/cluster_replication.rs`):** Migration 0038 auf einer 0037-DB (beide CHECK-Tabellen nehmen die sechs Wörter, Zeilen und `local_seq` erhalten, `CURRENT_SCHEMA_VERSION == 38`, `PRAGMA user_version == 38`); `cluster_link_state`-CRUD und CHECKs; ein Konfigurations-Schlüssel mit LWW (höhere HLC gewinnt, roher Wert, `RejectedStale`); ein `link`-Record, der ein anderes Gerät nennt, löscht `sync_credentials`-Zeile **und** `sync_queue`-Zeilen in derselben Transaktion und lässt Fahrten, `ride_sync_state` und Audit-Log unberührt; `seed_missing_meta` stempelt die Konfigurations-Schlüssel und genau eine `link`-Zeile für ein Gerät mit `saved`-Credential (und keine für ein Gerät ohne); `reconcile_link_ownership` löscht Schlüssel, Zeile und Queue; ein `upload`-Record zu einer gelöschten Fahrt ist `RejectedTombstoned`; eine Format-3-Dump-Runde ohne `cluster_link_state` und ohne Schlüssel, Restore → Start unowned.
+
+**Zwei Knoten (`crates/sb-cluster/tests/two_nodes.rs`, Loopback, `FakeSecrets` mit Aufzeichnung, Fake-Ziel mit Zähler):**
+
+1. **Übernahme während der alte Besitzer offline ist, dann Rejoin → Schlüssel vor jeder Anfrage gelöscht:** A besitzt (`set_credential`), A+B paaren und gleichen ab; Kanal zu B; B macht `set_credential` (Übernahme, `link` nennt B); Kanal auf → A wendet den Record an: `FakeSecrets.delete("statsbiker.sync.intervals")` ist aufgezeichnet **vor** jedem weiteren `read`/jeder Anfrage nach dem Apply, die `sync_credentials`-Zeile ist weg, die `sync_queue`-Zeile weg; der Anfragenzähler des Ziels bleibt für A bei null, die Fahrten auf A sind vollständig.
+2. **Konfigurations-Änderung auf dem Nicht-Besitzer konvergiert zum Besitzer und wird durchgesetzt:** B (Nicht-Besitzer) stellt `sync_switches.intervals.ride_upload` auf `0` (und in einem zweiten Fall die `direction` auf `twoWay`) → A wendet den Wert an; A macht null Upload-Versuche (bzw. den Push); ein späterer Wert mit höherer HLC gewinnt wieder.
+3. **Eine Fahrt lädt einmal, beide zeigen denselben Zustand:** B nimmt eine Fahrt auf, A ist Besitzer und online → die Fahrt repliziert zu A, A stellt **eine** Queue-Zeile an, lädt **einmal** (Zähler = 1, `external_id` der Fahrt), der Upload-Record repliziert zurück → beide Stores haben `ride_sync_state.state = synced` mit derselben `remote_id`; B hat keine `sync_queue`-Zeile.
+4. **Besitzer offline:** B nimmt eine Fahrt auf, A ist offline → beide zeigen `pending`, kein Upload-Versuch irgendwo; A kommt zurück → einmal hochgeladen, beide `synced`.
+5. **`local only`, wo kein Ziel die Fahrt hält:** Ziel ohne Link-Record (oder `ride_upload` aus) → die Fahrt liest auf beiden Knoten `local only`.
+6. **Übernahme lädt nicht doppelt:** A lud die Fahrt hoch; B übernimmt, während A offline ist; A rejoint, löscht den Schlüssel; B stellt die Queue-Zeile an und lädt unter demselben `external_id` — das Fake-Ziel antwortet „already synced" mit derselben Remote-ID, eine Fern-Aktivität.
+7. **Zwei vor-clusterzeitliche Schlüssel:** beide Geräte haben vor dem Update einen Schlüssel → beide Seed-`link`-Records mit HLC `(0,0,eigene ID)`; die kleinere Geräte-ID gewinnt, der Verlierer löscht Schlüssel und Zeile und lädt nichts hoch.
+8. **SYNC-15 über zwei Knoten:** Proposal auf A geladen, repliziert zu B; auf B abgelehnt → konvergiert, A zeigt `declined` und bietet es nicht erneut an; ein neues Proposal auf B angenommen schreibt `ftp_w` auf beiden.
+
+**Gates:** `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p sb-cluster -p sb-ports -p sb-app -p sb-adapter-store -p sb-ipc`, `cargo llvm-cov`-Floor ≥ 80 % Linien, `scripts/check-architecture.sh` (+ `--self-test`), `scripts/check-licences.py`, `scripts/check-command-registry.py` (kein neuer Command), `scripts/export-openproject.py --check`, `cargo run -p sb-ipc --example export_ts` byte-gleich; Golden-JSON für `SyncLinkDto` in `crates/sb-ipc/tests/sync_core_json.rs` und die bestehenden Fixture-Sätze der UI um `link` ergänzt (Datenpflege, keine Screen-Änderung).
+
+### 10.10 Q61 — beantwortet (2026-12-29)
+
+Die Entscheidungen 4 und 5 beantworten **Q61** (in [`cluster-sync-questions.md`](cluster-sync-questions.md) als `Answer (2026-12-29)` festgehalten): der Upload-Zustand ist **ein clusterweiter Zustand**. Die History liest die konvergierte Zeile aus `ride_sync_state` (vom Besitzer geschrieben, auf jedes Gerät angewendet) — Zustandswort und Remote-ID sind auf allen gepaarten Geräten gleich; **eine Fahrt, die kein Ziel hält, liest `local only`**; besteht ein Link-Record mit `ride_upload` an und ist der Upload noch nicht geschehen, liest sie `pending` — auch auf einem Gerät ohne Schlüssel. Die Wortwelt der History bleibt damit die aus PLT-05 (`local only`, `pending`, `synced`, `not synced`); es kommt kein neues Wort dazu und §6 Punkt 10 ist für die Link-Fälle überholt. Q58 und Q60 bleiben offen.
+
+### 10.11 Plan-Cuts dieses Schnitts und Karten
+
+1. **Kein neues Crate, keine neue Dependency, kein neuer Command** — `sb-ports`/`sb-app`/`sb-adapter-store`/`sb-cluster` behalten ihre externen Listen (`SecretPort` und `SyncDestination` sind vorhanden), `set_credential` und `disconnect` werden erweitert.
+2. **`source_priority` und `trainer_gear_watts` als ganze Tabelle je Schlüssel** (ein LWW-Record pro Tabelle): eine gleichzeitige Änderung auf zwei Geräten konvergiert auf die Tabelle des höheren HLC; kein Zeilen-Merge, kein Dialog, die Ersetzungsmeldung nennt sie (§10.5).
+3. **`link` und `upload` kennen kein `delete`** — „unowned" und „gelöschte Fahrt" sind Nutzlast bzw. `ride`-Tombstone.
+4. **Format bleibt 3**; `cluster_link_state` ist eine §9.2-Ausschlusszeile, keine neue Export-Sektion (§10.8).
+5. **Garmin (pull-only) wird nicht Uploader** — der Link-Record wird geführt und angezeigt, aber nur `intervals`/`strava` haben `sync_queue`/`ride_sync_state`.
+6. **Diese Karte ist docs-only.** Die Umsetzung ist die BE-Karte (`crates/sb-cluster/src/{replication.rs,service.rs}`, `crates/sb-ports/src/cluster_replication.rs`, `crates/sb-adapter-store/src/cluster_replication.rs` + Migration 0038, `crates/sb-app/src/{sync_credential,sync_settings,sync_run,sync_upload,cluster_replication}.rs`, `crates/sb-ipc/src/sync_core.rs` + `ui/src/ipc.generated.ts`, `docs/architecture/{README.md,migrations.md}`, `docs/architecture/full-store-export.md` §9.2); die **UI** (Zielzeile `Connected through cluster · <Device name>` mit `Connect on this device`, `SyncLinkDto`, Strings, Fixtures, DOM-Tests) ist eine eigene Karte und liest §10.3 und §10.10. `docs/penpot/*` bleibt unberührt.

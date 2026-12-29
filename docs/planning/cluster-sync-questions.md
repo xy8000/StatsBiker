@@ -1,6 +1,6 @@
 # Cluster-Sync Replikation — offene Fragen (Q58–Q61)
 
-**Status:** **Q59 beantwortet** (2026-12-29, (a) — DSN-10 freigegeben); **Q58, Q60 und Q61 weiter offen** — jede offene Frage ist mit `Status: offen` geführt; die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
+**Status:** **Q59 beantwortet** (2026-12-29, (a) — DSN-10 freigegeben); **Q61 beantwortet** (2026-12-29 — die Operator-Entscheidungen zum Link-Zustand, `cluster-sync-plan.md` §10); **Q58 und Q60 weiter offen** — jede offene Frage ist mit `Status: offen` geführt; die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
 **Antworten:** answer by number in chat — z. B. `Q58 = a, Q59 = a, Q60 = a, Q61 = a`. Die Antwort wird unter der Frage als `Answer (Datum): …` festgehalten; die Empfehlung bleibt als Beleg stehen.
 **Companion:** [`cluster-sync-plan.md`](cluster-sync-plan.md) (Spec + Vertrag, Karten 2–4).
 **Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) bleiben offen und werden hier **nicht** berührt.
@@ -13,6 +13,8 @@
 - **Migrationsnummer** — `0036` ist frei (`main` endet bei 0035, keine offenen PRs am 2026-12-27); keine Frage.
 - **Ob das Backup Replikations-Metadaten trägt** — entschieden im Plan (§4.7: ja, `format_version` 3; Cursor/Trust/Replaced nicht). Keine Frage.
 - **Ob `automerge`/`loro`/`yrs` Version und Lizenz haben** — geprüft (§13.2, 2026-12-04: MIT) und im Plan begründet verworfen; die Lesart selbst ist Q58.
+- **Wer mit Intervals.icu spricht und wo der Schlüssel bleibt** — entschieden im Plan (§10.2–§10.7): nur das Gerät mit dem Link-Record lädt hoch; der Schlüssel ist nie Teil eines Records, kein Gegenstand einer Frage.
+- **Welches History-Wort eine per Cluster angekommene Fahrt trägt** — Q61, beantwortet 2026-12-29 (ein clusterweiter Upload-Zustand; `local only`, wo kein Ziel die Fahrt hält).
 
 ---
 
@@ -80,7 +82,9 @@ CLU-21 verlangt, dass eine gelöschte Fahrt nicht zurückkehrt. Die Tombstone-Ta
 
 ### Q61. Welches Sync-Wort trägt in der History eine Fahrt, die per Cluster angekommen ist und hier nie hochgeladen wird?
 
-**Status: offen.**
+**Status: answered.**
+
+**Answer (2026-12-29):** the operator's decisions of 2026-12-29 on the Intervals.icu link in the cluster (`cluster-sync-plan.md` §10) settle Q61 as a **converged upload state**: the per-ride upload state and the remote ID replicate across the paired devices and the history reads **one cluster-wide state** — the same word and the same remote ID on every paired device. A ride no destination holds reads `local only`; where a link record exists with `ride upload` on and the upload has not happened yet, the ride reads `pending`, also on a device that does not hold the key (only the key holder uploads). No new word is added to the PLT-05 vocabulary. Q58 and Q60 stay open.
 
 PLT-05 sagt: „a ride never needs a connection … the history states `local only` for a ride no peer holds, the cluster screens state `pending` for changes that have not converged". Heute trägt eine Fahrt mit leerem Upload-Zustand in der History das Wort `local only` (`ui/src/copy/strings.ts`: `local only`, `pending`, `synced`, `not synced`). Nach diesem Schnitt hält ein Peer die Fahrt — streng genommen ist `local only` dann nicht mehr wahr, und ein Upload-Zustand entsteht auf dem Empfänger nicht (die `sync_*`-Tabellen bleiben geräte-lokal, der Upload ist Sache des aufnehmenden Geräts).
 
