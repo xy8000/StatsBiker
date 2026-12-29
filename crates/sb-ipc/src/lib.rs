@@ -124,7 +124,9 @@ pub fn ride_state(ride: &sb_app::RideSession<'_>) -> RideStateDto {
 /// A connect, scan or pair failure also answers the named reason word (F3,
 /// DEV-01, PLT-19) and the copy key of its reason line: the UI reads
 /// `copyKey` from the string table (one key per word) and never prints an OS
-/// error text. `reason` and `copyKey` are absent on every other error.
+/// error text. A refused role assignment answers the same shape from the
+/// role-refusal vocabulary (DEV-04, issue 554). `reason` and `copyKey` are
+/// absent on every other error.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -148,6 +150,17 @@ impl From<&sb_app::AppError> for ErrorDto {
             return Self {
                 message: reason.sentence().to_owned(),
                 retryable: !port.is_permanent(),
+                reason: Some(reason.word().to_owned()),
+                copy_key: Some(reason.copy_key().to_owned()),
+            };
+        }
+        // DEV-04 (issue 554): a refused role assignment answers its named
+        // reason word and its copy key — the sheet prints the catalogue
+        // sentence, never the wire reason.
+        if let sb_app::AppError::RoleRefused { reason, .. } = e {
+            return Self {
+                message: reason.sentence().to_owned(),
+                retryable: false,
                 reason: Some(reason.word().to_owned()),
                 copy_key: Some(reason.copy_key().to_owned()),
             };

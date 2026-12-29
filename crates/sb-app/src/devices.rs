@@ -19,10 +19,20 @@
 //! the ride keeps its id, its clock and its samples. A ride also starts with
 //! no device at all (DEV-05) — the registry is simply empty.
 
-use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, SourcePriority, resolve_source};
+use sb_domain::{
+    DeviceId, DeviceRole, DeviceState, Metric, RoleRefusal, SourcePriority, resolve_source,
+};
 use sb_ports::{Capabilities, DeviceKind, DiscoveredTrainer};
 
 use crate::error::AppError;
+
+/// A refused role assignment carrying the named reason word (DEV-04, #554).
+fn refused_role(device: &DeviceId, reason: RoleRefusal) -> AppError {
+    AppError::RoleRefused {
+        device: device.clone(),
+        reason,
+    }
+}
 
 /// The labelled reason control writes are refused on a ride that started with
 /// no device connected at all (DEV-05): the clock and the record run, no
@@ -377,16 +387,21 @@ impl DeviceRegistry {
         }
     }
 
-    /// Assign a DEV-04 role to a registered device (BE-16).
+    /// Assign a DEV-04 role to a registered device (BE-16, #554).
     ///
     /// * The `control` role is held by at most one device and is the link the
-    ///   port drives: assigning it to a second device is refused, and the
-    ///   control device cannot give it up (the port would keep writing to it
-    ///   while the label named another device).
-    /// * A metric role needs the capability it names: a heart-rate strap
-    ///   cannot be made the power source.
+    ///   port drives: a controllable trainer takes it when no other device
+    ///   holds it (operator answer 2026-12-29), a second device is refused
+    ///   `controlHeld` while it is held, and the control device keeps it while
+    ///   it is connected (`controlKept`) — no hand-over between two connected
+    ///   trainers.
+    /// * A device without the Control Point cannot take `control`
+    ///   (`notControllable`), and a metric role needs the capability it names
+    ///   (`metricMissing`): a heart-rate strap cannot be made the power
+    ///   source.
     ///
-    /// A refused assignment leaves the entry untouched.
+    /// A refused assignment is [`AppError::RoleRefused`] carrying the named
+    /// reason word of [`RoleRefusal`] and leaves the entry untouched.
     pub fn assign_role(
         &mut self,
         id: &DeviceId,
@@ -402,24 +417,22 @@ impl DeviceRegistry {
             return Ok(&self.entries[index]);
         }
         if role == DeviceRole::Control {
-            return Err(AppError::RoleRefused {
-                device: id.clone(),
-                reason: "another device already holds the control role",
-            });
+            if self.control_entry().is_some() {
+                return Err(refused_role(id, RoleRefusal::ControlHeld));
+            }
+            if !self.entries[index].capabilities.control {
+                return Err(refused_role(id, RoleRefusal::NotControllable));
+            }
+            self.entries[index].role = role;
+            return Ok(&self.entries[index]);
         }
         if current_role == DeviceRole::Control {
-            return Err(AppError::RoleRefused {
-                device: id.clone(),
-                reason: "the control device keeps the control role",
-            });
+            return Err(refused_role(id, RoleRefusal::ControlKept));
         }
         if let Some(metric) = role.metric()
             && !self.entries[index].supplies(metric)
         {
-            return Err(AppError::RoleRefused {
-                device: id.clone(),
-                reason: "the device does not measure that metric",
-            });
+            return Err(refused_role(id, RoleRefusal::MetricMissing));
         }
         self.entries[index].role = role;
         Ok(&self.entries[index])

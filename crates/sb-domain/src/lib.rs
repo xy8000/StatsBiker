@@ -41,6 +41,7 @@ pub mod power_curve;
 pub mod reconnect;
 pub mod record;
 pub mod ride;
+pub mod role_refusal;
 pub mod scale;
 pub mod setpoint;
 pub mod settings;
@@ -132,6 +133,7 @@ pub use record::{
     RideIntervention, RideRecord, StartModeSource,
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
+pub use role_refusal::RoleRefusal;
 pub use scale::{
     FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
     SCALE_STEP_MIN_D, ScaleStep, clamp_scale_n,

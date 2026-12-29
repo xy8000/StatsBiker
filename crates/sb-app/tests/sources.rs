@@ -22,8 +22,9 @@ use sb_app::{
     WorkoutLibrary,
 };
 use sb_domain::{
-    DeviceId, DeviceRole, DomainError, InterventionKind, Metric, Millis, RideId, Segment,
-    SegmentKind, SourceId, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    DeviceId, DeviceRole, DomainError, InterventionKind, Metric, Millis, RideId, RoleRefusal,
+    Segment, SegmentKind, SourceId, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
+    WorkoutTemplate,
 };
 use sb_ports::{Capabilities, SampleTick};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -197,15 +198,22 @@ fn two_trainers_at_once_one_controls_and_the_other_only_measures() {
         "the first trainer keeps the one control role"
     );
 
-    // A second device cannot take control and the control device cannot give
-    // it up; a role the device cannot measure is refused too.
+    // A second device cannot take control (controlHeld) and the control
+    // device cannot give it up (controlKept); a role the device cannot
+    // measure is refused too.
     assert!(matches!(
         host.assign_role(&DeviceId::new("fake-kickr-2"), DeviceRole::Control),
-        Err(AppError::RoleRefused { .. })
+        Err(AppError::RoleRefused {
+            reason: RoleRefusal::ControlHeld,
+            ..
+        })
     ));
     assert!(matches!(
         host.assign_role(&DeviceId::new("fake-kickr"), DeviceRole::Power),
-        Err(AppError::RoleRefused { .. })
+        Err(AppError::RoleRefused {
+            reason: RoleRefusal::ControlKept,
+            ..
+        })
     ));
     let reassigned = host
         .assign_role(&DeviceId::new("fake-kickr-2"), DeviceRole::Cadence)
@@ -532,10 +540,86 @@ fn priority_is_per_metric_and_refuses_a_duplicate_without_changing_anything() {
     assert_eq!(host.source_priority(), &before);
 }
 
-/// DEV-04: a metric role needs the capability it names; a heart-rate strap
-/// cannot be made the power source.
+/// DEV-04, DEV-11 (#554, operator answer 2026-12-29): a controllable trainer
+/// takes the `control` role back once no other device holds it — the refusal
+/// names the holder while it does (`controlHeld`), forgetting the holder
+/// frees the role, and the promotion adopts the trainer's capabilities and
+/// requests control on the port so the ERG loop regulates on the promoted
+/// trainer and it may be written to.
 #[test]
-fn a_metric_role_needs_the_matching_capability() {
+fn dev_04_second_trainer_takes_control_when_the_holder_is_gone() {
+    let mut trainer = FakeTrainer::new(controllable()).with_sensor(
+        "fake-kickr-2",
+        "Second Kickr",
+        controllable(),
+    );
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+
+    pair_control(&mut host, &mut trainer, &mut log, &clock);
+    add(&mut host, &mut trainer, &mut log, &clock, "fake-kickr-2");
+    assert_eq!(
+        trainer.control_requests, 1,
+        "pairing requested control for the first trainer"
+    );
+
+    let refused = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_role(ports, &DeviceId::new("fake-kickr-2"), DeviceRole::Control)
+    })
+    .expect_err("the holder keeps control — no hand-over");
+    assert!(matches!(
+        refused,
+        AppError::RoleRefused {
+            reason: RoleRefusal::ControlHeld,
+            ..
+        }
+    ));
+    assert_eq!(
+        trainer.control_requests, 1,
+        "a refused promotion requests no control"
+    );
+
+    // The holder is forgotten (its link is gone): the second trainer takes
+    // the free control role.
+    host.forget_device(&mut trainer, &mut log, &clock, &DeviceId::new("fake-kickr"))
+        .expect("the holder is forgotten");
+    assert!(
+        host.devices().control_entry().is_none(),
+        "no device holds control after the holder is forgotten"
+    );
+    let promoted = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_role(ports, &DeviceId::new("fake-kickr-2"), DeviceRole::Control)
+    })
+    .expect("the second trainer takes the free control role");
+    assert_eq!(promoted.role, DeviceRole::Control);
+    assert_eq!(
+        host.devices()
+            .control_entry()
+            .map(|entry| entry.id.as_str()),
+        Some("fake-kickr-2"),
+        "at most one device holds control"
+    );
+    assert_eq!(
+        trainer.control_requests, 2,
+        "the promotion requests control on the port"
+    );
+    assert!(
+        host.trainer_control(),
+        "the ERG loop may write after the promotion"
+    );
+    assert_eq!(
+        host.erg_regulates_on(),
+        Some(DeviceId::new("fake-kickr-2")),
+        "ERG regulates on the promoted trainer"
+    );
+}
+
+/// DEV-04: a role needs the capability it names — a heart-rate strap can
+/// neither measure power (`metricMissing`) nor take control
+/// (`notControllable`: no Control Point).
+#[test]
+fn dev_04_a_role_needs_the_matching_capability() {
     let mut trainer =
         FakeTrainer::new(controllable()).with_sensor("fake-hr", "Fake Strap", heart_rate_strap());
     let mut log = InMemoryLog::default();
@@ -546,14 +630,43 @@ fn a_metric_role_needs_the_matching_capability() {
     let err = host
         .assign_role(&DeviceId::new("fake-hr"), DeviceRole::Power)
         .expect_err("a strap measures no power");
-    assert!(matches!(err, AppError::RoleRefused { .. }));
+    assert!(matches!(
+        err,
+        AppError::RoleRefused {
+            reason: RoleRefusal::MetricMissing,
+            ..
+        }
+    ));
     assert_eq!(
         host.devices().get(&DeviceId::new("fake-hr")).unwrap().role,
         DeviceRole::HeartRate,
         "the refused assignment leaves the entry untouched"
     );
+
+    // No device holds control at all: the strap still cannot take it.
+    let mut free = SessionHost::new(
+        WorkoutLibrary::new([template()]).unwrap(),
+        SessionSettings::default(),
+    );
+    add(&mut free, &mut trainer, &mut log, &clock, "fake-hr");
+    let err = free
+        .assign_role(&DeviceId::new("fake-hr"), DeviceRole::Control)
+        .expect_err("a strap has no Control Point");
     assert!(matches!(
-        host.assign_role(&DeviceId::new("ghost"), DeviceRole::Power),
+        err,
+        AppError::RoleRefused {
+            reason: RoleRefusal::NotControllable,
+            ..
+        }
+    ));
+    assert_eq!(
+        free.devices().get(&DeviceId::new("fake-hr")).unwrap().role,
+        DeviceRole::HeartRate,
+        "the refused control role leaves the strap as it was"
+    );
+
+    assert!(matches!(
+        free.assign_role(&DeviceId::new("ghost"), DeviceRole::Power),
         Err(AppError::UnknownDevice(_))
     ));
 }

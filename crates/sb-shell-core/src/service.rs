@@ -306,6 +306,21 @@ fn parse_sync_destination(word: &str) -> Result<SyncDestination, ErrorDto> {
     })
 }
 
+/// Parse the role word a command carried into the DEV-04 role (`heartRate`
+/// is the camel-case contract word for `heart_rate`). An unknown word is
+/// refused non-retryably and names the five roles.
+fn parse_device_role(role: &str) -> Result<DeviceRole, ErrorDto> {
+    let word = match role {
+        "heartRate" => "heart_rate",
+        other => other,
+    };
+    DeviceRole::parse(word).ok_or_else(|| {
+        message_error(format!(
+            "role must be \"control\", \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{role}\""
+        ))
+    })
+}
+
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
         reason: None,
@@ -2063,29 +2078,44 @@ impl ShellInner {
         Ok(self.publish(snapshot))
     }
 
-    /// `set_device_role` (DEV-04, BE-16): assign a role to a registered
-    /// device. The control role cannot move to a second device and the control
-    /// device keeps it; a metric role needs the matching capability. Answers
-    /// with the registry's device lines and republishes the snapshot.
-    pub(crate) fn set_device_role(
+    /// The decision half of `set_device_role` (DEV-04, BE-16, issue 554):
+    /// apply the role rule and adopt the capabilities of a device that now
+    /// holds `control`. Answers whether the port's control link must be
+    /// requested on the device lane — the session lane never blocks on device
+    /// I/O.
+    pub(crate) fn begin_set_device_role(
         &mut self,
         device_id: &str,
         role: &str,
+    ) -> Result<bool, ErrorDto> {
+        let role = parse_device_role(role)?;
+        let entry = self
+            .host
+            .assign_role(&DeviceId::new(device_id), role)
+            .map_err(|error| to_error(&error))?;
+        if entry.role == DeviceRole::Control {
+            // DEV-04 (issue 554): the port's control link follows the role —
+            // the promoted trainer's capabilities are what the ERG loop writes
+            // with.
+            self.host.set_trainer_capabilities(&entry.capabilities);
+        }
+        Ok(entry.role == DeviceRole::Control && entry.capabilities.control)
+    }
+
+    /// The completion half of `set_device_role`: a refused control request
+    /// marks the promoted device `degraded` (BE-14), the role stays; then the
+    /// device lines are rebuilt, the snapshot republished and the last
+    /// successful assignment remembered (DEV-11).
+    pub(crate) fn finish_set_device_role(
+        &mut self,
+        device_id: &str,
+        control: Result<(), PortError>,
     ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
-        let word = match role {
-            "heartRate" => "heart_rate",
-            other => other,
-        };
-        let role = DeviceRole::parse(word).ok_or_else(|| {
-            message_error(format!(
-                "role must be \"control\", \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{role}\""
-            ))
-        })?;
+        let id = DeviceId::new(device_id);
         let (lines, snapshot, entry) = {
             let ShellInner { runtime, host, .. } = self;
-            let entry = host
-                .assign_role(&DeviceId::new(device_id), role)
-                .map_err(|error| to_error(&error))?;
+            let at_epoch_ms = runtime.clock.epoch_millis() as i64;
+            host.complete_role_control(&id, control, at_epoch_ms);
             let lines: Vec<DeviceLineDto> = host
                 .devices()
                 .entries()
@@ -2094,11 +2124,12 @@ impl ShellInner {
                 .collect();
             let mut ports = session_ports(runtime);
             let snapshot = session_state(&host.snapshot(&mut ports));
+            let entry = host.devices().get(&id).cloned();
             (lines, snapshot, entry)
         };
-        // DEV-11: the remembered role is the last assignment that succeeded;
-        // a refused assignment returned above and changed nothing.
-        self.remember(&entry).map_err(|error| to_error(&error))?;
+        if let Some(entry) = &entry {
+            self.remember(entry).map_err(|error| to_error(&error))?;
+        }
         self.publish(snapshot);
         Ok(lines)
     }
@@ -6085,10 +6116,23 @@ impl Shell {
         device_id: &str,
         role: &str,
     ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
-        let device_id = device_id.to_owned();
+        let id = device_id.to_owned();
         let role = role.to_owned();
+        let request_control = self.lane.call("set_device_role", move |inner| {
+            inner.begin_set_device_role(&id, &role)
+        })??;
+        let control = if request_control {
+            let control = self.io.request_control_on_lane();
+            if let Err(error) = &control {
+                record_device_failure(device_id, error);
+            }
+            control
+        } else {
+            Ok(())
+        };
+        let id = device_id.to_owned();
         self.lane.call("set_device_role", move |inner| {
-            inner.set_device_role(&device_id, &role)
+            inner.finish_set_device_role(&id, control)
         })?
     }
 }
