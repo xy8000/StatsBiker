@@ -5805,13 +5805,13 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   position`, `no z-index`); `render()` hides it in the same pass that shows
   the #507 error, so the error and its `Retry` can never be covered.
 - **Logo asset**: the icon master `apps/phone/src-tauri/icons/icon.png`
-  (512×512, sha256 `d758bdd685bc…`) is copied byte-identical to
+  (512×512, sha256 `f9ce064bc0c9…`, the 512 px render of
+  `docs/brand/statsbiker-icon.svg`) is copied byte-identical to
   `ui/src/assets/start-logo.png` and imported as a Vite asset URL — the
-  webview cannot read `apps/*/src-tauri/icons/`. The icon is a flat `#5B8CFF`
-  plate with no glyph and does not theme (light `color.accent.brand` is
-  `#1F5EFF`): the plate is shown unchanged, no redraw, no radius, no rim, no
-  filter. Android mipmaps remain Tauri placeholders (operator decision, not
-  this card).
+  webview cannot read `apps/*/src-tauri/icons/`. The mark is the `#0E1116`
+  rounded tile with the `#1F5EFF` arc-and-interval glyph; it is shown
+  unchanged, no redraw, no radius, no rim, no filter and does not theme. The
+  same SVG drives the Tauri icon sets and every Android launcher mipmap.
 - **Tests**: `app-boot.test.ts` (the 300 ms gate + deadline tests moved to
   `.sb-app-shell__start`, new issue-508 describe: child order, `alt=""`,
   shared ring `aria-hidden`, `role="status"`, no focusable child, error state
