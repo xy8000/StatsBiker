@@ -24,9 +24,7 @@
 //! point 2) and the start-up reconcile's (`reconcile_link_ownership`).
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sb_ports::{
-    EntityKind, FieldMapping, Hlc, LinkRecord, PortError, SyncDestination,
-};
+use sb_ports::{EntityKind, FieldMapping, Hlc, LinkRecord, PortError, SyncDestination};
 use serde_json::{Value, json};
 
 use crate::cluster_replication::{
@@ -228,10 +226,7 @@ pub fn setting_cell(key: &str) -> Option<SettingCell> {
             let field = parts.next()?;
             let destination = FIELD_DESTINATIONS.into_iter().find(|d| *d == destination)?;
             let field = FIELD_MAPPING_COLUMNS.into_iter().find(|c| *c == field)?;
-            return Some(SettingCell::FieldMapping {
-                destination,
-                field,
-            });
+            return Some(SettingCell::FieldMapping { destination, field });
         }
     }
     None
@@ -250,7 +245,9 @@ fn sql_value_to_json(value: rusqlite::types::Value) -> Value {
 
 fn read_one(conn: &Connection, sql: &str, bind: &str) -> Result<Option<Value>, PortError> {
     let raw: Option<rusqlite::types::Value> = conn
-        .query_row(sql, params![bind], |row| row.get::<_, rusqlite::types::Value>(0))
+        .query_row(sql, params![bind], |row| {
+            row.get::<_, rusqlite::types::Value>(0)
+        })
         .optional()
         .map_err(db_error)?;
     Ok(raw.map(sql_value_to_json))
@@ -348,21 +345,20 @@ pub(crate) fn read_cell(conn: &Connection, cell: SettingCell) -> Result<Option<V
                 )
                 .optional()
                 .map_err(db_error)?;
-            Ok(raw.map(|(ftp_w, source, fetched, local, remote_ms, declined)| {
-                json!({
-                    "ftpW": ftp_w,
-                    "source": source,
-                    "fetchedAtMs": fetched,
-                    "currentLocalW": local,
-                    "remoteUpdatedAtMs": remote_ms,
-                    "declined": declined,
-                })
-            }))
+            Ok(
+                raw.map(|(ftp_w, source, fetched, local, remote_ms, declined)| {
+                    json!({
+                        "ftpW": ftp_w,
+                        "source": source,
+                        "fetchedAtMs": fetched,
+                        "currentLocalW": local,
+                        "remoteUpdatedAtMs": remote_ms,
+                        "declined": declined,
+                    })
+                }),
+            )
         }
-        SettingCell::FieldMapping {
-            destination,
-            field,
-        } => {
+        SettingCell::FieldMapping { destination, field } => {
             let sql = format!("SELECT {field} FROM sync_field_mapping WHERE destination = ?1");
             read_one(conn, &sql, destination)
         }
@@ -371,9 +367,7 @@ pub(crate) fn read_cell(conn: &Connection, cell: SettingCell) -> Result<Option<V
 
 fn value_i64(value: &Value, what: &str) -> Result<i64, PortError> {
     match value {
-        Value::Number(number) => number
-            .as_i64()
-            .ok_or_else(|| corrupt(what, number)),
+        Value::Number(number) => number.as_i64().ok_or_else(|| corrupt(what, number)),
         Value::Bool(flag) => Ok(i64::from(*flag)),
         other => Err(corrupt(what, other)),
     }
@@ -551,10 +545,7 @@ pub(crate) fn write_cell(
             .map_err(db_error)?;
             Ok(())
         }
-        SettingCell::FieldMapping {
-            destination,
-            field,
-        } => {
+        SettingCell::FieldMapping { destination, field } => {
             // The row is created from the drawn defaults of the frame when it
             // does not exist yet (the write path's own rule), then the one
             // column is written.
@@ -616,10 +607,7 @@ fn parse_cell(key: &str) -> Result<SettingCell, PortError> {
 
 /// Read one replicated setting key's canonical payload bytes (`None` when the
 /// row behind it does not exist).
-pub(crate) fn setting_payload(
-    conn: &Connection,
-    key: &str,
-) -> Result<Option<Vec<u8>>, PortError> {
+pub(crate) fn setting_payload(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, PortError> {
     let cell = parse_cell(key)?;
     let Some(value) = read_cell(conn, cell)? else {
         return Ok(None);
@@ -654,7 +642,13 @@ pub(crate) fn stamp_setting_key_in(
     key: &str,
     hlc: &Hlc,
 ) -> Result<(), PortError> {
-    record_local_change_in(conn, EntityKind::Setting, key, hlc, sb_ports::ChangeOp::Upsert)?;
+    record_local_change_in(
+        conn,
+        EntityKind::Setting,
+        key,
+        hlc,
+        sb_ports::ChangeOp::Upsert,
+    )?;
     Ok(())
 }
 
@@ -662,21 +656,22 @@ pub(crate) fn stamp_setting_key_in(
 /// cluster).
 pub(crate) fn own_device_id_in(conn: &Connection) -> Result<Option<String>, PortError> {
     let id: Option<String> = conn
-        .query_row("SELECT device_id FROM cluster_self WHERE id = 1", [], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT device_id FROM cluster_self WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(db_error)?;
     Ok(id.filter(|id| !id.trim().is_empty()))
 }
 
 /// The display name of `cluster_self` (the fallback is the device id).
-pub(crate) fn own_device_name_in(
-    conn: &Connection,
-    device_id: &str,
-) -> Result<String, PortError> {
+pub(crate) fn own_device_name_in(conn: &Connection, device_id: &str) -> Result<String, PortError> {
     let name: Option<String> = conn
-        .query_row("SELECT name FROM cluster_self WHERE id = 1", [], |row| row.get(0))
+        .query_row("SELECT name FROM cluster_self WHERE id = 1", [], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(db_error)?;
     Ok(name
@@ -815,7 +810,10 @@ pub(crate) fn write_link_row_in(
 }
 
 /// The link record of one destination as its JSON payload (plan §10.3).
-pub(crate) fn link_payload(conn: &Connection, destination: &str) -> Result<Option<Vec<u8>>, PortError> {
+pub(crate) fn link_payload(
+    conn: &Connection,
+    destination: &str,
+) -> Result<Option<Vec<u8>>, PortError> {
     let Some(record) = link_record_in(conn, destination)? else {
         return Ok(None);
     };
@@ -832,8 +830,7 @@ pub(crate) fn link_payload(conn: &Connection, destination: &str) -> Result<Optio
 /// The link record of one destination as text (the old value of a replaced
 /// row — the link never writes one).
 pub(crate) fn link_text(conn: &Connection, destination: &str) -> Result<Option<String>, PortError> {
-    Ok(link_payload(conn, destination)?
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    Ok(link_payload(conn, destination)?.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// Apply one foreign link record of `destination` inside an open transaction
@@ -937,7 +934,13 @@ pub(crate) fn seed_link_records_in(conn: &Connection, device_id: &str) -> Result
             "INSERT INTO cluster_replication_meta \
              (entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, local_seq) \
              VALUES ('link', ?1, ?2, ?3, ?4, ?5)",
-            params![destination, origin.phys_ms as i64, i64::from(origin.logical), origin.device_id, seq],
+            params![
+                destination,
+                origin.phys_ms as i64,
+                i64::from(origin.logical),
+                origin.device_id,
+                seq
+            ],
         )
         .map_err(db_error)?;
         written += 1;
@@ -961,7 +964,10 @@ pub(crate) fn upload_parts(entity_id: &str) -> Option<(String, String)> {
 
 /// The converged upload state of `(ride_id, destination)` as its JSON payload
 /// (plan §10.3): `None` while no `ride_sync_state` row exists.
-pub(crate) fn upload_payload(conn: &Connection, entity_id: &str) -> Result<Option<Vec<u8>>, PortError> {
+pub(crate) fn upload_payload(
+    conn: &Connection,
+    entity_id: &str,
+) -> Result<Option<Vec<u8>>, PortError> {
     let Some((ride_id, destination)) = upload_parts(entity_id) else {
         return Ok(None);
     };
@@ -998,8 +1004,7 @@ pub(crate) fn upload_payload(conn: &Connection, entity_id: &str) -> Result<Optio
 /// The upload record of `entity_id` as text (the old value of a replaced row
 /// — an upload record never writes one).
 pub(crate) fn upload_text(conn: &Connection, entity_id: &str) -> Result<Option<String>, PortError> {
-    Ok(upload_payload(conn, entity_id)?
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    Ok(upload_payload(conn, entity_id)?.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// Apply one foreign upload record inside an open transaction (plan §10.4,
@@ -1272,7 +1277,9 @@ mod tests {
             assert!(
                 matches!(
                     setting_cell(key),
-                    Some(SettingCell::AthleteDirection { .. } | SettingCell::AthleteProposal { .. })
+                    Some(
+                        SettingCell::AthleteDirection { .. } | SettingCell::AthleteProposal { .. }
+                    )
                 ),
                 "{key}"
             );
@@ -1300,7 +1307,10 @@ mod tests {
         // of this slice; SETTING_COLUMNS stays the ten.
         assert_eq!(SCALAR_SETTING_COLUMNS[..10], SETTING_COLUMNS);
         assert_eq!(SCALAR_SETTING_COLUMNS[10], "retention_policy");
-        assert_eq!(TABLE_SETTING_KEYS, ["source_priority", "trainer_gear_watts"]);
+        assert_eq!(
+            TABLE_SETTING_KEYS,
+            ["source_priority", "trainer_gear_watts"]
+        );
         assert_eq!(REPLICATED_SETTING_KEYS.len(), 13);
     }
 }

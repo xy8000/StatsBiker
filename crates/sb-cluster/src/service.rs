@@ -1923,7 +1923,7 @@ mod tests {
     fn the_service_answers_the_dropped_adverts_of_its_discovery() {
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(1_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
@@ -1956,7 +1956,7 @@ mod tests {
     fn a_poisoned_inner_lock_falls_back_to_a_minimal_snapshot_and_a_clean_drop() {
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(1_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
@@ -2018,7 +2018,7 @@ mod tests {
     fn the_always_on_look_is_renewed_by_the_hz_lane_and_the_snapshot_stays_scanning() {
         let step = crate::test_support::StepClock::new(1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
@@ -2063,7 +2063,7 @@ mod tests {
     fn the_look_settles_only_without_a_refresh_for_an_interval_and_scan_rearms_at_once() {
         let step = crate::test_support::StepClock::new(1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
@@ -2115,7 +2115,7 @@ mod tests {
 
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(5_000_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let host = ClusterService::open(
             ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
                 .with_bind("127.0.0.1", 0)

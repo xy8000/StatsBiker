@@ -100,7 +100,10 @@ fn setting_select(column: &'static str) -> String {
 
 /// The JSON value of one settings column (`290` for an int flag, `"esp"` for
 /// text, `null` for an unset max HR).
-pub(crate) fn read_setting_value(conn: &Connection, column: &'static str) -> Result<Option<Value>, PortError> {
+pub(crate) fn read_setting_value(
+    conn: &Connection,
+    column: &'static str,
+) -> Result<Option<Value>, PortError> {
     let raw: Option<SqlValue> = conn
         .query_row(&setting_select(column), [], |row| row.get::<_, SqlValue>(0))
         .optional()

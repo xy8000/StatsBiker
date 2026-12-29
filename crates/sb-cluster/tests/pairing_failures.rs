@@ -37,7 +37,7 @@ fn node_with(
     data_version: u32,
     handshake_timeout: Duration,
 ) -> Node {
-    let mut secrets = InMemorySecrets::new();
+    let secrets = InMemorySecrets::new();
     let discovery = InMemoryClusterDiscovery::new();
     let config = ClusterConfig::new(name, platform, data_version)
         .with_bind("127.0.0.1", 0)

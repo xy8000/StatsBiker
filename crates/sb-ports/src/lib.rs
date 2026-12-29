@@ -111,9 +111,7 @@ pub use sb_domain::UploadOutcome;
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 pub use schema::{BackupInfo, SchemaMigration, SchemaPort, SchemaStatus};
 pub use screen_awake::ScreenAwakePort;
-pub use secret::{
-    KeystoreAvailability, REDACTED, Secret, SecretPort, credential_reference,
-};
+pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort, credential_reference};
 pub use session_store::SessionStore;
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,

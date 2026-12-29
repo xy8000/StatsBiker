@@ -66,7 +66,7 @@ fn node_with_store(
     proto_version: u16,
     trust: InMemoryClusterTrust,
     discovery: InMemoryClusterDiscovery,
-    mut secrets: InMemorySecrets,
+    secrets: InMemorySecrets,
 ) -> Node {
     let mut config = ClusterConfig::new(name, platform, data_version)
         .with_bind("127.0.0.1", 0)
@@ -1721,16 +1721,17 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     })
     .unwrap();
     assert_eq!(conn.read_frame().unwrap(), Frame::Accepted);
-    // The first replication frame of the host is its RepHello (v1).
+    // The first replication frame of the host is its RepHello (the current
+    // replication sub-version).
     let first = conn.read_frame().unwrap();
     match &first {
-        Frame::RepHello { rep, .. } => assert_eq!(*rep, 1),
+        Frame::RepHello { rep, .. } => assert_eq!(*rep, sb_ports::REP_VERSION),
         other => panic!("expected RepHello, got {other:?}"),
     }
     // Answer with another sub-version: refused with the contract word, the
     // channel closes and nothing was written.
     conn.write_frame(&Frame::RepHello {
-        rep: 2,
+        rep: sb_ports::REP_VERSION + 1,
         applied_seq: 0,
     })
     .unwrap();
@@ -1916,7 +1917,7 @@ fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
     let host_id = host.device_id();
     let joiner_trust = InMemoryClusterTrust::new();
     let joiner_discovery = InMemoryClusterDiscovery::new();
-    let mut secrets = InMemorySecrets::new();
+    let secrets = InMemorySecrets::new();
     let joiner = ClusterService::open(
         ClusterConfig::new("Pixel 8", ClusterPlatform::Phone, 35)
             .with_bind("127.0.0.1", 0)
@@ -2133,7 +2134,7 @@ fn clu02_when_the_admitting_device_cannot_write_its_trust_neither_side_stays_pai
     let joiner_id = joiner.device_id();
     let host_trust = InMemoryClusterTrust::new();
     let host_discovery = InMemoryClusterDiscovery::new();
-    let mut secrets = InMemorySecrets::new();
+    let secrets = InMemorySecrets::new();
     let host = ClusterService::open(
         ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)

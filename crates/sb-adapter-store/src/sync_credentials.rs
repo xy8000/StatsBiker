@@ -69,7 +69,13 @@ impl SyncCredentialsPort for SqliteStore {
         )
         .map_err(db_error)?;
         if let Some(hlc) = &stamp {
-            crate::link_state::write_own_link_in(&tx, destination.word(), &hlc.device_id, at_ms, hlc)?;
+            crate::link_state::write_own_link_in(
+                &tx,
+                destination.word(),
+                &hlc.device_id,
+                at_ms,
+                hlc,
+            )?;
         }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
