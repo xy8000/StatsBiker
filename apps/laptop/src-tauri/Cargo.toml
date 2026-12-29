@@ -72,4 +72,4 @@ rusqlite = { workspace = true }
 rustyfit = { workspace = true }
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }

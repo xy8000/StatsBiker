@@ -53,18 +53,19 @@ use sb_ipc::{
     AthleteSettingsDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto, BatchDeleteResultDto,
     ClusterStateDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
     DeviceLineDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto, DiagnosticsReportDto,
-    DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto,
-    LibraryImports, LibraryRowImport, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext,
-    PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto,
-    RetentionStateDto, RideSyncFacts, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto,
-    SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto,
-    StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto,
-    SyncConflictDto, SyncProbeDto, SyncRidesResultDto, SyncStatusDto, SyncSwitchesDto,
-    WorkoutLibraryDto, apply_ride_sync, athlete_settings_dto, athlete_values_dto,
-    backup_preview_dto, backup_result_dto, batch_delete_result_dto, connection_log_export_dto,
-    connection_log_preview_dto, delete_ride_result_dto, delete_ride_with_remote_result_dto,
-    device_entry_line, device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
+    DuplicateCandidateDto, EndDecisionAnswerDto, EndDecisionDto, EndWorkoutDto, ErrorDto,
+    ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, LibraryImports, LibraryRowImport,
+    MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RestorePreviewDto,
+    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, RideSyncFacts,
+    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto,
+    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
+    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
+    SyncRidesResultDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto, apply_ride_sync,
+    athlete_settings_dto, athlete_values_dto, backup_preview_dto, backup_result_dto,
+    batch_delete_result_dto, connection_log_export_dto, connection_log_preview_dto,
+    delete_ride_result_dto, delete_ride_with_remote_result_dto, device_entry_line,
+    device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
     duplicate_candidates_dto, error_reports_dto, export_preview_dto, export_result_dto,
     field_mapping_dto, history_dto, library_dto_with_imports, merge_result_dto, planned_entry_dto,
     pre_ride_dto, restore_preview_dto, restore_result_dto, retention_preview_dto,
@@ -1741,7 +1742,9 @@ impl ShellInner {
 
     /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread
     /// and return the summary computed from the stored ride. A second call
-    /// returns the same finalisation (the same recomputed summary).
+    /// returns the same finalisation (the same recomputed summary). The
+    /// guarded mid-workout leave (PLT-16) and the natural end of the plan
+    /// (WKT-22) use this path and never ask the SYNC-18 end dialog.
     pub(crate) fn finish_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
         // A second finish right after the first: the host was reset to Idle
         // and the last finished ride is still the answer (DATA-02, idempotent).
@@ -1750,6 +1753,16 @@ impl ShellInner {
         {
             return self.summary_of(finished).map_err(|error| to_error(&error));
         }
+        self.finalise_ride()
+    }
+
+    /// The one finish path (WKT-22, DATA-02, SYNC-16): finalise once, store
+    /// the learned gear watts, enqueue the ride for every destination whose
+    /// `ride upload` switch is on, wake the `sb-sync` runner, return to Idle
+    /// with the chooser pre-selection refreshed and answer the summary. Used
+    /// by `finish_ride` and by the SYNC-18 `Save` answer / a ride of five
+    /// minutes or more alike, so `Save` is today's finish path exactly.
+    fn finalise_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
         let finalised = {
             let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
@@ -1802,6 +1815,88 @@ impl ShellInner {
         };
         self.publish(idle);
         Ok(summary)
+    }
+
+    /// `end_workout` (SYNC-18, operator decision 2026-12-29): the explicit
+    /// `End workout` action of the Paused card. The core decides from the
+    /// ride's wall clock (start to this tap, pauses included): strictly under
+    /// five minutes answers [`EndWorkoutDto::DecisionRequired`] and finalises
+    /// nothing; five minutes or more finishes through today's path and
+    /// answers [`EndWorkoutDto::Finished`]. A ride continued after a crash
+    /// never asks (crash recovery is unchanged), and a second call after a
+    /// finish answers the same summary (DATA-02, idempotent).
+    pub(crate) fn end_workout(&mut self) -> Result<EndWorkoutDto, ErrorDto> {
+        if self.host.state() == SessionState::Idle
+            && let Some(finished) = self.last_finished.as_ref()
+        {
+            let summary = self
+                .summary_of(finished)
+                .map_err(|error| to_error(&error))?;
+            return Ok(EndWorkoutDto::Finished {
+                summary: Box::new(summary),
+            });
+        }
+        let clock = Arc::clone(&self.runtime.clock);
+        if self
+            .host
+            .end_requirement(clock.as_ref())
+            .requires_decision()
+        {
+            return Ok(EndWorkoutDto::DecisionRequired);
+        }
+        let summary = self.finalise_ride()?;
+        Ok(EndWorkoutDto::Finished {
+            summary: Box::new(summary),
+        })
+    }
+
+    /// `resolve_end_decision` (SYNC-18): the athlete's answer to the end
+    /// dialog. `save` runs today's finish path (finalise once, enqueue for
+    /// every destination whose `ride upload` switch is on, wake the runner,
+    /// summary); `discard` drops the ride at once with no trace and answers
+    /// the idle session snapshot with no `last_finished` ride — a follow-up
+    /// `finish_ride` cannot resurrect it.
+    pub(crate) fn resolve_end_decision(
+        &mut self,
+        decision: EndDecisionDto,
+    ) -> Result<EndDecisionAnswerDto, ErrorDto> {
+        match decision {
+            EndDecisionDto::Save => {
+                let summary = self.finalise_ride()?;
+                Ok(EndDecisionAnswerDto::Saved {
+                    summary: Box::new(summary),
+                })
+            }
+            EndDecisionDto::Discard => {
+                let session = self.discard_ride()?;
+                Ok(EndDecisionAnswerDto::Discarded {
+                    session: Box::new(session),
+                })
+            }
+        }
+    }
+
+    /// The discard path of SYNC-18: the ride's stored rows go in one step
+    /// through the log port, the session returns to Idle like after a finish
+    /// — the chooser pre-selection refreshes — except that no `last_finished`
+    /// ride is kept and nothing is queued or woken.
+    fn discard_ride(&mut self) -> Result<SessionStateDto, ErrorDto> {
+        {
+            let ShellInner { runtime, host, .. } = self;
+            let mut ports = session_ports(runtime);
+            host.discard(&mut ports).map_err(|error| to_error(&error))?;
+        }
+        self.last_finished = None;
+        self.ride_active = false;
+        self.rebuild_host();
+        let today = self.today()?;
+        self.refresh_preselection(&today)?;
+        let idle = {
+            let ShellInner { runtime, host, .. } = self;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        Ok(self.publish(idle))
     }
 
     /// §8.8 rule 5: a controllable trainer that does not expose the
@@ -5266,6 +5361,37 @@ impl Shell {
         // BE-100 (PLT-22): the ride ended — stop the service and release the wake lock.
         let _ = self.recording.stop_recording();
         Ok(summary)
+    }
+
+    /// The explicit `End workout` action (SYNC-18, operator decision
+    /// 2026-12-29): answers the decision requirement on a ride strictly under
+    /// five minutes of wall clock, or finishes the ride (today's path) and
+    /// answers its summary. The tick thread and the recording stop only when
+    /// the ride actually finished.
+    pub fn end_workout(&self) -> Result<EndWorkoutDto, ErrorDto> {
+        let answer = self.lane.call("end_workout", ShellInner::end_workout)??;
+        if matches!(answer, EndWorkoutDto::Finished { .. }) {
+            self.tick.signal_stop();
+            // BE-100 (PLT-22): the ride ended — stop the service and release the wake lock.
+            let _ = self.recording.stop_recording();
+        }
+        Ok(answer)
+    }
+
+    /// The athlete's answer to the SYNC-18 end dialog: `discard` drops the
+    /// ride with no trace and answers the idle session, `save` runs today's
+    /// finish path and answers the summary. Either way the ride is over: the
+    /// tick thread stops and the recording service is released.
+    pub fn resolve_end_decision(
+        &self,
+        decision: EndDecisionDto,
+    ) -> Result<EndDecisionAnswerDto, ErrorDto> {
+        let answer = self.lane.call("resolve_end_decision", move |inner| {
+            inner.resolve_end_decision(decision)
+        })??;
+        self.tick.signal_stop();
+        let _ = self.recording.stop_recording();
+        Ok(answer)
     }
 
     pub fn set_control_mode(&self, mode: &str) -> Result<SessionStateDto, ErrorDto> {

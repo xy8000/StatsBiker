@@ -80,20 +80,37 @@ export function errorReportKindLabel(kind: string): string {
  * the writer wrote one, otherwise the first non-empty line that is not a
  * `kind:` header. Whitespace is collapsed and the line is cut at 140
  * characters so a stack trace never becomes the row.
+ *
+ * The launch breadcrumb (`kind === "launch"`) is the exception (PLT-25, issue
+ * 563): `launch.log` appends one line per process start, so its FIRST line is
+ * the oldest start the file still holds — the row names the NEWEST line, the
+ * same process the report's time already reads (the reader takes the
+ * timestamp from the newest line too). A breadcrumb with one line reads
+ * unchanged.
  */
-export function errorReportMessage(text: string): string {
+export function errorReportMessage(text: string, kind?: string): string {
   const lines = typeof text === "string" ? text.split(/\r?\n/) : [];
   let message = "";
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("kind:")) continue;
-    if (trimmed.startsWith("message:")) {
-      message = trimmed.slice("message:".length).trim();
-      break;
+  if (kind === "launch") {
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      const trimmed = lines[index]!.trim();
+      if (trimmed !== "") {
+        message = trimmed;
+        break;
+      }
     }
-    if (message === "") message = trimmed;
+  } else {
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed === "" || trimmed.startsWith("kind:")) continue;
+      if (trimmed.startsWith("message:")) {
+        message = trimmed.slice("message:".length).trim();
+        break;
+      }
+      if (message === "") message = trimmed;
+    }
+    if (message === "" && lines.length > 0) message = lines[0]!.trim();
   }
-  if (message === "" && lines.length > 0) message = lines[0]!.trim();
   const collapsed = message.replace(/\s+/g, " ").trim();
   return collapsed.length > 140 ? `${collapsed.slice(0, 137)}…` : collapsed;
 }
@@ -533,7 +550,7 @@ export class ScreenErrorReports extends SbElement {
     head.append(kind, time);
     const message = document.createElement("span");
     message.className = "sb-screen-error-reports__row-message";
-    message.textContent = errorReportMessage(report.text);
+    message.textContent = errorReportMessage(report.text, report.kind);
     row.append(head, message);
     row.addEventListener("click", () => {
       if (this.#selected === index) return;

@@ -82,7 +82,7 @@ tauri = { workspace = true, optional = true, features = ["wry"] }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dev-dependencies]
 # `tests/tauri_conf.rs` pins the configuration the acceptance criteria name

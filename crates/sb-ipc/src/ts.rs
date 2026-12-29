@@ -31,14 +31,15 @@ use crate::{
     SyncItemSkipDto, SyncRidesResultDto,
 };
 use crate::{
-    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
-    HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
-    LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
-    PlannedEntryDto, PowerCurvePointDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto,
-    RepeatControlDto, RideGraphDto, RideStateDto, SampleDto, SaveSettingsAnswerDto,
-    SaveSettingsDto, SessionStateDto, SignalDto, StarterRestoreDto, SummaryDto, SummaryIntervalDto,
-    SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutImportRunDto, WorkoutLibraryDto,
-    WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, EndDecisionAnswerDto, EndDecisionDto, EndWorkoutDto,
+    ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto, HistoryRideDto, HistoryWorkoutDto,
+    HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto,
+    NoticeDto, OverviewBlockDto, PairedDto, PlanDto, PlannedEntryDto, PowerCurvePointDto,
+    PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto, RideStateDto,
+    SampleDto, SaveSettingsAnswerDto, SaveSettingsDto, SessionStateDto, SignalDto,
+    StarterRestoreDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto,
+    TargetValueDto, WorkoutImportRunDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto,
+    ZoneShareDto,
 };
 use crate::{
     BootFailureDto, BootPhaseDto, CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto,
@@ -109,6 +110,9 @@ pub fn typescript() -> String {
         SignalDto::decl(&cfg),
         LiveReadoutDto::decl(&cfg),
         SessionStateDto::decl(&cfg),
+        EndWorkoutDto::decl(&cfg),
+        EndDecisionDto::decl(&cfg),
+        EndDecisionAnswerDto::decl(&cfg),
         ZoneShareDto::decl(&cfg),
         SweetSpotDto::decl(&cfg),
         SummaryIntervalDto::decl(&cfg),

@@ -113,7 +113,7 @@ fn migration_30_widens_the_destination_check_keeps_every_row_index_and_trigger()
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36, "the store is at schema version 35");
+    assert_eq!(version, 37, "the store is at schema version 35");
 
     // Every version-29 row survived the table rebuilds unchanged.
     for table in [
@@ -260,6 +260,19 @@ fn migration_30_widens_the_destination_check_keeps_every_row_index_and_trigger()
         .is_err(),
         "the conflict-field evidence stays insert-only"
     );
+    // SYNC-18 (migration 37): only a **finalised** ride's conflict fields stay
+    // immutable — a never-finalised ride's rows go through the discard; mark
+    // ride-2 finalised so the insert-only trigger is what refuses the delete.
+    conn.execute_batch(
+        "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+            start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+            start_mode_source) \
+            VALUES ('ride-2', 1, 1796000000000, 250, 0, 0, 250, 'coggan', NULL, 'erg', 'override');\
+         INSERT INTO ride_finalisations (ride_id, ended_at_ms, duration_ms, work_kj, \
+            avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
+            VALUES ('ride-2', 1796000000000, 1000, NULL, NULL, 0, 'fnv1a64:test', 1796000000000);",
+    )
+    .expect("a finalised ride-2 header");
     assert!(
         conn.execute(
             "DELETE FROM ride_sync_conflict_fields WHERE ride_id = 'ride-2'",
@@ -280,7 +293,7 @@ fn a_fresh_store_applies_migration_30_with_the_strava_destination_ready() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     conn.execute(
         "INSERT INTO sync_switches (destination) VALUES ('strava')",
         [],

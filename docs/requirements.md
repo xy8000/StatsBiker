@@ -1672,7 +1672,7 @@ athlete cannot report. PLT-25 therefore makes the capture and its screen one pro
 
 | file | written by | when |
 |---|---|---|
-| `launch.log` | Kotlin `SbApplication.onCreate` via `ErrorFiles.launchBreadcrumb` | every process start, one appended line `<epoch-ms> launch pid=<pid> version=<versionName>` — a death before any handler still leaves "the process started" |
+| `launch.log` | Kotlin `SbApplication.onCreate` via `ErrorFiles.launchBreadcrumb`; the shared shell (`sb_shell_core::run`) appends the same line when this process's line is missing | every process start, one appended line `<epoch-ms> launch pid=<pid> version=<versionName>` — a death before any handler still leaves "the process started"; one line per process (a pid already in the file adds nothing), so the laptop, which has no Kotlin layer, leaves its line through the shell |
 | `android-<epoch>-<thread>.txt` | Kotlin `SbApplication`'s `Thread.setDefaultUncaughtExceptionHandler` via `ErrorFiles.androidCrashReport` | any uncaught exception; the handler then delegates to the previous handler (never swallows) |
 | `kotlin-init-<epoch>.txt` | `MainActivity.onCreate`'s `try/catch` around `super.onCreate` via `ErrorFiles.kotlinInitReport`, then the throwable is rethrown | a death before the first frame (the native library load fails / dlopen); the library is never loaded a second time |
 | `rust-panic-<epoch>.txt` | `std::panic::set_hook` installed at the top of `sb_shell_core::run` | any Rust panic; the previous hook still runs; backtrace only when `RUST_BACKTRACE` is set |
@@ -1700,7 +1700,8 @@ same directory under the same caps, so the screen and the diagnostics export car
 `Start error` (both the `start-error` and `kotlin-init` files read `Start error`; an unknown name
 reads `Report`) — the time (`YYYY-MM-DD HH:MM`, 24-hour, device timezone; `Unknown time` when the
 name carries none) and a one-line message (the report's `message:` line, else its first line,
-collapsed and cut at 140 characters). The newest report is open by default; a row tap shows
+collapsed and cut at 140 characters; the launch breadcrumb names its newest line — the start the
+row's time already reads — not the oldest line the file still holds). The newest report is open by default; a row tap shows
 **the full report text** in a selectable `<pre>`. One action row: **`Copy`** (the selected
 report's text), **`Export`** (the selected report as one `.txt` through the existing save dialog
 and atomic write), **`Export all`** (all reports as one `.txt`), **`Delete all`** (the shared

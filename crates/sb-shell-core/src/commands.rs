@@ -19,15 +19,16 @@ use sb_ipc::{
     AthleteSettingsDto, AthleteValueRunDto, AthleteValuesDto, BackupPreviewDto, BackupResultDto,
     BatchDeleteResultDto, BootFailureDto, CapabilitiesDto, ClusterStateDto, ConnectionLogExportDto,
     ConnectionLogPreviewDto, DeleteRideResultDto, DeviceReadingsDto, DevicesDto, DiagnosticsDto,
-    DiagnosticsReportDto, DuplicateCandidateDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto,
-    ExportFormatDto, ExportPreviewDto, ExportResultDto, FieldMappingDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RestorePreviewDto,
-    RestoreResultDto, RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto,
-    SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto,
-    SchemaRollbackDto, SchemaStatusDto, SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto,
-    SyncAuditDto, SyncAuditExportDto, SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto,
-    SyncRidesResultDto, SyncStatusDto, SyncSwitchesDto, WorkoutImportRunDto, WorkoutLibraryDto,
-    athlete_value_run_dto, workout_import_run_dto,
+    DiagnosticsReportDto, DuplicateCandidateDto, EndDecisionAnswerDto, EndDecisionDto,
+    EndWorkoutDto, ErrorDto, ErrorReportsDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto,
+    ExportResultDto, FieldMappingDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
+    MergeRidesDto, PreRideDto, RestorePreviewDto, RestoreResultDto, RetentionPolicyDto,
+    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsAnswerDto, SaveSettingsDto, ScanResultDto, SchemaRollbackDto, SchemaStatusDto,
+    SessionStateDto, SetupDto, StarterRestoreDto, SummaryDto, SyncAuditDto, SyncAuditExportDto,
+    SyncAuditPreviewDto, SyncConflictDto, SyncProbeDto, SyncRidesResultDto, SyncStatusDto,
+    SyncSwitchesDto, WorkoutImportRunDto, WorkoutLibraryDto, athlete_value_run_dto,
+    workout_import_run_dto,
 };
 use tauri::State;
 
@@ -434,6 +435,41 @@ pub async fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, Error
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
         shell.finish_ride()
+    })
+    .await
+}
+
+/// The explicit `End workout` action of the Paused card (SYNC-18, operator
+/// decision 2026-12-29). The JS payload is empty `{}`; the core decides from
+/// the ride's wall clock (start to the tap, pauses included) and the answer
+/// is the tagged `EndWorkoutDto`: `{ outcome: "decisionRequired" }` for a
+/// ride strictly under five minutes (nothing finalised yet — answer with
+/// `resolve_end_decision`), or `{ outcome: "finished", summary }` for a ride
+/// of five minutes or more (today's finish path).
+#[tauri::command]
+pub async fn end_workout(state: State<'_, AppState>) -> Result<EndWorkoutDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.end_workout()
+    })
+    .await
+}
+
+/// The athlete's answer to the SYNC-18 end dialog. The JS payload is
+/// `{ decision }` with the `EndDecisionDto` word (`discard` or `save`); the
+/// answer is the tagged `EndDecisionAnswerDto`: `{ outcome: "saved", summary }`
+/// (the ride finalised like any other) or `{ outcome: "discarded", session }`
+/// (the ride dropped with no trace, the session back at `idle`).
+#[tauri::command]
+pub async fn resolve_end_decision(
+    state: State<'_, AppState>,
+    decision: EndDecisionDto,
+) -> Result<EndDecisionAnswerDto, ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        shell.resolve_end_decision(decision)
     })
     .await
 }

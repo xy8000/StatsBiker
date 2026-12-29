@@ -519,14 +519,16 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const shell = createShell();
     await flush();
 
-    // Route 1: Home from `home_state`; the boot also reads `athlete_settings`
-    // for the wide rail's athlete line (a read that never fails the boot).
+    // Route 1: Home from `home_state`: the screen paints on the first render
+    // and issues its own read at once (issue 563), alongside the background
+    // start reads `capabilities`, `athlete_settings`, `setup_state` — none of
+    // them gates the painted screen.
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
     expect(commands(backend.calls)).toEqual([
       "capabilities",
+      "home_state",
       "athlete_settings",
-      "setup_state",
-      "home_state"
+      "setup_state"
     ]);
 
     // Route 2: Choose workout from `workout_library`, `choose_workout`.
@@ -535,9 +537,9 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
     expect(commands(backend.calls)).toEqual([
       "capabilities",
+      "home_state",
       "athlete_settings",
       "setup_state",
-      "home_state",
       "workout_library",
       // issue 462 finding 11: the chooser also reads the unfinished-ride gate.
       "home_state"

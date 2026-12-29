@@ -473,7 +473,7 @@ fn a_store_before_migration_32_migrates_with_no_provenance_on_its_rides() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36, "the store migrated to migration 35");
+    assert_eq!(version, 37, "the store migrated to migration 35");
 
     let old = store
         .read_record(&recorded.ride_id)

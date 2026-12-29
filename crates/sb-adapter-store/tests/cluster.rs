@@ -76,7 +76,7 @@ fn migration_35_applies_on_a_fresh_store_and_on_a_store_at_34() {
     let dir = TempDir::new("mig35");
     let path = db_path(&dir);
     let store = SqliteStore::open(&path).unwrap();
-    assert_eq!(CURRENT_SCHEMA_VERSION, 36);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
     assert_eq!(store.self_identity().unwrap(), None);
     assert_eq!(store.certificate().unwrap(), None);
     assert!(store.peers().unwrap().is_empty());
@@ -87,7 +87,7 @@ fn migration_35_applies_on_a_fresh_store_and_on_a_store_at_34() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36, "migration 35 is recorded in user_version");
+    assert_eq!(version, 37, "migration 35 is recorded in user_version");
     // Rewind to a store at 34: only the two migration-35 tables are gone.
     raw.execute_batch("DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self;")
         .unwrap();
@@ -99,7 +99,7 @@ fn migration_35_applies_on_a_fresh_store_and_on_a_store_at_34() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36, "the store migrated from 34 to 35");
+    assert_eq!(version, 37, "the store migrated from 34 to 35");
     assert_eq!(store.self_identity().unwrap(), None);
 }
 

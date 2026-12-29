@@ -6,6 +6,8 @@ import {
   formatAge,
   formatCadence,
   formatClockTime,
+  formatClockTimeMillis,
+  formatClockTimeSeconds,
   formatDeltaWatts,
   formatDuration,
   formatHeartRate,
@@ -220,6 +222,29 @@ describe("formatClockTime (UI-37)", () => {
     expect(formatClockTime(null)).toBe("");
     expect(formatClockTime(undefined)).toBe("");
     expect(formatClockTime(Number.NaN)).toBe("");
+  });
+});
+
+describe("formatClockTimeSeconds / formatClockTimeMillis (CLU-23)", () => {
+  it("prints a 24-hour local HH:MM:SS clock time with leading zeros", () => {
+    const morning = new Date(2026, 11, 23, 9, 5, 7).getTime();
+    expect(formatClockTimeSeconds(morning)).toBe("09:05:07");
+    const midnight = new Date(2026, 11, 23, 0, 0, 0).getTime();
+    expect(formatClockTimeSeconds(midnight)).toBe("00:00:00");
+  });
+
+  it("prints the HLC millisecond precision as HH:MM:SS.mmm", () => {
+    const moment = new Date(2026, 11, 23, 10, 42, 7, 318).getTime();
+    expect(formatClockTimeMillis(moment)).toBe("10:42:07.318");
+    const whole = new Date(2026, 11, 23, 10, 42, 7, 5).getTime();
+    expect(formatClockTimeMillis(whole)).toBe("10:42:07.005");
+  });
+
+  it("renders the empty string for a missing or malformed instant", () => {
+    expect(formatClockTimeSeconds(null)).toBe("");
+    expect(formatClockTimeSeconds(Number.NaN)).toBe("");
+    expect(formatClockTimeMillis(null)).toBe("");
+    expect(formatClockTimeMillis(Number.NaN)).toBe("");
   });
 });
 

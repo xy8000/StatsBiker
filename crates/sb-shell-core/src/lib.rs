@@ -66,10 +66,15 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
                 error_hook::set_error_dir(
                     dir.join(sb_adapter_export::error_reports::ERROR_DIR_NAME),
                 );
+                // PLT-25, issue 563: one launch breadcrumb line per process
+                // start. The phone's Kotlin `SbApplication.onCreate` writes
+                // the earliest one; this adds the shared shell's own line
+                // when that line never landed, and is the laptop's only one.
+                error_hook::record_launch_breadcrumb();
             }
             // #281/#282: never open the store on the main thread and never
-            // abort with `.expect`. The window is created and paints first;
-            // a slow or failed start is a readable state the UI shows.
+            // abort with `.expect`. A slow or failed start is a readable
+            // state the UI shows.
             let startup = match data_dir {
                 Ok(dir) => startup::Startup::open_bounded(dir, startup::STARTUP_BUDGET),
                 Err(error) => startup::Startup::Failed(sb_ipc::ErrorDto {
@@ -80,7 +85,24 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
                 }),
             };
             app.manage(error_store::ErrorReportsState::from_resolved_dir());
+            // issue 563: the shell state exists BEFORE any webview can run.
+            // Tauri's own `setup` creates the configured windows first
+            // (`app.rs`: `for window_config in app.config().app.windows.iter()
+            // .filter(|w| w.create)`), then runs this hook — so a window
+            // configured with `create: true` lets the page load and send its
+            // first `capabilities` invoke while `AppState` is not managed
+            // yet. `State<'_, AppState>` then cannot resolve in the spawned
+            // command task, and the cold first invoke dies without reaching
+            // the command or answering the page. Every configured window
+            // therefore carries `"create": false` (both `tauri.conf.json`
+            // files; pinned by `tests/window_after_state.rs`) and is built
+            // here, after the `manage` calls above: an early read then gets
+            // `Startup::Opening` (waits at most `STARTUP_WAIT`, or answers
+            // the retryable still-opening error) instead of a missing state.
             app.manage(commands::AppState(startup));
+            for window in app.config().app.windows.clone() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.build()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +133,8 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::set_gear,
             commands::set_free_target,
             commands::finish_ride,
+            commands::end_workout,
+            commands::resolve_end_decision,
             commands::ride_summary,
             commands::ride_history,
             commands::ride_detail,

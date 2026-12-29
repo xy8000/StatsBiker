@@ -35,6 +35,9 @@ mutable settings row like `sync_switches`, not a ride row.
    no `UPDATE`, and `DELETE` only through the confirmed `RetentionPort::delete_ride`
    path that writes the `ride_deletions` tombstone in the same transaction. A tombstone
    is never updated or removed. No sync card adds an `UPDATE` to a ride table.
+   **Amended 2026-12-29 (SYNC-18):** a ride that was never finalised is discarded
+   through `RideLogPort::discard_ride` (migration 37) — its ride rows and working sync
+   rows go in one transaction with no tombstone, and no sync audit row exists for it.
 
 2. **The sync queue, the per-ride sync state and the conflict rows are mutable
    work/state rows.**

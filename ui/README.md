@@ -6325,3 +6325,120 @@ existing order / plot-count assertions in `Summary.test.ts`,
 the overline and block order), `wide.spec.ts` (the power panel: label, meta,
 axis unit, 726 × 260 plot, two axes, ≈322 px panel, 16 px gap under the graph
 panel).
+
+## Cluster-Sync replication status — REPLICATION table, reconverged line, HLC line (CLU-23, DSN-10 approved 2026-12-29)
+
+- **`ui/src/screens/Cluster.ts` / `Cluster.css`** — a `REPLICATION` section (the
+  replication part of DSN-10 only; the session frames MEMBERS/QUORUM/LEASES,
+  read-only, take-over, failover, proposal and claim conflict stay unbuilt because
+  there is no session — cluster-sync plan §2 and §6 point 6). One row per paired
+  peer: the state word (`current` / `pending` / `stale` / `blocked`, unknown word
+  printed unchanged), the `<n> pending` count and the last convergence. Wide rows
+  print the bare 24-hour clock (`10:42:07`, `—` when never converged) under the
+  section's column caption `LAST CONVERGED · PENDING · STATE`; compact rows carry
+  the meta line `LAST CONVERGED 10:42:07 · n pending` (self-describing, one line
+  at 390 px). With no paired peer the section shows the honest note `No paired
+  device yet — replication runs only between paired devices.` in the slot of the
+  list.
+- **Reconverged line** — while any peer carries `lastReplaced`, the screen states
+  `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`: wide puts it in
+  the shell header subtitle (replacing the discovery sentence for that state),
+  compact renders it above the sections. The age comes from `formatAge(now -
+  (lastConvergedAtMs ?? lastReplaced.atMs))` + `ago`; the sentence, the ten
+  `lastReplaced.key` label words, the units (`W`, `%`, `bpm`) and the device name
+  all come from `strings.ts` (`screens.cluster.replication.*`); the replaced side
+  prints only the unit (DSN-10 repeats no label).
+- **HLC line** — in the reconverged state, one line under the table: `Rides
+  append-only, never merged · deletions are tombstones · HLC 10:42:07.318,
+  tie-break 8f3c` (from `lastHlc`; the HLC clause is omitted without a stamp).
+- **`WHAT TRUST MEANS`** — the MVP sentence `Rides and settings do not move yet —
+  this is the trust and connection surface.` (`screens.cluster.trust.mvp`) is
+  gone; the sixth statement is the DSN-10 / coverage-matrix scope sentence
+  `screens.cluster.trust.replication`.
+- **`ui/src/lib/format.ts`** — `formatClockTimeSeconds` (`HH:MM:SS`) and
+  `formatClockTimeMillis` (`HH:MM:SS.mmm`) for the convergence clock and the HLC
+  stamp.
+- **`ui/src/ipc.ts`** — re-exports `ClusterHlcDto`, `ClusterReplacedValueDto`,
+  `ClusterReplicationDto` from `ipc.generated.ts` (the generated contract and the
+  Rust crates are untouched).
+- **Fixtures** — the default `cluster-state.json` keeps `lastReplaced` (reconverged
+  state); `cluster-state-connected.json` carries `current` + `stale`; the new
+  `cluster-replication` set (`?route=cluster&fixture=cluster-replication`) carries
+  `pending` with 3 pending and `blocked` with 2 pending and no convergence yet;
+  empty / refused / pairing / wrong-code have no paired peer and stay unchanged.
+- **Recorded deviations** — (1) DSN-10 draws relative times (`0.2 s ago`,
+  `reconverged 2 s ago`); the DTO carries `lastConvergedAtMs`, so the table
+  prints the 24-hour clock (card wording) and only the reconverged sentence
+  carries the age. (2) The wide convergence cell is the bare clock under a
+  caption line rather than `LAST CONVERGED 10:42:07` inside the cell: the
+  `cmp / cluster-row-wide` `owns` track is ~150 px at 1440 (141 px at 1200) and
+  the labelled form wrapped the row to 61 px, failing the issue-513 56 px row
+  rhythm gate. (3) `ClusterReplicationDto.state` is the contract's four-word
+  enum; DSN-10's session-era `sending` / `68 %` words do not occur.
+- **Tests**: `src/screens/Cluster.test.ts` (the four state words, pending count,
+  LAST CONVERGED clock / dash, replaced-value sentence across keys and units,
+  reconverged sentence + age, HLC line, newest replacement wins, per-state rows,
+  compact meta, wide header subtitle + column caption, empty note, row rebuild on
+  state change, trust copy), `src/lib/format.test.ts`, `src/fixtures/transport.test.ts`
+  (the new set), `e2e/cluster.spec.ts` (six-width gate over the new
+  `cluster-replication` set, reconverged wide subtitle + compact line, HLC line,
+  empty state).
+
+## Cold start paints first; the shell state exists before the window (issue 563, supersedes #507/#508/#543)
+
+- **The finding (v0.1.26, Pixel 9, ADB)**: the page ran ~100 ms after the
+  process started and sent `capabilities` before `AppState` was managed, so
+  the cold first invoke died without reaching the command and without an
+  answer; the UI's own 20 s deadline was the only thing that ever fired. Root
+  cause: Tauri 2.11's `setup` creates the configured window before the user
+  hook, and our hook blocks up to `STARTUP_BUDGET` (500 ms) before
+  `app.manage(AppState)`.
+- **UI**: `boot()` paints the requested route on the FIRST render
+  (`#booted = true`, phase mark `first-paint`, `reflectString("route", …)`,
+  `requestRender()`) and only then reads `capabilities`, `athlete_settings`
+  and `setup_state` behind the painted screen, applying their answers when
+  they land. The 300 ms hint gate (`#bootHintTimer`, `data-boot`,
+  `data-boot-step`) and the `.sb-app-shell__start` surface (`start-logo.png`,
+  `app.boot.starting`, `createSpinner` import, its app.css block and
+  `tests/app-start-logo.test.ts`) are deleted — the app shows its real screen
+  at once. `BOOT_READ_DEADLINE_MS` (20 s) stays as a REPORT bound only: an
+  unanswered read records one failed start (`#recordStuckStart` →
+  `record_boot_failure`, phase trail ending `deadline-fired`) and the painted
+  screen stays — no error state, no dialog, no unmount; a read that answers
+  later is still applied. A read that *fails* (a rejection from the core)
+  still enters the error state with `Retry`.
+- **Wide**: `#applyWideLayout` mounts the LaptopShell (rail, header, title) on
+  that first render too; the flat shell is kept only for the failed-start
+  view (`#fail` clears `#booted`).
+- **Shell/core**: both `tauri.conf.json` files carry `"create": false` on
+  their window, and `sb_shell_core::run` builds it in the setup hook AFTER
+  `app.manage(commands::AppState(startup))`, so an early read gets
+  `Startup::Opening` (waits ≤ `STARTUP_WAIT`, or the retryable
+  `STILL_OPENING` error) instead of a missing state.
+  `crates/sb-shell-core/tests/window_after_state.rs` pins both halves from
+  their one source (the two config files + the body of `run`).
+- **Runtime bump**: `tauri 2.11.6 → 2.13.1`, `tauri-runtime-wry 2.14.0`,
+  `wry 0.58.2`, `tao 0.38.0`, `tauri-build 2.8.1`, `tauri-plugin-dialog 2.9.0`
+  (the Android cold-start IPC fixes of wry #1891/#1895 and tauri
+  #16169/#16510). Workspace MSRV follows the highest requirement: 1.94.
+- **Launch breadcrumb (PLT-25, side finding of the same evidence)**: the
+  shell appends the process's launch line to `errors/launch.log` when the pid
+  is not in the file yet (`sb_adapter_export::error_reports::
+  ensure_launch_breadcrumb`, called from `error_hook::record_launch_breadcrumb`
+  in `run`'s setup) — the Kotlin `SbApplication.onCreate` line stays the
+  earliest one on the phone, one process never leaves two lines, and the
+  laptop (no Kotlin layer) gets its first line. On the Error reports screen
+  the Launch row's one-line message is now the NEWEST breadcrumb line (the
+  same start the row's time reads), never the oldest line the file still
+  holds.
+- **Tests**: `src/app-boot.test.ts` (issue-563 describes: route screen
+  mounted before any read answers, no deadline dialog with the screen kept
+  past 20 s, all three answers applied behind it, a late answer after the
+  budget, the wide LaptopShell on first render, the wide failed-start view,
+  one report budget per read and a superseded boot),
+  `src/screens/ErrorReports.test.ts` (newest launch breadcrumb line on the
+  Launch row), `tests/app-shell-css.test.ts` (the start surface's rules are
+  gone), `ui/e2e/first-paint.spec.ts` (stalled bridge: Home/compact and
+  LaptopShell/wide paint at once, no splash, no dialog; past 20 s exactly one
+  `record_boot_failure` and the screen still stands) — replaces
+  `e2e/start-surface.spec.ts`.

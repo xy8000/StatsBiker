@@ -769,7 +769,37 @@ impl RideLogPort for InMemoryLog {
             .hr_zone_times
             .iter()
             .find(|(id, _)| id == ride)
-            .map_or_else(Vec::new, |(_, rows)| rows.clone()))
+            .map(|(_, times)| times.clone())
+            .unwrap_or_default())
+    }
+
+    fn discard_ride(&mut self, ride: &RideId) -> Result<(), PortError> {
+        if self.header(ride).is_none() {
+            return Err(PortError::Store(format!(
+                "ride '{ride}' is not stored and cannot be discarded"
+            )));
+        }
+        if self.finalised.contains(ride) {
+            return Err(PortError::Store(format!(
+                "ride '{ride}' is finalised and cannot be discarded"
+            )));
+        }
+        // Every row of the double goes in one step and **no** tombstone is
+        // written (SYNC-18): the ride leaves no trace, the audit rows
+        // included.
+        self.rides.retain(|id| id != ride);
+        self.headers.retain(|header| header.ride_id != *ride);
+        self.interventions.retain(|(id, _)| id != ride);
+        self.samples.retain(|(id, _)| id != ride);
+        self.gaps.retain(|(id, _)| id != ride);
+        self.connection_entries.retain(|(id, _)| id != ride);
+        self.plans.retain(|(id, _)| id != ride);
+        self.finalisations.retain(|(id, _)| id != ride);
+        self.hr_zone_times.retain(|(id, _)| id != ride);
+        self.merges
+            .retain(|merge| merge.ride_id != *ride && merge.merged_into != *ride);
+        self.sync.discard_ride_rows(ride);
+        Ok(())
     }
 }
 
@@ -872,5 +902,69 @@ mod tests {
         assert!(!log.first_run_done().expect("fresh flag reads"));
         assert!(log.mark_first_run_done().expect("mark the first run done"));
         assert!(log.first_run_done().expect("flag after the mark"));
+    }
+
+    /// SYNC-18: the double's discard mirrors the SQLite discard — a
+    /// never-finalised ride's rows go with no tombstone, while an unknown or a
+    /// finalised ride is refused and nothing changes.
+    #[test]
+    fn the_discard_double_refuses_unknown_and_finalised_rides_and_removes_the_rows() {
+        use sb_domain::{
+            ControlMode, InterventionKind, Millis, RideHeader, RideId, RideIntervention,
+            StartModeSource, Watt,
+        };
+        use sb_ports::RideLogPort;
+
+        let header = |ride: &str| {
+            RideHeader::at_start(
+                RideId::new(ride).expect("a valid ride id"),
+                1_796_000_000_000,
+                Watt::new(200).expect("in range"),
+                0,
+                ControlMode::Erg,
+                StartModeSource::Carried,
+            )
+        };
+        let mut log = InMemoryLog::default();
+        let unknown = RideId::new("ride-unknown").expect("a valid ride id");
+        assert!(
+            log.discard_ride(&unknown).is_err(),
+            "an unknown ride is refused"
+        );
+
+        // A finalised ride is refused and keeps its rows.
+        let finalised = RideId::new("ride-finalised").expect("a valid ride id");
+        log.open_ride(&header("ride-finalised")).expect("open");
+        log.finalise(&finalised).expect("finalise");
+        assert!(
+            log.discard_ride(&finalised).is_err(),
+            "a finalised ride cannot be discarded"
+        );
+        assert_eq!(log.headers.len(), 1);
+        assert_eq!(log.finalisations.len(), 1);
+
+        // A never-finalised ride's rows go, and no tombstone is written.
+        let short = RideId::new("ride-short").expect("a valid ride id");
+        log.open_ride(&header("ride-short")).expect("open");
+        log.append_intervention(
+            &short,
+            &RideIntervention::new(Millis::from_millis(1_000), 0, InterventionKind::Pause),
+        )
+        .expect("append a pause");
+        log.discard_ride(&short).expect("discard the short ride");
+        assert_eq!(log.headers.len(), 1, "only the finalised ride stays");
+        assert_eq!(log.headers[0].ride_id, finalised);
+        assert_eq!(log.rides, vec![finalised.clone()]);
+        assert!(log.interventions.is_empty());
+        assert!(
+            log.read_record(&short).expect("read").is_none(),
+            "the discarded ride is gone from every read"
+        );
+        assert!(log.deletions.is_empty(), "no tombstone is written");
+        assert_eq!(
+            log.unfinished_ride().expect("read"),
+            None,
+            "no unfinished ride is offered after the discard"
+        );
     }
 }

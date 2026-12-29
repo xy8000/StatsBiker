@@ -168,4 +168,14 @@ pub trait RideLogPort {
     /// finalised with a max HR (and for an unknown ride). Read-only: the
     /// table is insert-only (ADR-0004).
     fn hr_zone_times(&self, ride: &RideId) -> Result<Vec<HrZoneTime>, PortError>;
+
+    /// Discard a ride that was never finalised (SYNC-18, operator decision
+    /// 2026-12-29): every stored row of the ride — header, devices, roles,
+    /// samples, gaps, connection log, interventions, the executed plan copy,
+    /// working sync rows and the ride's replication meta row — is removed in
+    /// one transaction, and **no** `ride_deletions` tombstone is written: the
+    /// ride leaves no trace. A **finalised** ride is refused — the confirmed
+    /// `RetentionPort::delete_ride` path is the only delete for those — and an
+    /// unknown ride is refused loudly.
+    fn discard_ride(&mut self, ride: &RideId) -> Result<(), PortError>;
 }

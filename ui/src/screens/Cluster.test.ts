@@ -14,10 +14,12 @@ import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
 import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
 import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairing.json";
 import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
+import clusterStateReplicationFixture from "../../tests/fixtures/cluster-state-replication.json";
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
+import { setTransport, type ClusterPairedPeerDto, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
+import { formatClockTimeMillis, formatClockTimeSeconds } from "../lib/format";
 import { formatHistoryWideDate } from "./History";
 import {
   CLUSTER_ACTIONS,
@@ -28,19 +30,27 @@ import {
   TRUST_KEYS,
   attemptsLeftText,
   formatPairingCode,
+  hlcLine,
   isPermissionFailure,
   isReachable,
+  lastConvergedClockText,
+  lastConvergedText,
   nearbyAction,
   nearbyStateWord,
   pairedMeta,
   pairingFailureDialog,
   pairingFailureReasonText,
   pairingOutcomeLine,
+  pendingCountText,
+  reconvergedPeer,
+  reconvergedSentence,
   refusalForOutcome,
   refusalNoteFor,
   refusalNoteText,
   refusalReasonText,
   refusedOnlyPeers,
+  replacementSentence,
+  replicationStateWord,
   shortIdText,
   transportWord
 } from "./Cluster";
@@ -543,6 +553,7 @@ describe("Cluster mounting and states", () => {
       "This device",
       "Nearby",
       "Paired devices",
+      "Replication",
       "Refused",
       "What trust means"
     ]);
@@ -615,7 +626,13 @@ describe("Cluster mounting and states", () => {
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
     );
-    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
+    expect(labels).toEqual([
+      "This device",
+      "Nearby",
+      "Paired devices",
+      "Replication",
+      "What trust means"
+    ]);
   });
 
   it("shows the scanning line with the shared ring and the word while discovery is scanning (issue 499)", async () => {
@@ -851,6 +868,7 @@ describe("Cluster mounting and states", () => {
 
   it("update(dto) is a no-op and the wide composition carries the shell chrome", async () => {
     Cluster.update({ ignored: true });
+    vi.setSystemTime(1798342699318);
     const { screen, headers, footers } = await mountReady(clusterStateFixture, { wide: true });
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
@@ -858,7 +876,9 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector("sb-cluster-row-phone")).toBeNull();
     expect(headers.at(-1)).toEqual({
       title: "Cluster",
-      subtitle: "on local network · no server, no internet"
+      // CLU-23: the default fixture carries a `lastReplaced` entry, so the wide
+      // header subtitle is the DSN-10 reconverged line (2 s after convergence).
+      subtitle: "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
     });
     expect(footers.at(-1)).toEqual({
       label: "Pair a device",
@@ -2024,7 +2044,13 @@ describe("Cluster row actions", () => {
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
     );
-    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
+    expect(labels).toEqual([
+      "This device",
+      "Nearby",
+      "Paired devices",
+      "Replication",
+      "What trust means"
+    ]);
   });
 
   it("keeps a refusal beside a pairing as a note on the paired row, not a second device (CLU-02, issue 544)", async () => {
@@ -2058,7 +2084,13 @@ describe("Cluster row actions", () => {
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
     );
-    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
+    expect(labels).toEqual([
+      "This device",
+      "Nearby",
+      "Paired devices",
+      "Replication",
+      "What trust means"
+    ]);
   });
 
   it("renders the row action inside the row element, beside the state word (issue 513)", async () => {
@@ -2303,5 +2335,327 @@ describe("Cluster row actions", () => {
     await flush();
     expect(screen.enterPeer).toBeNull();
     expect(calls.filter((call) => isClusterRead(call.command)).length).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe("Cluster replication status (CLU-23, DSN-10)", () => {
+  const connectedState = (): ClusterStateDto => stateOf(clusterStateConnectedFixture);
+  const replicationState = (): ClusterStateDto => stateOf(clusterStateReplicationFixture);
+  const defaultFtpPeer = (): ClusterPairedPeerDto =>
+    stateOf(clusterStateFixture).paired[0] as unknown as ClusterPairedPeerDto;
+
+  it("words the four replication states and keeps an unknown word", () => {
+    expect(replicationStateWord("current")).toBe("current");
+    expect(replicationStateWord("pending")).toBe("pending");
+    expect(replicationStateWord("stale")).toBe("stale");
+    expect(replicationStateWord("blocked")).toBe("blocked");
+    expect(replicationStateWord("queued")).toBe("queued");
+    expect(replicationStateWord(null)).toBe("");
+  });
+
+  it("prints the pending count as `<n> pending` and never an error", () => {
+    expect(pendingCountText(0)).toBe("0 pending");
+    expect(pendingCountText(3)).toBe("3 pending");
+    expect(pendingCountText(Number.NaN)).toBe("0 pending");
+    expect(pendingCountText(-2)).toBe("0 pending");
+    expect(pendingCountText(null)).toBe("0 pending");
+  });
+
+  it("prints LAST CONVERGED from lastConvergedAtMs on the 24-hour clock or the dash", () => {
+    const at = new Date(2026, 11, 23, 10, 42, 7).getTime();
+    expect(lastConvergedText({ state: "current", pendingCount: 0, lastConvergedAtMs: at, lastHlc: null, lastReplaced: null })).toBe(
+      "LAST CONVERGED 10:42:07"
+    );
+    expect(lastConvergedText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null, lastReplaced: null })).toBe(
+      "LAST CONVERGED —"
+    );
+    expect(lastConvergedClockText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null, lastReplaced: null })).toBe(
+      "—"
+    );
+    expect(lastConvergedText(null)).toBe("LAST CONVERGED —");
+  });
+
+  it("words the replaced value with its unit and falls back on an unknown key", () => {
+    expect(
+      replacementSentence({
+        key: "ftp",
+        oldValue: "285",
+        newValue: "292",
+        fromDeviceId: "a41f",
+        fromDeviceName: "Pixel 8",
+        atMs: 1798342697000
+      })
+    ).toBe("FTP 292 W replaced 285 W from Pixel 8");
+    expect(
+      replacementSentence({
+        key: "maxHrBpm",
+        oldValue: "180",
+        newValue: "188",
+        fromDeviceId: "a41f",
+        fromDeviceName: "Pixel 8",
+        atMs: 1
+      })
+    ).toBe("Max HR 188 bpm replaced 180 bpm from Pixel 8");
+    expect(
+      replacementSentence({
+        key: "startScaleN",
+        oldValue: "100",
+        newValue: "110",
+        fromDeviceId: "a41f",
+        fromDeviceName: "Pixel 8",
+        atMs: 1
+      })
+    ).toBe("Start scale 110 % replaced 100 % from Pixel 8");
+    expect(
+      replacementSentence({
+        key: "athleteName",
+        oldValue: "Ada",
+        newValue: "Grace",
+        fromDeviceId: "a41f",
+        fromDeviceName: "Pixel 8",
+        atMs: 1
+      })
+    ).toBe("Athlete name Grace replaced Ada from Pixel 8");
+    expect(
+      replacementSentence({
+        key: "mystery",
+        oldValue: "old",
+        newValue: "new",
+        fromDeviceId: "a41f",
+        fromDeviceName: "",
+        atMs: 1
+      })
+    ).toBe("mystery new replaced old from a41f");
+    expect(replacementSentence(null)).toBe("");
+  });
+
+  it("builds the reconverged sentence from lastConvergedAtMs and the HLC line from lastHlc", () => {
+    const peer = defaultFtpPeer();
+    const at = new Date(2026, 11, 23, 10, 42, 7).getTime();
+    expect(reconvergedSentence(peer, 1798342697318 + 2000)).toBe(
+      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+    );
+    // No convergence instant: the replacement instant carries the age.
+    const noConvergence: ClusterPairedPeerDto = {
+      ...peer,
+      replication: { ...peer.replication, lastConvergedAtMs: null }
+    };
+    expect(reconvergedSentence(noConvergence, 1798342697000 + 2000)).toBe(
+      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+    );
+    expect(reconvergedSentence({ ...peer, replication: { ...peer.replication, lastReplaced: null } })).toBe(
+      ""
+    );
+    expect(reconvergedSentence(null)).toBe("");
+
+    expect(hlcLine({ physMs: at + 318, logical: 0, deviceShortId: "8f3c" })).toBe(
+      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(at + 318)}, tie-break 8f3c`
+    );
+    expect(hlcLine(null)).toBe("Rides append-only, never merged · deletions are tombstones");
+    expect(hlcLine({ physMs: Number.NaN, logical: 0, deviceShortId: "8f3c" })).toBe(
+      "Rides append-only, never merged · deletions are tombstones"
+    );
+    expect(hlcLine({ physMs: at + 318, logical: 0, deviceShortId: "" })).toBe(
+      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(at + 318)}`
+    );
+  });
+
+  it("picks the newest replaced entry as the reconverged peer", () => {
+    const state = connectedState();
+    expect(reconvergedPeer(state)).toBeNull();
+    expect(reconvergedPeer(null)).toBeNull();
+    const first = state.paired[0];
+    const second = state.paired[1];
+    if (first === undefined || second === undefined) throw new Error("fixture needs two peers");
+    first.replication.lastReplaced = {
+      key: "ftp",
+      oldValue: "285",
+      newValue: "292",
+      fromDeviceId: first.deviceId,
+      fromDeviceName: first.name,
+      atMs: 100
+    };
+    second.replication.lastReplaced = {
+      key: "ftp",
+      oldValue: "280",
+      newValue: "295",
+      fromDeviceId: second.deviceId,
+      fromDeviceName: second.name,
+      atMs: 200
+    };
+    expect(reconvergedPeer(state)?.deviceId).toBe(second.deviceId);
+  });
+
+  it("renders the REPLICATION section per paired peer with the current and stale words (connected set)", async () => {
+    const { screen } = await mountReady(clusterStateConnectedFixture);
+    const rows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="replication"]')];
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+      "current",
+      "stale"
+    ]);
+    const first = rows[0]?.querySelector("sb-cluster-row-phone");
+    expect(first?.getAttribute("name")).toBe("Pixel 8");
+    expect(first?.getAttribute("meta")).toContain(
+      `LAST CONVERGED ${formatClockTimeSeconds(1798342697318)}`
+    );
+    expect(first?.getAttribute("meta")).toContain("0 pending");
+    expect(rows[1]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toContain("0 pending");
+    // No replacement: no reconverged line, no HLC line.
+    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__empty")?.hidden).toBe(true);
+  });
+
+  it("renders pending with its count and blocked with the never-converged dash", async () => {
+    const { screen } = await mountReady(clusterStateReplicationFixture);
+    const rows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="replication"]')];
+    expect(rows.map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+      "pending",
+      "blocked"
+    ]);
+    const pending = rows[0]?.querySelector("sb-cluster-row-phone");
+    expect(pending?.getAttribute("meta")).toContain("3 pending");
+    expect(pending?.getAttribute("meta")).toContain(
+      `LAST CONVERGED ${formatClockTimeSeconds(1798342697318)}`
+    );
+    const blocked = rows[1]?.querySelector("sb-cluster-row-phone");
+    expect(blocked?.getAttribute("meta")).toContain("2 pending");
+    expect(blocked?.getAttribute("meta")).toContain("LAST CONVERGED — · 2 pending");
+    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
+  });
+
+  it("shows the reconverged line and the HLC line when lastReplaced is set (compact)", async () => {
+    vi.setSystemTime(1798342699318);
+    const { screen } = await mountReady(clusterStateFixture);
+    const sections = screen.querySelector(".sb-screen-cluster__sections");
+    const reconverged = screen.querySelector<HTMLElement>(".sb-screen-cluster__reconverged");
+    expect(reconverged?.hidden).toBe(false);
+    expect(reconverged?.textContent).toBe(
+      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+    );
+    // Attached above the sections, not inside one.
+    expect(sections?.firstElementChild).toBe(reconverged);
+    expect(screen.querySelector("section .sb-screen-cluster__reconverged")).toBeNull();
+    // Compact keeps the column caption hidden: the meta line carries the words.
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-cluster__replication-caption")?.hidden
+    ).toBe(true);
+
+    const hlc = screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc");
+    expect(hlc?.hidden).toBe(false);
+    expect(hlc?.textContent).toBe(
+      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(
+        1798342697318
+      )}, tie-break 8f3c`
+    );
+    const replicationSection = hlc?.closest("section");
+    expect(replicationSection?.querySelector(".sb-section-label__label")?.textContent).toBe(
+      "Replication"
+    );
+    expect(replicationSection?.querySelector(".sb-screen-cluster__replication-list")?.contains(hlc ?? null)).toBe(
+      false
+    );
+  });
+
+  it("carries the reconverged sentence as the wide header subtitle and keeps the HLC line under the table", async () => {
+    vi.setSystemTime(1798342699318);
+    const { screen, headers } = await mountReady(clusterStateFixture, { wide: true });
+    expect(headers.at(-1)).toEqual({
+      title: "Cluster",
+      subtitle: "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+    });
+    // The compact-only paragraph is not attached in the wide composition.
+    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
+    const row = screen.querySelector('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide');
+    expect(row?.getAttribute("name")).toBe("Pixel 8");
+    expect(row?.getAttribute("data-role")).toBe("phone");
+    // The wide row prints the bare 24-hour clock under the column caption.
+    expect(row?.getAttribute("owns")).toBe(formatClockTimeSeconds(1798342697318));
+    expect(row?.getAttribute("controls")).toBe("0 pending");
+    expect(row?.getAttribute("state")).toBe("current");
+    const caption = screen.querySelector<HTMLElement>(".sb-screen-cluster__replication-caption");
+    expect(caption?.hidden).toBe(false);
+    expect(caption?.textContent).toBe("LAST CONVERGED · PENDING · STATE");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(false);
+
+    // Without a replacement the discovery subtitle stays and no HLC line shows.
+    Cluster.unmount();
+    document.body.replaceChildren();
+    const plain = await mountReady(clusterStateConnectedFixture, { wide: true });
+    expect(plain.headers.at(-1)).toEqual({
+      title: "Cluster",
+      subtitle: "on local network · no server, no internet"
+    });
+    // The stale row carries its own state word and a convergence clock.
+    const rows = [...plain.screen.querySelectorAll('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide')];
+    expect(rows.map((entry) => entry.getAttribute("state"))).toEqual(["current", "stale"]);
+    expect(rows[1]?.getAttribute("owns")).toBe(formatClockTimeSeconds(1798342600000));
+    expect(rows[1]?.getAttribute("controls")).toBe("0 pending");
+  });
+
+  it("shows the honest empty note in the REPLICATION section while nothing is paired", async () => {
+    const { screen } = await mountReady(clusterStateEmptyFixture);
+    const section = [...screen.querySelectorAll("section")].find(
+      (entry) => entry.querySelector(".sb-section-label__label")?.textContent === "Replication"
+    );
+    expect(section).toBeDefined();
+    const note = section?.querySelector<HTMLElement>(".sb-screen-cluster__replicated-empty");
+    expect(note?.hidden).toBe(false);
+    expect(note?.textContent).toBe(
+      "No paired device yet — replication runs only between paired devices."
+    );
+    expect(section?.querySelector<HTMLElement>(".sb-screen-cluster__replication-list")?.hidden).toBe(
+      true
+    );
+    expect(section?.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
+  });
+
+  it("rebuilds the replication rows when the state changes and keeps them across an identical poll", async () => {
+    const { screen } = await mountReady(clusterStateReplicationFixture);
+    const firstRow = screen.querySelector('.sb-screen-cluster__row[data-kind="replication"]');
+    screen.applyState(replicationState());
+    await flush();
+    expect(screen.querySelector('.sb-screen-cluster__row[data-kind="replication"]')).toBe(firstRow);
+
+    const next = replicationState();
+    const peer = next.paired[0];
+    if (peer === undefined) throw new Error("fixture needs a paired peer");
+    peer.replication.state = "current";
+    peer.replication.pendingCount = 0;
+    const reconvergedPeerState = next.paired[1];
+    if (reconvergedPeerState !== undefined) {
+      reconvergedPeerState.replication.state = "current";
+      reconvergedPeerState.replication.pendingCount = 0;
+      reconvergedPeerState.replication.lastConvergedAtMs = 1798342697318;
+      reconvergedPeerState.replication.lastHlc = {
+        physMs: 1798342697318,
+        logical: 1,
+        deviceShortId: "8f3c"
+      };
+    }
+    screen.applyState(next);
+    await flush();
+    const rows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="replication"]')];
+    expect(rows.map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+      "current",
+      "current"
+    ]);
+    expect(rows[0]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toContain("0 pending");
+  });
+
+  it("words WHAT TRUST MEANS with the replication truth instead of the MVP sentence", async () => {
+    const { screen } = await mountReady();
+    const trust = [...screen.querySelectorAll(".sb-screen-cluster__trust-line")].map(
+      (entry) => entry.textContent
+    );
+    expect(trust).toEqual(TRUST_KEYS.map((key) => t(key)));
+    expect(trust).toHaveLength(6);
+    expect(trust.at(-1)).toBe(
+      "Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone."
+    );
+    expect(trust.join(" ")).not.toContain("do not move yet");
   });
 });

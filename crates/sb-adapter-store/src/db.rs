@@ -266,6 +266,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0036_cluster_replication.sql"),
         backfill: None,
     },
+    Migration {
+        version: 37,
+        sql: include_str!("../migrations/0037_ride_discard.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -273,7 +278,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 36;
+pub const CURRENT_SCHEMA_VERSION: u32 = 37;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -873,8 +878,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            9,
-            "the nine pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36) ran"
+            10,
+            "the ten pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
@@ -947,6 +952,14 @@ mod tests {
         assert_eq!(*version, 36);
         assert_eq!(*recorded, 35, "migration 35 committed before 36 runs");
         assert_eq!(*tables, 1, "migration 28's table exists when 36 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
+        // The tenth pending migration (37, the tombstone-free discard of a
+        // never-finalised ride, SYNC-18) runs after 36 committed: still the
+        // one backup of the run.
+        let (version, files, recorded, tables) = &seen[9];
+        assert_eq!(*version, 37);
+        assert_eq!(*recorded, 36, "migration 36 committed before 37 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 37 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());
