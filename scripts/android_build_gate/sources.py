@@ -21,7 +21,7 @@ APK_JOB_FIXTURE = """  android-apk:
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: 31.0.16996043
+          ndk-version: r30
       - name: Install SDK packages
         run: |
           COMPILE_SDK=37
@@ -322,7 +322,7 @@ RELEASE_FIXTURE = """jobs:
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: 31.0.16996043
+          ndk-version: r30
       - name: Install the Android SDK platform and build-tools the build names
         run: |
           COMPILE_SDK=37
@@ -544,7 +544,7 @@ def valid_sources() -> dict[str, Any]:
             "#!/usr/bin/env python3\n"
             '"""APK launch gate: PT_LOAD p_align >= 0x4000, GNU_RELRO end 16 KB aligned,\n'
             "the stored/16 KB-aligned .so, the JNI symbols, the embedded frontend and the\n"
-            'APK Signing Block (`APK Sig Block 42`). NDK r31 defaults to 16 KB but the flags stay pinned: needs\n'
+            'APK Signing Block (`APK Sig Block 42`). NDK r30 defaults to 16 KB but the flags stay pinned: needs\n'
             '`-Wl,-z,max-page-size=16384`; --self-test builds synthetic ELF/zip fixtures."""\n'
         ),
         "gitignore": (

@@ -11,7 +11,7 @@ program headers are only 4 KB aligned:
       program alignment (4096) cannot be smaller than system page size (16384)
 
 The process dies before the first frame. NDK r27d did not default to 16 KB
-alignment (NDK r28+ does; the jobs pin NDK r31), but the build keeps passing
+alignment (NDK r28+ does; the jobs pin NDK r30), but the build keeps passing
 `-Wl,-z,max-page-size=16384` plus `-Wl,-z,common-page-size=16384`
 (`.cargo/config.toml` — lld pads the GNU_RELRO end to the common page size, not
 to the max page size) so the alignment never depends on the toolchain default

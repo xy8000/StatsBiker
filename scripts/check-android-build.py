@@ -16,7 +16,7 @@ fails when:
   3. the `android (apk, aarch64)` job of `platforms.yml` drops a required
      step: JDK 17 (Temurin), the Android SDK command-line tools + sdkmanager
      with `platform-tools`, the `platforms;android-...` and `build-tools;...`
-     packages, NDK r31 with `NDK_HOME`, the `aarch64-linux-android` Rust
+     packages, NDK r30 with `NDK_HOME`, the `aarch64-linux-android` Rust
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
      '^2'`, the assertion of the committed `gen/android` tree, `scripts/
      android-version.py --write .../gen/android/app/tauri.properties` before
@@ -115,7 +115,7 @@ fails when:
  14. BE-98 (PLT-01, CAP-07 AC1, D-APK-8, NFR-64): `release.yml` loses the
      `android` job (needs `version`, the run condition of `build` at the tag,
      `release-version.py check --tag` + `export-version.py --check`, python
-     3.12, JDK 17 + Android SDK + NDK r31 + the `aarch64-linux-android` rust
+     3.12, JDK 17 + Android SDK + NDK r30 + the `aarch64-linux-android` rust
      target, node 24 + `ui/dist`, `cargo install --locked tauri-cli --version
      '^2'`, the committed `gen/android` tree assertion, `scripts/
      android-version.py --write`, the keystore from the three GitHub Secrets —
@@ -191,7 +191,7 @@ fails when:
      gone, or `.cargo/config.toml` loses the
      `[target.aarch64-linux-android]` table with
      `rustflags` with `-Wl,-z,max-page-size=16384` and
-     `-Wl,-z,common-page-size=16384` (NDK r31 defaults to 16 KB, but the flags
+     `-Wl,-z,common-page-size=16384` (NDK r30 defaults to 16 KB, but the flags
      stay pinned so the alignment never depends on the toolchain default again
      — r27d linked 4 KB-aligned and the v0.1.18 APK died in `dlopen` before the
      first frame), or the

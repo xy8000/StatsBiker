@@ -154,7 +154,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
         ("build-tools;", "sdkmanager build-tools;<version>"),
         ("nttld/setup-ndk@v1", "NDK setup action"),
-        ("ndk-version: 31.0.16996043", "pinned NDK r31 (31.0.16996043)"),
+        ("ndk-version: r30", "pinned NDK r30"),
         ("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "NDK_HOME exported from the NDK step"),
         ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
         ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
@@ -547,7 +547,7 @@ def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
     NDK r27d linked aarch64 shared libraries with 4 KB segment alignment and the
     v0.1.18 release APK shipped such a library (PT_LOAD p_align=0x1000, the
     GNU_RELRO end 4096 past the page); bionic refused to map it out of the APK
-    on a 16 KB device and the process died before the first frame. NDK r31
+    on a 16 KB device and the process died before the first frame. NDK r30
     (like r28+) defaults to 16 KB, but the flags stay pinned in the committed
     `.cargo/config.toml` under `[target.aarch64-linux-android]` so the
     alignment never depends on the NDK default again — and
@@ -665,7 +665,7 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
             ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
             ("build-tools;", "sdkmanager build-tools;<version>"),
             ("nttld/setup-ndk@v1", "NDK setup action"),
-            ("ndk-version: 31.0.16996043", "pinned NDK r31 (31.0.16996043)"),
+            ("ndk-version: r30", "pinned NDK r30"),
             (
                 "NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}",
                 "NDK_HOME exported from the NDK step",
