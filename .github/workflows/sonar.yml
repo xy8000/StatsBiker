@@ -7,16 +7,27 @@ name: sonar
 # together with the coverage service route, so the project had no live scan.
 #
 # This workflow is SonarQube Cloud's GitHub Actions onboarding for the project:
-# a CI-based scan (no coverage import — the 80 % line gate stays in the
-# `coverage` job of ci.yml and Sonar's coverage service is not used) that
-# authenticates through GitHub OIDC instead of a stored SONAR_TOKEN:
+# a CI-based scan that authenticates through GitHub OIDC instead of a stored
+# SONAR_TOKEN:
 #   - `id-token: write` lets the job request the OIDC identity token;
 #   - SonarSource/sonarqube-auth-action exchanges it for a short-lived,
 #     project-scoped token and exports it as SONAR_TOKEN for the next step
 #     (it lives 30 minutes by default, so the auth step sits right before the
-#     scan);
+#     scan, after the coverage work below);
 #   - SonarSource/sonarqube-scan-action runs the SonarScanner CLI from the
 #     repository root with the analyzer settings in sonar-project.properties.
+#
+# Coverage import: the scan reads the same two lcov reports the `coverage` job
+# of ci.yml produces — `lcov-rust.info` from `cargo llvm-cov --workspace` and
+# `ui/coverage/lcov.info` from `npm run coverage` in ui/ — through
+# `sonar.rust.lcov.reportPaths` and `sonar.javascript.lcov.reportPaths` in the
+# scan step's args (not in sonar-project.properties: that file stays analyzer
+# scope, and the reports only exist in the job that generates them, so a plain
+# local scanner run is not pointed at absent files). The coverage-measuring
+# steps below repeat the `coverage` job's steps verbatim; `scripts/
+# check-coverage.py` (the 80 % line gate) is NOT run here — that hard gate
+# stays in `ci.yml`. What the reports give Sonar is the quality gate's
+# `new_coverage` condition.
 #
 # Operator steps that this workflow cannot do for itself:
 #   - keep the SonarQube Cloud GitHub App installed on the repository and the
@@ -34,7 +45,8 @@ name: sonar
 # Rust analysis is CI-based only (automatic analysis never fed Rust): Cargo
 # has to be on the PATH, which is what the toolchain step installs. The
 # JavaScript/TypeScript analyzer provisions its own Node runtime on Linux
-# x64 and finds ui/tsconfig.json on its own.
+# x64 and finds ui/tsconfig.json on its own; the ui/ Node setup below only
+# exists to run the UI test set for the lcov report.
 
 on:
   push:
@@ -70,10 +82,35 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      - name: Install Rust (Cargo is a prerequisite of the CI-based Rust analysis)
+      - name: Install Rust with LLVM coverage tools (Cargo is a prerequisite of the CI-based Rust analysis)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
 
       - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Workspace tests with coverage (cargo llvm-cov -> lcov-rust.info)
+        # Same step as the `coverage` job of ci.yml: the instrumented runner is
+        # 2-4x slower, so sb_testkit::test_budget scales the test-side budgets.
+        env:
+          SB_TEST_TIME_SCALE: 4
+        run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: UI DOM tests with coverage (Vitest v8 -> ui/coverage/lcov.info)
+        working-directory: ui
+        run: npm run coverage
 
       - name: SonarQube Cloud auth (GitHub OIDC, no stored token)
         id: auth
@@ -85,3 +122,5 @@ jobs:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.rust.lcov.reportPaths=lcov-rust.info
+            -Dsonar.javascript.lcov.reportPaths=ui/coverage/lcov.info
