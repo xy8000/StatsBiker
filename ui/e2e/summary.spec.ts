@@ -197,7 +197,7 @@ test("the interval table has exactly the six named columns and no deviation colu
   await expect(page.locator("sb-screen-summary .sb-menu__row")).toHaveCount(0);
 });
 
-test("the interval (laps) table closes the phone page under the sync block (operator finding 6, #552)", async ({
+test("the interval (laps) table closes the phone page under the devices & sync section (operator finding 6, #552)", async ({
   page
 }) => {
   await openSummary(page);
@@ -211,17 +211,16 @@ test("the interval (laps) table closes the phone page under the sync block (oper
     "sb-screen-summary__zones",
     "sb-screen-summary__graph",
     "sb-screen-summary__details",
-    "sb-screen-summary__devices",
-    "sb-screen-summary__sync",
+    "sb-screen-summary__ride-log",
     "sb-screen-summary__intervals"
   ]);
 
   // Measured in the layout engine: the interval block's top sits at or below
-  // the sync block's bottom and no other block follows it.
-  const syncBox = await page.locator(".sb-screen-summary__sync").boundingBox();
+  // the ride-log's bottom and no other block follows it.
+  const rideLogBox = await page.locator(".sb-screen-summary__ride-log").boundingBox();
   const intervalBox = await page.locator(".sb-screen-summary__intervals").boundingBox();
-  if (syncBox === null || intervalBox === null) throw new Error("a summary block box is missing");
-  expect(intervalBox.y).toBeGreaterThanOrEqual(syncBox.y + syncBox.height - 0.5);
+  if (rideLogBox === null || intervalBox === null) throw new Error("a summary block box is missing");
+  expect(intervalBox.y).toBeGreaterThanOrEqual(rideLogBox.y + rideLogBox.height - 0.5);
   const tableBox = await page.locator(".sb-screen-summary__interval-table").boundingBox();
   if (tableBox === null) throw new Error("the interval table has no box");
   expect(tableBox.y).toBeGreaterThanOrEqual(intervalBox.y);
@@ -282,22 +281,43 @@ test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async (
   });
   expect(Math.abs(sizes.root - sizes.container)).toBeLessThanOrEqual(1);
 
-  // The devices used line: one DeviceChip per device.
+  // The one devices & sync section (issue #550): the `Devices & sync`
+  // overline, the device chips line and one destination row per destination.
+  const rideLog = page.locator("sb-screen-summary .sb-screen-summary__ride-log");
+  await expect(rideLog).toHaveCount(1);
+  await expect(rideLog.locator("sb-section-label h2")).toHaveText("Devices & sync");
   await expect(
     page.locator("sb-screen-summary sb-device-chip .sb-device-chip__label")
   ).toHaveText(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
 
-  // The sync row names the destination and shows `not configured`, never an
-  // error (WKT-23).
-  const syncRow = page.locator("sb-screen-summary .sb-screen-summary__sync-row");
-  await expect(syncRow).toHaveCount(1);
-  await expect(syncRow).toContainText("Intervals.icu");
-  await expect(syncRow.locator("sb-status-chip .sb-status-chip__label")).toHaveText(
+  // The destination row names the destination once and shows `not configured`,
+  // never an error (WKT-23).
+  const row = page.locator("sb-screen-summary .sb-screen-summary__ride-log-row");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".sb-screen-summary__ride-log-destination")).toHaveText(
+    "Intervals.icu"
+  );
+  await expect(row.locator("sb-sync-state-chip .sb-sync-state-chip__label")).toHaveText(
     "Not configured"
   );
-  const syncText = ((await syncRow.textContent()) ?? "").toLowerCase();
-  expect(syncText).toContain("not configured");
-  expect(syncText).not.toContain("error");
+  const rowText = ((await row.textContent()) ?? "").toLowerCase();
+  expect(rowText.split("intervals.icu").length).toBe(2);
+  expect(rowText).toContain("not configured");
+  expect(rowText).not.toContain("error");
+  // No upload entry in the default fixture: `not uploaded yet`, no audit link.
+  await expect(row.locator(".sb-screen-summary__ride-log-facts")).toHaveText(
+    "not uploaded yet"
+  );
+  await expect(row.locator(".sb-screen-summary__ride-log-audit")).toHaveCount(0);
+
+  // Measured in the layout engine (issue #550 acceptance): the row meets the
+  // 56 px workout touch floor, spans the column and the block stays compact.
+  const rowBox = await row.boundingBox();
+  const logBox = await rideLog.boundingBox();
+  if (rowBox === null || logBox === null) throw new Error("the ride-log block has no box");
+  expect(Math.round(rowBox.height)).toBeGreaterThanOrEqual(56);
+  expect(Math.round(rowBox.width)).toBe(358);
+  expect(logBox.height).toBeLessThanOrEqual(140);
 
   expect(errors).toEqual([]);
 });
@@ -387,7 +407,7 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(screen.locator(".sb-screen-summary__interval-row")).toHaveCount(7);
     await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
     await expect(screen.locator("sb-device-chip")).toHaveCount(2);
-    await expect(screen.locator(".sb-screen-summary__sync-row")).toHaveCount(1);
+    await expect(screen.locator(".sb-screen-summary__ride-log-row")).toHaveCount(1);
     // The snapshot line and the ANA-10 rule sentence are gone (2026-12-29).
     await expect(screen.locator(".sb-screen-summary__snapshot")).toHaveCount(0);
     await expect(screen.locator(".sb-screen-summary__rule")).toHaveCount(0);

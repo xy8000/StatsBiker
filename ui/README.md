@@ -6160,3 +6160,70 @@ bar / key / table, no HR block on the live summary, the helper functions),
 2 px gaps, swatch colours equal the computed `--zone-h*` tokens and differ from
 the power ramp, 44 px rows, the wide table's 40 px band / 36 px rows / 16 px
 edges, layout gate at both widths).
+
+## Devices & sync — one ride-log section (issue #550, 2026-12-29)
+
+Operator finding 5 of v0.1.25: *„Please re-design \"Power · KICKR CORE 87A9
+/ Heart rate · fenix 7X / Intervals.icu / Conflict / Intervals.icu / remote
+i228993824 / 28 Dec · 17:54 / Audit log ›\" using a ui/ux-expert that is
+aligning this to the current board / page"*. The design comment on #550
+(2026-12-29) is the written target; this card is UI only.
+
+| Piece | What it is |
+|---|---|
+| section | one `<section class="sb-screen-summary__ride-log">` replaces the old `__devices` + `__sync` sections on the phone body and in the laptop side column: a `sb-section-label` overline (`screens.summary.rideLog.label`, `Devices & sync`), the device chips line and the destination rows. Attached only when at least one device, sync entry or upload exists |
+| device line | the existing contract `sb-device-chip` per `DeviceLineDto` (`deviceChipLabel` = `role · name`), in a `<ul class="sb-screen-summary__device-list">` carrying `aria-label = screens.summary.devicesUsed`; the line is omitted when `devices` is empty (the `ul` is detached, never an empty list) |
+| destination rows | one row per destination — the union of `sync[]` and `uploads[]` (`summaryRideLogRows`), keyed and printed through `destinationLabel` because the read names `Intervals.icu` in the sync entry and the word `intervals` in the upload entry; the destination prints once (the old second `Intervals.icu` line is gone) |
+| state chip | the contract `sb-sync-state-chip` on the DTO's state word verbatim (replaces `sb-status-chip`): `synced` success dot, `uploading` accent, `conflict` warning, `failed` danger, `queued` / `pending` / `localOnly` / `notConfigured` neutral dot with the word always present. `STATE_LABELS` gained the three ride words `components.syncStateChip.notConfigured|localOnly|pending` (`Not configured`, `Local only`, `Pending`) — neutral dot, no new variant; `sync[].state` from the core is `notConfigured | localOnly | pending | synced | conflict | failed` and `queued`/`uploading` only render from a hand-built DTO (the chip supports all eight) |
+| row grid | `grid-template-columns: minmax(0, 1fr) auto auto`, areas `"label chip audit" / "meta meta audit"`: destination 13/600 `text.primary` (`--type-small`, the `sb-queue-row` label ramp), facts 11/400 `text.secondary`, `Audit log ›` in the trailing cell spanning both lines — never wrapped onto its own line |
+| facts line | `rideLogFacts(upload)`: `uploadRemoteText` joined with `uploadTimeText` by the new key `screens.summary.uploads.join` (`remote 8f3c2a1 · 28 Dec · 17:54`); no upload entry → `not uploaded yet`, no time; an upload without a remote id → `not uploaded yet` plus the time |
+| audit link | native `<button type="button">` `screens.summary.uploads.auditLink`, 13/600 `accent.brand`, `min-block-size` / `min-inline-size: var(--density-target-min)` (56 px phone, 44 px laptop), focus `2px solid var(--color-focus-ring)` offset 2; emits `{ name: "auditLog", route: "audit", rideId }`; `aria-label` = `auditLabel` + `join` + destination (`Audit log for this ride · Intervals.icu`); attached only when the ride id is known and the destination has an upload entry |
+| surfaces | phone: rows on `color.bg.subtle` with the 1 px `color.border.subtle` bottom rule (last row keeps it, as the zone table does), `min-block-size: var(--density-target-min)` (56 px at workout density), section gap `--space-3` (12 px). Laptop: the device line and the rows in ONE 368 px card (`color.bg.surface`, `1px solid var(--color-border-surface)`, `--radius-md`, `padding: var(--space-4)` = 16) under the stat tiles; the rows drop the `bg.subtle` fill inside the card and keep the bottom rule |
+| states | `synced` / `conflict` / `failed` / `uploading` / `queued` / `pending` / `localOnly` / `notConfigured` render their word on the contract chip; `notConfigured` never reads as an error (WKT-23); `not uploaded yet` with no upload entry; no devices → no device line; nothing at all → no section |
+
+**Recorded conflicts / decisions**
+
+- **Word map lives in `SyncStateChip.ts`, not `StatusChip.ts`.** The card text
+  names `sb-sync-state-chip`; its `STATE_LABELS` gained the three ride words and
+  `SyncStateChip.css` needed no change (the neutral dot is the base
+  `currentColor`). `Summary.ts`'s local `SYNC_STATE_KEYS` + `syncStateLabel`
+  were deleted (name clash with the chip's export); the copy keys
+  `screens.summary.syncLabel` and `screens.summary.syncState` became dead and
+  were removed from `strings.ts` — one catalogue for the words.
+- **`data-destination` is the printed destination** (`Intervals.icu`), not the
+  raw DTO word (`intervals` on the upload entry): the unified row has one
+  identity, and the union is keyed on the same value. `data-state` carries the
+  DTO state word.
+- **`sb-status-chip` stays the contract component** (`ui/src/components/StatusChip.ts`,
+  registered in `main.ts`, swept by `coverage-gaps-components.test.ts`); no
+  screen references it after this card — a follow-up candidate, not deleted here.
+- **Page order unchanged.** The design comment's order names the power curve
+  (#551) and heart-rate zones (#548); the ride log replaces devices + sync in
+  place — compact: stats → zones → hr-zones → graph → details → ride-log →
+  intervals; wide side: stats → ride-log. Wide main order stays as #548 fixed
+  it (graph → zones → hr-zones → details → intervals).
+- **Row height is the density token, never a literal** (`workout` 56 px,
+  `analysis` 44 px) — the layout gate measures the audit link and row rects at
+  all six widths.
+- **No neue fachliche Core-Regel**: the row union, the state fallback and the
+  facts line are UI projections of the read contract (ADR-0006); this card is
+  UI only.
+
+**Tests**
+
+`src/components/SyncStateChip.test.ts` (all eight state words with their
+labels), `src/screens/Summary.test.ts` (the one section with overline, device
+line and one row per destination; the destination printed once; every state
+word on the chip; the facts line in all three shapes; the audit action payload
+and accessible names; devices-empty, upload-only and nothing-at-all; the wide
+side card; the `summaryRideLogRows` / `rideLogFacts` / `rideLogState` /
+`rideLogDestination` helpers; body and wide-side order), `src/screens/SummaryDetails.test.ts`,
+`src/screens/SummaryEdge.test.ts`, `src/app.test.ts` (the audit link still
+routes to the audit screen), `tests/summary-screen-css.test.ts` (the grid
+areas, the density floor, the phone row surface and rule, the wide card, the
+absence of the old `__sync` / `__upload-list` rules) and `ui/e2e/`:
+`summary.spec.ts` (overline, row, `not uploaded yet`, the 56 px row floor and
+the 358 px column at 390; block order before the laps), `audit.spec.ts` (the
+upload facts, the ≥ 44 × 44 audit target and the destination in its accessible
+name), `wide.spec.ts` (the 368 px card, 44 px row, no horizontal overflow at
+1440).

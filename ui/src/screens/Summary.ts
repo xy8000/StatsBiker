@@ -61,12 +61,19 @@
 //     HR range, gridlines on the power axis only, no third axis and no
 //     cadence trace (style-guide §13). A graph without a heart-rate series
 //     draws the power trace only; a graph with no trace is not attached;
-//   - the devices used line (UI-16): one contract `DeviceChip` per device of
-//     the summary (`role · name`), and the sync state rows (UI-16): one
-//     `StatusChip` per destination — `Not configured` only while the
-//     destination is unconfigured (never an error, WKT-23, SYNC-07), else the
-//     ride's own word `local only` / `pending` / `synced` / `conflict` /
-//     `failed` from the DTO (V17-5, 2026-12-25);
+//   - the one devices & sync section `sb-screen-summary__ride-log` (issue
+//     issue 550 design comment, 2026-12-29): a `sb-section-label` overline
+//     (`Devices & sync`), the contract `DeviceChip` line (`role · name`, one
+//     per device, omitted when the ride lists none) and one destination row
+//     per destination — the union of the read's `sync[]` and `uploads[]` so
+//     the destination prints once. Each row: the destination 13/600, the
+//     contract `SyncStateChip` on the DTO's state word verbatim (`Not
+//     configured` only while the destination is unconfigured, never an error
+//     — WKT-23, SYNC-07; the ride's own word once it is configured, V17-5),
+//     the facts line `remote <id> · <date> · <time>` (or `not uploaded yet`)
+//     and, when the ride id is known and the destination has an upload entry,
+//     the per-ride `Audit log ›` link in the row's trailing cell. The section
+//     is attached only when at least one device, sync entry or upload exists;
 //   - the ride-details block (L11, UI-27) in both layouts: the merged ride's
 //     sources line (Q36 = b, only when the row named duplicates). The snapshot
 //     line and its ANA-10 rule sentence are gone from the user view (operator
@@ -96,8 +103,8 @@
 //     nothing (the ride is already saved, WKT-23).
 //
 // Wide (>= 1200 px) is the L04 Summary block inside the LaptopShell: the
-// stats column (368 px: six L04 stat tiles, devices, sync rows) beside the
-// content column (760 px: the 1152 x 520 ride graph in its ChartPanel, the
+// stats column (368 px: six L04 stat tiles, then the one devices & sync card)
+// beside the content column (760 px: the 1152 x 520 ride graph in its ChartPanel, the
 // zone distribution, the heart-rate zone distribution, the ride-details block
 // and the interval table) — the same blocks as the compact composition, moved
 // not copied. There is no load / NP / TSS / gap figure (Q18 = a, DATA-14).
@@ -123,7 +130,7 @@ import { hrBandBpmRange, hrBandPercentRange, hrBandTag } from "../components/HrZ
 import { MenuButton } from "../components/MenuButton";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
-import { StatusChip } from "../components/StatusChip";
+import { SyncStateChip } from "../components/SyncStateChip";
 import { ZoneLegendItem } from "../components/ZoneLegendItem";
 import { ZoneRow } from "../components/ZoneRow";
 import { t, type StringKey } from "../copy/strings";
@@ -456,21 +463,6 @@ const DEVICE_ROLE_KEYS: Readonly<Record<string, StringKey>> = {
   speed: "screens.summary.deviceRole.speed"
 };
 
-/** The SYNC-07 state words of the summary's sync row: the destination's word
- * `notConfigured` while the destination is unconfigured, else the ride's own
- * word (`localOnly` … `failed`, the same words as the History row — V17-5,
- * 2026-12-25). */
-const SYNC_STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  notConfigured: "screens.summary.syncState.notConfigured",
-  localOnly: "screens.summary.syncState.localOnly",
-  pending: "screens.summary.syncState.pending",
-  queued: "screens.summary.syncState.queued",
-  uploading: "screens.summary.syncState.uploading",
-  synced: "screens.summary.syncState.synced",
-  conflict: "screens.summary.syncState.conflict",
-  failed: "screens.summary.syncState.failed"
-};
-
 /** The catalogue label of a DEV-04 role word on the summary; unknown words print as-is. */
 export function summaryDeviceRoleLabel(role: string): string {
   const key = DEVICE_ROLE_KEYS[role];
@@ -485,15 +477,89 @@ export function deviceChipLabel(device: Pick<DeviceLineDto, "role" | "name">): s
   return name === "" ? role : `${role} · ${name}`;
 }
 
-/** The catalogue label of a SYNC-07 state word; unknown words print as-is, never as an error. */
-export function syncStateLabel(state: string): string {
-  const key = SYNC_STATE_KEYS[state];
-  return key === undefined ? state : t(key);
-}
-
 /** The destination word of an upload fact row: `intervals` → `Intervals.icu`. */
 export function uploadDestinationText(upload: Pick<RideUploadDto, "destination">): string {
   return destinationLabel(upload.destination);
+}
+
+/** One destination row of the ride log (issue 550): the destination as
+ * printed, the state word the read carries (verbatim) and the upload entry
+ * when the ride has one for this destination. */
+export type SummaryRideLogRow = {
+  readonly destination: string;
+  readonly state: string;
+  readonly upload: RideUploadDto | null;
+};
+
+/**
+ * The ride log's destination key and printed name (issue 550): the union of
+ * the read's `sync[]` and `uploads[]` is keyed on the printed destination —
+ * the sync row names `Intervals.icu` while the upload row carries the word
+ * `intervals`, so both print and key as `Intervals.icu` (one row per
+ * destination). An unknown word prints as-is.
+ */
+export function rideLogDestination(destination: string): string {
+  return destinationLabel(destination);
+}
+
+/**
+ * The ride log's facts line (issue 550): the remote id joined with the
+ * upload time by `screens.summary.uploads.join` (`remote 8f3c2a1 · 28 Dec ·
+ * 17:54`); no upload entry → `not uploaded yet`, no time; an upload without a
+ * remote id → `not uploaded yet` plus the time.
+ */
+export function rideLogFacts(
+  upload: Pick<RideUploadDto, "remoteId" | "uploadedAtEpochMs"> | null
+): string {
+  if (upload === null) return t("screens.summary.uploads.noRemote");
+  const remote = uploadRemoteText(upload);
+  const when = uploadTimeText(upload);
+  return when === ""
+    ? remote
+    : `${remote}${t("screens.summary.uploads.join")}${when}`;
+}
+
+/**
+ * The ride log's state word (issue 550 design comment): the sync entry's
+ * word when the read carries one for the destination; else `synced` when the
+ * upload carries a remote id, else `pending`. The word goes to the
+ * contract SyncStateChip verbatim.
+ */
+export function rideLogState(sync: SyncStateDto | null, upload: RideUploadDto | null): string {
+  if (sync !== null) return sync.state;
+  const id = upload !== null && typeof upload.remoteId === "string" ? upload.remoteId.trim() : "";
+  return id === "" ? "pending" : "synced";
+}
+
+/**
+ * The ride log's destination rows (issue 550): one row per destination —
+ * the read's `sync[]` entries in order, then every `uploads[]` destination
+ * that has no sync entry, in order. A destination never appears twice.
+ */
+export function summaryRideLogRows(dto: SummaryDto): SummaryRideLogRow[] {
+  const sync = Array.isArray(dto.sync) ? dto.sync : [];
+  const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
+  const uploadByDestination = new Map<string, RideUploadDto>();
+  for (const upload of uploads) {
+    const key = rideLogDestination(String(upload.destination ?? ""));
+    if (!uploadByDestination.has(key)) uploadByDestination.set(key, upload);
+  }
+  const rows: SummaryRideLogRow[] = [];
+  const seen = new Set<string>();
+  for (const entry of sync) {
+    const destination = rideLogDestination(String(entry.destination ?? ""));
+    if (seen.has(destination)) continue;
+    seen.add(destination);
+    const upload = uploadByDestination.get(destination) ?? null;
+    rows.push({ destination, state: rideLogState(entry, upload), upload });
+  }
+  for (const upload of uploads) {
+    const destination = rideLogDestination(String(upload.destination ?? ""));
+    if (seen.has(destination)) continue;
+    seen.add(destination);
+    rows.push({ destination, state: rideLogState(null, upload), upload });
+  }
+  return rows;
 }
 
 /**
@@ -809,11 +875,10 @@ export function intervalCells(interval: SummaryIntervalDto): Record<IntervalColu
   };
 }
 
-/** The counts of the device, sync and upload rows for the body blocks. */
-interface SourceCounts {
+/** The counts of the ride log's device chips and destination rows. */
+interface RideLogCounts {
   readonly devices: number;
-  readonly sync: number;
-  readonly uploads: number;
+  readonly rows: number;
 }
 
 /**
@@ -862,8 +927,8 @@ function summaryFooterChildren(
 /**
  * The compact body's blocks in order. The ride-details block follows the
  * graph, as on the wide screen and in the L11 master (lines under the chart);
- * the interval (laps) table closes the phone body after the devices and sync
- * rows (operator finding 6, v0.1.25, 2026-12-29: "move the laps at the bottom
+ * the interval (laps) table closes the phone body after the devices & sync
+ * section (operator finding 6, v0.1.25, 2026-12-29: "move the laps at the bottom
  * of the page") — the same position the wide main column already gives it.
  */
 function summaryBodyBlocks(
@@ -872,15 +937,14 @@ function summaryBodyBlocks(
   hrAttached: boolean,
   intervalCount: number,
   graphAvailable: boolean,
-  counts: SourceCounts
+  counts: RideLogCounts
 ): HTMLElement[] {
   const bodyBlocks: HTMLElement[] = [parts.stats];
   if (!freeRide) bodyBlocks.push(parts.zones);
   if (hrAttached) bodyBlocks.push(parts.hrZones);
   if (graphAvailable) bodyBlocks.push(parts.graph);
   bodyBlocks.push(parts.details);
-  if (counts.devices > 0) bodyBlocks.push(parts.devices);
-  if (counts.sync > 0 || counts.uploads > 0) bodyBlocks.push(parts.sync);
+  if (counts.devices > 0 || counts.rows > 0) bodyBlocks.push(parts.rideLog);
   if (intervalCount > 0) bodyBlocks.push(parts.intervals);
   return bodyBlocks;
 }
@@ -916,12 +980,12 @@ interface SummaryParts {
   hrLegend: HTMLUListElement;
   hrZoneTable: HTMLUListElement;
   hrEmpty: HTMLParagraphElement;
-  devices: HTMLElement;
-  devicesList: HTMLUListElement;
-  sync: HTMLElement;
-  syncList: HTMLUListElement;
-  /** The ride's upload facts (UI-39, SYNC-01): one row per destination. */
-  uploadsList: HTMLUListElement;
+  /** The one devices & sync section (issue 550): overline, device chips and
+   * destination rows. */
+  rideLog: HTMLElement;
+  rideLogLabel: SectionLabel;
+  rideLogDevices: HTMLUListElement;
+  rideLogRows: HTMLUListElement;
   footer: HTMLDivElement;
   done: ButtonPrimary;
   /** Historical mode's one control (UI-28): `Back` to History. */
@@ -1210,10 +1274,10 @@ export class ScreenSummary extends SbElement {
     const graph = dto.graph ?? null;
     const graphAvailable = summaryGraphAvailable(graph);
 
-    // 6. The devices used line and the sync state rows (UI-16): each block is
-    //    attached only when the summary carries an entry, never as an empty
-    //    list.
-    const counts = this.renderSourceRows(parts, dto);
+    // 6. The one devices & sync section (issue 550): the device chips line
+    //    and the destination rows — attached only when the summary carries a
+    //    device, a sync entry or an upload, never as an empty block.
+    const counts = this.renderRideLog(parts, dto);
 
     // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
     //    one primary and — on the laptop — `Delete…` and `Export` beside it
@@ -1342,47 +1406,31 @@ export class ScreenSummary extends SbElement {
     return true;
   }
 
-  /** The device, sync and upload rows; returns their counts for the body blocks. */
-  private renderSourceRows(parts: SummaryParts, dto: SummaryDto): SourceCounts {
-    return {
-      devices: this.renderDeviceRows(parts, dto),
-      sync: this.renderSyncRows(parts, dto),
-      uploads: this.renderUploadRows(parts, dto)
-    };
-  }
-
-  /** The devices used list (UI-16); returns the device count. */
-  private renderDeviceRows(parts: SummaryParts, dto: SummaryDto): number {
+  /**
+   * The one devices & sync section (issue 550): the DeviceChip line (omitted
+   * when the ride lists no device) and one destination row per destination —
+   * the union of the read's `sync[]` and `uploads[]`. Returns the counts so
+   * the body blocks attach the section only when it has content.
+   */
+  private renderRideLog(parts: SummaryParts, dto: SummaryDto): RideLogCounts {
     const devices = Array.isArray(dto.devices) ? dto.devices : [];
     if (devices.length > 0) {
-      parts.devicesList.replaceChildren(...devices.map((device) => this.createDeviceItem(device)));
+      parts.rideLogDevices.replaceChildren(...devices.map((device) => this.createDeviceItem(device)));
+    } else {
+      parts.rideLogDevices.replaceChildren();
     }
-    return devices.length;
-  }
-
-  /** The sync state rows (UI-16); returns the sync entry count. */
-  private renderSyncRows(parts: SummaryParts, dto: SummaryDto): number {
-    const sync = Array.isArray(dto.sync) ? dto.sync : [];
-    if (sync.length > 0) {
-      parts.syncList.replaceChildren(...sync.map((entry) => this.createSyncRow(entry)));
-    }
-    parts.syncList.hidden = sync.length === 0;
-    return sync.length;
-  }
-
-  /**
-   * The ride's upload facts (UI-39, SYNC-01): destination, remote id and
-   * upload time per destination, each with the per-ride `Audit log ›` link.
-   */
-  private renderUploadRows(parts: SummaryParts, dto: SummaryDto): number {
-    const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
-    parts.uploadsList.hidden = uploads.length === 0;
-    if (uploads.length === 0) return 0;
     const rideId = typeof dto.rideId === "string" ? dto.rideId : "";
-    parts.uploadsList.replaceChildren(
-      ...uploads.map((upload) => this.createUploadRow(upload, rideId))
-    );
-    return uploads.length;
+    const rows = summaryRideLogRows(dto);
+    parts.rideLogRows.replaceChildren(...rows.map((entry) => this.createRideLogRow(entry, rideId)));
+
+    // The master omits the device line when the ride lists no device; the
+    // section keeps the overline and the destination rows.
+    ensureChildren(parts.rideLog, [
+      parts.rideLogLabel,
+      ...(devices.length > 0 ? [parts.rideLogDevices] : []),
+      parts.rideLogRows
+    ]);
+    return { devices: devices.length, rows: rows.length };
   }
 
   /** The footer actions of the historical and the finalised ride (UI-27, UI-28). */
@@ -1406,7 +1454,7 @@ export class ScreenSummary extends SbElement {
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
-    counts: SourceCounts
+    counts: RideLogCounts
   ): void {
     if (this.#wide) {
       this.renderWideBody(
@@ -1428,7 +1476,8 @@ export class ScreenSummary extends SbElement {
 
   /**
    * Wide L04 Summary (UI-21): the same blocks in two columns — the stats
-   * column (six tiles, devices, sync) and the content column (graph, the zone
+   * column (six tiles, then the one devices & sync card) and the content
+   * column (graph, the zone
    * distributions, the ride-details block, intervals — page order per the
    * issue 548 design comment). The compact graph card is never mounted.
    */
@@ -1440,7 +1489,7 @@ export class ScreenSummary extends SbElement {
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
-    counts: SourceCounts
+    counts: RideLogCounts
   ): void {
     const wide = this.ensureWideParts();
     this.renderWideSide(wide, parts, counts);
@@ -1468,11 +1517,10 @@ export class ScreenSummary extends SbElement {
     ensureChildren(wide.main, mainBlocks);
   }
 
-  /** The wide L04 side column: stats, devices and sync. */
-  private renderWideSide(wide: WideParts, parts: SummaryParts, counts: SourceCounts): void {
+  /** The wide L04 side column: the six stat tiles and the devices & sync card. */
+  private renderWideSide(wide: WideParts, parts: SummaryParts, counts: RideLogCounts): void {
     const sideBlocks: HTMLElement[] = [parts.stats];
-    if (counts.devices > 0) sideBlocks.push(parts.devices);
-    if (counts.sync > 0 || counts.uploads > 0) sideBlocks.push(parts.sync);
+    if (counts.devices > 0 || counts.rows > 0) sideBlocks.push(parts.rideLog);
     ensureChildren(wide.side, sideBlocks);
   }
 
@@ -1740,55 +1788,41 @@ export class ScreenSummary extends SbElement {
     return item;
   }
 
-  private createSyncRow(entry: SyncStateDto): HTMLLIElement {
+  /**
+   * One destination row of the ride log (issue 550 design comment): the
+   * destination, the contract SyncStateChip on the read's state word verbatim,
+   * the facts line and — when the ride id is known and the destination has an
+   * upload entry — the per-ride `Audit log ›` link in the trailing cell
+   * (`sync_audit { rideId }`), its accessible name carrying the destination.
+   */
+  private createRideLogRow(entry: SummaryRideLogRow, rideId: string): HTMLLIElement {
     const row = document.createElement("li");
-    row.className = "sb-screen-summary__sync-row";
+    row.className = "sb-screen-summary__ride-log-row";
     row.setAttribute("data-destination", entry.destination);
     row.setAttribute("data-state", entry.state);
 
     const destination = document.createElement("span");
-    destination.className = "sb-screen-summary__sync-destination";
+    destination.className = "sb-screen-summary__ride-log-destination";
     destination.textContent = entry.destination;
 
-    const chip = document.createElement("sb-status-chip") as StatusChip;
-    chip.applyProps({ label: syncStateLabel(entry.state) });
-    row.append(destination, chip);
-    return row;
-  }
+    const chip = document.createElement("sb-sync-state-chip") as SyncStateChip;
+    chip.applyProps({ state: entry.state });
 
-  /**
-   * One upload fact row (UI-39, SYNC-01): the destination, the remote id
-   * (`remote 8f3c2a1`, or `not uploaded yet` before one exists), the upload
-   * time and — when the ride id is known — the per-ride `Audit log ›` link
-   * that opens the audit log filtered to this ride (`sync_audit { rideId }`).
-   */
-  private createUploadRow(upload: RideUploadDto, rideId: string): HTMLLIElement {
-    const row = document.createElement("li");
-    row.className = "sb-screen-summary__upload-row";
-    row.setAttribute("data-destination", upload.destination);
+    const facts = document.createElement("span");
+    facts.className = "sb-screen-summary__ride-log-facts";
+    facts.textContent = rideLogFacts(entry.upload);
 
-    const destination = document.createElement("span");
-    destination.className = "sb-screen-summary__upload-destination";
-    destination.textContent = uploadDestinationText(upload);
+    row.append(destination, chip, facts);
 
-    const remote = document.createElement("span");
-    remote.className = "sb-screen-summary__upload-remote";
-    remote.textContent = uploadRemoteText(upload);
-
-    const time = document.createElement("span");
-    time.className = "sb-screen-summary__upload-time";
-    const when = uploadTimeText(upload);
-    time.hidden = when === "";
-    time.textContent = when;
-
-    row.append(destination, remote, time);
-
-    if (rideId !== "") {
+    if (rideId !== "" && entry.upload !== null) {
       const link = document.createElement("button");
       link.type = "button";
-      link.className = "sb-screen-summary__upload-audit";
+      link.className = "sb-screen-summary__ride-log-audit";
       link.textContent = t("screens.summary.uploads.auditLink");
-      link.setAttribute("aria-label", t("screens.summary.uploads.auditLabel"));
+      link.setAttribute(
+        "aria-label",
+        `${t("screens.summary.uploads.auditLabel")}${t("screens.summary.uploads.join")}${entry.destination}`
+      );
       link.addEventListener("click", () => {
         this.emit("sb-action", { name: SUMMARY_ACTIONS.auditLog, route: "audit", rideId });
       });
@@ -1987,24 +2021,23 @@ export class ScreenSummary extends SbElement {
     hrZones.append(hrLabel, hrEmpty);
     details.append(sources);
 
-    // The devices used line (UI-16): one DeviceChip per device.
-    const devices = document.createElement("section");
-    devices.className = "sb-screen-summary__devices";
-    devices.setAttribute("aria-label", t("screens.summary.devicesUsed"));
-    const devicesList = document.createElement("ul");
-    devicesList.className = "sb-screen-summary__device-list";
-    devices.append(devicesList);
+    // The one devices & sync section (issue 550): the `Devices & sync`
+    // overline, the device chips list (omitted when the ride lists no device)
+    // and the destination rows. The aria-label stays on the chips list.
+    const rideLog = document.createElement("section");
+    rideLog.className = "sb-screen-summary__ride-log";
 
-    // The sync state rows (UI-16): one row per destination.
-    const sync = document.createElement("section");
-    sync.className = "sb-screen-summary__sync";
-    sync.setAttribute("aria-label", t("screens.summary.syncLabel"));
-    const syncList = document.createElement("ul");
-    syncList.className = "sb-screen-summary__sync-list";
-    const uploadsList = document.createElement("ul");
-    uploadsList.className = "sb-screen-summary__upload-list";
-    uploadsList.hidden = true;
-    sync.append(syncList, uploadsList);
+    const rideLogLabel = document.createElement("sb-section-label") as SectionLabel;
+    rideLogLabel.applyProps({ label: t("screens.summary.rideLog.label") });
+
+    const rideLogDevices = document.createElement("ul");
+    rideLogDevices.className = "sb-screen-summary__device-list";
+    rideLogDevices.setAttribute("aria-label", t("screens.summary.devicesUsed"));
+
+    const rideLogRows = document.createElement("ul");
+    rideLogRows.className = "sb-screen-summary__ride-log-rows";
+
+    rideLog.append(rideLogLabel, rideLogDevices, rideLogRows);
 
     // The actions band: `Done` / `Back` on the phone, `Delete…` + `Export` +
     // `Done` on the laptop. The buttons are attached only when the mode and
@@ -2095,11 +2128,10 @@ export class ScreenSummary extends SbElement {
       hrLegend,
       hrZoneTable,
       hrEmpty,
-      devices,
-      devicesList,
-      sync,
-      syncList,
-      uploadsList,
+      rideLog,
+      rideLogLabel,
+      rideLogDevices,
+      rideLogRows,
       footer,
       done,
       back,

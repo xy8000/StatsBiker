@@ -807,11 +807,11 @@ describe("app shell routes", () => {
     await flush();
     expect(shell.route).toBe("summary");
 
-    const upload = shell.querySelector<HTMLElement>(".sb-screen-summary__upload-row");
-    expect(upload?.querySelector(".sb-screen-summary__upload-remote")?.textContent).toBe(
+    const rideLogRow = shell.querySelector<HTMLElement>(".sb-screen-summary__ride-log-row");
+    expect(rideLogRow?.querySelector(".sb-screen-summary__ride-log-facts")?.textContent).toContain(
       "remote 8f3c2a1"
     );
-    const link = shell.querySelector<HTMLButtonElement>(".sb-screen-summary__upload-audit");
+    const link = shell.querySelector<HTMLButtonElement>(".sb-screen-summary__ride-log-audit");
     expect(link).not.toBeNull();
     click(link);
     await flush();

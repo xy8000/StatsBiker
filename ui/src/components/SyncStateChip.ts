@@ -14,9 +14,11 @@
 //
 // Props:
 //   state  one of the five D-V4-9 words (`synced`, `queued`, `uploading`,
-//          `conflict`, `failed`); "" renders the master's default variant
-//          `synced`. An unknown word prints as itself on the neutral dot,
-//          never dropped (style-guide §20 rule 3).
+//          `conflict`, `failed`) or one of the three ride-log words of the
+//          finished-ride page (issue 550: `notConfigured`, `localOnly`,
+//          `pending` — all on the neutral dot, no new variant); "" renders the
+//          master's default variant `synced`. An unknown word prints as itself
+//          on the neutral dot, never dropped (style-guide §20 rule 3).
 
 import "./SyncStateChip.css";
 import { t, type StringKey } from "../copy/strings";
@@ -29,7 +31,10 @@ const STATE_LABELS: Readonly<Record<string, StringKey>> = {
   queued: "components.syncStateChip.queued",
   uploading: "components.syncStateChip.uploading",
   conflict: "components.syncStateChip.conflict",
-  failed: "components.syncStateChip.failed"
+  failed: "components.syncStateChip.failed",
+  notConfigured: "components.syncStateChip.notConfigured",
+  localOnly: "components.syncStateChip.localOnly",
+  pending: "components.syncStateChip.pending"
 };
 
 /** The catalogue word of a state word; an unknown word prints as itself. */

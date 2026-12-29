@@ -42,8 +42,11 @@ import {
   summaryGraphTotalMs,
   summaryHeartRateRange,
   summaryStats,
+  rideLogDestination,
+  rideLogFacts,
+  rideLogState,
+  summaryRideLogRows,
   sweetSpotLine,
-  syncStateLabel,
   uploadDestinationText,
   uploadRemoteText,
   uploadTimeText,
@@ -504,8 +507,7 @@ describe("summary interval table (WKT-23)", () => {
       "zones",
       "graph",
       "details",
-      "devices",
-      "sync",
+      "ride-log",
       "intervals"
     ]);
     const body = screen.querySelector(".sb-screen-summary__body");
@@ -514,7 +516,7 @@ describe("summary interval table (WKT-23)", () => {
 
   it("keeps the sync block last on a free ride (no interval block without intervals)", async () => {
     const screen = await renderDto(withDto({ freeRide: true, zones: [], sweetSpot: null, intervals: [] }));
-    expect(bodyBlockOrder(screen)).toEqual(["stats", "graph", "details", "devices", "sync"]);
+    expect(bodyBlockOrder(screen)).toEqual(["stats", "graph", "details", "ride-log"]);
   });
 
   it("attaches neither the zone distribution nor the interval table on a free ride (WKT-26, BE-22)", async () => {
@@ -718,30 +720,61 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
   });
 });
 
-describe("summary devices used line (UI-16, WKT-23)", () => {
-  it("shows every device from the summary as a DeviceChip labelled role · name", async () => {
+describe("summary ride log — the devices & sync section (issue 550)", () => {
+  it("shows one section with a Devices & sync overline, the device chips and one row per destination", async () => {
     const screen = await renderDto(fixtureDto());
-    const chips = [...screen.querySelectorAll("sb-device-chip")];
+    const sections = [...screen.querySelectorAll(".sb-screen-summary__ride-log")];
+    expect(sections).toHaveLength(1);
+    const section = sections[0] as HTMLElement;
+
+    // The overline is the contract SectionLabel (its h2, uppercased by CSS).
+    expect(section.querySelector("sb-section-label h2")?.textContent).toBe("Devices & sync");
+
+    // The device line: one contract DeviceChip per device; the list carries
+    // the `Devices used` accessible name.
+    const chips = [...section.querySelectorAll("sb-device-chip")];
     expect(chips).toHaveLength(2);
     expect(
       chips.map((chip) => chip.querySelector(".sb-device-chip__label")?.textContent)
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
-    const items = [...screen.querySelectorAll(".sb-screen-summary__device")];
-    expect(items.map((item) => item.getAttribute("data-role"))).toEqual([
-      "control",
-      "heartRate"
-    ]);
+    const items = [...section.querySelectorAll(".sb-screen-summary__device")];
+    expect(items.map((item) => item.getAttribute("data-role"))).toEqual(["control", "heartRate"]);
     expect(items.map((item) => item.getAttribute("data-device"))).toEqual([
       "ble:aa:bb:cc:dd:ee:ff",
       "ble:11:22:33:44:55:66"
     ]);
+    expect(
+      section.querySelector(".sb-screen-summary__device-list")?.getAttribute("aria-label")
+    ).toBe("Devices used");
+
+    // One destination row: the destination prints once (the old second line
+    // is gone); the state is the contract SyncStateChip on the DTO word.
+    const rows = [...section.querySelectorAll(".sb-screen-summary__ride-log-row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute("data-destination")).toBe("Intervals.icu");
+    expect(rows[0]?.getAttribute("data-state")).toBe("notConfigured");
+    expect(
+      rows[0]?.querySelector(".sb-screen-summary__ride-log-destination")?.textContent
+    ).toBe("Intervals.icu");
+    expect(section.textContent?.split("Intervals.icu").length).toBe(2);
+    // The neutral status chip is gone from the summary.
+    expect(screen.querySelector("sb-status-chip")).toBeNull();
   });
 
-  it("attaches no devices block when the summary lists no device", async () => {
+  it("omits the device line when the ride lists no device and keeps the destination rows", async () => {
     const screen = await renderDto(withDto({ devices: [] }));
-    expect(screen.querySelector(".sb-screen-summary__devices")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__ride-log")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__device-list")).toBeNull();
     expect(screen.querySelectorAll("sb-device-chip")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(1);
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+  });
+
+  it("attaches no devices & sync section when the ride has no device, sync entry or upload", async () => {
+    const screen = await renderDto(withDto({ devices: [], sync: [], uploads: [] }));
+    expect(screen.querySelector(".sb-screen-summary__ride-log")).toBeNull();
+    expect(screen.querySelector("sb-device-chip")).toBeNull();
+    expect(screen.querySelector("sb-sync-state-chip")).toBeNull();
   });
 
   it("labels a role with the catalogue word, keeps an unknown role and drops an empty name", () => {
@@ -754,23 +787,39 @@ describe("summary devices used line (UI-16, WKT-23)", () => {
   });
 });
 
-describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
-  it("shows the destination with a StatusChip reading not configured, never an error", async () => {
+describe("summary ride log states (issue 550 states table, WKT-23, SYNC-07)", () => {
+  const words: Array<[string, string]> = [
+    ["notConfigured", "Not configured"],
+    ["localOnly", "Local only"],
+    ["pending", "Pending"],
+    ["queued", "Queued"],
+    ["uploading", "Uploading"],
+    ["synced", "Synced"],
+    ["conflict", "Conflict"],
+    ["failed", "Failed"]
+  ];
+
+  for (const [word, label] of words) {
+    it(`renders the ${word} state on the contract SyncStateChip with the word ${label}`, async () => {
+      const screen = await renderDto(
+        withDto({
+          sync: [{ destination: "Intervals.icu", state: word, nextAttemptAtEpochMs: null }],
+          uploads: []
+        })
+      );
+      const row = screen.querySelector(".sb-screen-summary__ride-log-row");
+      expect(row?.getAttribute("data-state")).toBe(word);
+      const chip = row?.querySelector("sb-sync-state-chip");
+      expect(chip).not.toBeNull();
+      expect(chip?.getAttribute("data-state")).toBe(word);
+      expect(chip?.querySelector(".sb-sync-state-chip__label")?.textContent).toBe(label);
+      expect(screen.querySelector("sb-status-chip")).toBeNull();
+    });
+  }
+
+  it("prints not configured for a never-configured destination, never an error", async () => {
     const screen = await renderDto(fixtureDto());
-    const rows = [...screen.querySelectorAll(".sb-screen-summary__sync-row")];
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.getAttribute("data-destination")).toBe("Intervals.icu");
-    expect(rows[0]?.getAttribute("data-state")).toBe("notConfigured");
-    expect(
-      rows[0]?.querySelector(".sb-screen-summary__sync-destination")?.textContent
-    ).toBe("Intervals.icu");
-
-    const chip = rows[0]?.querySelector("sb-status-chip");
-    expect(chip).not.toBeNull();
-    expect(chip?.querySelector(".sb-status-chip__label")?.textContent).toBe("Not configured");
-    expect((chip?.textContent ?? "").toLowerCase()).toContain("not configured");
-
-    const text = (screen.querySelector(".sb-screen-summary__sync")?.textContent ?? "").toLowerCase();
+    const text = (screen.querySelector(".sb-screen-summary__ride-log")?.textContent ?? "").toLowerCase();
     expect(text).toContain("not configured");
     expect(text).not.toContain("error");
     expect(text).not.toContain("failed");
@@ -783,35 +832,18 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
         sync: [
           { destination: "Intervals.icu", state: "notConfigured", nextAttemptAtEpochMs: null },
           { destination: "Strava", state: "notConfigured", nextAttemptAtEpochMs: null }
-        ]
+        ],
+        uploads: []
       })
     );
-    const rows = [...screen.querySelectorAll(".sb-screen-summary__sync-row")];
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__ride-log-row")];
     expect(rows.map((row) => row.getAttribute("data-destination"))).toEqual([
       "Intervals.icu",
       "Strava"
     ]);
     expect(
-      rows.map((row) => row.querySelector(".sb-status-chip__label")?.textContent)
+      rows.map((row) => row.querySelector(".sb-sync-state-chip__label")?.textContent)
     ).toEqual(["Not configured", "Not configured"]);
-  });
-
-  it("attaches no sync block when the summary lists no destination", async () => {
-    const screen = await renderDto(withDto({ sync: [] }));
-    expect(screen.querySelector(".sb-screen-summary__sync")).toBeNull();
-    expect(screen.querySelector("sb-status-chip")).toBeNull();
-  });
-
-  it("maps the SYNC-07 state words and prints an unknown word as-is", () => {
-    expect(syncStateLabel("notConfigured")).toBe("Not configured");
-    expect(syncStateLabel("localOnly")).toBe("Local only");
-    expect(syncStateLabel("pending")).toBe("Pending");
-    expect(syncStateLabel("synced")).toBe("Synced");
-    expect(syncStateLabel("queued")).toBe("Queued");
-    expect(syncStateLabel("uploading")).toBe("Uploading");
-    expect(syncStateLabel("conflict")).toBe("Conflict");
-    expect(syncStateLabel("failed")).toBe("Failed");
-    expect(syncStateLabel("paused")).toBe("paused");
   });
 
   // V17-5 (Operator finding 5, 2026-12-25): an old ride finished before
@@ -820,16 +852,17 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
   it("prints the ride's own word, never not configured, once the destination is configured", async () => {
     const localOnly = await renderDto(
       withDto({
-        sync: [{ destination: "Intervals.icu", state: "localOnly", nextAttemptAtEpochMs: null }]
+        sync: [{ destination: "Intervals.icu", state: "localOnly", nextAttemptAtEpochMs: null }],
+        uploads: []
       })
     );
-    const localRows = [...localOnly.querySelectorAll(".sb-screen-summary__sync-row")];
+    const localRows = [...localOnly.querySelectorAll(".sb-screen-summary__ride-log-row")];
     expect(localRows).toHaveLength(1);
     expect(localRows[0]?.getAttribute("data-state")).toBe("localOnly");
     expect(
-      localRows[0]?.querySelector("sb-status-chip .sb-status-chip__label")?.textContent
+      localRows[0]?.querySelector("sb-sync-state-chip .sb-sync-state-chip__label")?.textContent
     ).toBe("Local only");
-    const localText = localOnly.querySelector(".sb-screen-summary__sync")?.textContent ?? "";
+    const localText = localOnly.querySelector(".sb-screen-summary__ride-log")?.textContent ?? "";
     expect(localText).not.toContain("Not configured");
     expect(localText.toLowerCase()).not.toContain("not configured");
 
@@ -837,20 +870,21 @@ describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
       withDto({
         sync: [
           { destination: "Intervals.icu", state: "pending", nextAttemptAtEpochMs: 1_797_451_200_000 }
-        ]
+        ],
+        uploads: []
       })
     );
-    const pendingRow = pending.querySelector(".sb-screen-summary__sync-row");
+    const pendingRow = pending.querySelector(".sb-screen-summary__ride-log-row");
     expect(pendingRow?.getAttribute("data-state")).toBe("pending");
     expect(
-      pendingRow?.querySelector("sb-status-chip .sb-status-chip__label")?.textContent
+      pendingRow?.querySelector("sb-sync-state-chip .sb-sync-state-chip__label")?.textContent
     ).toBe("Pending");
-    const pendingText = pending.querySelector(".sb-screen-summary__sync")?.textContent ?? "";
+    const pendingText = pending.querySelector(".sb-screen-summary__ride-log")?.textContent ?? "";
     expect(pendingText).not.toContain("Not configured");
   });
 });
 
-describe("summary upload facts (UI-39, SYNC-01)", () => {
+describe("summary ride log facts and audit link (issue 550, UI-39, SYNC-01)", () => {
   const upload = {
     destination: "intervals",
     externalId: "statsbiker:ride-7f3a",
@@ -858,24 +892,30 @@ describe("summary upload facts (UI-39, SYNC-01)", () => {
     uploadedAtEpochMs: 1797345900000
   };
 
-  it("renders the destination, remote id and upload time from uploads with the audit link", async () => {
-    const screen = await renderDto(withDto({ uploads: [upload] }));
-    const rows = [...screen.querySelectorAll(".sb-screen-summary__upload-row")];
+  it("unions sync and uploads into one row per destination and prints the facts line once", async () => {
+    const screen = await renderDto(
+      withDto({
+        sync: [{ destination: "Intervals.icu", state: "conflict", nextAttemptAtEpochMs: null }],
+        uploads: [upload]
+      })
+    );
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__ride-log-row")];
     expect(rows).toHaveLength(1);
     const row = rows[0] as HTMLElement;
-    expect(row.getAttribute("data-destination")).toBe("intervals");
-    expect(row.querySelector(".sb-screen-summary__upload-destination")?.textContent).toBe(
+    expect(row.getAttribute("data-destination")).toBe("Intervals.icu");
+    expect(row.getAttribute("data-state")).toBe("conflict");
+    expect(row.querySelector(".sb-screen-summary__ride-log-destination")?.textContent).toBe(
       "Intervals.icu"
     );
-    expect(row.querySelector(".sb-screen-summary__upload-remote")?.textContent).toBe("remote 8f3c2a1");
-    const time = row.querySelector<HTMLElement>(".sb-screen-summary__upload-time");
-    expect(time?.hidden).toBe(false);
-    expect(time?.textContent).toBe(uploadTimeText(upload));
-    expect(time?.textContent).toMatch(/^\d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/);
-    // The per-ride audit link sits beside the facts and emits the routed action.
-    const link = row.querySelector<HTMLButtonElement>(".sb-screen-summary__upload-audit");
+    const facts = row.querySelector(".sb-screen-summary__ride-log-facts");
+    expect(facts?.textContent).toBe(`remote 8f3c2a1 · ${uploadTimeText(upload)}`);
+    expect(facts?.textContent).toMatch(/^remote 8f3c2a1 · \d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/);
+
+    // The per-ride audit link sits in the trailing cell, its accessible name
+    // carries the destination and the click emits the routed action.
+    const link = row.querySelector<HTMLButtonElement>(".sb-screen-summary__ride-log-audit");
     expect(link?.textContent).toBe("Audit log ›");
-    expect(link?.getAttribute("aria-label")).toBe("Audit log for this ride");
+    expect(link?.getAttribute("aria-label")).toBe("Audit log for this ride · Intervals.icu");
     const routed: Array<Record<string, unknown>> = [];
     screen.addEventListener("sb-action", (event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
@@ -887,40 +927,100 @@ describe("summary upload facts (UI-39, SYNC-01)", () => {
     ]);
   });
 
-  it("prints not uploaded yet without a remote id and hides the time line", async () => {
+  it("prints not uploaded yet without an upload entry and attaches no audit link", async () => {
     const screen = await renderDto(
       withDto({
-        uploads: [{ ...upload, remoteId: null, uploadedAtEpochMs: null }]
+        sync: [{ destination: "Intervals.icu", state: "pending", nextAttemptAtEpochMs: null }],
+        uploads: []
       })
     );
-    expect(screen.querySelector(".sb-screen-summary__upload-remote")?.textContent).toBe(
+    const row = screen.querySelector(".sb-screen-summary__ride-log-row");
+    expect(row?.querySelector(".sb-screen-summary__ride-log-facts")?.textContent).toBe(
       "not uploaded yet"
     );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__upload-time")?.hidden).toBe(true);
+    expect(row?.querySelector(".sb-screen-summary__ride-log-audit")).toBeNull();
+  });
+
+  it("prints not uploaded yet beside the upload time when the upload carries no remote id", async () => {
+    const screen = await renderDto(withDto({ uploads: [{ ...upload, remoteId: null }] }));
+    const facts = screen.querySelector(".sb-screen-summary__ride-log-facts");
+    expect(facts?.textContent).toBe(`not uploaded yet · ${uploadTimeText(upload)}`);
     expect(uploadRemoteText({ remoteId: "  " })).toBe("not uploaded yet");
     expect(uploadDestinationText({ destination: "intervals" })).toBe("Intervals.icu");
     expect(uploadTimeText({ uploadedAtEpochMs: null })).toBe("");
   });
 
-  it("attaches the sync block for uploads alone and keeps the state rows from the destination", async () => {
+  it("attaches the section for uploads alone: the upload's own state and the audit link", async () => {
     const screen = await renderDto(withDto({ sync: [], uploads: [upload] }));
-    expect(screen.querySelector(".sb-screen-summary__sync")).not.toBeNull();
-    expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(0);
-    expect(
-      screen.querySelector<HTMLElement>(".sb-screen-summary__sync-list")?.hidden
-    ).toBe(true);
-    expect(screen.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__ride-log-row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute("data-state")).toBe("synced");
+    expect(rows[0]?.querySelector(".sb-sync-state-chip__label")?.textContent).toBe("Synced");
+    expect(rows[0]?.querySelector(".sb-screen-summary__ride-log-audit")).not.toBeNull();
   });
 
-  it("shows the upload facts in the wide side column too", async () => {
+  it("gives every destination its own audit link accessible name", async () => {
+    const stravaUpload = { ...upload, destination: "strava", remoteId: "9a1b2c3" };
+    const screen = await renderDto(withDto({ sync: [], uploads: [upload, stravaUpload] }));
+    const links = [
+      ...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-summary__ride-log-audit")
+    ];
+    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
+      "Audit log for this ride · Intervals.icu",
+      "Audit log for this ride · Strava"
+    ]);
+  });
+
+  it("shows the ride log in the wide side column card too", async () => {
     const screen = await renderDto(withDto({ uploads: [upload] }));
     screen.wide = true;
     await flush();
     const side = screen.querySelector(".sb-screen-summary__wide-side");
-    expect(side?.querySelectorAll(".sb-screen-summary__upload-row")).toHaveLength(1);
+    expect(side?.querySelectorAll(".sb-screen-summary__ride-log")).toHaveLength(1);
+    expect(side?.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(1);
+    expect(side?.querySelector(".sb-screen-summary__ride-log-audit")?.textContent).toBe(
+      "Audit log ›"
+    );
+  });
+
+  it("maps the ride-log helpers: destination key, facts line, state and the destination union", () => {
+    expect(rideLogDestination("intervals")).toBe("Intervals.icu");
+    expect(rideLogDestination("Intervals.icu")).toBe("Intervals.icu");
+    expect(rideLogDestination("mystery")).toBe("mystery");
+    expect(rideLogFacts(null)).toBe("not uploaded yet");
+    expect(rideLogFacts({ remoteId: "8f3c2a1", uploadedAtEpochMs: null })).toBe("remote 8f3c2a1");
+    expect(rideLogState(null, null)).toBe("pending");
+    expect(rideLogState(null, upload)).toBe("synced");
+    expect(rideLogState(null, { ...upload, remoteId: "  " })).toBe("pending");
     expect(
-      side?.querySelector(".sb-screen-summary__upload-audit")?.textContent
-    ).toBe("Audit log ›");
+      rideLogState(
+        { destination: "Intervals.icu", state: "conflict", nextAttemptAtEpochMs: null },
+        upload
+      )
+    ).toBe("conflict");
+
+    const rows = summaryRideLogRows(
+      withDto({
+        sync: [
+          { destination: "Intervals.icu", state: "conflict", nextAttemptAtEpochMs: null },
+          { destination: "Intervals.icu", state: "failed", nextAttemptAtEpochMs: null }
+        ],
+        uploads: [
+          upload,
+          { ...upload, remoteId: "second" },
+          { ...upload, destination: "strava" }
+        ]
+      })
+    );
+    expect(rows.map((row) => row.destination)).toEqual(["Intervals.icu", "Strava"]);
+    expect(rows[0]?.state).toBe("conflict");
+    expect(rows[0]?.upload?.remoteId).toBe("8f3c2a1");
+    expect(rows[1]?.state).toBe("synced");
+    expect(
+      summaryRideLogRows(
+        withDto({ sync: null as unknown as [], uploads: null as unknown as [] })
+      )
+    ).toEqual([]);
   });
 });
 
@@ -1238,7 +1338,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
         (node) => node.textContent
       )
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
-    expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(1);
     // The past ride closes on the interval (laps) table too (finding 6, issue
     // 552) and the HR block sits directly after the power zones (issue 548).
     expect(bodyBlockOrder(screen)).toEqual([
@@ -1247,8 +1347,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       "hr-zones",
       "graph",
       "details",
-      "devices",
-      "sync",
+      "ride-log",
       "intervals"
     ]);
     // The snapshot line and the ANA-10 rule sentence are gone from the ride
@@ -1988,7 +2087,7 @@ describe("wide L04 Summary (UI-21)", () => {
       "142 bpm"
     ]);
     expect(side?.querySelectorAll("sb-device-chip")).toHaveLength(2);
-    expect(side?.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+    expect(side?.querySelectorAll(".sb-screen-summary__ride-log-row")).toHaveLength(1);
 
     // Content column: the wide graph in ChartPanel (Wide) in its detail face
     // (UI-27), the ride-details block, the zone block and the interval table.
@@ -2028,8 +2127,7 @@ describe("wide L04 Summary (UI-21)", () => {
     ]);
     expect(blockClasses(side)).toEqual([
       "sb-screen-summary__stats",
-      "sb-screen-summary__devices",
-      "sb-screen-summary__sync"
+      "sb-screen-summary__ride-log"
     ]);
 
     // One block per DTO field: no second stat list, bar, table or graph.
@@ -2554,16 +2652,25 @@ describe("summary screen — edge paths", () => {
     expect(screen.historical).toBe(false);
   });
 
-  it("drops an upload row without a ride id and ignores the phone-only actions in wide mode", async () => {
+  it("renders malformed destination entries without crashing and ignores the phone-only actions in wide mode", async () => {
     const dto = withDto({
+      sync: [
+        { destination: null, state: "notConfigured", nextAttemptAtEpochMs: null } as unknown as SummaryDto["sync"][number]
+      ],
       uploads: [
         { ...(fixtureDto().uploads?.[0] ?? {}), rideId: 42 }
       ] as unknown as SummaryDto["uploads"]
     });
     const screen = await renderDto(dto);
-    const list = screen.querySelector<HTMLElement>(".sb-screen-summary__upload-list");
-    expect(list).not.toBeNull();
-    expect(list?.hidden).toBe(false);
+    const section = screen.querySelector(".sb-screen-summary__ride-log");
+    expect(section).not.toBeNull();
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__ride-log-row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute("data-destination")).toBe("");
+    expect(rows[0]?.getAttribute("data-state")).toBe("notConfigured");
+    expect(rows[0]?.querySelector(".sb-screen-summary__ride-log-facts")?.textContent).toBe(
+      "not uploaded yet"
+    );
 
     const wide = document.createElement("sb-screen-summary") as ScreenSummary;
     wide.wide = true;

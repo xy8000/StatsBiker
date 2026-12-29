@@ -562,10 +562,25 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
     "Trainer · Wahoo Kickr",
     "Heart rate · Garmin HRM"
   ]);
-  await expect(side.locator(".sb-screen-summary__sync-row")).toHaveCount(1);
-  await expect(
-    side.locator(".sb-screen-summary__sync-row sb-status-chip .sb-status-chip__label")
-  ).toHaveText("Not configured");
+  // The one devices & sync card (issue #550): a 368 px surface card under the
+  // stat tiles holding the device line and the destination row.
+  const rideLog = side.locator(".sb-screen-summary__ride-log");
+  await expect(rideLog).toHaveCount(1);
+  await expect(rideLog.locator("sb-section-label h2")).toHaveText("Devices & sync");
+  const logBox = await rideLog.boundingBox();
+  if (logBox === null) throw new Error("the wide ride-log card has no box");
+  expect(Math.round(logBox.width)).toBe(368);
+  const wideRow = side.locator(".sb-screen-summary__ride-log-row");
+  await expect(wideRow).toHaveCount(1);
+  await expect(wideRow.locator("sb-sync-state-chip .sb-sync-state-chip__label")).toHaveText(
+    "Not configured"
+  );
+  const wideRowBox = await wideRow.boundingBox();
+  if (wideRowBox === null) throw new Error("the wide ride-log row has no box");
+  expect(Math.round(wideRowBox.height)).toBeGreaterThanOrEqual(44);
+  // The card's inner content never outgrows the card (no horizontal overflow).
+  const cardOverflow = await rideLog.evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(cardOverflow).toBeLessThanOrEqual(0);
 
   // The content column: the full-width graph in ChartPanel (Wide) on the
   // detail face of the ride graph (the ride details merged into the summary,

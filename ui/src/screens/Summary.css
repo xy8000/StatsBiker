@@ -317,11 +317,14 @@
   block-size: 164px;
 }
 
-/* The devices used line: one DeviceChip per device, wrapping on the phone. */
-.sb-screen-summary__devices,
-.sb-screen-summary__sync {
+/* The one devices & sync section of the finished-ride page (issue 550
+ * design comment, 2026-12-29): the `Devices & sync` overline, the device chips
+ * line (wrapping on the phone) and one destination row per destination. The
+ * section gap is 12 px (--space-3). */
+.sb-screen-summary__ride-log {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
   min-inline-size: 0;
 }
 
@@ -341,70 +344,54 @@
   min-inline-size: 0;
 }
 
-/* The sync state rows: the destination at the start, its StatusChip at the
- * end — a never-configured destination reads `Not configured`, never an
- * error (WKT-23). */
-.sb-screen-summary__sync-list {
+/* The destination rows: a grid of `minmax(0, 1fr) auto auto` with the areas
+ * `label chip audit / meta meta audit` — the audit link spans both lines at
+ * the row end and never wraps onto its own line. Phone: each row on
+ * color.bg.subtle with the 1 px bottom rule of the zone rows; the last row
+ * keeps the rule. */
+.sb-screen-summary__ride-log-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
   min-inline-size: 0;
 }
 
-.sb-screen-summary__sync-row {
-  display: flex;
+.sb-screen-summary__ride-log-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "label chip audit"
+    "meta meta audit";
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  column-gap: var(--space-2);
   min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  background-color: var(--color-bg-subtle);
+  border-block-end: 1px solid var(--color-border-subtle);
 }
 
-.sb-screen-summary__sync-destination {
-  /* type.body.small 13/400/18 (style-guide §3). */
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
+/* The destination label: the sb-queue-row label ramp, type.small 13/600
+ * (style-guide §3); the catalogue keeps the rule that user text, never a
+ * token, names the destination. */
+.sb-screen-summary__ride-log-destination {
+  grid-area: label;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3847;
   color: var(--color-text-primary);
   min-inline-size: 0;
-  overflow-wrap: anywhere;
 }
 
-/* The ride's upload facts (UI-39, SYNC-01): one row per destination under the
- * state row — destination, remote id, upload time and the per-ride
- * `Audit log ›` link (a 44 px target at both densities). */
-.sb-screen-summary__upload-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-inline-size: 0;
+.sb-screen-summary__ride-log-row > sb-sync-state-chip {
+  grid-area: chip;
+  justify-self: end;
 }
 
-.sb-screen-summary__upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-.sb-screen-summary__upload-destination {
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-primary);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-summary__upload-remote,
-.sb-screen-summary__upload-time {
-  /* type.caption 11/400/14 (style-guide §3). */
+/* The facts line: type.caption 11/400/14 in color.text.secondary. */
+.sb-screen-summary__ride-log-facts {
+  grid-area: meta;
   font-size: var(--type-caption);
   font-weight: 400;
   line-height: 1.2728;
@@ -413,11 +400,15 @@
   overflow-wrap: anywhere;
 }
 
-.sb-screen-summary__upload-audit {
+/* The per-ride `Audit log ›` link (UI-39, issue 550): one target of at least
+ * the density target in both directions (56 px phone, 44 px laptop), in the
+ * row's trailing cell. */
+.sb-screen-summary__ride-log-audit {
+  grid-area: audit;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
   min-block-size: var(--density-target-min);
   min-inline-size: var(--density-target-min);
   padding-inline: var(--space-2);
@@ -426,19 +417,16 @@
   background-color: transparent;
   color: var(--color-accent-brand);
   font-family: inherit;
-  font-size: var(--type-body-small);
+  font-size: var(--type-small);
   font-weight: 600;
-  line-height: var(--type-body-small-line-height);
+  line-height: 1.3847;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.sb-screen-summary__upload-audit:focus-visible {
+.sb-screen-summary__ride-log-audit:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
-}
-
-.sb-screen-summary__sync [hidden] {
-  display: none;
 }
 
 /* ---- wide L04 Summary composition (UI-21) --------------------------------
@@ -514,6 +502,22 @@
   font-size: var(--type-metric-medium);
   font-weight: 600;
   line-height: 1.125;
+}
+
+/* The wide devices & sync card (issue 550 design comment): the device line
+ * and the destination rows in ONE 368 px card under the stat tiles —
+ * color.bg.surface, 1 px color.border-surface, radius-md, padding 16 (the
+ * surface and inset of the tiles above it). The rows drop the phone's
+ * color.bg.subtle fill inside the card and keep the bottom rule. */
+.sb-screen-summary__wide-side .sb-screen-summary__ride-log {
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-summary__wide-side .sb-screen-summary__ride-log-row {
+  background-color: transparent;
 }
 
 /* L04 footer: Done 200 x 40 in the frame, stretched to the 44 px analysis

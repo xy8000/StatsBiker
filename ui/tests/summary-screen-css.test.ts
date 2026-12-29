@@ -119,18 +119,47 @@ describe("summary screen stylesheet", () => {
     expect(css).toMatch(/\.sb-screen-summary__plot\s*\{[^}]*inline-size:\s*100%/);
   });
 
-  it(`${SUMMARY_CSS} wraps the DeviceChip line and splits the sync row to its chip (UI-16)`, () => {
+  it(`${SUMMARY_CSS} wraps the DeviceChip line and lays the ride-log section out as a grid row (issue #550)`, () => {
     const css = stripComments(readCss(SUMMARY_CSS));
     expect(css).toMatch(
       /\.sb-screen-summary__device-list\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/
     );
     expect(css).toMatch(/\.sb-screen-summary__device-list\s*\{[^}]*gap:\s*var\(--space-2\)/);
     expect(css).toMatch(
-      /\.sb-screen-summary__sync-row\s*\{[^}]*justify-content:\s*space-between/
+      /\.sb-screen-summary__ride-log\s*\{[^}]*flex-direction:\s*column[^}]*gap:\s*var\(--space-3\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-summary__sync-destination\s*\{[^}]*font-size:\s*var\(--type-body-small\)/
+      /\.sb-screen-summary__ride-log-row\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto auto/
     );
+    expect(css).toMatch(/"label chip audit"/);
+    expect(css).toMatch(/"meta meta audit"/);
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-row\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-row\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-row\s*\{[^}]*border-block-end:\s*1px solid var\(--color-border-subtle\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-destination\s*\{[^}]*font-size:\s*var\(--type-small\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-destination\s*\{[^}]*font-weight:\s*600/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-facts\s*\{[^}]*font-size:\s*var\(--type-caption\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-audit\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__ride-log-audit\s*\{[^}]*min-inline-size:\s*var\(--density-target-min\)/
+    );
+    // The old separate devices / sync / upload blocks are gone.
+    expect(css).not.toContain(".sb-screen-summary__sync");
+    expect(css).not.toContain(".sb-screen-summary__upload-list");
   });
 });
 
