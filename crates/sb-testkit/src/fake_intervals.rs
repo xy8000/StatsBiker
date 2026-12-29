@@ -8,6 +8,14 @@
 //! (`IntervalsUpload::new(base_url)`, D-V4-4) at [`FakeIntervalsServer::base_url`]
 //! and scripts the answer the real endpoint would give.
 //!
+//! **A refused port stays reserved to its refusing test.** The test binary runs
+//! its tests in parallel in one process: when [`FakeIntervalsServer::refuse_connections`]
+//! closes a listener, the kernel may hand that free loopback port to another
+//! test's `TcpListener::bind(127.0.0.1:0)`, and the refusal test's client then
+//! reaches that other test's server (its scripted answer, its request count).
+//! A port closed by a refusal is therefore recorded in-process and
+//! [`FakeIntervalsServer::start`] never binds it again.
+//!
 //! **The documented upload contract** (Intervals.icu OpenAPI at
 //! `https://intervals.icu/api/v1/docs`, read 2026-12-22; D-V4-6):
 //! `POST /api/v1/athlete/{id}/activities` (`id` = `0`, the athlete the key
@@ -57,14 +65,28 @@
 //! `Display` print it redacted (`••••`) — a key must never reach a test's
 //! failure output (D-V4-17, §2.3 item 12).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+
+/// Ports whose listener was closed by [`FakeIntervalsServer::refuse_connections`].
+///
+/// Once a refusal closes its listener, the kernel may hand the free loopback
+/// port to another test's `TcpListener::bind((127.0.0.1, 0))`. The refusing
+/// test's client would then connect to that other server and read its scripted
+/// answer (and bump its request count). Recording the port before the listener
+/// closes keeps every later fake server in this process off the address. The
+/// set is process-local; tests share one process per test binary.
+static REFUSED_PORTS: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+
+fn refused_ports() -> &'static Mutex<HashSet<u16>> {
+    REFUSED_PORTS.get_or_init(|| Mutex::new(HashSet::new()))
+}
 
 /// The athlete id the fake `UploadResponse` bodies name.
 pub const FAKE_ATHLETE_ID: &str = "i100001";
@@ -390,10 +412,21 @@ pub struct FakeIntervalsServer {
 }
 
 impl FakeIntervalsServer {
-    /// Start the server on a free loopback port (`127.0.0.1:0`).
+    /// Start the server on a free loopback port (`127.0.0.1:0`), never one a
+    /// previous [`Self::refuse_connections`] closed (see [`REFUSED_PORTS`]).
     pub fn start() -> Self {
-        let listener =
-            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind a free loopback port");
+        let listener = loop {
+            let listener =
+                TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind a free loopback port");
+            let port = listener
+                .local_addr()
+                .expect("read the bound address")
+                .port();
+            if lock(refused_ports()).contains(&port) {
+                continue;
+            }
+            break listener;
+        };
         let address = listener.local_addr().expect("read the bound address");
         listener
             .set_nonblocking(true)
@@ -518,6 +551,13 @@ impl FakeIntervalsServer {
     /// Requests already captured stay readable; the server never accepts a
     /// new connection again.
     pub fn refuse_connections(&mut self) {
+        if self.handle.is_none() {
+            return;
+        }
+        // Record the port before the listener lets it go: a parallel test's
+        // `start` must never receive it from the kernel and answer this
+        // refusal's client.
+        lock(refused_ports()).insert(self.address.port());
         self.shared.stop.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();

@@ -16,7 +16,7 @@ use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_ports::Capabilities;
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{FakeTrainer, ManualClock};
+use sb_testkit::{FakeTrainer, ManualClock, test_budget};
 
 /// A clean application-data directory for one run, removed on drop.
 struct DataDir(PathBuf);
@@ -52,7 +52,11 @@ fn world(tag: &str, tick_period: Duration) -> (DataDir, Shell, Arc<ManualClock>)
         cadence: true,
         ..Capabilities::default()
     })
-    .with_samples(200);
+    // A 5 ms tick drains one scripted reading per wall-clock tick; the supply
+    // must outlast the test's own schedule stalls, not just the manual-clock
+    // steps it waits for. 200 readings ran dry after about a second of slow
+    // runner scheduling, and the sample counter could no longer move.
+    .with_samples(u16::MAX);
     let runtime = Runtime {
         clock: Arc::clone(&clock) as Arc<dyn sb_ports::ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
@@ -75,7 +79,7 @@ fn start_ride(shell: &Shell) {
 }
 
 fn wait_until(condition: impl Fn() -> bool, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + test_budget(Duration::from_secs(2));
     while Instant::now() < deadline {
         if condition() {
             return;

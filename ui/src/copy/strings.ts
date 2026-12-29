@@ -1453,7 +1453,9 @@ export const strings = {
           keepForever: "Keep raw forever",
           keepForeverCaption: "The default. Nothing is ever deleted.",
           months12: "12 months",
-          months6: "6 months"
+          months12Caption: "Keeps the last 12 months of raw rides.",
+          months6: "6 months",
+          months6Caption: "Keeps the last 6 months of raw rides."
         },
         // Singular/plural pair the screen composes the consequence and the
         // confirmation copy from (no interpolated catalogue entries).
