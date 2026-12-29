@@ -1,9 +1,9 @@
 # Cluster-Sync Replikation — offene Fragen (Q58–Q61)
 
-**Status:** **Q59 beantwortet** (2026-12-29, (a) — DSN-10 freigegeben); **Q61 beantwortet** (2026-12-29 — die Operator-Entscheidungen zum Link-Zustand, `cluster-sync-plan.md` §10); **Q58 und Q60 weiter offen** — jede offene Frage ist mit `Status: offen` geführt; die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
+**Status:** **alle vier Fragen beantwortet (2026-12-29)** — Q58 = a (zweitrangig zur Link-Zustand-Antwort), Q59 = a (DSN-10 freigegeben), Q60 = retention-based pruning, Q61 = a (der konvergierte Upload-Zustand, `cluster-sync-plan.md` §10). Die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
 **Antworten:** answer by number in chat — z. B. `Q58 = a, Q59 = a, Q60 = a, Q61 = a`. Die Antwort wird unter der Frage als `Answer (Datum): …` festgehalten; die Empfehlung bleibt als Beleg stehen.
 **Companion:** [`cluster-sync-plan.md`](cluster-sync-plan.md) (Spec + Vertrag, Karten 2–4).
-**Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) bleiben offen und werden hier **nicht** berührt.
+**Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) sind am 2026-12-29 beantwortet und in [`cluster-session-questions.md`](cluster-session-questions.md) festgehalten; sie werden hier **nicht** neu entschieden.
 **What this file is not:** a plan, a card list or code; no kanban card is filed by this file. Jede Frage nennt in `Blocks:` was sie blockiert; keine Karte entscheidet eine dieser Fragen selbst.
 
 **Nicht noch einmal gefragt (eine Zeile je Punkt):**
@@ -20,7 +20,11 @@
 
 ### Q58. Trifft die CRDT-/State-Sync-Klausel (§13.2, PLT-20) die Speicher-Replikation (CLU-20…CLU-22) oder nur den Session-State (CLU-08/CLU-09)?
 
-**Status: offen.**
+**Status: answered.**
+
+**Answer (2026-12-29, later answer):** **(a)** — store replication stays the CLU-21 delta exchange with
+HLC/LWW; no CRDT library for the store (`loro` stays session-only, Q62 = a). The operator confirmed the
+plan's reading after the first pass; nothing in Karte 2 changes.
 
 PLT-20 verlangt „replicated session state from a maintained CRDT/state-synchronisation library"; §13.2 ist mit „Local state synchronisation (CLU-08, CLU-09, §8.7.4)" überschrieben; die Bibliotheksklausel steht im Text von **CLU-08**. CLU-21 beschreibt die Speicher-Replikation dagegen selbst (append-only, LWW auf hybrid logischer Uhr, deterministischer Geräte-ID-Tie-Break, Tombstones) und nennt keine Bibliothek. Der §13.2-Einleitungssatz nennt als Beispiele aber genau „settings, athlete values, the adjusted plan" — daher die Rückfrage.
 
@@ -62,7 +66,16 @@ PLT-20 verlangt „replicated session state from a maintained CRDT/state-synchro
 
 ### Q60. Dürfen Tombstones später aufgeräumt werden, oder bleiben sie für immer?
 
-**Status: offen.**
+**Status: answered.**
+
+**Answer (2026-12-29):** **retention-based pruning** — cluster tombstones follow
+`settings.retention_policy`: `keepForever` never prunes; `months12` and `months6` prune tombstones older
+than the window. `settings.retention_policy` therefore replicates as an ordinary LWW setting (CLU-20),
+so every paired device prunes on the same window. Consequence, accepted and recorded: a peer offline
+beyond the window could reintroduce an older deleted ride (its copy is still there and the tombstone is
+gone); the `keepForever` default keeps the strict guarantee that a deleted ride never returns. The GC
+is part of the replication engine (a periodic pass over `cluster_replication_tombstones`), not a later
+card; §6 Punkt 5 and §7.2 of the plan are amended accordingly (`cluster-sync-plan.md` §10.12).
 
 CLU-21 verlangt, dass eine gelöschte Fahrt nicht zurückkehrt. Die Tombstone-Tafel (`cluster_replication_tombstones`, eine Zeile je gelöschtem Datensatz, ~100 Byte) wächst monoton; ein GC birgt das Risiko, dass ein lange abwesender Peer die Fahrt danach wieder „mitbringt".
 
