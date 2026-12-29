@@ -424,7 +424,20 @@ impl SqliteStore {
     /// Every connection is WAL and waits on the busy timeout, so the two see
     /// each other's committed rows (no write here is held open across a call).
     pub fn reopen(&self) -> Result<Self, PortError> {
-        Self::open(&self.path)
+        let store = Self::open(&self.path)?;
+        // The replication clock belongs to the device, not to one connection:
+        // a reopened handle (the sync queue, the engine's log, the cluster's
+        // replication store) stamps with the same clock as the one it came
+        // from — a handle without a clock stamps no local change at all.
+        let clock = self
+            .replication
+            .lock()
+            .ok()
+            .and_then(|stamp| stamp.clock.as_ref().map(std::sync::Arc::clone));
+        if let Some(clock) = clock {
+            store.set_replication_clock(clock);
+        }
+        Ok(store)
     }
 
     /// Install the replication clock (replication plan §4.5): the shell

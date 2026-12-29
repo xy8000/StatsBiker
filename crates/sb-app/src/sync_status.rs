@@ -330,21 +330,33 @@ pub fn ride_summary_sync_state(
     Ok(ride_summary_sync_state_word(&status, ride_state))
 }
 
-/// The ride's summary state word from an already read [`SyncStatusView`]:
-/// the destination's `notConfigured` word only while the view reads so, else
-/// the ride's own projected word ([`ride_summary_sync_state`]).
+/// The ride's summary state word from an already read [`SyncStatusView`]: the
+/// destination's `notConfigured` word only while the view reads so, else the
+/// ride's own projected word ([`ride_summary_sync_state`]).
+///
+/// **Q61 (plan §10.10):** a ride that no destination holds reads `localOnly`
+/// — and a ride whose destination has a link record (`ownedHere` or
+/// `connectedThroughCluster`) with `ride upload` on, whose upload has not
+/// happened yet, reads `pending` even on a device without the key: the owner
+/// has not uploaded it (or has not been reachable) yet.
 pub fn ride_summary_sync_state_word(
     status: &SyncStatusView,
     ride_state: Option<SyncState>,
 ) -> &'static str {
-    if status.state == NOT_CONFIGURED_STATE {
+    let linked = status
+        .destinations
+        .iter()
+        .find(|row| row.destination == DESTINATION_WORD)
+        .map(|row| row.link.owned_here || row.link.connected_through_cluster)
+        .unwrap_or(false);
+    if status.state == NOT_CONFIGURED_STATE && !linked {
         return NOT_CONFIGURED_STATE;
     }
-    projected_ride_sync_word(
-        status.switches.is_on(SyncSwitchKind::RideUpload),
-        ride_state,
-    )
-    .word()
+    let upload_on = status.switches.is_on(SyncSwitchKind::RideUpload);
+    if upload_on && linked && ride_state.is_none() {
+        return "pending";
+    }
+    projected_ride_sync_word(upload_on, ride_state).word()
 }
 
 /// The stored per-ride state row of one queued ride (its last attempt status
@@ -491,6 +503,81 @@ mod tests {
             ),
             "conflict",
             "an open conflict outranks an attempt, a pause and a sync"
+        );
+    }
+
+    fn view_with_link(state: &'static str, link: SyncLinkView, upload_on: bool) -> SyncStatusView {
+        SyncStatusView {
+            destination: DESTINATION_WORD,
+            state,
+            last_synced_at_epoch_ms: None,
+            queued_count: 0,
+            conflict_count: 0,
+            next_attempt_at_epoch_ms: None,
+            credential: CredentialView::none(),
+            switches: SyncSwitches::ALL_OFF.with(SyncSwitchKind::RideUpload, upload_on),
+            queue: Vec::new(),
+            destinations: vec![SyncDestinationView {
+                destination: DESTINATION_WORD,
+                state,
+                last_synced_at_epoch_ms: None,
+                queued_count: 0,
+                remote_id: None,
+                ride_id: None,
+                credential: CredentialView::none(),
+                link,
+            }],
+        }
+    }
+
+    #[test]
+    fn the_ride_word_reads_pending_for_a_linked_destination_that_has_not_uploaded_yet() {
+        let peer = SyncLinkView {
+            owner_device_id: Some("a1b2c3d4e5f60718293a4b5c6d8f3e9f".to_string()),
+            owner_device_name: Some("Pixel 8".to_string()),
+            connected_through_cluster: true,
+            owned_here: false,
+            can_connect_here: true,
+        };
+        // No credential on this device (the destination reads notConfigured),
+        // but the link names a paired peer and `ride upload` is on: the ride
+        // waits `pending`, not `notConfigured` (Q61, plan §10.10).
+        let view = view_with_link(NOT_CONFIGURED_STATE, peer.clone(), true);
+        assert_eq!(ride_summary_sync_state_word(&view, None), "pending");
+        // The converged state row names its own word.
+        assert_eq!(
+            ride_summary_sync_state_word(&view, Some(SyncState::Synced)),
+            "synced"
+        );
+        // `ride upload` off: local only, link or not.
+        let off = view_with_link(NOT_CONFIGURED_STATE, peer, false);
+        assert_eq!(ride_summary_sync_state_word(&off, None), "localOnly");
+        // No link record at all and nothing configured: not configured.
+        let unlinked = view_with_link(NOT_CONFIGURED_STATE, SyncLinkView::unowned(), true);
+        assert_eq!(
+            ride_summary_sync_state_word(&unlinked, None),
+            NOT_CONFIGURED_STATE
+        );
+        // Owned here: the destination is configured and the same rule holds.
+        let owned = view_with_link(
+            "synced",
+            SyncLinkView {
+                owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".to_string()),
+                owner_device_name: Some("Laptop".to_string()),
+                connected_through_cluster: false,
+                owned_here: true,
+                can_connect_here: false,
+            },
+            true,
+        );
+        assert_eq!(ride_summary_sync_state_word(&owned, None), "pending");
+        assert_eq!(
+            ride_summary_sync_state_word(&owned, Some(SyncState::Queued)),
+            "pending"
+        );
+        assert_eq!(
+            ride_summary_sync_state_word(&owned, Some(SyncState::Failed)),
+            "failed"
         );
     }
 }
