@@ -2090,8 +2090,8 @@ newest ride of `ride_history`.
 | facts line | `50:00 · 171 W avg · 207 W max · 512 kJ · SS 20:30 · 87 rpm · 142 bpm` — `formatDuration` / `formatWatts` / `formatKj` / `formatCadence` / `formatHeartRate`, `N.A.` for a null stat; the DTO has no separate recorded duration, so `durationMs` prints once |
 | sources line | only on a merged ride opened from History: `Sources · <primary> + <duplicate>… · both raw logs kept, nothing resampled` (Q36 = b) |
 | devices + sync line | one `role · name` per device, then one segment per destination with its state word (`Intervals.icu not configured`); `No devices recorded` when empty |
-| snapshot line | the RC-05 fields: `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185 (measured) · zones <zoneModel> · plan <checksum> · 2997 samples`; `HR max not set` when `maxHrBpm` is null; `scale` is `100 + startScaleN` |
-| rule line | `Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.` |
+| snapshot line | **removed from the user view 2026-12-29** (operator finding 4, v0.1.25: "should be removed because it is not needed for the user"); it read the RC-05 fields: `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185 (measured) · zones <zoneModel> · plan <checksum> · 2997 samples`; the values stay in the ride record (DATA-13/ANA-10) |
+| rule line | **removed from the user view 2026-12-29**; it read `Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.` |
 | HR-zone time | the five `hrZoneTimes` rows: neutral 4 x 14 chip (`color.text.secondary`), band `<low>–<high> %`, `<low>–<high> bpm`, time `mm:ss` 13/600; `HR max not set` when the list is empty; no power-zone colour token |
 | Export | contract `ButtonSecondary` 200 x 40 (stretched to the 44 px NFR-63 floor), bottom right, emits `sb-action { name: "export", rideId }` (the flow is UI-29) |
 | Delete… | Q29 = a: opens the contract `DialogDanger` in a `DialogShell` with the body `export in the ride detail first`; Cancel closes without a call, confirm calls `delete_ride { rideId, confirmed: true }` and routes back to History (`{ name: "deleted", route: "history" }`); failure shows the reason line |
@@ -2414,13 +2414,22 @@ loses it.
 | modes | `live` (`data-mode="live"`, no ride id): read `ride_summary`, header `Ride complete`, `Quit` (header text action) + `Done` (one primary) only once the ride is finalised. `historical` (`data-mode="historical"`, `ScreenContext.rideId` from a History row, compact **and** wide now): read `ride_detail { rideId }`, header `Ride details`, `Quit` / `Done` gone, the screen returns to History |
 | History entry | a compact or L12 row emits `{ name: "openRide", route: "summary", rideId, mergedFrom? }` (the wide row's `route: "detail"` is gone); the shell keeps `#rideContext` for the `summary` route only, drops it when the route is left, draws the wide back chevron for the stored ride and `backTarget()` walks it to `history` |
 | summary blocks | kept in both layouts: six statistics (compact list / L04 368 px tiles), the power-zone distribution (static bar, `ZoneLegendItem` key, `ZoneRow` cards or the five-column L04 table, SS "of which" line), the six-column interval table, the compact uPlot graph / the wide RideGraph in its ChartPanel, the `DeviceChip` line and the `StatusChip` sync rows |
-| ride-details block | new in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates), the RC-05 snapshot line (DATA-13), the ANA-10 rule line and the five-band HR-zone time block (Q35 = b, neutral tokens only) |
+| ride-details block | in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates) and the five-band HR-zone time block (Q35 = b, neutral tokens only); the RC-05 snapshot line (DATA-13) and the ANA-10 rule line were removed from the user view on 2026-12-29 (operator finding 4, v0.1.25) — the record values stay (DATA-13/ANA-10 are data rules) |
 | graph | compact: the phone uPlot card (164 px) unchanged; wide: `<sb-ride-graph variant="detail">` — 1152 x 520, hover cursor — inside the ChartPanel. The former `summary` variant (340 px, no cursor) is removed from `RideGraph` (two faces left: `live`, `detail`) |
 | laptop actions | `Delete…` (Q29 = a, the `DialogDanger` in a `DialogShell`, body `export in the ride detail first`, confirm calls `delete_ride { rideId, confirmed: true }` and routes `{ name: "deleted", route: "history" }`) and `Export` (`ButtonSecondary`, 200 x 44) sit in the wide action row beside `Done` on a live finalised ride, and alone on the stored ride. They replace the `Details ›` header link, which is gone (`SUMMARY_ACTIONS.details` removed) |
 | phone actions | unchanged: `Quit` / `⋯` menu (`Export ride · FIT` → the export flow sheet) / `Done`, and `Back` on the stored ride; deletion stays on the 13 History row sheet (DATA-09) |
 
 **Recorded decisions**
 
+- **Snapshot line and ANA-10 rule removed from the ride page (2026-12-29,
+  operator finding 4, v0.1.25).** The operator: *"should be removed because it
+  is not needed for the user"*. `parts.snapshot`, `parts.rule`,
+  `formatRideDetailSnapshot` and `maxHrSourceWord` (`HR_SOURCE_KEYS`), the
+  `screens.rideDetail.snapshot.*` / `screens.rideDetail.rule` copy keys and
+  the `__snapshot` / `__rule` CSS selectors are deleted (`__sources` keeps the
+  shared paragraph style); the merged-sources line and the five-band HR-zone
+  block stay in both layouts and both modes. The DTO fields and the record are
+  untouched — DATA-13 and ANA-10 are data rules, not a display rule.
 - **The merge is additive: no summary block was dropped.** The six statistics,
   the power-zone distribution and the interval table were the 05 Summary /
   L04 master's blocks and stay; the ride-details block brings the L11
@@ -2443,7 +2452,7 @@ loses it.
   the meta is the laptop shell header's subtitle in both modes.
 - **`summary.json` carries the RC-05 tail** (`workoutName` … `planChecksum`,
   `sampleCount: 0`, `hrZoneTimes: []`) like `summary_dto` does for the live
-  read, so the fixture harness and the tests see the snapshot line the core
+  read, so the fixture harness and the tests see the RC-05 tail the core
   sends.
 - **The shell's header-link slot stays** (`ScreenHeader` `link-label` /
   `link-name`, `LaptopShell`, `ScreenContext.setHeaderLink`): no screen uses
@@ -2458,7 +2467,7 @@ Tests: `src/screens/Summary.test.ts` (historical `ride_detail` read, the
 `Ride details` title, the wide header title + meta, the gone Details link and
 `details` action, the wide action row Delete…/Export/Done, the HR-zone block
 rule in both layouts), `src/screens/SummaryDetails.test.ts` (the L11 blocks on
-the merged screen: snapshot/sources/rule helpers, the detail graph face on the
+the merged screen: meta/sources/HR-zone helpers, the detail graph face on the
 wide screen, five HR rows and `HR max not set`, Export and the wide export
 dialog, the delete confirmation and `delete_ride`, error / retry / lifecycle),
 `src/screens/SummaryEdge.test.ts` (defensive branches), `src/app.test.ts` +

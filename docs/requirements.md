@@ -698,11 +698,13 @@ Approval: operator sign-off required before implementation. Status moves New to 
 
 #### DSN-05 · Design: post-ride summary and ride detail
 
-**What must be designed.** The post-ride surfaces: phone `05`, laptop `L04`, and the laptop ride detail `L11`. Add the per-block interval table (block, duration, target W, avg W, avg cadence, avg HR); the devices line on the phone; the zone table on the phone; the athlete-value snapshot the ride was ridden at (FTP and scale); the stored-stream provenance line; the export and share entry; and `Quit` on the laptop. Keep the six headline stats and the 'of which SS' line.
+**What must be designed.** The post-ride surfaces: phone `05`, laptop `L04`, and the laptop ride detail `L11`. Add the per-block interval table (block, duration, target W, avg W, avg cadence, avg HR); the devices line on the phone; the zone table on the phone; the stored-stream provenance line; the export and share entry; and `Quit` on the laptop. Keep the six headline stats and the 'of which SS' line.
+
+**Removed from the user view 2026-12-29 (operator finding 4, v0.1.25).** The athlete-value snapshot line (`Snapshot in this ride · FTP 275 W · scale 100 % (n = 0, d = 0) · effective 275 W · HR max 193 (estimated) · zones … · plan fnv1a64:… · 3822 samples`) and its ANA-10 rule sentence (`Zones and normalised power are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.`) are no longer drawn on any ride surface — the operator: *"should be removed because it is not needed for the user"*. The values stay in the ride record (DATA-13) and zones and normalised power are still computed from them (ANA-10); only the displayed line and sentence go. The merged-ride sources line and the HR-zone time block stay.
 
 **What the design must decide.** How the phone summary fits a seven-zone table and a block table without hiding the graph; whether the interval table is a sheet, a scroll section or the detail screen; whether the phone gets the full zone table or a compact share bar; and where export lives so it is reachable from both the summary and history without duplicating the action.
 
-**Acceptance.** After a structured ride, a tester can identify the block where power faded, see the zone distribution and the device and sync line on both clients, read the FTP and scale the ride used, export FIT, TCX or CSV, and reach Quit on the laptop.
+**Acceptance.** After a structured ride, a tester can identify the block where power faded, see the zone distribution and the device and sync line on both clients, export FIT, TCX or CSV, and reach Quit on the laptop.
 
 **Version.** This surface spans v0.1 — Ride and v0.2 — History & Export (ANA-10 is v0.2); it is versioned in the earlier release, v0.1 — Ride.
 

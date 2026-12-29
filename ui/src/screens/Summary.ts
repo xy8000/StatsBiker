@@ -54,15 +54,14 @@
 //     ride's own word `local only` / `pending` / `synced` / `conflict` /
 //     `failed` from the DTO (V17-5, 2026-12-25);
 //   - the ride-details block (L11, UI-27) in both layouts: the merged ride's
-//     sources line (Q36 = b, only when the row named duplicates), the snapshot
-//     line from the ride's own RC-05 fields (DATA-13: `Snapshot in this ride ·
-//     FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185
-//     (measured) · zones <zoneModel> · plan <checksum> · 2,997 samples`,
-//     `HR max not set` when null), the ANA-10 rule line and the five-band
-//     HR-zone time block (Q35 = b: one row per `hrZoneTimes` entry — neutral
-//     chip, band `<low>–<high> %`, `<low>–<high> bpm` range, stored time as
-//     `mm:ss` — in neutral tokens only, never a power-zone colour token;
-//     `HR max not set` when the list is empty). The screen no longer draws
+//     sources line (Q36 = b, only when the row named duplicates) and the
+//     five-band HR-zone time block (Q35 = b: one row per `hrZoneTimes` entry —
+//     neutral chip, band `<low>–<high> %`, `<low>–<high> bpm` range, stored
+//     time as `mm:ss` — in neutral tokens only, never a power-zone colour
+//     token; `HR max not set` when the list is empty). The snapshot line and
+//     its ANA-10 rule sentence are gone from the user view (operator finding 4,
+//     v0.1.25, 2026-12-29); the values stay in the ride record (DATA-13 /
+//     ANA-10 are data rules). The screen no longer draws
 //     the L11 one-line facts row: its seven figures are the six statistics
 //     plus the Sweet Spot "of which" line, which this screen keeps rendering
 //     (recorded in the PR body — rendering both would print every figure
@@ -385,12 +384,6 @@ const SYNC_STATE_KEYS: Readonly<Record<string, StringKey>> = {
   failed: "screens.summary.syncState.failed"
 };
 
-/** The `HR max` source words of the snapshot line (DATA-13, ANA-10). */
-const HR_SOURCE_KEYS: Readonly<Record<string, StringKey>> = {
-  measured: "screens.rideDetail.snapshot.source.measured",
-  estimated: "screens.rideDetail.snapshot.source.estimated"
-};
-
 /** The catalogue label of a DEV-04 role word on the summary; unknown words print as-is. */
 export function summaryDeviceRoleLabel(role: string): string {
   const key = DEVICE_ROLE_KEYS[role];
@@ -433,13 +426,6 @@ export function uploadTimeText(upload: Pick<RideUploadDto, "uploadedAtEpochMs">)
   return formatHistoryWhen(upload.uploadedAtEpochMs ?? NaN);
 }
 
-/** The catalogue word of a stored max HR source; an unknown word prints as-is. */
-export function maxHrSourceWord(source: string | null | undefined): string {
-  if (source === null || source === undefined || source === "") return "";
-  const key = HR_SOURCE_KEYS[source];
-  return key === undefined ? source : t(key);
-}
-
 /**
  * The ride meta line (the wide header's subtitle — the compact header keeps
  * its title alone): `02 Dec 2026 · Sweet Spot 3 × 10` — the L12 date format
@@ -452,52 +438,6 @@ export function formatRideDetailMeta(dto: SummaryDto): string {
       ? dto.workoutName
       : t("screens.rideDetail.noWorkout");
   return date === "" ? workout : `${date}${t("screens.rideDetail.dot")}${workout}`;
-}
-
-/**
- * The snapshot line from the ride's own RC-05 fields (DATA-13, ANA-10):
- * `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) ·
- * effective 225 W · HR max 185 (measured) · zones FTP Z1–Z7 · plan
- * fnv1a64:… · 2,997 samples`. `HR max not set` when the ride carried none;
- * every RC-05 field is rendered, never today's settings.
- */
-export function formatRideDetailSnapshot(dto: SummaryDto): string {
-  const dot = t("screens.rideDetail.dot");
-  const baseFtpW = finiteOrNull(dto.baseFtpW);
-  const effectiveFtpW = finiteOrNull(dto.effectiveFtpW);
-  const startScaleN = finiteOrNull(dto.startScaleN) ?? 0;
-  const stepCount = finiteOrNull(dto.stepCount) ?? 0;
-  const maxHrBpm = finiteOrNull(dto.maxHrBpm);
-  const scalePercent = 100 + startScaleN;
-  const hrPart =
-    maxHrBpm === null
-      ? t("screens.rideDetail.snapshot.hrMaxNotSet")
-      : (() => {
-          const source = maxHrSourceWord(dto.maxHrSource);
-          const value = `${t("screens.rideDetail.snapshot.hrMax")} ${maxHrBpm}`;
-          return source === ""
-            ? value
-            : `${value} ${t("screens.rideDetail.snapshot.valueOpen")}${source}${t("screens.rideDetail.snapshot.close")}`;
-        })();
-
-  const ftp = baseFtpW === null ? t("common.notAvailable") : `${baseFtpW} W`;
-  const effective =
-    effectiveFtpW === null ? t("common.notAvailable") : `${effectiveFtpW} W`;
-  const parts: string[] = [
-    t("screens.rideDetail.snapshot.prefix"),
-    `${t("screens.rideDetail.snapshot.ftp")} ${ftp}`,
-    `${t("screens.rideDetail.snapshot.scale")} ${scalePercent} % ${t("screens.rideDetail.snapshot.nOpen")}${startScaleN}${t("screens.rideDetail.snapshot.dSep")}${stepCount}${t("screens.rideDetail.snapshot.close")}`,
-    `${t("screens.rideDetail.snapshot.effective")} ${effective}`,
-    hrPart,
-    `${t("screens.rideDetail.snapshot.zones")} ${dto.zoneModel}`
-  ];
-  const checksum = typeof dto.planChecksum === "string" ? dto.planChecksum.trim() : "";
-  if (checksum !== "") {
-    parts.push(`${t("screens.rideDetail.snapshot.plan")} ${checksum}`);
-  }
-  const samples = finiteOrNull(dto.sampleCount) ?? 0;
-  parts.push(`${samples} ${t("screens.rideDetail.snapshot.samples")}`);
-  return parts.join(dot);
 }
 
 /** The merged ride's sources line, or "" for an unmerged ride (Q36 = b). */
@@ -875,11 +815,9 @@ interface SummaryParts {
   intervalBody: HTMLTableSectionElement;
   graph: HTMLElement;
   plot: HTMLDivElement;
-  /** The ride-details block (L11): sources, snapshot, rule and HR-zone times. */
+  /** The ride-details block (L11): the merged sources line and HR-zone times. */
   details: HTMLDivElement;
   sources: HTMLParagraphElement;
-  snapshot: HTMLParagraphElement;
-  rule: HTMLParagraphElement;
   hrZones: HTMLElement;
   hrLabel: SectionLabel;
   hrList: HTMLUListElement;
@@ -1163,8 +1101,8 @@ export class ScreenSummary extends SbElement {
     //    block is attached.
     const intervalCount = this.renderIntervalRows(parts, dto);
 
-    // 4. The ride-details block (L11, UI-27): the merged sources line, the
-    //    RC-05 snapshot line, the ANA-10 rule and the five-band HR-zone times.
+    // 4. The ride-details block (L11, UI-27): the merged sources line and the
+    //    five-band HR-zone times.
     this.renderDetailsBlock(parts, dto, historical);
 
     // 5. The ride graph (UI-16): attached only when it carries a trace, and
@@ -1256,21 +1194,20 @@ export class ScreenSummary extends SbElement {
   }
 
   /**
-   * The ride-details block (L11, UI-27): the merged sources line, the RC-05
-   * snapshot line, the ANA-10 rule and the five-band HR-zone times. The live
-   * `ride_summary` read carries no bands (BE-40 fills them for `ride_detail`
-   * only), so the HR-zone block is attached there only when the read actually
-   * carries them; the stored ride always shows it — rows, or `HR max not set`
-   * when the list is empty (Q35 = b).
+   * The ride-details block (L11, UI-27): the merged sources line and the
+   * five-band HR-zone times (the snapshot line and the ANA-10 rule sentence
+   * were removed from the user view on 2026-12-29). The live `ride_summary`
+   * read carries no bands (BE-40 fills them for `ride_detail` only), so the
+   * HR-zone block is attached there only when the read actually carries them;
+   * the stored ride always shows it — rows, or `HR max not set` when the list
+   * is empty (Q35 = b).
    */
   private renderDetailsBlock(parts: SummaryParts, dto: SummaryDto, historical: boolean): void {
     const sourcesText = formatRideDetailSources(dto.rideId ?? "", this.#mergedFrom);
     parts.sources.textContent = sourcesText;
     parts.sources.hidden = sourcesText === "";
-    parts.snapshot.textContent = formatRideDetailSnapshot(dto);
-    parts.rule.textContent = t("screens.rideDetail.rule");
     const hrBandCount = this.renderHrZoneRows(parts, dto);
-    const detailBlocks: HTMLElement[] = [parts.sources, parts.snapshot, parts.rule];
+    const detailBlocks: HTMLElement[] = [parts.sources];
     if (hrBandCount > 0 || historical) detailBlocks.push(parts.hrZones);
     ensureChildren(parts.details, detailBlocks);
   }
@@ -1845,20 +1782,15 @@ export class ScreenSummary extends SbElement {
     plot.setAttribute("aria-label", t("screens.summary.graph.label"));
     graph.append(plot);
 
-    // The ride-details block (L11, UI-27): the merged sources line, the RC-05
-    // snapshot line, the ANA-10 rule and the five-band HR-zone time block.
+    // The ride-details block (L11, UI-27): the merged sources line and the
+    // five-band HR-zone time block (snapshot line and ANA-10 rule removed
+    // 2026-12-29).
     const details = document.createElement("div");
     details.className = "sb-screen-summary__details";
 
     const sources = document.createElement("p");
     sources.className = "sb-screen-summary__sources";
     sources.hidden = true;
-
-    const snapshot = document.createElement("p");
-    snapshot.className = "sb-screen-summary__snapshot";
-
-    const rule = document.createElement("p");
-    rule.className = "sb-screen-summary__rule";
 
     const hrZones = document.createElement("section");
     hrZones.className = "sb-screen-summary__hr-zones";
@@ -1874,7 +1806,7 @@ export class ScreenSummary extends SbElement {
     hrEmpty.hidden = true;
 
     hrZones.append(hrLabel, hrList, hrEmpty);
-    details.append(sources, snapshot, rule, hrZones);
+    details.append(sources, hrZones);
 
     // The devices used line (UI-16): one DeviceChip per device.
     const devices = document.createElement("section");
@@ -1978,8 +1910,6 @@ export class ScreenSummary extends SbElement {
       plot,
       details,
       sources,
-      snapshot,
-      rule,
       hrZones,
       hrLabel,
       hrList,

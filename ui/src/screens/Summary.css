@@ -11,7 +11,8 @@
  * <sb-zone-legend-item> key, one contract ZoneRow per zone and the Sweet Spot
  * "of which" line), the interval table (six columns, no deviation column), the
  * compact graph card, the devices and sync blocks, the L11 ride-details block
- * (sources line, RC-05 snapshot line, ANA-10 rule, five-band HR-zone times)
+ * (sources line, five-band HR-zone times — the snapshot line and the ANA-10
+ * rule sentence were removed 2026-12-29)
  * and the one primary `Done` (or the one `Back` control of the past ride).
  * After finalise every value on this screen is read-only text.
  *
@@ -599,9 +600,10 @@
 
 /* ---- the ride-details block (L11, UI-27) in both compositions ------------
  * The ride screen IS the ride details (operator report 2026-12-19, v0.1.3):
- * the merged sources line (Q36 = b), the RC-05 snapshot line (DATA-13), the
- * ANA-10 rule line and the five-band HR-zone time block (Q35 = b) travel
- * with the summary blocks in both layouts. Geometry from `L11 Summary
+ * the merged sources line (Q36 = b) and the five-band HR-zone time block
+ * (Q35 = b) travel with the summary blocks in both layouts; the RC-05
+ * snapshot line and the ANA-10 rule line were removed from the user view on
+ * 2026-12-29 (operator finding 4, v0.1.25). Geometry from `L11 Summary
  * details` (responsive.md L11: lines 13/12, hr-zone rows 900 wide at 20 px
  * pitch); every colour resolves from the token layer.
  */
@@ -613,9 +615,7 @@
   min-inline-size: 0;
 }
 
-.sb-screen-summary__sources,
-.sb-screen-summary__snapshot,
-.sb-screen-summary__rule {
+.sb-screen-summary__sources {
   margin: 0;
   font-size: var(--type-label);
   font-weight: 400;
