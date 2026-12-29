@@ -1498,12 +1498,11 @@ export function createFixtureTransport(name: string): Transport {
       typeof args?.maxHrBpm === "number" && Number.isFinite(args.maxHrBpm)
         ? Math.round(args.maxHrBpm)
         : null;
-    const maxHrSource =
-      maxHrBpm === null
-        ? null
-        : typeof args?.maxHrSource === "string"
-          ? args.maxHrSource
-          : setupAthlete.maxHrSource;
+    let maxHrSource: string | null = null;
+    if (maxHrBpm !== null) {
+      maxHrSource =
+        typeof args?.maxHrSource === "string" ? args.maxHrSource : setupAthlete.maxHrSource;
+    }
     setupAthlete = { ftpW, ftpIsDefault: false, maxHrBpm, maxHrSource };
     setupFirstRun = false;
     return Promise.resolve(setupAnswer());
@@ -1666,16 +1665,13 @@ export function createFixtureTransport(name: string): Transport {
     reason: word,
     copyKey: `screens.devices.roleSheet.refused.${word}`
   });
-  const lineSupplies = (line: DeviceLineDto, role: string): boolean =>
-    role === "power"
-      ? line.power
-      : role === "cadence"
-        ? line.cadence
-        : role === "heartRate"
-          ? line.heartRate
-          : role === "speed"
-            ? line.speed
-            : false;
+  const lineSupplies = (line: DeviceLineDto, role: string): boolean => {
+    if (role === "power") return line.power;
+    if (role === "cadence") return line.cadence;
+    if (role === "heartRate") return line.heartRate;
+    if (role === "speed") return line.speed;
+    return false;
+  };
   const handleDevicesRoleCommand: FixtureCommandHandler = (command, args) => {
     if (roleState === null) return undefined;
     if (command === "devices_state") return Promise.resolve(structuredClone(roleState));

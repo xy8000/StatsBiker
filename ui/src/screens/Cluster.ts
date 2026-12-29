@@ -822,7 +822,9 @@ export class ScreenCluster extends SbElement {
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
-    const phase = this.#error !== null ? "error" : this.#dto === null ? "loading" : "ready";
+    let phase = "ready";
+    if (this.#error !== null) phase = "error";
+    else if (this.#dto === null) phase = "loading";
     this.dataset.phase = phase;
 
     parts.loading.hidden = phase !== "loading";
@@ -977,12 +979,15 @@ export class ScreenCluster extends SbElement {
   private createNearbyRow(peer: ClusterPeerDto): HTMLLIElement {
     const state = nearbyStateWord(peer);
     const action = nearbyAction(peer);
-    const actions: RowActionSpec[] =
-      action === "pair"
-        ? [{ label: t("screens.cluster.actions.pair"), action: CLUSTER_ACTIONS.openPair }]
-        : action === "connect"
-          ? [{ label: t("screens.cluster.actions.connect"), action: CLUSTER_ACTIONS.connect }]
-          : [];
+    const actions: RowActionSpec[] = [];
+    if (action === "pair") {
+      actions.push({ label: t("screens.cluster.actions.pair"), action: CLUSTER_ACTIONS.openPair });
+    } else if (action === "connect") {
+      actions.push({
+        label: t("screens.cluster.actions.connect"),
+        action: CLUSTER_ACTIONS.connect
+      });
+    }
     const transport = transportWord(peer.transport);
     const id = shortIdText(peer.shortId);
     return this.buildRow({

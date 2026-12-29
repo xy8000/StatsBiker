@@ -942,6 +942,9 @@ export class ScreenDiagnostics extends SbElement {
     const failed = state === "failed";
     const preview = this.previewOrNull();
     const result = this.#logResult;
+    let primaryLabel = "";
+    if (written) primaryLabel = t("screens.diagnostics.export.done");
+    else if (failed) primaryLabel = t("screens.diagnostics.export.retry");
 
     parts.logForm.applyProps({
       title: t("screens.diagnostics.export.logTitle"),
@@ -949,11 +952,7 @@ export class ScreenDiagnostics extends SbElement {
       // guard, so the preview is never null in the choice state.
       body: choice ? diagnosticsConnectionLogText(preview as ConnectionLogPreviewDto) : "",
       closable: false,
-      primaryLabel: written
-        ? t("screens.diagnostics.export.done")
-        : failed
-          ? t("screens.diagnostics.export.retry")
-          : "",
+      primaryLabel,
       primaryName: failed ? DIAGNOSTICS_ACTIONS.logRetry : DIAGNOSTICS_ACTIONS.logClose,
       primaryDisabled: state === "busy" || choice,
       secondaryLabel: written ? "" : t("common.cancel"),

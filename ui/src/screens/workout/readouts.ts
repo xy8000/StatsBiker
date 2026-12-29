@@ -103,11 +103,9 @@ export function rampEndpoints(block: OverviewBlockDto | undefined): RampEndpoint
 
 /** The target's enforcement state word: paused hold, enforced in ERG, or not enforced. */
 export function targetStateLabel(dto: Pick<SessionStateDto, "enforcing" | "paused">): string {
-  return dto.paused
-    ? t("screens.workout.twentyPercentHold")
-    : dto.enforcing
-      ? t("screens.workout.enforcedInErg")
-      : t("screens.workout.notEnforced");
+  if (dto.paused) return t("screens.workout.twentyPercentHold");
+  if (dto.enforcing) return t("screens.workout.enforcedInErg");
+  return t("screens.workout.notEnforced");
 }
 
 /**

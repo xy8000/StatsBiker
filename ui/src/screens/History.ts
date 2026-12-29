@@ -1238,14 +1238,14 @@ export class ScreenHistory extends SbElement {
     // the dialog's question slot, never merely hidden.
     const slot = parts.deleteDialog.bodySlot;
     const rides = (this.#dto as HistoryDto).rides;
-    const syncedAt =
-      batch === null
-        ? this.#deleteRemoteAvailable
-          ? 1
-          : 0
-        : rides.filter(
-            (ride) => ids.includes(ride.rideId) && ride.remoteTargets.includes("intervals")
-          ).length;
+    let syncedAt = 0;
+    if (batch === null) {
+      syncedAt = this.#deleteRemoteAvailable ? 1 : 0;
+    } else {
+      syncedAt = rides.filter(
+        (ride) => ids.includes(ride.rideId) && ride.remoteTargets.includes("intervals")
+      ).length;
+    }
     const optionLabel =
       batch !== null && ids.length > 1
         ? `${t("screens.history.delete.remoteOption")} (${syncedAt} ${t(

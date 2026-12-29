@@ -1778,12 +1778,9 @@ export class ScreenSync extends SbElement {
       parts.queue.replaceChildren();
     }
 
-    const errorLine =
-      this.#actionError !== null
-        ? this.#actionError
-        : this.#probeOutcome === "failed"
-          ? this.#probeError
-          : "";
+    let errorLine = "";
+    if (this.#actionError !== null) errorLine = this.#actionError;
+    else if (this.#probeOutcome === "failed") errorLine = this.#probeError;
     parts.actionError.hidden = errorLine === "";
     parts.actionError.textContent = errorLine;
 
@@ -1838,12 +1835,9 @@ export class ScreenSync extends SbElement {
     const el = document.createElement("sb-queue-row") as QueueRow;
     el.classList.add("sb-screen-sync__row");
     el.dataset.rideId = row.rideId;
-    const action =
-      row.state === "conflict"
-        ? SYNC_ACTIONS.openConflict
-        : row.state === "failed"
-          ? SYNC_ACTIONS.openFailed
-          : "";
+    let action = "";
+    if (row.state === "conflict") action = SYNC_ACTIONS.openConflict;
+    else if (row.state === "failed") action = SYNC_ACTIONS.openFailed;
     const meta = queueRowMeta(row);
     const shownMeta =
       action === ""

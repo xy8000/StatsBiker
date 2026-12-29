@@ -41,7 +41,9 @@ export type AthleteDirectionWord = (typeof ATHLETE_VALUE_DIRECTIONS)[number];
 /** The segment index (`0..2`) of a direction word; an unknown word reads 0 (`off`). */
 export function athleteDirectionIndex(word: string): 0 | 1 | 2 {
   const index = ATHLETE_VALUE_DIRECTIONS.indexOf(word as AthleteDirectionWord);
-  return index === 1 ? 1 : index === 2 ? 2 : 0;
+  if (index === 1) return 1;
+  if (index === 2) return 2;
+  return 0;
 }
 
 /** The direction word of a segment index (`0..2`); any other value reads `off`. */
