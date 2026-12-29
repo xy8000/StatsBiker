@@ -9,9 +9,9 @@ and sync to the services you already use — without maps, routes or virtual
 worlds.
 
 **Status: active v0.1 development.** The laptop app (Linux) and the Android app
-are on `main` and ship as 0.1.x patch releases — currently `v0.1.22`, as a
-Linux tarball, a Linux AppImage and a signed Android APK on the
-[Releases](https://github.com/xy8000/StatsBiker/releases) page (see
+are on `main` and ship as 0.1.x patch releases — the newest one is whatever the
+[Releases](https://github.com/xy8000/StatsBiker/releases) page lists — as a
+Linux tarball, a Linux AppImage and a signed Android APK (see
 [Releases and versioning](#releases-and-versioning)).
 
 ## Documents
@@ -86,12 +86,19 @@ sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0 libdbus-1-3
 # Ubuntu 24.04 and newer name the GTK 3 package libgtk-3-0t64.
 ```
 
-Download, verify, unpack and start it:
+Download, verify, unpack and start it. The block resolves the newest release
+tag from the Releases page instead of pinning a version number, so it does not
+go stale on the next release:
 
 ```sh
-version=0.1.22
+# Latest published tag, read from the /releases/latest redirect:
+tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+  https://github.com/xy8000/StatsBiker/releases/latest | sed 's#.*/tag/##')"
+# With the GitHub CLI instead:
+#   tag="$(gh release view --json tagName -q .tagName -R xy8000/StatsBiker)"
+version="${tag#v}"
 name="statsbiker-${version}-linux-x86_64"
-base="https://github.com/xy8000/StatsBiker/releases/download/v${version}"
+base="https://github.com/xy8000/StatsBiker/releases/download/${tag}"
 curl -LO "${base}/${name}.tar.gz" -LO "${base}/${name}.tar.gz.sha256"
 sha256sum -c "${name}.tar.gz.sha256"
 tar -xzf "${name}.tar.gz"
@@ -101,12 +108,12 @@ tar -xzf "${name}.tar.gz"
 The binary reports the version it was built from:
 
 ```sh
-./"${name}"/statsbiker --version     # StatsBiker 0.1.22
+./"${name}"/statsbiker --version     # StatsBiker <version>
 ```
 
-That is the number the release tag `v0.1.22` names and the number the app's
-footer shows (`StatsBiker  Version 0.1.22`). The AppImage is the same binary in
-Tauri's single-file bundle (`chmod +x`, then start it; `--version` reports the
+That is the number the release tag `v<version>` names and the number the app's
+footer shows (`StatsBiker  Version <version>`). The AppImage is the same binary
+in Tauri's single-file bundle (`chmod +x`, then start it; `--version` reports the
 same version); it is built and verified by the release workflow too. Verify the
 AppImage download with `sha256sum -c` before starting it.
 
@@ -235,10 +242,14 @@ embedded UI, signature). Mobile distribution is sideload only: install the APK
 on the phone; the setup screen explains the Bluetooth, location and
 notification permissions before the OS asks for them (PLT-21).
 
+The same tag resolution as for the laptop tarball above, then the APK:
+
 ```sh
-version=0.1.22
+tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+  https://github.com/xy8000/StatsBiker/releases/latest | sed 's#.*/tag/##')"
+version="${tag#v}"
 name="statsbiker-${version}-android-arm64-v8a.apk"
-base="https://github.com/xy8000/StatsBiker/releases/download/v${version}"
+base="https://github.com/xy8000/StatsBiker/releases/download/${tag}"
 curl -LO "${base}/${name}" -LO "${base}/${name}.sha256"
 sha256sum -c "${name}.sha256"
 adb install "${name}"
@@ -256,7 +267,8 @@ Android NSD bridge on the phone list the peers; pairing uses a rolling six-digit
 code (SPAKE2, certificate pinning) and the trust list keeps paired and refused
 peers on the **Cluster** screen (`ui/src/screens/Cluster.ts`), with the
 per-peer replication state read from `cluster_state` (no separate command).
-The cluster runs on protocol version 2; a peer on protocol 1 is refused with
+The cluster runs on protocol version 3 (`CLUSTER_PROTOCOL_VERSION` in
+`crates/sb-ports/src/cluster.rs`); a peer on any other version is refused with
 `protocol version` before any replication frame flows. The architecture is in
 [`docs/architecture/README.md`](docs/architecture/README.md) §6.4 and the plan
 in [`docs/planning/cluster-sync-plan.md`](docs/planning/cluster-sync-plan.md).
@@ -332,9 +344,11 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
   the shell footer; `Cargo.lock` repeats it for every workspace member and the
   bump rewrites those lines too.
 - **Numbering:** 0.1.1, 0.1.2, 0.1.3, … — the PATCH number increments
-  automatically on every release (the current release is `v0.1.22`). MINOR and
-  MAJOR are never touched automatically: a minor bump is a manual dispatch
-  (`bump=minor` or an explicit `version` such as `0.2.0`), and a MAJOR bump is
+  automatically on every release (the newest tag is on the Releases page;
+  `gh release view --json tagName` or `git tag --sort=-v:refname | head -1`
+  reports it). MINOR and MAJOR are never touched automatically: a minor bump is
+  a manual dispatch (`bump=minor` or an explicit `version` such as `0.2.0`),
+  and a MAJOR bump is
   refused unless the dispatch carries the explicit operator approval
   `approve_major=true`. The product is 0.x minors only
   ([`docs/requirements.md`](docs/requirements.md) §1); there is no 1.0.
@@ -491,10 +505,10 @@ Commits are signed and use conventional messages.
 - `enforce_admins` stays `false`, so the operator can still bypass the gate
   when needed.
 
-The local bundle automation (`statsbiker_bundle_merge.sh`) collects the open,
-conflict-free PRs into one bundle PR and merges it with plain
-`gh pr merge --merge` only after `gh pr checks --watch` reports every check
-green — no `--admin` and no direct push to `main`.
+A local operator script (not in this repository: `statsbiker_bundle_merge.sh`
+on the operator's host) collects the open, conflict-free PRs into one bundle PR
+and merges it with plain `gh pr merge --merge` only after `gh pr checks --watch`
+reports every check green — no `--admin` and no direct push to `main`.
 
 The release workflow (`release.yml`) does not push its release commit
 (`chore(release): vX.Y.Z`) to `main`: a bump dispatch creates the release

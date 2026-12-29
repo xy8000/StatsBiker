@@ -9,11 +9,11 @@
 //     name, FTP, Max heart rate, Power zones, Heart-rate zones. A card holds a
 //     value that is edited in a dialog (title `h3` 15/600, value the
 //     metric-medium step); no inline edit.
-//   DEVICES — three pref rows: Paired devices (`3 paired · BLE available` /
+//   DEVICES — two pref rows: Paired devices (`3 paired · BLE available` /
 //     `BLE not available on this device`; opens `pair` compact / `devices`
-//     wide), Cluster (`2 paired · 1 connected` / `No paired devices`; opens
-//     `cluster`) and Connection log (`14 entries · 16 Dec` / `No ride logged
-//     yet`; opens the export dialog).
+//     wide) and Cluster (`2 paired · 1 connected` / `No paired devices`; opens
+//     `cluster`). The per-ride connection log is not a Settings entry: it is
+//     one row under Diagnostics only (#411).
 //   SYNC — one pref row per destination (Intervals.icu, Strava, Garmin
 //     Connect; `SYNC_PROVIDERS` order) in the Sync screen's own credential
 //     words (`credentialSummaryText`), each opening `sync`; the section
@@ -28,23 +28,22 @@
 // chevron hidden by the master); the row itself is the control and emits the
 // same `sb-action` name the card button emitted before (SETTINGS_ACTIONS). The
 // layout switch (`data-layout`) rebuilds the rows on the other master. Every
-// tolerant read (`devices_state`, `connection_log_preview`, `cluster_state`,
-// `sync_status`) keeps its row hidden until it answers, and a section whose
+// tolerant read (`devices_state`, `cluster_state`, `sync_status`) keeps its
+// row hidden until it answers, and a section whose
 // rows are all hidden is hidden whole — never an empty overline. A failed
 // sync/cluster read is not the screen error state: the rows stand with an
 // empty value. The version line closes the page (unchanged).
 //
-// Dialogs (unchanged): Athlete name, FTP (the shared four-button stepper), Max
-// heart rate (Measured / Estimate from age), Retention (`Delete old rides…`
-// DialogDanger inside) and the Connection log export dialog — now carrying the
-// rule line `written where you choose · nothing is uploaded` (DSN-09
-// decision 8). Esc and Cancel close the topmost dialog without saving; Tab
+// Dialogs: Athlete name, FTP (the shared four-button stepper), Max heart rate
+// (Measured / Estimate from age) and Retention (`Delete old rides…`
+// DialogDanger inside). Esc and Cancel close the topmost dialog without
+// saving; Tab
 // stays inside it; Esc/Cancel returns focus to the card button or the row that
 // opened it.
 //
 // State lives in the module: `mount(root, ctx)` creates the element and reads
-// `athlete_settings`, `retention_state`, `devices_state`,
-// `connection_log_preview` and `diagnostics` once (plus the tolerant
+// `athlete_settings`, `retention_state`, `devices_state` and `diagnostics`
+// once (plus the tolerant
 // `sync_status` / `cluster_state`); `update(dto)` accepts an
 // AthleteSettingsDto the shell or a test delivers; `unmount()` drops the
 // element and ignores a late answer.
@@ -71,13 +70,10 @@ import { FtpStepper } from "../lib/ftpStepper";
 import {
   athleteSettings,
   clusterState,
-  connectionLogPreview,
   deleteExpiredRides,
   devicesState,
   diagnostics,
   estimateMaxHr,
-  exportConnectionLog,
-  pickExportDestination,
   restoreStarterWorkouts,
   retentionPreview,
   retentionState,
@@ -90,9 +86,6 @@ import {
   type AthleteSettingsDto,
   type CapabilityRowDto,
   type ClusterStateDto,
-  type ConnectionLogExportDto,
-  type ConnectionLogFormat,
-  type ConnectionLogPreviewDto,
   type DevicesDto,
   type ErrorDto,
   type HeartRateZoneDto,
@@ -144,19 +137,15 @@ export const SETTINGS_ACTIONS = {
   deleteConfirm: "deleteOldConfirm",
   deleteCancel: "deleteOldCancel",
   retry: "retry",
-  // UI-35: the Devices card (routed to `pair` compact / `devices` wide) and
-  // the Connection log card's export dialog.
+  // UI-35: the Devices row (routed to `pair` compact / `devices` wide). The
+  // per-ride connection log is reached under Diagnostics only (#411).
   openDevices: "openDevices",
-  openConnectionLog: "openConnectionLog",
   // UI-45: the Diagnostics card's action — the one entry into the
   // diagnostics screen (`diagnostics` route, DSN-09 acceptance).
   openDiagnostics: "openDiagnostics",
   // UI-47: the Setup card's action — the one entry into the setup screen
   // (`setup` route, §8.11 "reachable again from settings").
   openSetup: "openSetup",
-  connDone: "connectionLogDone",
-  connRetry: "connectionLogRetry",
-  connCancel: "connectionLogCancel",
   // issue 344: the Sync card — the one entry into the Sync screen (`sync` route).
   openSync: "openSync",
   // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster screen
@@ -180,23 +169,8 @@ export const BACKUP_FLOW_TAG = "sb-backup-flow";
 export const BACKUP_FLOW_CLOSE_ACTION = "backupFlowClose";
 export type BackupFlowMode = "backup" | "restore";
 
-/** The five dialogs the Settings screen can open. */
-export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention" | "connectionLog";
-
-/** The three states of the Connection log export dialog (UI-35). */
-export type ConnectionLogExportState = "choice" | "written" | "failed";
-
-/**
- * The zero value of the written state: a fresh dialog carries the same shape
- * as the answer, so render() never has to branch on a null result.
- */
-const EMPTY_EXPORT_RESULT: ConnectionLogExportDto = {
-  format: "json",
-  fileName: "",
-  byteCount: 0,
-  entryCount: 0,
-  place: ""
-};
+/** The four dialogs the Settings screen can open. */
+export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention";
 
 /**
  * The longest athlete name the dialog accepts, in characters: sb-domain's
@@ -287,73 +261,6 @@ export function devicesCardValue(
   return `${devices.length} ${t("screens.settings.cards.devices.paired")}${t("screens.settings.cards.devices.join")}${t("screens.settings.cards.devices.bleAvailable")}`;
 }
 
-/** `14 entries` / `1 entry` — the count phrase of the Connection log card. */
-export function connectionLogEntries(count: number): string {
-  const safe = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0;
-  return `${safe} ${safe === 1 ? t("screens.settings.cards.connectionLog.entry.one") : t("screens.settings.cards.connectionLog.entry.other")}`;
-}
-
-/**
- * The last ride's date stamp of a preview. `ConnectionLogPreviewDto` carries
- * no date field (RC-09): the core computes the suggested file name from the
- * ride's local start stamp (`YYYY-MM-DD_HHMM_connection-log.<ext>`, A-BLE-6),
- * so the UI reads the date prefix of that name instead of formatting a date
- * itself. A name without the stamp yields "" (the card then prints the count
- * alone).
- */
-export function connectionLogDate(preview: Pick<ConnectionLogPreviewDto, "suggestedFileName">): string {
-  const name = typeof preview.suggestedFileName === "string" ? preview.suggestedFileName : "";
-  const match = /^(\d{4}-\d{2}-\d{2})_/.exec(name);
-  return match === null ? "" : match[1]!.trim();
-}
-
-/** The catalogue's short month names, in calendar order (0 = January). */
-const SHORT_MONTH_KEYS: readonly StringKey[] = [
-  "screens.history.months.short.jan",
-  "screens.history.months.short.feb",
-  "screens.history.months.short.mar",
-  "screens.history.months.short.apr",
-  "screens.history.months.short.may",
-  "screens.history.months.short.jun",
-  "screens.history.months.short.jul",
-  "screens.history.months.short.aug",
-  "screens.history.months.short.sep",
-  "screens.history.months.short.oct",
-  "screens.history.months.short.nov",
-  "screens.history.months.short.dec"
-];
-
-/**
- * The short date of the Connection log row: `16 Dec` from the preview's
- * `YYYY-MM-DD` stamp (day without leading zero, the catalogue's short month —
- * no locale formatter, PLT-19/NFR-57). "" for a name without the stamp or with
- * an impossible month.
- */
-export function connectionLogRowDate(
-  preview: Pick<ConnectionLogPreviewDto, "suggestedFileName">
-): string {
-  const iso = connectionLogDate(preview);
-  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(iso);
-  if (match === null) return "";
-  const key = SHORT_MONTH_KEYS[Number(match[1]) - 1];
-  if (key === undefined) return "";
-  return `${Number(match[2])} ${t(key)}`;
-}
-
-/**
- * The Connection log row value (issue 497, DSN-09 item 6): `<N> entries ·
- * <DD Mon>` (`14 entries · 16 Dec`) for a preview carrying a ride, `No ride
- * logged yet` for the null-ride shape. The 358 px row carries label + value on
- * one line, so the row (and the export dialog's summary) keeps the short date.
- */
-export function connectionLogRowValue(preview: ConnectionLogPreviewDto): string {
-  if (preview.rideId === null) return t("screens.settings.cards.connectionLog.empty");
-  const entries = connectionLogEntries(preview.entryCount);
-  const date = connectionLogRowDate(preview);
-  if (date === "") return entries;
-  return `${entries}${t("screens.settings.cards.connectionLog.join")}${date}`;
-}
-
 /**
  * The Cluster card value (Cluster-Sync-MVP, DSN-10 entry): `No paired devices`
  * while the trust list is empty, else `N paired · M connected` from
@@ -380,38 +287,6 @@ export function starterRestoreText(answer: Pick<StarterRestoreDto, "added" | "ke
   const added = Array.isArray(answer.added) ? answer.added.length : 0;
   const kept = Array.isArray(answer.kept) ? answer.kept.length : 0;
   return `${added} ${t("screens.settings.cards.backup.added")}${t("screens.settings.cards.backup.join")}${kept} ${t("screens.settings.cards.backup.kept")}`;
-}
-
-/**
- * True when the preview carries the ride id and the core's suggested file
- * name the export needs: `pick_export_destination(suggestedFileName)` comes
- * first, `export_connection_log(rideId, format, path)` only with the chosen
- * path. The null-ride shape and a missing name keep both export actions
- * disabled.
- */
-export function canExportConnectionLog(
-  preview: ConnectionLogPreviewDto | null
-): preview is ConnectionLogPreviewDto & { rideId: string; suggestedFileName: string } {
-  return (
-    preview !== null &&
-    typeof preview.rideId === "string" &&
-    preview.rideId !== "" &&
-    typeof preview.suggestedFileName === "string" &&
-    preview.suggestedFileName !== ""
-  );
-}
-
-/** Whole kilobytes (`2 KB`), the same rule as ExportFlow's file size line. */
-export function formatConnectionLogSize(byteCount: number): string {
-  const safe = Number.isFinite(byteCount) && byteCount > 0 ? byteCount : 0;
-  return `${Math.max(1, Math.round(safe / 1024))} ${t("screens.settings.connectionLogDialog.sizeUnit")}`;
-}
-
-/** The written state's meta line: `2 KB · 14 entries` (size and entry count). */
-export function connectionLogWrittenMeta(
-  result: Pick<ConnectionLogExportDto, "byteCount" | "entryCount">
-): string {
-  return `${formatConnectionLogSize(result.byteCount)}${t("screens.settings.cards.connectionLog.join")}${connectionLogEntries(result.entryCount)}`;
 }
 
 /**
@@ -526,7 +401,6 @@ const FOCUSABLE_SELECTOR =
 interface SettingsRowSet {
   pairedRow: PrefRowBase;
   clusterRow: PrefRowBase;
-  connectionLogRow: PrefRowBase;
   syncRows: PrefRowBase[];
   retentionRow: PrefRowBase;
   diagnosticsRow: PrefRowBase;
@@ -606,18 +480,6 @@ interface SettingsParts extends SettingsRowSet {
   deleteShell: DialogShell;
   deleteDialog: DialogDanger;
   deleteError: HTMLParagraphElement;
-  // Connection log export dialog (UI-35)
-  connShell: DialogShell;
-  connForm: DialogForm;
-  exportOptions: HTMLDivElement;
-  exportJsonRow: HTMLButtonElement;
-  exportTextRow: HTMLButtonElement;
-  exportResult: HTMLDivElement;
-  exportFile: HTMLParagraphElement;
-  exportMeta: HTMLParagraphElement;
-  exportPlace: HTMLParagraphElement;
-  exportError: HTMLParagraphElement;
-  connRule: HTMLParagraphElement;
 }
 
 function attach(host: HTMLElement, node: HTMLElement): void {
@@ -673,17 +535,10 @@ export class ScreenSettings extends SbElement {
   #deleteBusy = false;
   #deleteToken = 0;
 
-  // UI-35: Devices card + Connection log card
+  // UI-35: the Devices row
   #devices: DevicesDto | null = null;
   /** UI-46: the capability rows of the one capability read (`diagnostics()`). */
   #capabilityRows: CapabilityRowDto[] | null = null;
-  #connectionLog: ConnectionLogPreviewDto | null = null;
-  #exportState: ConnectionLogExportState = "choice";
-  #exportFormat: ConnectionLogFormat = "json";
-  #exportResult: ConnectionLogExportDto = EMPTY_EXPORT_RESULT;
-  #exportError = "";
-  #exportBusy = false;
-  #exportToken = 0;
 
   // issue 344: the Sync card (its own tolerant read outside load()'s Promise.all)
   #syncStatus: SyncStatusDto | null = null;
@@ -737,12 +592,6 @@ export class ScreenSettings extends SbElement {
     this.#maxHrToken += 1;
     this.#maxHrBusy = false;
     this.#maxHrError = null;
-    // UI-35: a fresh read supersedes an open connection-log export too.
-    this.#exportToken += 1;
-    this.#exportBusy = false;
-    this.#exportError = "";
-    this.#exportResult = EMPTY_EXPORT_RESULT;
-    this.#exportState = "choice";
     // UI-42: a fresh read supersedes an in-flight starter restore too; the
     // counts of the last answer stay visible.
     this.#starterToken += 1;
@@ -767,16 +616,6 @@ export class ScreenSettings extends SbElement {
 
   set capabilities(value: readonly CapabilityRowDto[] | null) {
     this.#capabilityRows = value === null ? null : [...value];
-    this.requestRender();
-  }
-
-  /** The connection-log preview (`connection_log_preview("json")`), or null. */
-  get connectionLog(): ConnectionLogPreviewDto | null {
-    return this.#connectionLog;
-  }
-
-  set connectionLog(value: ConnectionLogPreviewDto | null) {
-    this.#connectionLog = value;
     this.requestRender();
   }
 
@@ -837,31 +676,6 @@ export class ScreenSettings extends SbElement {
   /** The mode of the mounted backup/restore flow element (UI-44), or null. */
   get backupFlowMode(): BackupFlowMode | null {
     return this.#backupFlowMode;
-  }
-
-  /** The state of the Connection log export dialog. */
-  get exportState(): ConnectionLogExportState {
-    return this.#exportState;
-  }
-
-  /** The exported format of the last export run (`json` until one ran). */
-  get exportFormat(): ConnectionLogFormat {
-    return this.#exportFormat;
-  }
-
-  /** The written answer of the export dialog, or null outside the written state. */
-  get exportResult(): ConnectionLogExportDto | null {
-    return this.#exportState === "written" ? this.#exportResult : null;
-  }
-
-  /** The one-line reason of a failed export, or null. */
-  get exportError(): string | null {
-    return this.#exportError === "" ? null : this.#exportError;
-  }
-
-  /** True while the save dialog or the write is in flight. */
-  get exportBusy(): boolean {
-    return this.#exportBusy;
   }
 
   /** The stored retention state the privacy card and dialog render. */
@@ -1032,11 +846,11 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The DEVICES section (issue 497): the `Paired devices`, `Cluster` and
-   * `Connection log` rows. Each row is hidden until its own read answers; the
-   * section is hidden whole while all three are. A failed `cluster_state` read
-   * keeps its row standing with an empty value. The values are the old card
-   * values (`devicesCardValue`, `clusterCardValue`, `connectionLogRowValue`).
+   * The DEVICES section (issue 497): the `Paired devices` and `Cluster` rows.
+   * Each row is hidden until its own read answers; the section is hidden whole
+   * while both are. A failed `cluster_state` read keeps its row standing with
+   * an empty value. The values are `devicesCardValue` / `clusterCardValue`.
+   * (issue 411: no Connection log row — that entry lives under Diagnostics.)
    */
   private renderDevicesRows(parts: SettingsParts): void {
     const devices = this.#devices;
@@ -1049,14 +863,7 @@ export class ScreenSettings extends SbElement {
     parts.clusterRow.hidden = !(info !== null || this.#clusterReadFailed);
     parts.clusterRow.applyProps({ value: info === null ? "" : clusterCardValue(info) });
 
-    const preview = this.#connectionLog;
-    parts.connectionLogRow.hidden = preview === null;
-    parts.connectionLogRow.applyProps({
-      value: preview === null ? "" : connectionLogRowValue(preview)
-    });
-
-    parts.devicesSection.hidden =
-      parts.pairedRow.hidden && parts.clusterRow.hidden && parts.connectionLogRow.hidden;
+    parts.devicesSection.hidden = parts.pairedRow.hidden && parts.clusterRow.hidden;
   }
 
   /**
@@ -1257,7 +1064,6 @@ export class ScreenSettings extends SbElement {
     this.renderMaxHrDialog(parts);
     this.renderRetentionDialog(parts);
     this.renderDeleteDialog(parts);
-    this.renderConnectionLogDialog(parts);
   }
 
   private renderAthleteNameDialog(parts: SettingsParts): void {
@@ -1436,60 +1242,6 @@ export class ScreenSettings extends SbElement {
     attach(this, parts.deleteShell);
   }
 
-  /**
-   * The Connection log export dialog (UI-35): the choice state with the two
-   * export actions `Export JSON` / `Export text` (disabled while no ride is
-   * logged or while the save dialog / write is in flight), the written state
-   * (file name, size, entry count, full path and `Done`) and the failed state
-   * (the one-line reason with `Retry` / `Cancel`). No Share, no Show in
-   * folder, no progress percentage (Q32 = c).
-   */
-  private renderConnectionLogDialog(parts: SettingsParts): void {
-    if (this.#openDialog !== "connectionLog") {
-      detach(this, parts.connShell);
-      return;
-    }
-    const preview = this.#connectionLog;
-    const state = this.#exportState;
-    const choice = state === "choice";
-    const written = state === "written";
-    const failed = state === "failed";
-    const result = this.#exportResult;
-
-    parts.connForm.applyProps({
-      title: t("screens.settings.connectionLogDialog.title"),
-      body: choice
-        ? preview === null
-          ? t("screens.settings.cards.connectionLog.empty")
-          : connectionLogRowValue(preview)
-        : "",
-      closable: false,
-      primaryLabel: written
-        ? t("screens.settings.connectionLogDialog.done")
-        : failed
-          ? t("screens.settings.connectionLogDialog.retry")
-          : "",
-      primaryName: written ? SETTINGS_ACTIONS.connDone : SETTINGS_ACTIONS.connRetry,
-      primaryDisabled: this.#exportBusy,
-      secondaryLabel: choice || failed ? t("common.cancel") : "",
-      secondaryName: SETTINGS_ACTIONS.connCancel
-    });
-
-    const locked = this.#exportBusy || !canExportConnectionLog(preview);
-    parts.exportJsonRow.disabled = locked;
-    parts.exportTextRow.disabled = locked;
-    parts.exportOptions.hidden = !choice;
-    parts.exportResult.hidden = !written;
-    parts.exportFile.textContent = result.fileName;
-    parts.exportMeta.textContent = connectionLogWrittenMeta(result);
-    parts.exportPlace.textContent = result.place;
-    parts.exportError.hidden = !failed;
-    parts.exportError.textContent = this.#exportError;
-    // DSN-09 decision 8: the rule line is part of the choice state.
-    parts.connRule.hidden = !choice;
-    attach(this, parts.connShell);
-  }
-
   /** Put the compact header or the wide L07 block under the host. */
   private applyLayout(parts: SettingsParts): void {
     const wide = this.wideMode;
@@ -1510,7 +1262,7 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * Build the nine entry rows for one layout (issue 497): the phone's
+   * Build the eight entry rows for one layout (issue 497): the phone's
    * `<sb-pref-row-phone>` or the laptop's `<sb-pref-row-wide>`. Label and
    * action name are static; value, `hidden` and `data-credential-state` are
    * applied per render.
@@ -1543,14 +1295,6 @@ export class ScreenSettings extends SbElement {
       action: SETTINGS_ACTIONS.openCluster
     });
     clusterRow.hidden = true;
-    const connectionLogRow = make("sb-screen-settings__connection-log");
-    connectionLogRow.applyProps({
-      label: t("screens.settings.rows.connectionLog"),
-      value: "",
-      action: SETTINGS_ACTIONS.openConnectionLog
-    });
-    connectionLogRow.hidden = true;
-
     const syncRows: PrefRowBase[] = SYNC_PROVIDERS.map((destination: SyncProvider) => {
       const row = make("sb-screen-settings__sync-row");
       row.setAttribute("data-destination", destination);
@@ -1584,14 +1328,13 @@ export class ScreenSettings extends SbElement {
       action: SETTINGS_ACTIONS.openSetup
     });
 
-    devicesHost.replaceChildren(pairedRow, clusterRow, connectionLogRow);
+    devicesHost.replaceChildren(pairedRow, clusterRow);
     syncHost.replaceChildren(...syncRows);
     privacyHost.replaceChildren(retentionRow);
     appHost.replaceChildren(diagnosticsRow, setupRow);
     return {
       pairedRow,
       clusterRow,
-      connectionLogRow,
       syncRows,
       retentionRow,
       diagnosticsRow,
@@ -1790,70 +1533,9 @@ export class ScreenSettings extends SbElement {
     );
   }
 
-  /** The Connection log card's action: open the export dialog on the choice state. */
-  private openConnectionLogDialog(): void {
-    if (this.#dto === null || this.#connectionLog === null) return;
-    this.#openDialog = "connectionLog";
-    this.#exportState = "choice";
-    this.#exportFormat = "json";
-    this.#exportResult = EMPTY_EXPORT_RESULT;
-    this.#exportError = "";
-    this.#exportBusy = false;
-    this.#exportToken += 1;
-    this.requestRender();
-    this.focusDialog("connectionLog");
-  }
-
-  /**
-   * Run one connection-log export (UI-35, DEV-10, Q32 = c): the native save
-   * dialog opens with the preview's `suggestedFileName` first; only a returned
-   * path calls `export_connection_log(rideId, format, path)`. A cancelled save
-   * dialog (`null`) writes nothing, returns to the choice state and is not an
-   * error. There is no progress percentage and no Cancel while it runs.
-   */
-  private async runConnectionLogExport(format: ConnectionLogFormat): Promise<void> {
-    if (this.#openDialog !== "connectionLog" || this.#exportBusy) return;
-    const preview = this.#connectionLog;
-    if (!canExportConnectionLog(preview)) return;
-    const rideId = preview.rideId;
-    const suggested = preview.suggestedFileName;
-    const token = ++this.#exportToken;
-    this.#exportFormat = format;
-    this.#exportBusy = true;
-    this.#exportError = "";
-    this.#exportResult = EMPTY_EXPORT_RESULT;
-    this.#exportState = "choice";
-    this.requestRender();
-    try {
-      const path = await pickExportDestination(suggested);
-      if (token !== this.#exportToken || !this.isConnected) return;
-      if (path === null) {
-        this.#exportBusy = false;
-        this.#exportState = "choice";
-        this.requestRender();
-        return;
-      }
-      const result = await exportConnectionLog(rideId, format, path);
-      if (token !== this.#exportToken || !this.isConnected) return;
-      this.#exportBusy = false;
-      this.#exportResult = result;
-      this.#exportState = "written";
-      this.requestRender();
-    } catch (error: unknown) {
-      if (token !== this.#exportToken || !this.isConnected) return;
-      this.#exportBusy = false;
-      this.#exportResult = EMPTY_EXPORT_RESULT;
-      this.#exportError = toErrorDto(error).message;
-      this.#exportState = "failed";
-      this.requestRender();
-    }
-  }
-
   /** Close one dialog without saving; focus returns to its card's action button. */
   private closeDialog(kind: SettingsDialog): void {
     if (this.#openDialog !== kind) return;
-    // No Cancel while the synchronous write / save dialog is in flight.
-    if (kind === "connectionLog" && this.#exportBusy) return;
     this.#openDialog = null;
     if (kind === "athleteName") {
       this.#athleteError = null;
@@ -1869,12 +1551,6 @@ export class ScreenSettings extends SbElement {
       this.#maxHrToken += 1;
       this.#estimatedAge = null;
       this.#estimatedBpm = null;
-    } else if (kind === "connectionLog") {
-      this.#exportError = "";
-      this.#exportResult = EMPTY_EXPORT_RESULT;
-      this.#exportState = "choice";
-      this.#exportBusy = false;
-      this.#exportToken += 1;
     } else {
       this.#deleteOpen = false;
       this.#deleteError = null;
@@ -1899,7 +1575,6 @@ export class ScreenSettings extends SbElement {
     if (this.#openDialog === "athleteName") return parts.athleteShell;
     if (this.#openDialog === "ftp") return parts.ftpShell;
     if (this.#openDialog === "maxHr") return parts.maxHrShell;
-    if (this.#openDialog === "connectionLog") return parts.connShell;
     if (this.#openDialog === "retention") return parts.retentionShell;
     return null;
   }
@@ -1913,8 +1588,6 @@ export class ScreenSettings extends SbElement {
       else if (kind === "maxHr") {
         if (this.#maxHrMode === "estimate") parts.ageInput.focus();
         else parts.bpmInput.focus();
-      } else if (kind === "connectionLog") {
-        parts.exportJsonRow.focus();
       } else {
         const row =
           parts.policyRows.find((candidate) => candidate.getAttribute("aria-checked") === "true") ??
@@ -1926,10 +1599,6 @@ export class ScreenSettings extends SbElement {
 
   private restoreFocus(kind: SettingsDialog): void {
     const parts = this.ensureParts();
-    if (kind === "connectionLog") {
-      parts.connectionLogRow.focus();
-      return;
-    }
     if (kind === "retention") {
       parts.retentionRow.focus();
       return;
@@ -2281,22 +1950,15 @@ export class ScreenSettings extends SbElement {
 
   // ---- DOM events -------------------------------------------------------------
 
-  /** A retention policy row selects its policy; an export option runs its export. */
+  /** A retention policy row selects its policy. */
   private readonly onClick = (event: Event): void => {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return;
     const row = target.closest<HTMLElement>(".sb-screen-settings__policy-row");
-    if (row !== null) {
-      const policy = row.getAttribute("data-policy");
-      if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
-      this.selectPolicy(policy);
-      return;
-    }
-    const option = target.closest<HTMLElement>(".sb-screen-settings__export-option");
-    if (option === null) return;
-    const format = option.getAttribute("data-format");
-    if (format !== "json" && format !== "text") return;
-    void this.runConnectionLogExport(format);
+    if (row === null) return;
+    const policy = row.getAttribute("data-policy");
+    if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
+    this.selectPolicy(policy);
   };
 
   private readonly onAthleteNameInput = (): void => {
@@ -2404,9 +2066,6 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.openDevices:
         this.openDevicesSurface();
         break;
-      case SETTINGS_ACTIONS.openConnectionLog:
-        this.openConnectionLogDialog();
-        break;
       case SETTINGS_ACTIONS.openSync:
         this.openSyncSurface();
         break;
@@ -2430,13 +2089,6 @@ export class ScreenSettings extends SbElement {
         break;
       case BACKUP_FLOW_CLOSE_ACTION:
         this.closeBackupFlow((detail as { restored?: unknown }).restored === true);
-        break;
-      case SETTINGS_ACTIONS.connDone:
-      case SETTINGS_ACTIONS.connCancel:
-        this.closeDialog("connectionLog");
-        break;
-      case SETTINGS_ACTIONS.connRetry:
-        void this.runConnectionLogExport(this.#exportFormat);
         break;
       case SETTINGS_ACTIONS.retry:
         this.retry?.();
@@ -2800,68 +2452,6 @@ export class ScreenSettings extends SbElement {
     deleteError.hidden = true;
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
-    // ---- Connection log export dialog (DialogShell + DialogForm) --------------
-    const connShell = document.createElement("sb-dialog-shell") as DialogShell;
-    connShell.classList.add(
-      "sb-screen-settings__dialog-shell",
-      "sb-screen-settings__connection-log-shell"
-    );
-    connShell.dismissName = SETTINGS_ACTIONS.connCancel;
-    const connForm = document.createElement("sb-dialog-form") as DialogForm;
-    connForm.classList.add("sb-screen-settings__dialog-form");
-    connShell.cardSlot.append(connForm);
-
-    const exportOptions = document.createElement("div");
-    exportOptions.className = "sb-screen-settings__export-options";
-
-    const exportJsonRow = document.createElement("button");
-    exportJsonRow.type = "button";
-    exportJsonRow.className = "sb-screen-settings__export-option";
-    exportJsonRow.setAttribute("data-format", "json");
-    const exportJsonLabel = document.createElement("span");
-    exportJsonLabel.className = "sb-screen-settings__export-option-label";
-    exportJsonLabel.textContent = t("screens.settings.connectionLogDialog.json");
-    const exportJsonCaption = document.createElement("span");
-    exportJsonCaption.className = "sb-screen-settings__export-option-caption";
-    exportJsonCaption.textContent = t("screens.settings.connectionLogDialog.jsonCaption");
-    exportJsonRow.append(exportJsonLabel, exportJsonCaption);
-
-    const exportTextRow = document.createElement("button");
-    exportTextRow.type = "button";
-    exportTextRow.className = "sb-screen-settings__export-option";
-    exportTextRow.setAttribute("data-format", "text");
-    const exportTextLabel = document.createElement("span");
-    exportTextLabel.className = "sb-screen-settings__export-option-label";
-    exportTextLabel.textContent = t("screens.settings.connectionLogDialog.text");
-    const exportTextCaption = document.createElement("span");
-    exportTextCaption.className = "sb-screen-settings__export-option-caption";
-    exportTextCaption.textContent = t("screens.settings.connectionLogDialog.textCaption");
-    exportTextRow.append(exportTextLabel, exportTextCaption);
-
-    exportOptions.append(exportJsonRow, exportTextRow);
-
-    const exportResult = document.createElement("div");
-    exportResult.className = "sb-screen-settings__export-result";
-    exportResult.hidden = true;
-    const exportFile = document.createElement("p");
-    exportFile.className = "sb-screen-settings__export-file";
-    const exportMeta = document.createElement("p");
-    exportMeta.className = "sb-screen-settings__hint";
-    const exportPlace = document.createElement("p");
-    exportPlace.className = "sb-screen-settings__export-place";
-    exportResult.append(exportFile, exportMeta, exportPlace);
-
-    const exportError = document.createElement("p");
-    exportError.className = "sb-screen-settings__error-text";
-    exportError.setAttribute("role", "alert");
-    exportError.hidden = true;
-
-    const connRule = document.createElement("p");
-    connRule.className = "sb-screen-settings__hint sb-screen-settings__rule";
-    connRule.textContent = t("screens.settings.connectionLogDialog.rule");
-
-    connForm.bodySlot.append(connRule, exportOptions, exportResult, exportError);
-
     this.replaceChildren(header, body, errorView);
     this.#parts = {
       header,
@@ -2929,18 +2519,7 @@ export class ScreenSettings extends SbElement {
       retentionError,
       deleteShell,
       deleteDialog,
-      deleteError,
-      connShell,
-      connForm,
-      exportOptions,
-      exportJsonRow,
-      exportTextRow,
-      exportResult,
-      exportFile,
-      exportMeta,
-      exportPlace,
-      exportError,
-      connRule
+      deleteError
     };
     return this.#parts;
   }
@@ -3007,21 +2586,14 @@ function load(screen: ScreenSettings): void {
   screen.clusterInfo = null;
   screen.clusterReadFailed = false;
   readClusterInfo(screen);
-  Promise.all([
-    athleteSettings(),
-    retentionState(),
-    devicesState(),
-    connectionLogPreview("json"),
-    diagnostics()
-  ]).then(
-    ([dto, retention, devices, connectionLog, diagnosticsDto]) => {
+  Promise.all([athleteSettings(), retentionState(), devicesState(), diagnostics()]).then(
+    ([dto, retention, devices, diagnosticsDto]) => {
       if (token !== loadToken || active !== screen) return;
       screen.retention = retention;
       screen.devices = devices;
       screen.capabilities = Array.isArray(diagnosticsDto.capabilities)
         ? diagnosticsDto.capabilities
         : [];
-      screen.connectionLog = connectionLog;
       screen.dto = dto;
     },
     (error: unknown) => {

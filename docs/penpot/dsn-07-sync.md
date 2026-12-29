@@ -85,6 +85,10 @@ queue row it came from.
 - **`cmp / log-row`** — the audit-log table is text rows at fixed x offsets; a second table
   (per-ride log, DSN-09) would duplicate the column layout.
 
+Returning from the audit log keeps the origin it was entered from: the sync surface keeps
+Settings as its back target (and the ride details keep the same historical ride), so the audit
+log's back chevron never overwrites where Sync or a ride was opened from (issue 409).
+
 ## 2026-12-12 — destinations (SYNC-10 / SYNC-11)
 
 `12 Sync` and `L10 Sync` were extended in place; neither frame moved.

@@ -161,6 +161,66 @@ test("wide 1440: the two columns, the 44 px export buttons and the preview", asy
   expect(errors).toEqual([]);
 });
 
+test("wide 1440 and 1200: the EXPORT block sits on the row content edge (#410)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const expected of [
+    { width: 1440, contentWidth: 528, buttonWidth: 260 },
+    { width: 1200, contentWidth: 496, buttonWidth: 244 }
+  ]) {
+    await page.setViewportSize({ width: expected.width, height: 900 });
+    await page.goto("/?route=diagnostics&fixture=default");
+    const screen = page.locator("sb-laptop-shell sb-screen-diagnostics");
+    await expect(screen).toHaveAttribute("data-layout", "wide");
+
+    const metrics = await screen.evaluate((element) => {
+      const box = (selector: string) => {
+        const node = element.querySelector(selector);
+        if (node === null) throw new Error(`missing ${selector}`);
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+      };
+      const styled = (selector: string) => {
+        const node = element.querySelector(selector);
+        if (node === null) throw new Error(`missing ${selector}`);
+        const style = getComputedStyle(node);
+        return { fontSize: style.fontSize, fontWeight: style.fontWeight };
+      };
+      return {
+        label: box(".sb-screen-diagnostics__col-right .sb-screen-diagnostics__row-label"),
+        value: box(".sb-screen-diagnostics__col-right .sb-screen-diagnostics__row-value"),
+        json: box("sb-button-primary.sb-screen-diagnostics__export-json"),
+        text: box("sb-button-secondary.sb-screen-diagnostics__export-text"),
+        jsonType: styled("sb-button-primary.sb-screen-diagnostics__export-json"),
+        textType: styled("sb-button-secondary.sb-screen-diagnostics__export-text"),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+
+    // The EXPORT block sits in the row content box: `Export JSON` starts on the
+    // label edge, `Export text` closes on the value edge.
+    const content = metrics.value.right - metrics.label.left;
+    expect(Math.abs(content - expected.contentWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.json.left - metrics.label.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.text.right - metrics.value.right)).toBeLessThanOrEqual(1);
+    // The two buttons share that box evenly (gap space.2 = 8).
+    expect(Math.abs(metrics.json.width - expected.buttonWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.text.width - expected.buttonWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.json.width - metrics.text.width)).toBeLessThanOrEqual(1);
+    // 44 px floor (density.target.min), label type.body.small 13/600.
+    for (const button of [metrics.json, metrics.text]) {
+      expect(Math.round(button.height)).toBe(44);
+    }
+    for (const type of [metrics.jsonType, metrics.textType]) {
+      expect(type.fontSize).toBe("13px");
+      expect(Number(type.fontWeight)).toBeGreaterThanOrEqual(600);
+    }
+    expect(metrics.overflow).toBeLessThanOrEqual(0);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the Settings Diagnostics card opens the screen in both widths and back returns to Settings", async ({
   page
 }) => {

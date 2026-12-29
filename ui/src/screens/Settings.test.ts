@@ -19,7 +19,6 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
-import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
@@ -33,8 +32,6 @@ import {
   setTransport,
   type AthleteSettingsDto,
   type CapabilityRowDto,
-  type ConnectionLogExportDto,
-  type ConnectionLogPreviewDto,
   type DevicesDto,
   type DiagnosticsDto,
   type RetentionPolicyDto,
@@ -58,14 +55,7 @@ import {
   athleteNameCaption,
   athleteNameValid,
   athleteNameValue,
-  canExportConnectionLog,
-  connectionLogDate,
-  connectionLogEntries,
-  connectionLogRowDate,
-  connectionLogRowValue,
-  connectionLogWrittenMeta,
   devicesCardValue,
-  formatConnectionLogSize,
   ftpCaption,
   maxHrCaption,
   maxHrValue,
@@ -146,14 +136,6 @@ interface Mounted {
     resolve: (value: AthleteSettingsDto) => void;
     reject: (error: unknown) => void;
   }>;
-  pendingPicks: Array<{
-    resolve: (value: string | null) => void;
-    reject: (error: unknown) => void;
-  }>;
-  pendingExports: Array<{
-    resolve: (value: ConnectionLogExportDto) => void;
-    reject: (error: unknown) => void;
-  }>;
   /** issue 344: the deferred `sync_status` answers (deferSync: true). */
   pendingSync: Array<{
     resolve: (value: SyncStatusDto) => void;
@@ -206,10 +188,6 @@ function starterAnswer(): StarterRestoreDto {
   };
 }
 
-function freshPreview(): ConnectionLogPreviewDto {
-  return structuredClone(connectionLogPreviewFixture) as unknown as ConnectionLogPreviewDto;
-}
-
 function freshSyncStatus(): SyncStatusDto {
   return structuredClone(syncStatusFixture) as unknown as SyncStatusDto;
 }
@@ -249,21 +227,6 @@ function setCredential(
   return dto;
 }
 
-function noLogPreview(): ConnectionLogPreviewDto {
-  return { format: "json", rideId: null, entryCount: 0, suggestedFileName: null };
-}
-
-function writtenResult(overrides: Partial<ConnectionLogExportDto> = {}): ConnectionLogExportDto {
-  return {
-    format: "json",
-    fileName: "2026-12-16_1800_connection-log.json",
-    byteCount: 2214,
-    entryCount: 14,
-    place: "/home/athlete/Downloads/2026-12-16_1800_connection-log.json",
-    ...overrides
-  };
-}
-
 function mountScreen(
   options: {
     wide?: boolean;
@@ -277,21 +240,12 @@ function mountScreen(
     deferSaveAthleteName?: boolean;
     retention?: RetentionStateDto;
     pendingReads?: boolean;
-    /** UI-35: devices_state / connection_log_preview answers and failures. */
+    /** UI-35: the devices_state answer and its failure. */
     devices?: DevicesDto;
     failDevices?: string;
     /** UI-46: the capability rows of the `diagnostics()` read (null = malformed) and its failure. */
     capabilities?: CapabilityRowDto[] | null;
     failDiagnostics?: string;
-    connectionLog?: ConnectionLogPreviewDto;
-    failConnectionLog?: string;
-    /** UI-35: the connection-log export flow answers. */
-    pickPath?: string | null;
-    pickError?: string;
-    deferPick?: boolean;
-    exportLogResult?: ConnectionLogExportDto;
-    failExportLog?: string;
-    deferExportLog?: boolean;
     /** issue 344: the `sync_status()` read of the Sync card. */
     syncStatus?: SyncStatusDto;
     failSyncStatus?: string;
@@ -329,8 +283,6 @@ function mountScreen(
       return promise;
     }
   };
-  const pendingPicks: Mounted["pendingPicks"] = [];
-  const pendingExports: Mounted["pendingExports"] = [];
   const pendingSync: Mounted["pendingSync"] = [];
   const pendingStarter: Mounted["pendingStarter"] = [];
   const retentionDto: RetentionStateDto = options.retention ?? {
@@ -365,15 +317,6 @@ function mountScreen(
           freshDiagnostics(options.capabilities === undefined ? capabilityRows() : options.capabilities)
         );
       }
-      case "connection_log_preview":
-        if (options.failConnectionLog !== undefined) {
-          return Promise.reject({ message: options.failConnectionLog, retryable: false });
-        }
-        return Promise.resolve(
-          structuredClone(
-            options.connectionLog ?? freshPreview()
-          ) as unknown as ConnectionLogPreviewDto
-        );
       case "sync_status": {
         if (options.failSyncStatus !== undefined) {
           return Promise.reject({ message: options.failSyncStatus, retryable: false });
@@ -399,34 +342,6 @@ function mountScreen(
         }
         return Promise.resolve(
           structuredClone(options.starterAnswer ?? starterAnswer()) as unknown as StarterRestoreDto
-        );
-      }
-      case "pick_export_destination": {
-        if (options.pickError !== undefined) {
-          return Promise.reject({ message: options.pickError, retryable: false });
-        }
-        if (options.deferPick === true) {
-          return new Promise<string | null>((resolve, reject) => {
-            pendingPicks.push({ resolve, reject });
-          });
-        }
-        return Promise.resolve(
-          options.pickPath === undefined
-            ? "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
-            : options.pickPath
-        );
-      }
-      case "export_connection_log": {
-        if (options.failExportLog !== undefined) {
-          return Promise.reject({ message: options.failExportLog, retryable: false });
-        }
-        if (options.deferExportLog === true) {
-          return new Promise<ConnectionLogExportDto>((resolve, reject) => {
-            pendingExports.push({ resolve, reject });
-          });
-        }
-        return Promise.resolve(
-          structuredClone(options.exportLogResult ?? writtenResult()) as unknown as ConnectionLogExportDto
         );
       }
       case "save_max_hr":
@@ -482,8 +397,6 @@ function mountScreen(
     calls,
     headers,
     pendingSaves: deferredSave.pending,
-    pendingPicks,
-    pendingExports,
     pendingSync,
     pendingStarter
   };
@@ -504,13 +417,7 @@ type PrefRowElement = PrefRowPhone | PrefRowWide;
 
 type CardRegion = "athlete-name" | "ftp" | "max-hr" | "power-zones" | "zones" | "backup";
 
-type RowRegion =
-  | "paired-devices"
-  | "cluster"
-  | "connection-log"
-  | "retention"
-  | "diagnostics"
-  | "setup";
+type RowRegion = "paired-devices" | "cluster" | "retention" | "diagnostics" | "setup";
 
 const SYNC_DESTINATIONS = ["intervals", "strava", "garmin"] as const;
 
@@ -796,8 +703,8 @@ describe("SettingsCard — the one card template", () => {
   });
 });
 
-describe("Settings hub: five sections, six cards and nine rows (fresh store)", () => {
-  it("reads athlete_settings + retention_state + devices_state + connection_log_preview + diagnostics + sync_status once and renders the five sections", async () => {
+describe("Settings hub: five sections, six cards and eight rows (fresh store)", () => {
+  it("reads athlete_settings + retention_state + devices_state + diagnostics + sync_status once and renders the five sections", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -807,9 +714,10 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
     expect(mounted.calls.filter((call) => call.command === "devices_state")).toHaveLength(1);
     // UI-46: the one capability read for the Devices row's BLE statement.
     expect(mounted.calls.filter((call) => call.command === "diagnostics")).toHaveLength(1);
-    const previews = mounted.calls.filter((call) => call.command === "connection_log_preview");
-    expect(previews).toHaveLength(1);
-    expect(previews[0]?.args).toEqual({ format: "json" });
+    // #411: the connection log left Settings — the hub never reads its preview.
+    expect(
+      mounted.calls.filter((call) => call.command === "connection_log_preview")
+    ).toHaveLength(0);
     // issue 344: the Sync rows read `sync_status()` once, on its own request.
     expect(mounted.calls.filter((call) => call.command === "sync_status")).toHaveLength(1);
     expect(screen.getAttribute("data-route")).toBe("settings");
@@ -970,20 +878,19 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
     expect(zones.querySelector(".sb-screen-settings__bands")).toBeNull();
     expect(zones.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
 
-    // 5. DEVICES: three pref rows in the drawn order; the row is the control.
+    // 5. DEVICES: two pref rows in the drawn order; the row is the control.
+    //    #411: no Connection log row — the log is one entry under Diagnostics.
     const devices = sections[1] as HTMLElement;
     const deviceRows = [...devices.querySelectorAll<PrefRowElement>("sb-pref-row-phone")];
-    expect(deviceRows).toHaveLength(3);
-    expect(deviceRows.map(rowLabel)).toEqual(["Paired devices", "Cluster", "Connection log"]);
+    expect(deviceRows).toHaveLength(2);
+    expect(deviceRows.map(rowLabel)).toEqual(["Paired devices", "Cluster"]);
     expect(deviceRows.map(rowValue)).toEqual([
       "3 paired · BLE available",
-      "1 paired · 1 connected",
-      "14 entries · 16 Dec"
+      "1 paired · 1 connected"
     ]);
     expect(deviceRows.map((element) => element.getAttribute("action"))).toEqual([
       SETTINGS_ACTIONS.openDevices,
-      SETTINGS_ACTIONS.openCluster,
-      SETTINGS_ACTIONS.openConnectionLog
+      SETTINGS_ACTIONS.openCluster
     ]);
     for (const element of deviceRows) {
       expect(element.getAttribute("role")).toBe("button");
@@ -992,11 +899,7 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
       expect(element.querySelector(".sb-pref-row-phone__rule")).not.toBeNull();
     }
     // Only the last visible row of a group carries no divider.
-    expect(deviceRows.map((element) => element.hasAttribute("data-last"))).toEqual([
-      false,
-      false,
-      true
-    ]);
+    expect(deviceRows.map((element) => element.hasAttribute("data-last"))).toEqual([false, true]);
 
     // 6. SYNC: one row per destination in SYNC_PROVIDERS order, in the Sync
     //    screen's own credential words, with its own state word.
@@ -1240,7 +1143,7 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
 
-    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(8);
     expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
 
     screen.setAttribute("data-layout", "wide");
@@ -1249,9 +1152,9 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
     expect(screen.querySelector(".sb-screen-settings__band")).toBeNull();
-    // Issue 497: the layout switch rebuilds the nine rows on the wide master.
+    // Issue 497: the layout switch rebuilds the eight rows on the wide master.
     expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(0);
-    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(9);
+    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(8);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
     expect(screen.querySelectorAll(".sb-screen-settings__sync-row")).toHaveLength(3);
 
@@ -1260,7 +1163,7 @@ describe("Settings hub: five sections, six cards and nine rows (fresh store)", (
     await flush();
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
-    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(8);
     expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
   });
@@ -2986,32 +2889,8 @@ describe("Settings read error and lifecycle", () => {
 
 // ---- UI-35: Devices card and Connection log export ---------------------------
 
-describe("UI-35 Devices card and Connection log export", () => {
-  const exportOptions = (screen: ScreenSettings): HTMLButtonElement[] => [
-    ...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-settings__export-option")
-  ];
-
-  const exportOption = (screen: ScreenSettings, format: "json" | "text"): HTMLButtonElement => {
-    const row = screen.querySelector<HTMLButtonElement>(
-      `.sb-screen-settings__export-option[data-format="${format}"]`
-    );
-    if (row === null) throw new Error(`export option missing: ${format}`);
-    return row;
-  };
-
-  const openLogDialog = async (screen: ScreenSettings): Promise<void> => {
-    click(cardAction(row(screen, "connection-log")));
-    await flush();
-    expect(screen.openDialog).toBe("connectionLog");
-  };
-
-  const exportCalls = (mounted: Mounted): Call[] =>
-    mounted.calls.filter(
-      (call) =>
-        call.command === "pick_export_destination" || call.command === "export_connection_log"
-    );
-
-  it("formats the Devices and Connection log card values and the written meta line", () => {
+describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnostics, issue 411)", () => {
+  it("formats the Devices and Cluster row values", () => {
     const devices = freshDevices();
     expect(devicesCardValue(devices, capabilityRows())).toBe("3 paired · BLE available");
     expect(devicesCardValue(devices, capabilityRows(false))).toBe(
@@ -3039,57 +2918,7 @@ describe("UI-35 Devices card and Connection log export", () => {
       devicesCardValue(devices, [{ row: "ble", state: "notOnThisDevice" }])
     ).toBe("BLE not available on this device");
 
-    const preview = freshPreview();
-    expect(connectionLogRowValue(preview)).toBe("14 entries · 16 Dec");
-    expect(connectionLogRowValue({ ...preview, entryCount: 1 })).toBe("1 entry · 16 Dec");
-    expect(connectionLogRowValue(noLogPreview())).toBe("No ride logged yet");
-    // A name without the core's date stamp prints the count alone; so does an
-    // impossible month.
-    expect(connectionLogRowValue({ ...preview, suggestedFileName: "connection-log.json" })).toBe(
-      "14 entries"
-    );
-    expect(
-      connectionLogRowValue({ ...preview, suggestedFileName: "2026-13-16_1800_connection-log.json" })
-    ).toBe("14 entries");
-    expect(connectionLogRowDate({ suggestedFileName: "2026-12-16_1800_connection-log.json" })).toBe(
-      "16 Dec"
-    );
-    expect(connectionLogRowDate({ suggestedFileName: "2026-01-02_1800_connection-log.json" })).toBe(
-      "2 Jan"
-    );
-    expect(connectionLogRowDate({ suggestedFileName: "connection-log.json" })).toBe("");
-    expect(connectionLogDate({ suggestedFileName: "2026-12-16_1800_connection-log.json" })).toBe(
-      "2026-12-16"
-    );
-    expect(connectionLogDate({ suggestedFileName: null as unknown as string })).toBe("");
-    expect(connectionLogEntries(0)).toBe("0 entries");
-    expect(connectionLogEntries(-2)).toBe("0 entries");
-    expect(connectionLogEntries(Number.NaN)).toBe("0 entries");
-    expect(connectionLogEntries(1)).toBe("1 entry");
-
-    expect(canExportConnectionLog(preview)).toBe(true);
-    expect(canExportConnectionLog(null)).toBe(false);
-    expect(canExportConnectionLog(noLogPreview())).toBe(false);
-    expect(canExportConnectionLog({ ...preview, rideId: null })).toBe(false);
-    expect(canExportConnectionLog({ ...preview, rideId: "" })).toBe(false);
-    expect(canExportConnectionLog({ ...preview, rideId: 42 as unknown as string })).toBe(false);
-    expect(canExportConnectionLog({ ...preview, suggestedFileName: null })).toBe(false);
-    expect(canExportConnectionLog({ ...preview, suggestedFileName: "" })).toBe(false);
-    expect(canExportConnectionLog({ ...preview, suggestedFileName: 7 as unknown as string })).toBe(
-      false
-    );
-
-    expect(formatConnectionLogSize(2214)).toBe("2 KB");
-    expect(formatConnectionLogSize(0)).toBe("1 KB");
-    expect(formatConnectionLogSize(Number.NaN)).toBe("1 KB");
-    expect(formatConnectionLogSize(1024000)).toBe("1000 KB");
-    expect(connectionLogWrittenMeta(writtenResult())).toBe("2 KB · 14 entries");
-    expect(connectionLogWrittenMeta({ byteCount: 0, entryCount: 1 })).toBe("1 KB · 1 entry");
     expect(SETTINGS_ACTIONS.openDevices).toBe("openDevices");
-    expect(SETTINGS_ACTIONS.openConnectionLog).toBe("openConnectionLog");
-    expect(SETTINGS_ACTIONS.connDone).toBe("connectionLogDone");
-    expect(SETTINGS_ACTIONS.connRetry).toBe("connectionLogRetry");
-    expect(SETTINGS_ACTIONS.connCancel).toBe("connectionLogCancel");
     // issue 344: the Sync card's action name.
     expect(SETTINGS_ACTIONS.openSync).toBe("openSync");
   });
@@ -3099,7 +2928,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     const screen = mounted.screen;
     expect(screen.devices).toEqual(freshDevices());
-    expect(screen.connectionLog).toEqual(freshPreview());
+    expect(screen.clusterInfo?.paired).toHaveLength(1);
 
     const devices = row(screen, "paired-devices");
     expect(devices.hidden).toBe(false);
@@ -3107,15 +2936,21 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(rowValue(devices)).toBe("3 paired · BLE available");
     expect(devices.getAttribute("action")).toBe(SETTINGS_ACTIONS.openDevices);
 
-    const log = row(screen, "connection-log");
-    expect(log.hidden).toBe(false);
-    expect(rowLabel(log)).toBe("Connection log");
-    expect(rowValue(log)).toBe("14 entries · 16 Dec");
-    expect(log.getAttribute("action")).toBe(SETTINGS_ACTIONS.openConnectionLog);
+    const cluster = row(screen, "cluster");
+    expect(cluster.hidden).toBe(false);
+    expect(rowLabel(cluster)).toBe("Cluster");
+    expect(rowValue(cluster)).toBe("1 paired · 1 connected");
+    expect(cluster.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
 
     // No inline control: the row itself is the only control.
     expect(devices.querySelector("input")).toBeNull();
-    expect(log.querySelector("input")).toBeNull();
+    expect(cluster.querySelector("input")).toBeNull();
+
+    // #411: the hub has no Connection log row and never reads the preview.
+    expect(screen.querySelector(".sb-screen-settings__connection-log")).toBeNull();
+    expect(
+      mounted.calls.filter((call) => call.command === "connection_log_preview")
+    ).toHaveLength(0);
 
     // The wide layout rebuilds the rows on the laptop master (PrefRowWide).
     screen.setAttribute("data-layout", "wide");
@@ -3129,39 +2964,6 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(wide.querySelector(".sb-pref-row-wide__chevron")).toBeNull();
   });
 
-  it("renders the capability line and the no-ride state muted with both export actions disabled", async () => {
-    // UI-46: the muted BLE line comes from the diagnostics capability rows —
-    // the devices_state DTO still says `capabilities.ble: true` here.
-    const devices = freshDevices();
-    const mounted = mountScreen({
-      devices,
-      capabilities: capabilityRows(false),
-      connectionLog: noLogPreview()
-    });
-    await flush();
-    const screen = mounted.screen;
-
-    const devicesRow = row(screen, "paired-devices");
-    expect(rowValue(devicesRow)).toBe("BLE not available on this device");
-
-    const log = row(screen, "connection-log");
-    expect(rowValue(log)).toBe("No ride logged yet");
-
-    await openLogDialog(screen);
-    expect(text(form(screen), ".sb-dialog-form__body")).toBe("No ride logged yet");
-    const rows = exportOptions(screen);
-    expect(rows).toHaveLength(2);
-    for (const row of rows) expect(row.disabled).toBe(true);
-    expect(exportOption(screen, "json").textContent).toContain("Export JSON");
-    expect(exportOption(screen, "text").textContent).toContain("Export text");
-    click(exportOption(screen, "json").firstElementChild);
-    click(exportOption(screen, "text").firstElementChild);
-    await flush();
-    expect(exportCalls(mounted)).toHaveLength(0);
-    expect(screen.exportError).toBeNull();
-    expect(screen.exportBusy).toBe(false);
-  });
-
   it("keeps the rows and their section hidden until the reads arrive and ignores the row actions before then", async () => {
     // A pending store read keeps the dto null: the row actions are ignored.
     const mounted = mountScreen({ pendingReads: true });
@@ -3171,10 +2973,8 @@ describe("UI-35 Devices card and Connection log export", () => {
     const sections = screen.querySelector(".sb-screen-settings__sections");
     expect(row(screen, "paired-devices").hidden).toBe(true);
     expect(row(screen, "cluster").hidden).toBe(true);
-    expect(row(screen, "connection-log").hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
-    emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
     expect(own).toEqual([]);
     expect(screen.openDialog).toBeNull();
@@ -3188,34 +2988,27 @@ describe("UI-35 Devices card and Connection log export", () => {
     await flush();
     expect(row(screen, "paired-devices").hidden).toBe(true);
     expect(row(screen, "cluster").hidden).toBe(true);
-    expect(row(screen, "connection-log").hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
-    emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
     expect(own).toEqual([]);
     expect(screen.openDialog).toBeNull();
 
     screen.devices = freshDevices();
-    screen.connectionLog = freshPreview();
     await flush();
     expect(row(screen, "paired-devices").hidden).toBe(false);
-    expect(row(screen, "connection-log").hidden).toBe(false);
     expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
     click(cardAction(row(screen, "paired-devices")));
     await flush();
     expect(own).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "pair" }]);
 
-    // A cleared read hides its row again — and with all three rows hidden the
-    // whole DEVICES section hides (never an empty overline).
+    // A cleared read hides its row again — and with both rows hidden the whole
+    // DEVICES section hides (never an empty overline).
     screen.devices = null;
-    screen.connectionLog = null;
     await flush();
     expect(row(screen, "paired-devices").hidden).toBe(true);
-    expect(row(screen, "connection-log").hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
-    emitAction(sections, { name: SETTINGS_ACTIONS.openConnectionLog });
     await flush();
     expect(own).toHaveLength(1);
     expect(screen.openDialog).toBeNull();
@@ -3239,7 +3032,7 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "devices" }]);
   });
 
-  it("a failed devices_state, connection_log_preview or diagnostics read is the screen error state", async () => {
+  it("a failed devices_state or diagnostics read is the screen error state", async () => {
     const failedDevices = mountScreen({ failDevices: "device store unavailable" });
     await flush();
     const screen = failedDevices.screen;
@@ -3262,14 +3055,7 @@ describe("UI-35 Devices card and Connection log export", () => {
       "••••"
     ]);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
-    expect(rowValue(row(screen, "connection-log"))).toBe("14 entries · 16 Dec");
-
-    const failedLog = mountScreen({ failConnectionLog: "preview failed" });
-    await flush();
-    expect(failedLog.screen.error?.message).toBe("preview failed");
-    expect(failedLog.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(
-      true
-    );
+    expect(rowValue(row(screen, "cluster"))).toBe("1 paired · 1 connected");
 
     // UI-46: the capability read is one of the screen's reads — a failed
     // diagnostics read is the error state, never a guessed BLE line.
@@ -3307,370 +3093,6 @@ describe("UI-35 Devices card and Connection log export", () => {
     expect(rowValue(row(screen, "paired-devices"))).toBe("BLE not available on this device");
   });
 
-  it("opens the Connection log dialog: summary body, two export options, Cancel and focus", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    const dialog = form(screen);
-
-    expect(screen.exportState).toBe("choice");
-    expect(screen.exportFormat).toBe("json");
-    expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("Connection log");
-    expect(text(dialog, ".sb-dialog-form__body")).toBe("14 entries · 16 Dec");
-    // DSN-09 decision 8: the rule line moved from the hub card into the dialog.
-    expect(text(dialog, ".sb-screen-settings__rule")).toBe(
-      "written where you choose · nothing is uploaded"
-    );
-    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__rule")?.hidden).toBe(false);
-
-    const rows = exportOptions(screen);
-    expect(rows).toHaveLength(2);
-    expect(rows.every((row) => !row.disabled)).toBe(true);
-    expect(exportOption(screen, "json").textContent).toBe(
-      `${t("screens.settings.connectionLogDialog.json")}${t("screens.settings.connectionLogDialog.jsonCaption")}`
-    );
-    expect(exportOption(screen, "text").textContent).toBe(
-      `${t("screens.settings.connectionLogDialog.text")}${t("screens.settings.connectionLogDialog.textCaption")}`
-    );
-    // Choice state: no primary (Cancel is the lone secondary action), no
-    // written result and no error line; nothing ran yet.
-    expect(dialogButton(screen, "primary").hidden).toBe(true);
-    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Cancel");
-    expect(dialogButton(screen, "secondary").hidden).toBe(false);
-    expect(
-      screen.querySelector<HTMLElement>(".sb-screen-settings__export-result")?.hidden
-    ).toBe(true);
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__error-text")?.hidden).toBe(true);
-    expect(document.activeElement).toBe(exportOption(screen, "json"));
-    expect(exportCalls(mounted)).toHaveLength(0);
-  });
-
-  it("Export JSON opens the save dialog with the suggested name first and renders the written state", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-
-    expect(exportCalls(mounted)).toEqual([
-      {
-        command: "pick_export_destination",
-        args: { suggestedFileName: "2026-12-16_1800_connection-log.json" }
-      },
-      {
-        command: "export_connection_log",
-        args: {
-          rideId: "ride-1792596000000",
-          format: "json",
-          destinationPath: "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
-        }
-      }
-    ]);
-    expect(screen.exportState).toBe("written");
-    expect(screen.exportFormat).toBe("json");
-    expect(screen.exportResult).toEqual(writtenResult());
-    expect(screen.exportError).toBeNull();
-    expect(screen.exportBusy).toBe(false);
-
-    const dialog = form(screen);
-    expect(
-      dialog.querySelector(".sb-screen-settings__export-options")?.hasAttribute("hidden")
-    ).toBe(true);
-    const result = dialog.querySelector<HTMLElement>(".sb-screen-settings__export-result");
-    expect(result?.hidden).toBe(false);
-    expect(text(dialog, ".sb-screen-settings__export-file")).toBe(
-      "2026-12-16_1800_connection-log.json"
-    );
-    expect(text(dialog, ".sb-screen-settings__export-result .sb-screen-settings__hint")).toBe(
-      "2 KB · 14 entries"
-    );
-    expect(text(dialog, ".sb-screen-settings__export-place")).toBe(
-      "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
-    );
-    expect(dialogButton(screen, "primary").hidden).toBe(false);
-    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Done");
-    expect(dialogButton(screen, "secondary").hidden).toBe(true);
-    // No Share, no Show in folder, no progress percentage anywhere in the dialog.
-    const dialogText = (dialog.textContent ?? "").toLowerCase();
-    expect(dialogText).not.toContain("share");
-    expect(dialogText).not.toContain("show in folder");
-    expect(dialogText).not.toContain("%");
-
-    // Done closes and returns focus to the card's action button.
-    click(dialogButton(screen, "primary"));
-    await flush();
-    expect(screen.openDialog).toBeNull();
-    expect(shells(screen)).toHaveLength(0);
-    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
-  });
-
-  it("Export text passes the text format and renders its own written result", async () => {
-    const mounted = mountScreen({
-      exportLogResult: writtenResult({
-        format: "text",
-        fileName: "2026-12-16_1800_connection-log.txt",
-        byteCount: 1536,
-        entryCount: 1,
-        place: "/tmp/2026-12-16_1800_connection-log.txt"
-      })
-    });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "text"));
-    await flush();
-
-    expect(exportCalls(mounted)).toEqual([
-      {
-        command: "pick_export_destination",
-        args: { suggestedFileName: "2026-12-16_1800_connection-log.json" }
-      },
-      {
-        command: "export_connection_log",
-        args: {
-          rideId: "ride-1792596000000",
-          format: "text",
-          destinationPath: "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
-        }
-      }
-    ]);
-    expect(screen.exportFormat).toBe("text");
-    expect(screen.exportState).toBe("written");
-    expect(text(form(screen), ".sb-screen-settings__export-file")).toBe(
-      "2026-12-16_1800_connection-log.txt"
-    );
-    expect(text(form(screen), ".sb-screen-settings__export-result .sb-screen-settings__hint")).toBe(
-      "2 KB · 1 entry"
-    );
-  });
-
-  it("a cancelled save dialog leaves the dialog open, writes nothing and shows no error", async () => {
-    const mounted = mountScreen({ pickPath: null });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-
-    expect(mounted.calls.filter((call) => call.command === "export_connection_log")).toHaveLength(
-      0
-    );
-    expect(screen.openDialog).toBe("connectionLog");
-    expect(screen.exportState).toBe("choice");
-    expect(screen.exportBusy).toBe(false);
-    expect(screen.exportError).toBeNull();
-    expect(screen.exportResult).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__error-text")?.hidden).toBe(true);
-    expect(exportOption(screen, "json").disabled).toBe(false);
-    expect(exportOption(screen, "text").disabled).toBe(false);
-  });
-
-  it("a rejected write renders the one-line reason with Retry and Cancel; Retry re-opens the save dialog", async () => {
-    const mounted = mountScreen({ failExportLog: "disk full" });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-
-    expect(screen.exportState).toBe("failed");
-    expect(screen.exportError).toBe("disk full");
-    expect(screen.exportResult).toBeNull();
-    const dialog = form(screen);
-    const errorLine = dialog.querySelector<HTMLElement>(".sb-screen-settings__error-text");
-    expect(errorLine?.hidden).toBe(false);
-    expect(errorLine?.textContent).toBe("disk full");
-    expect(
-      dialog.querySelector<HTMLElement>(".sb-screen-settings__export-result")?.hidden
-    ).toBe(true);
-    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Retry");
-    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Cancel");
-    expect(dialogButton(screen, "secondary").hidden).toBe(false);
-
-    // Retry re-opens the save dialog with the same format (one more pick call).
-    const picksBefore = mounted.calls.filter(
-      (call) => call.command === "pick_export_destination"
-    ).length;
-    click(dialogButton(screen, "primary"));
-    await flush();
-    expect(
-      mounted.calls.filter((call) => call.command === "pick_export_destination").length
-    ).toBe(picksBefore + 1);
-    expect(screen.exportState).toBe("failed");
-    expect(screen.exportError).toBe("disk full");
-
-    // Cancel closes without another write and returns focus to the card action.
-    const exportsBefore = exportCalls(mounted).filter(
-      (call) => call.command === "export_connection_log"
-    ).length;
-    click(dialogButton(screen, "secondary"));
-    await flush();
-    expect(screen.openDialog).toBeNull();
-    expect(
-      exportCalls(mounted).filter((call) => call.command === "export_connection_log").length
-    ).toBe(exportsBefore);
-    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
-  });
-
-  it("a failed save dialog shows the reason in the failed state and writes nothing", async () => {
-    const mounted = mountScreen({ pickError: "save dialog unavailable" });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-    expect(screen.exportState).toBe("failed");
-    expect(screen.exportError).toBe("save dialog unavailable");
-    expect(screen.exportResult).toBeNull();
-    expect(mounted.calls.filter((call) => call.command === "export_connection_log")).toHaveLength(
-      0
-    );
-    expect(text(form(screen), ".sb-screen-settings__error-text")).toBe("save dialog unavailable");
-  });
-
-  it("guards the in-flight export: one pick at a time, no close while busy, disabled options", async () => {
-    const mounted = mountScreen({ deferPick: true });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-
-    expect(screen.exportBusy).toBe(true);
-    expect(mounted.pendingPicks).toHaveLength(1);
-    expect(exportOption(screen, "json").disabled).toBe(true);
-    expect(exportOption(screen, "text").disabled).toBe(true);
-
-    // A second press and Retry while busy send nothing.
-    click(exportOption(screen, "text"));
-    emitAction(form(screen), { name: SETTINGS_ACTIONS.connRetry });
-    await flush();
-    expect(mounted.pendingPicks).toHaveLength(1);
-
-    // Cancel, Escape and the scrim are ignored while the save dialog is open.
-    click(dialogButton(screen, "secondary"));
-    press(screen, "Escape");
-    click(screen.querySelector("sb-dialog-shell.sb-screen-settings__connection-log-shell"));
-    await flush();
-    expect(screen.openDialog).toBe("connectionLog");
-    expect(screen.exportBusy).toBe(true);
-
-    mounted.pendingPicks[0]?.resolve("/tmp/out.json");
-    await flush();
-    expect(screen.exportBusy).toBe(false);
-    expect(screen.exportState).toBe("written");
-    expect(screen.exportResult).toEqual(writtenResult());
-  });
-
-  it("drops a late save-dialog or write answer after a fresh read or unmount", async () => {
-    const mounted = mountScreen({ deferPick: true });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-    screen.dto = measuredDto();
-    await flush();
-    mounted.pendingPicks[0]?.resolve("/tmp/out.json");
-    await flush();
-    expect(mounted.calls.filter((call) => call.command === "export_connection_log")).toHaveLength(
-      0
-    );
-    expect(screen.openDialog).toBeNull();
-    expect(screen.exportBusy).toBe(false);
-
-    // A late rejection after unmount is dropped too.
-    const second = mountScreen({ deferExportLog: true });
-    await flush();
-    await openLogDialog(second.screen);
-    click(exportOption(second.screen, "json"));
-    await flush();
-    expect(second.pendingExports).toHaveLength(1);
-    Settings.unmount();
-    second.pendingExports[0]?.reject({ message: "late failure", retryable: false });
-    await flush();
-    expect(second.screen.exportState).toBe("choice");
-    expect(second.screen.exportError).toBeNull();
-  });
-
-  it("Cancel, scrim and Escape close without writing; a new open starts in the choice state", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-    expect(screen.exportState).toBe("written");
-
-    press(screen, "Escape");
-    await flush();
-    expect(screen.openDialog).toBeNull();
-    expect(document.activeElement).toBe(cardAction(row(screen, "connection-log")));
-
-    await openLogDialog(screen);
-    expect(screen.exportState).toBe("choice");
-    expect(screen.exportResult).toBeNull();
-    click(screen.querySelector("sb-dialog-shell.sb-screen-settings__connection-log-shell"));
-    await flush();
-    expect(screen.openDialog).toBeNull();
-
-    await openLogDialog(screen);
-    click(dialogButton(screen, "secondary"));
-    await flush();
-    expect(screen.openDialog).toBeNull();
-    expect(mounted.calls.filter((call) => call.command === "export_connection_log")).toHaveLength(
-      1
-    );
-  });
-
-  it("ignores unknown export format words and a preview that turns null while the dialog is open", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    const option = exportOption(screen, "json");
-    option.setAttribute("data-format", "xml");
-    click(option);
-    await flush();
-    expect(mounted.calls.filter((call) => call.command === "pick_export_destination")).toHaveLength(
-      0
-    );
-    option.setAttribute("data-format", "json");
-
-    screen.connectionLog = null;
-    await flush();
-    expect(text(form(screen), ".sb-dialog-form__body")).toBe("No ride logged yet");
-    expect(exportOption(screen, "json").disabled).toBe(true);
-    expect(row(screen, "connection-log").hidden).toBe(true);
-    // Pressing the option of the no-ride preview runs nothing.
-    click(exportOption(screen, "json").firstElementChild);
-    await flush();
-    expect(mounted.calls.filter((call) => call.command === "pick_export_destination")).toHaveLength(
-      0
-    );
-  });
-
-  it("drops a late write answer after a fresh read", async () => {
-    const mounted = mountScreen({ deferExportLog: true });
-    await flush();
-    const screen = mounted.screen;
-    await openLogDialog(screen);
-    click(exportOption(screen, "json"));
-    await flush();
-    expect(mounted.pendingExports).toHaveLength(1);
-    screen.dto = measuredDto();
-    await flush();
-    mounted.pendingExports[0]?.resolve(writtenResult());
-    await flush();
-    expect(mounted.calls.filter((call) => call.command === "export_connection_log")).toHaveLength(
-      1
-    );
-    expect(screen.openDialog).toBeNull();
-    expect(screen.exportState).toBe("choice");
-    expect(screen.exportResult).toBeNull();
-  });
 });
 
 // ---- issue 344: the Sync card — the entry into the Sync screen ---------------------
@@ -4240,7 +3662,6 @@ describe("settings screen — edge paths", () => {
       SETTINGS_ACTIONS.editFtp,
       SETTINGS_ACTIONS.editMaxHr,
       SETTINGS_ACTIONS.editRetention,
-      SETTINGS_ACTIONS.openConnectionLog,
       SETTINGS_ACTIONS.openDevices,
       SETTINGS_ACTIONS.openCluster,
       SETTINGS_ACTIONS.backupNow,
@@ -4250,10 +3671,7 @@ describe("settings screen — edge paths", () => {
       SETTINGS_ACTIONS.ftpSave,
       SETTINGS_ACTIONS.retentionApply,
       SETTINGS_ACTIONS.retentionCancel,
-      SETTINGS_ACTIONS.restoreStarters,
-      SETTINGS_ACTIONS.connRetry,
-      SETTINGS_ACTIONS.connDone,
-      SETTINGS_ACTIONS.connCancel
+      SETTINGS_ACTIONS.restoreStarters
     ]) {
       emitAction(sections, { name });
     }

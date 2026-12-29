@@ -1,6 +1,6 @@
 # StatsBiker — architecture documentation (arc42)
 
-**Status:** architecture baseline, restructured in the twelve arc42 chapters · **Reviewed against `origin/main`:** 2026-12-27 (merge `84c97b9`, release v0.1.22)
+**Status:** architecture baseline, restructured in the twelve arc42 chapters · **Reviewed against `origin/main`:** 2026-12-29 (merge `9b81fa3`)
 
 **Source of truth for behaviour:** [`../requirements.md`](../requirements.md). This document never restates a requirement; it says where the requirement lives and how the structure is kept. Requirement IDs (`PLT-…`, `DATA-…`, `CLU-…`, `NFR-…`) and ADR numbers are links into the requirement set and the decision record.
 
@@ -38,7 +38,7 @@ The operator has settled the stack (Rust core, Tauri v2 shell, web UI — §15, 
 
 **Technical constraints**
 
-- **One Cargo workspace, one version source:** `[workspace.package] version` in [`Cargo.toml`](../../Cargo.toml) (currently `0.1.22`), Rust edition 2024, `rust-version` 1.88.
+- **One Cargo workspace, one version source:** `[workspace.package] version` in [`Cargo.toml`](../../Cargo.toml) (the release workflow bumps it; no version number is repeated in these docs), Rust edition 2024, `rust-version` 1.88.
 - **Clients:** Tauri v2 shell over a shared Rust shell library (`sb-shell-core`) plus a web UI (`ui/`, TypeScript/Vite, no Cargo manifest). The laptop app (`sb-shell-laptop`) and the Android app (`sb-shell-phone`) are the two shipped app roots; `ui/dist` is the single web bundle, embedded through Tauri's `custom-protocol` feature.
 - **Platform order:** Linux → Android → Windows → Google TV → iOS (NFR-18, PLT-01, PLT-02). Linux and Android ship in v0.1; Windows is checked in CI and follows; macOS is not a target while no Mac exists; iOS is deferred (PLT-01); the TV client is `could` (CAP-09, TV-10).
 - **No server, no login, one athlete:** peer-to-peer product, local store per device, no accounts or tenancy (Q6, Q8, Q1; requirements §10).
@@ -73,7 +73,7 @@ StatsBiker is used by one athlete on his own devices; all external systems are o
    │  (Linux / Windows)   │                                  └──────────────────────┘
    └──────┬───────┬───────┘
           │       │  home WLAN: mDNS / NSD discovery, TCP + mTLS trust channel
-          │       │  protocol version 2, replication REP_VERSION 1
+          │       │  protocol version 3, replication REP_VERSION 1
           │       ▼
           │   ┌──────────────────────┐
           │   │ StatsBiker Android   │──── BLE (FTMS, HR) ────▶ trainer, sensors
@@ -110,7 +110,7 @@ StatsBiker is used by one athlete on his own devices; all external systems are o
 4. **Store: SQLite with numbered migrations.** Ride tables are insert-only; settings, sync, import and cluster tables are mutable work/state rows (ADR-0004 as amended by ADR-0023, ADR-0007). Every schema change is a new numbered migration; opening a store runs the pending migrations inside a write transaction after a pre-migration backup (§6.5, §8.6).
 5. **Contracts instead of ad-hoc formats.** `sb-ipc` is the only place a ride becomes JSON for the UI (types generated to `ui/src/ipc.generated.ts`); the full-store document (format 3) and the migration/backup contract are written specifications in this directory.
 6. **One shared shell library for both clients.** `sb-shell-core` holds the composition root `wire()`, the session owner and its 1 Hz tick thread, the device I/O lanes, the clock adapter and the Tauri command surface (`commands.rs`, `run(context)`); the laptop and phone app roots only hand their Tauri context in and carry the platform project (ADR-0022, BE-88 … BE-90, BE-100, BE-101).
-7. **Peer-to-peer cluster, no server.** Device identity, trust list and replication state live in the local store (migrations 35 and 36); paired devices converge directly over the LAN trust channel. Protocol version 2 refuses a protocol-1 peer (`protocol version`) before any replication frame flows; changes are chunked at 1900 raw bytes (`REP_CHUNK_RAW_BYTES`) and applied with HLC last-writer-wins, rides append-only, deletions as tombstones (§6.4, §8.9).
+7. **Peer-to-peer cluster, no server.** Device identity, trust list and replication state live in the local store (migrations 35 and 36); paired devices converge directly over the LAN trust channel. Protocol version 3 refuses a peer on any other version (`protocol version`) before any replication frame flows; changes are chunked at 1900 raw bytes (`REP_CHUNK_RAW_BYTES`) and applied with HLC last-writer-wins, rides append-only, deletions as tombstones (§6.4, §8.9).
 8. **One design contract for both clients.** `docs/style-guide.md` (PLT-14) plus `docs/design-system/tokens.json` and the component contract; tokens are generated to CSS and linted against literals in the UI (§8.10).
 
 ## 5. Building block view
@@ -164,7 +164,7 @@ Each row is one workspace member or the `ui/` package: its layer, its one-senten
 | `sb-adapter-secret` | 3 | The OS keystore behind `SecretPort` (`keyring` on the desktop, the Android native keystore behind the Android target) and `NoKeystore` for builds without one; no plain-text fallback. | `sb-ports` | `keyring`, `keyring-core`, `android-native-keyring-store`, `jni` | [component notes](components.md#sb-adapter-secret) |
 | `sb-adapter-android` | 3 | Android host probes and bridges behind the ports: permission/state probe (`HostCapabilitiesPort`), recording foreground service, screen-awake window flag, app exit, and the JNI cluster/NSD and radio bridges. | `sb-ports` | `jni` (0.22, Android target only) | [component notes](components.md#sb-adapter-android) |
 | `sb-adapter-export` | 3 | Ride exports behind the export ports: CSV, TCX, FIT, connection-log JSON/text, sync-audit and error-report exports, atomic file writes, backup files and the diagnostics read. | `sb-domain`, `sb-ports` | `rustyfit`, `embedded-io` | [component notes](components.md#sb-adapter-export) |
-| `sb-cluster` | 3 | LAN cluster adapter behind `sb_ports::cluster` and the replication traits: mDNS/NSD discovery, TCP with mutual TLS and pinned self-signed certificates, six-digit SPAKE2 pairing, trust handshake/keepalive, and the replication engine (protocol version 2: inventory/digest, chunked change transfer, ack, HLC last-writer-wins, tombstones, protocol-version refusal). | `sb-domain`, `sb-ports` | `mdns-sd`, `rcgen`, `rustls`, `serde`, `serde_json`, `spake2`, `sha2`, `hkdf`, `getrandom` | [component notes](components.md#sb-cluster) |
+| `sb-cluster` | 3 | LAN cluster adapter behind `sb_ports::cluster` and the replication traits: mDNS/NSD discovery, TCP with mutual TLS and pinned self-signed certificates, six-digit SPAKE2 pairing, trust handshake/keepalive, and the replication engine (protocol version 3: inventory/digest, chunked change transfer, ack, HLC last-writer-wins, tombstones, protocol-version refusal). | `sb-domain`, `sb-ports` | `mdns-sd`, `rcgen`, `rustls`, `serde`, `serde_json`, `spake2`, `sha2`, `hkdf`, `getrandom` | [component notes](components.md#sb-cluster) |
 | `sb-shell-core` | 4 | The shared shell library (layer 4): composition root `wire()`, the session owner and its 1 Hz tick thread, the device I/O lanes, `SystemClock`, the Tauri command surface (`commands.rs`, 96 `#[tauri::command]` forwarders behind `run_blocking`) and the one `run(context)` every app shell starts. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-export`, `sb-adapter-sync`, `sb-adapter-secret`, `sb-adapter-ble`, `sb-adapter-sim`, `sb-adapter-android`, `sb-cluster` | `chrono` (local calendar date, WKT-20, BE-24), `rustix` (free-space read of the diagnostics storage facts, BE-78), `tauri` (the window builder and the command forwarders, optional under the shell feature, BE-89), `tauri-plugin-dialog` (native OS save/open dialog, optional under the shell feature — Q32 = c, BE-38, UI-44) | [component notes](components.md#sb-shell-core) |
 | `sb-shell-laptop` | 5 | Laptop app root: `lib.rs` hands this crate's `tauri::generate_context!()` to `sb_shell_core::run`, `main.rs` is the desktop entry and `--version`; features `shell`, `ble`, `sim`, `custom-protocol`. | `sb-shell-core`, `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-export`, `sb-adapter-sync`, `sb-adapter-sim` | `tauri`, `tauri-build` (build script only), `chrono` (the FIT start-stamp parse in tests/history_export.rs, BE-44) | [component notes](components.md#sb-shell-laptop) |
 | `sb-shell-phone` | 5 | Phone (Android) app root: `run()` with `mobile_entry_point`, desktop preview `main.rs`, `tauri.conf.json` (no `version`; identifier `de.xy8000.statsbiker`, `minSdkVersion 24`) and the committed `gen/android/` project. | `sb-shell-core` | `tauri`, `tauri-plugin-dialog` (direct dependency, Android gradle bridge), `tauri-build` (build script only) | [component notes](components.md#sb-shell-phone) |
@@ -222,7 +222,7 @@ Every Tauri command in `crates/sb-shell-core/src/commands.rs` is `async`, forwar
 - **Discovery:** mDNS (`mdns-sd`) on the desktop, Android NSD through the bridge in `sb-adapter-android`.
 - **Pairing:** six-digit SPAKE2 code with a 120 s window rolling every 30 s; five wrong codes invalidate the session; the exchange pins the self-signed device certificate (SHA-256 fingerprint).
 - **Trust channel:** TCP + mutual TLS (`rustls` 0.23, `aws-lc-rs`, `rcgen` certificates), keepalive and the pinned certificate per paired peer. Identity (`cluster_self`) and the trust list (`cluster_peers`) are device-local rows (migration 35), excluded from the full-store document.
-- **Protocol:** `CLUSTER_PROTOCOL_VERSION` = 2; a peer announcing protocol 1 is refused with `protocol version` before any replication frame flows. Replication frames (`Rep*`) carry the replication sub-version `REP_VERSION` = 1; `REP_CHUNK_RAW_BYTES` = 1900.
+- **Protocol:** `CLUSTER_PROTOCOL_VERSION` = 3 (version 2 added the five `Rep*` frames; version 3 adds the joiner's `PairAck`, CLU-02, issue 544); a peer announcing any other version is refused with `protocol version` (`Refuse { reason: "protocol version" }`) before any replication frame flows. Replication frames (`Rep*`) carry the replication sub-version `REP_VERSION` = 1; `REP_CHUNK_RAW_BYTES` = 1900.
 - **Replication engine** (`sb-cluster/src/replication.rs`): inventory and digest exchange, change transfer in chunks, acknowledgement, per-peer cursor. Replicated entity kinds are `ride`, `setting`, `template`, `planned`. Ordering is a hybrid logical clock; equal instants break ties deterministically. Rides are append-only; the same `ride_id` with different content keeps the local ride and records a conflict note with a SHA-256 digest. A deletion travels as a tombstone (`cluster_replication_tombstones`) — final for ride and setting; a template or planned entry may return with a strictly newer HLC. Replaced values are recorded in `cluster_replication_replaced`. Unpairing removes the peer and its cursor (`ON DELETE CASCADE`) and stops replication immediately (CLU-22). Live session roles (election, mirroring, lease — CLU-01 … CLU-19) are still open (§11).
 - **State surface:** the UI reads paired-peer replication state from `ClusterStateDto.paired[].replication` over the existing `cluster_state` command — no separate command was added.
 
@@ -293,7 +293,7 @@ One SQLite database per data directory; schema changes are numbered SQL files in
 - **UI contract:** `sb-ipc` DTOs; TypeScript types in `ui/src/ipc.generated.ts` are regenerated by the `design and generated-contract gates` job and must produce no diff.
 - **Full-store contract:** [`full-store-export.md`](full-store-export.md), format 3.
 - **Template contract:** JSON v1 files in `<data-dir>/workouts/`, one template per file, unknown fields rejected (ADR-0017).
-- **Cluster wire:** protocol version 2 with explicit version refusal; replication sub-version 1 (§6.4).
+- **Cluster wire:** protocol version 3 with explicit version refusal; replication sub-version 1 (§6.4).
 - **Version contract:** one version source in the root `Cargo.toml`, exported to `ui/src/version.generated.ts`.
 
 ### 8.8 Secrets
@@ -405,7 +405,7 @@ Exit code 0 prints `PASS — N crates, M dependency edges, 7 rules`; anything el
 - **Cluster live session roles are still open.** `sb-cluster` carries identity, discovery, pairing/trust, trust channel and the replication core (protocol 3, migration 36); session roles, quorum/lease, mirroring and handover (CLU-01 … CLU-19, v0.5, `should`) are not implemented yet.
 - **A lost `Accepted` after a completed pairing handshake leaves the admitting side paired alone.** CLU-02 commits both sides from one code entry (`PairConfirm` → `PairAck` → `Accepted`, issue 544): a failure before the ack rolls both rows back, but the last message of a two-party commit cannot be acknowledged again. When `Accepted` is lost after the joiner's `PairAck` reached the admitting device, the admitting device keeps its row and the joiner rolls its own back; the next contact carries the refusal beside the pairing (`not in the trust list`) and a new code pairs again (`crates/sb-cluster/src/service.rs`).
 - **Cluster replication has no ADR.** Its decisions are recorded in [`../planning/cluster-sync-plan.md`](../planning/cluster-sync-plan.md), [`full-store-export.md`](full-store-export.md) and §6.4; an ADR is owed.
-- **Component contract and UI code are not reconciled.** `docs/design-system/component-contract.md` (67 design components, read 2026-12-16) and `ui/src/components/` (43 modules, 2026-12-27) use proposed `codeName`s; the mapping is open. The three-option `segmented-3` variant has no rule in the style guide.
+- **Component contract and UI code are not reconciled.** `docs/design-system/component-contract.md` (67 design components, read 2026-12-16) and `ui/src/components/` (45 modules and 45 colocated tests, 2026-12-29) use proposed `codeName`s; the mapping is open. The three-option `segmented-3` variant has no rule in the style guide.
 - **Historical text in `components.md`.** The moved per-crate detail carries baselines from its time (e.g. `sb-adapter-store` "migrations 1–19", `sb-shell-laptop` test lists); the crate source and the migrations folder are current, the text is history, not a statement of today.
 - **`sb-adapter-secret` on Android** (`AndroidSecrets`) is tested on the host over a fake store; the real Android keystore is device acceptance (Q57 = b).
 - **Several instances on one data directory** are supported by design (#282) and BLE contention between them degrades a device to `lost`/`degraded`; there is no single-instance guard.
@@ -434,7 +434,7 @@ Exit code 0 prints `PASS — N crates, M dependency edges, 7 rules`; anything el
 | **HLC** | Hybrid logical clock used to order replicated changes; never moves backwards (NFR-61). |
 | **Tombstone** | A deletion record that replicates instead of the row; `ride_deletions` for the store, `cluster_replication_tombstones` for replication. |
 | **LWW / tie-break** | Last-writer-wins per value on the HLC with a deterministic tie-break. |
-| **`REP_VERSION` / `CLUSTER_PROTOCOL_VERSION`** | Replication sub-version (1) and cluster wire protocol version (2); a mismatching peer is refused before data flows. |
+| **`REP_VERSION` / `CLUSTER_PROTOCOL_VERSION`** | Replication sub-version (1) and cluster wire protocol version (3); a mismatching peer is refused before data flows. |
 | **Style guide / token** | Binding UI rules and named values in `docs/style-guide.md` and `docs/design-system/tokens.json` (PLT-14). |
 | **Component contract** | The component-to-code map read from the Penpot `COMPONENTS` frame (`docs/design-system/component-contract.md`). |
 | **Zone** | Training intensity band Z1–Z7 plus Sweet Spot (SS), defined by `% FTP` (requirements §13, ANA-11). |
