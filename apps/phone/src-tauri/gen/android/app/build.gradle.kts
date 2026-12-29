@@ -66,6 +66,10 @@ android {
             optimization {
                enable = true
             }
+            // Sonar kotlin:S7204 (security rating on new code): the release
+            // APK is R8-minified and obfuscated. isShrinkResources stays off
+            // (default) — resource shrinking is not proven on a device yet.
+            isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") {
                   include("**/*.pro")
