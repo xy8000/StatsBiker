@@ -1,0 +1,16 @@
+{
+  "id": "erg-deviation-1",
+  "severity": "warning",
+  "tone": true,
+  "phase": "warmup",
+  "title": "Trainer is not following the target",
+  "body": "The trainer accepted the target but measured power is outside the band. Target 180 W \u00b7 measured 96 W \u00b7 attempt 2. Choose Pause.",
+  "actionability": "actionable",
+  "actions": [
+    "pause"
+  ],
+  "raisedAtMs": 420000,
+  "clearsAtMs": 428000,
+  "standing": true,
+  "state": "raised"
+}

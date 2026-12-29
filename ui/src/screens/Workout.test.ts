@@ -1767,6 +1767,37 @@ describe("04 Workout screen — notices: standing row, dialog and 8 s cooldown (
   // moment and clears 8 000 ms later (raisedAtMs 2 250 000, clearsAtMs
   // 2 258 000), so the announcement starts with the full 8 s on the clock.
 
+  it("hands the notice's own action slots to the dialog: Pause alone in SIM (NTC-04)", async () => {
+    const simNotice = notice({
+      id: "erg-link_lost-1",
+      title: "Trainer connection lost",
+      body: "The trainer connection dropped. Target 203 W · measured no reading · attempt 1. Choose Pause.",
+      actions: ["pause"],
+      state: "raised"
+    });
+    const dto = withNotices([simNotice], 2_250_000);
+    dto.controlMode = "sim";
+    dto.enforcing = false;
+    const screen = await renderDto(dto);
+
+    const dialog = noticeDialogOf(screen);
+    expect(dialog.body).toBe(
+      "The trainer connection dropped. Target 203 W · measured no reading · attempt 1. Choose Pause."
+    );
+    expect(dialog.actions).toEqual(["pause"]);
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>(".sb-notice-dialog__slot")];
+    expect(buttons.map((button) => button.getAttribute("data-slot"))).toEqual(["pause"]);
+    expect(dialog.querySelector('[data-slot="sim"]')).toBeNull();
+
+    // The Pause slot emits the notice action for that notice.
+    const first = buttons[0];
+    if (first === undefined) throw new Error("missing the Pause slot");
+    const own = listenOwn(screen);
+    click(first);
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.pause, noticeId: "erg-link_lost-1" }]);
+  });
+
   it("opens the announcement dialog for a running notice with its own copy and 8 s", async () => {
     const raised = notice({
       title: "ERG target not taken",
@@ -3020,6 +3051,38 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const row = screen.querySelector(".sb-screen-workout__rail-notice");
     expect(row?.querySelector(".sb-notice__label")?.textContent).toBe("ERG target not taken");
     expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Power did not follow.");
+  });
+
+  it("draws only the slots the notice carries: Pause alone in SIM, Pause then Sim in ERG (NTC-04, NFR-30)", async () => {
+    // The SIM notice: the DTO carries `actions: ["pause"]` (the core's rule,
+    // no Sim while already in SIM) — the rail offers Pause alone.
+    const simNotice = notice({
+      id: "erg-link_lost-1",
+      title: "Trainer connection lost",
+      body: "The trainer connection dropped. Target 203 W · measured no reading · attempt 1. Choose Pause.",
+      actions: ["pause"],
+      standing: true
+    });
+    const simDto = withLive({ notices: [simNotice] });
+    simDto.controlMode = "sim";
+    simDto.enforcing = false;
+    const sim = await renderWideScreen(simDto);
+    expect(wideGraph(sim).getAttribute("data-rail")).toBe("actionable");
+    expect(sim.querySelector<HTMLElement>(".sb-screen-workout__rail-pause")?.hidden).toBe(false);
+    expect(sim.querySelector<HTMLElement>(".sb-screen-workout__rail-sim")?.hidden).toBe(true);
+
+    // A Pause tap still acts on the notice by id.
+    const own = listenOwn(sim);
+    click(sim.querySelector(".sb-screen-workout__rail-pause"));
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.pause, noticeId: "erg-link_lost-1" }]);
+    document.body.replaceChildren();
+
+    // The same notice with both slots (ERG) draws Pause then Sim.
+    const erg = await renderWideScreen(withLive({ notices: [notice({ standing: true })] }));
+    expect(erg.querySelector<HTMLElement>(".sb-screen-workout__rail-pause")?.hidden).toBe(false);
+    expect(erg.querySelector<HTMLElement>(".sb-screen-workout__rail-sim")?.hidden).toBe(false);
+    document.body.replaceChildren();
   });
 
   it("shows a standing-only sensor notice in the rail without slots and keeps an actionable one in front", async () => {

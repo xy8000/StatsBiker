@@ -817,8 +817,9 @@ pub struct LiveGraphDto {
 /// `info`, `success`, `warning` or `danger`; `phase` is `warmup` or `work`,
 /// frozen when the notice is raised; `tone` is true only for a warm-up notice
 /// with audio enabled (NTC-03); `actionability` is `recoverable` (no action
-/// group at all) or `actionable` (the two fixed slots of `actions`: `pause`
-/// then `sim`, NTC-04); `raisedAtMs` and `clearsAtMs` are ride-relative
+/// group at all) or `actionable` (the slots `actions` carries: `pause` then
+/// `sim` in ERG, `pause` alone in SIM — NTC-04, NFR-30); `raisedAtMs` and
+/// `clearsAtMs` are ride-relative
 /// milliseconds, `clearsAtMs = raisedAtMs + 8 000` fixed at raise time and
 /// moved by no tap or dialog; `standing` says the condition still holds after
 /// its announcement clears (the standing row, NTC-01); `state` is the §9.5
@@ -836,9 +837,12 @@ pub struct NoticeDto {
     pub phase: &'static str,
     pub title: String,
     pub body: String,
-    /// `recoverable` (no actions) or `actionable` (NTC-04).
+    /// `recoverable` (no actions) or `actionable` (NTC-04, NFR-30).
     pub actionability: &'static str,
-    /// The two fixed slots `pause` then `sim` while actionable, else `null`.
+    /// The action slots the notice offers, in their fixed order, while it is
+    /// actionable — `["pause", "sim"]` in ERG, `["pause"]` in SIM (NTC-04: a
+    /// notice offers only actions that do something in the control mode; Sim
+    /// in SIM would be the no-op) — else `null`.
     pub actions: Option<Vec<&'static str>>,
     /// Ride-relative milliseconds when the notice was raised.
     pub raised_at_ms: i64,
@@ -1077,8 +1081,9 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
 }
 
 /// One notice of the live read model mapped onto the RC-02 contract (BE-11):
-/// the record's frozen fields, the fixed action slots while actionable and the
-/// body copy the core wrote (§9.5, NTC-01, NTC-04).
+/// the record's frozen fields, the action slots the notice offers in the
+/// control mode while actionable (`pause`, `sim` in ERG; `pause` in SIM) and
+/// the body copy the core wrote (§9.5, NTC-01, NTC-04, NFR-30).
 pub fn notice_view_dto(view: &sb_app::NoticeView) -> NoticeDto {
     let notice = &view.notice;
     NoticeDto {

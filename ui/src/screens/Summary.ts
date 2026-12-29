@@ -188,7 +188,7 @@ import {
   type PlotScales,
   type PlotSeries
 } from "../ride/uplot";
-import type { ScreenContext } from "./screen";
+import type { LaptopFooterAction, ScreenContext } from "./screen";
 
 /** The sb-action names the summary screen handles (and the shell may observe). */
 export const SUMMARY_ACTIONS = {
@@ -210,6 +210,17 @@ export const SUMMARY_ACTIONS = {
   retry: "retry",
   /** `Delete…` (L11, Q29 = a): asks the shell about the ride and opens the dialog. */
   delete: "delete",
+  /**
+   * The wide shell footer's `Delete…` (L11, issue 416): the danger text action the
+   * LaptopShell renders from the footer contract. Its click is forwarded to
+   * this screen, which opens the confirmation (the outward `delete` follows).
+   */
+  footerDelete: "summaryFooterDelete",
+  /**
+   * The wide shell footer's `Export` (L11, issue 416, DATA-05): the secondary the
+   * LaptopShell renders; forwarded like `footerDelete`, it opens the flow.
+   */
+  footerExport: "summaryFooterExport",
   deleteConfirm: "deleteConfirm",
   deleteCancel: "deleteCancel",
   /** The routed action a confirmed delete emits: back to 13 History. */
@@ -918,19 +929,37 @@ function summaryGraphAvailable(graph: RideGraphDto | null): boolean {
 function summaryFooterChildren(
   parts: SummaryParts,
   historical: boolean,
-  finalised: boolean,
-  wide: boolean
+  finalised: boolean
 ): HTMLElement[] {
-  const children: HTMLElement[] = [];
-  if (historical) {
-    if (wide) children.push(parts.deleteButton, parts.exportButton);
-    else children.push(parts.back);
-    return children;
-  }
-  if (!finalised) return children;
-  if (wide) children.push(parts.deleteButton, parts.exportButton);
-  children.push(parts.done);
-  return children;
+  if (historical) return [parts.back];
+  if (!finalised) return [];
+  return [parts.done];
+}
+
+/**
+ * The wide shell footer's leading actions (issue 416, style-guide §19): the L11
+ * `Delete…` danger text action and the `Export` secondary, in that order,
+ * before the one primary. Only a finalised ride or a stored ride offers them;
+ * the elements and their styling belong to the shared LaptopShell footer
+ * (`.sb-wide-action-bar`), the screen owns the words, the action names and the
+ * behaviour behind them.
+ */
+function summaryFooterLeading(historical: boolean, finalised: boolean): LaptopFooterAction[] {
+  if (!historical && !finalised) return [];
+  return [
+    {
+      label: t("screens.rideDetail.deleteAction"),
+      action: SUMMARY_ACTIONS.footerDelete,
+      variant: "danger",
+      className: "sb-screen-summary__delete"
+    },
+    {
+      label: t("screens.rideDetail.export"),
+      action: SUMMARY_ACTIONS.footerExport,
+      variant: "secondary",
+      className: "sb-screen-summary__export"
+    }
+  ];
 }
 
 /**
@@ -1007,10 +1036,6 @@ interface SummaryParts {
   done: ButtonPrimary;
   /** Historical mode's one control (UI-28): `Back` to History. */
   back: ButtonSecondary;
-  /** The wide `Delete…` text action (L11, Q29 = a). */
-  deleteButton: HTMLButtonElement;
-  /** The wide `Export` secondary action (L11, DATA-05). */
-  exportButton: ButtonSecondary;
   errorView: EmptyState;
   deleteShell: DialogShell;
   deleteDialog: DialogDanger;
@@ -1030,7 +1055,6 @@ interface WideParts {
   powerCurve: HTMLElement;
   powerPanel: ChartPanel;
   powerPlot: HTMLDivElement;
-  actions: HTMLDivElement;
 }
 
 /** Replace a host's children only when the list actually changed (keeps focus/plot nodes). */
@@ -1088,6 +1112,20 @@ export class ScreenSummary extends SbElement {
    * the emitted action back to this screen's own `sb-action` listener.
    */
   public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
+
+  /**
+   * Report the wide shell footer (issue 416; set by mount from
+   * ScreenContext.setFooterAction; null in compact): the one primary and the
+   * leading `Delete…` · `Export` actions. The LaptopShell owns the bar.
+   */
+  public setFooterAction:
+    | ((
+        label: string,
+        actionName: string,
+        disabled?: boolean,
+        leading?: readonly LaptopFooterAction[]
+      ) => void)
+    | null = null;
 
   constructor() {
     super();
@@ -1207,6 +1245,7 @@ export class ScreenSummary extends SbElement {
         actionName: SUMMARY_ACTIONS.retry
       });
       this.reportHeader("");
+      this.reportFooter(null);
       this.renderDeleteDialog(parts);
       return;
     }
@@ -1220,6 +1259,7 @@ export class ScreenSummary extends SbElement {
       this.applyMenu(false, false);
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
       this.reportHeader("");
+      this.reportFooter(null);
       this.renderDeleteDialog(parts);
       return;
     }
@@ -1309,10 +1349,13 @@ export class ScreenSummary extends SbElement {
     const counts = this.renderRideLog(parts, dto);
 
     // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
-    //    one primary and — on the laptop — `Delete…` and `Export` beside it
-    //    (the L11 actions, UI-27). Historical: the laptop offers `Delete…` and
-    //    `Export`, the phone's footer holds the one `Back` control (UI-28).
-    this.renderFooterActions(parts, finalised);
+    //    one primary; on the laptop the shared LaptopShell footer carries
+    //    `Delete…` · `Export` · `Done` (issue 416, the L11 actions, UI-27) and on
+    //    the stored ride `Delete…` · `Export` with the header chevron as the
+    //    way back. The phone keeps its own footer bar — `Done` live, `Back`
+    //    historical (UI-28) — with `Delete…` / `Export` in the `⋯` menu.
+    this.reportFooter(dto);
+    this.renderCompactFooter(parts, finalised);
 
     this.renderBody(
       parts,
@@ -1473,16 +1516,36 @@ export class ScreenSummary extends SbElement {
     return { devices: devices.length, rows: rows.length };
   }
 
-  /** The footer actions of the historical and the finalised ride (UI-27, UI-28). */
-  private renderFooterActions(parts: SummaryParts, finalised: boolean): void {
-    const footerChildren = summaryFooterChildren(parts, this.#historical, finalised, this.#wide);
+  /** The compact footer bar: `Done` live / `Back` stored (UI-27, UI-28). */
+  private renderCompactFooter(parts: SummaryParts, finalised: boolean): void {
+    if (this.#wide) return;
+    const footerChildren = summaryFooterChildren(parts, this.#historical, finalised);
     ensureChildren(parts.footer, footerChildren);
     parts.footer.hidden = footerChildren.length === 0;
-    parts.exportButton.applyProps({
-      label: t("screens.rideDetail.export"),
-      action: SUMMARY_ACTIONS.export
-    });
-    parts.deleteButton.textContent = t("screens.rideDetail.deleteAction");
+  }
+
+  /**
+   * Report the wide shell footer (issue 416): the one primary `Done` on the live
+   * finalised ride plus the leading `Delete…` · `Export`, or the leading pair
+   * alone on the stored ride (`Ride details`, no primary — the header chevron
+   * is the way back). No finalised ride offers no footer at all.
+   */
+  private reportFooter(dto: SummaryDto | null): void {
+    if (!this.#wide) return;
+    const writer = this.setFooterAction;
+    if (writer === null) return;
+    const historical = this.#historical;
+    const finalised = dto?.finalised === true;
+    const leading = summaryFooterLeading(historical, finalised);
+    if (historical) {
+      writer("", "", false, leading);
+      return;
+    }
+    if (!finalised) {
+      writer("", "", false, []);
+      return;
+    }
+    writer(t("screens.summary.done"), SUMMARY_ACTIONS.done, false, leading);
   }
 
   /** Compose the compact body or the wide L04 two-column body. */
@@ -1608,9 +1671,8 @@ export class ScreenSummary extends SbElement {
       const wide = this.ensureWideParts();
       ensureChildren(wide.chart, [wide.panel]);
       if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);
-      wide.actions.append(parts.footer);
       ensureChildren(wide.grid, [wide.side, wide.main]);
-      wide.layout.append(wide.grid, wide.actions);
+      wide.layout.append(wide.grid);
       parts.body.replaceChildren();
       this.replaceChildren(wide.layout, parts.errorView);
     } else {
@@ -1665,9 +1727,6 @@ export class ScreenSummary extends SbElement {
     powerPanel.plotSlot.append(powerPlot);
     powerCurve.append(powerPanel);
 
-    const actions = document.createElement("div");
-    actions.className = "sb-screen-summary__wide-actions";
-
     this.#wideParts = {
       layout,
       grid,
@@ -1678,8 +1737,7 @@ export class ScreenSummary extends SbElement {
       graph,
       powerCurve,
       powerPanel,
-      powerPlot,
-      actions
+      powerPlot
     };
     return this.#wideParts;
   }
@@ -2194,12 +2252,13 @@ export class ScreenSummary extends SbElement {
 
     rideLog.append(rideLogLabel, rideLogDevices, rideLogRows);
 
-    // The actions band: `Done` / `Back` on the phone, `Delete…` + `Export` +
-    // `Done` on the laptop. The buttons are attached only when the mode and
-    // the ride's finalised state allow them (renderDto), never merely hidden.
+    // The compact actions band: `Done` live / `Back` stored on the phone. The
+    // wide actions live in the shared LaptopShell footer (issue 416: `Delete…` ·
+    // `Export` · `Done`), never in a screen band. The buttons are attached
+    // only when the mode and the ride's finalised state allow them.
     const footer = document.createElement("div");
     // The shared compact pin (ISSUE-438): the bar sticks to the screen bottom
-    // while the body scrolls; the wide L04 band resets it via data-layout.
+    // while the body scrolls.
     footer.className = "sb-screen-summary__footer sb-compact-footer-bar";
     footer.hidden = true;
 
@@ -2211,21 +2270,6 @@ export class ScreenSummary extends SbElement {
     // only in historical mode, never beside Done.
     const back = document.createElement("sb-button-secondary") as ButtonSecondary;
     back.applyProps({ label: t("screens.summary.back"), action: SUMMARY_ACTIONS.backControl });
-
-    // The L11 laptop actions (UI-27, Q29 = a): `Delete…` (a danger text action
-    // left of Export) and `Export` (ButtonSecondary), both at the 44 px floor.
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "sb-screen-summary__delete";
-    deleteButton.textContent = t("screens.rideDetail.deleteAction");
-    deleteButton.addEventListener("click", this.onDeleteRequested);
-
-    const exportButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    exportButton.classList.add("sb-screen-summary__export");
-    exportButton.applyProps({
-      label: t("screens.rideDetail.export"),
-      action: SUMMARY_ACTIONS.export
-    });
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-summary__error");
@@ -2292,8 +2336,6 @@ export class ScreenSummary extends SbElement {
       footer,
       done,
       back,
-      deleteButton,
-      exportButton,
       errorView,
       deleteShell,
       deleteDialog,
@@ -2311,10 +2353,6 @@ export class ScreenSummary extends SbElement {
     parts.deleteError.textContent = this.#deleteError ?? "";
     if (parts.deleteShell.parentElement !== this) this.append(parts.deleteShell);
   }
-
-  private readonly onDeleteRequested = (): void => {
-    this.requestDelete();
-  };
 
   /** `Delete…`: emit the action, then open the confirmation over the screen. */
   private requestDelete(): void {
@@ -2409,28 +2447,38 @@ export class ScreenSummary extends SbElement {
   /** The export action and the export flow's close action (DATA-05, UI-29). */
   private handleExportAction(event: Event, name: unknown): boolean {
     switch (name) {
-      case SUMMARY_ACTIONS.export: {
-        // The phone `⋯` row and the laptop `Export` button (DATA-05, Q32 = c):
-        // re-emit with the ride id so UI-29's export flow can open the native
-        // save dialog through ipc.ts.
+      case SUMMARY_ACTIONS.export:
+        // The phone `⋯` row (DATA-05, Q32 = c): the re-emit below carries the
+        // same name, so a self-emitted event never starts a second flow.
         if (event.target === this) return true;
-        if (this.#dto?.finalised !== true) return true;
-        const rideId = this.exportRideId();
-        if (rideId === "") return true;
-        this.#menuOpen = false;
-        this.requestRender();
-        this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
-        // The export flow (UI-29, DSN-11): the shared surface as the phone's
-        // bottom sheet or the laptop's dialog over the ride screen.
-        this.openExportFlow(rideId);
-        return true;
-      }
+        return this.beginExport();
+      case SUMMARY_ACTIONS.footerExport:
+        // The wide shell footer's `Export` (issue 416): forwarded from the
+        // LaptopShell footer, so the event is targeted at this screen.
+        return this.beginExport();
       case EXPORT_FLOW_ACTIONS.close:
         this.#exportFlow = null;
         return true;
       default:
         return false;
     }
+  }
+
+  /**
+   * Start the export flow of a finalised ride: re-emit `{ name: export,
+   * rideId }` so UI-29 can open the native save dialog through ipc.ts, then
+   * open the shared surface (the phone's bottom sheet / the laptop's dialog,
+   * DSN-11) over the ride screen.
+   */
+  private beginExport(): boolean {
+    if (this.#dto?.finalised !== true) return true;
+    const rideId = this.exportRideId();
+    if (rideId === "") return true;
+    this.#menuOpen = false;
+    this.requestRender();
+    this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
+    this.openExportFlow(rideId);
+    return true;
   }
 
   /** The ride id the export action carries: the historical one, else the DTO's. */
@@ -2472,6 +2520,11 @@ export class ScreenSummary extends SbElement {
   /** The delete confirmation and cancel actions (DATA-02). */
   private handleDeleteAction(event: Event, name: unknown): boolean {
     switch (name) {
+      case SUMMARY_ACTIONS.footerDelete:
+        // The wide shell footer's `Delete…` (issue 416): forwarded from the
+        // LaptopShell footer; opens the confirmation over the ride.
+        this.requestDelete();
+        return true;
       case SUMMARY_ACTIONS.deleteConfirm:
         if (event.target === this) return true;
         this.confirmDelete();
@@ -2526,6 +2579,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.retry = () => load(screen);
   screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   screen.setHeaderAction = ctx.setHeaderAction ?? null;
+  screen.setFooterAction = wide ? (ctx.setFooterAction ?? null) : null;
   screen.mergedFrom = ctx.mergedFrom ?? [];
   screen.wide = wide;
   screen.rideId = rideId;
@@ -2549,6 +2603,8 @@ export function unmount(): void {
   active.retry = null;
   active.setHeader = null;
   active.setHeaderAction = null;
+  active.setFooterAction?.("", "", false, []);
+  active.setFooterAction = null;
   active.remove();
   active = null;
 }

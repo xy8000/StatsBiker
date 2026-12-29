@@ -26,3 +26,28 @@
   border-block-start: 1px solid var(--color-border-subtle);
   min-inline-size: 0;
 }
+
+/* The destructive text action a wide bar may carry as a leading footer action
+ * (issue 416, style-guide §19: secondary / destructive actions in a fixed order
+ * before the one primary). `color.status.danger`, 13/600, transparent, on a
+ * native button at the 44 px target floor — the L11 `Delete…` of Summary and
+ * the batch bar of #419 share this one rule set. */
+.sb-wide-action-bar__footer-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-status-danger);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3846;
+  white-space: nowrap;
+  cursor: pointer;
+}

@@ -446,11 +446,9 @@ fn a_permanent_sim_to_erg_refusal_keeps_erg_warns_and_raises_the_notice() {
         notices[0].cause,
         NoticeCause::Fault(Fault::InvalidParameter)
     );
-    assert!(
-        matches!(
-            notices[0].action_slots(),
-            Some([sb_domain::NoticeAction::Pause, sb_domain::NoticeAction::Sim])
-        ),
+    assert_eq!(
+        notices[0].action_slots(),
+        Some(erg_slots()),
         "a permanent write refusal raises the actionable notice"
     );
 
@@ -603,10 +601,7 @@ fn the_notice_sim_slot_meets_the_same_capability_check() {
     });
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
     let id = host.notices()[0].id.clone();
-    assert_eq!(
-        host.notices()[0].action_slots(),
-        Some([sb_domain::NoticeAction::Pause, sb_domain::NoticeAction::Sim])
-    );
+    assert_eq!(host.notices()[0].action_slots(), Some(erg_slots()));
 
     let refused = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.notice_action(ports, &id, sb_domain::NoticeAction::Sim)
@@ -1118,4 +1113,11 @@ fn a_record_only_planned_ride_steps_the_scale_and_next_without_writes() {
         InterventionKind::ScaleStep { step_count: 1, .. }
     ));
     assert!(matches!(kinds[3], InterventionKind::NextBlock));
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

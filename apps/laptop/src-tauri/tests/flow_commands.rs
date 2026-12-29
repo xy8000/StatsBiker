@@ -1603,8 +1603,9 @@ fn notice_action_acts_on_the_notice_over_the_simulator_and_refuses_unknown_ids()
 /// BE-12 follow-up (ACT-02, NTC-04, §9.7): the Sim slot of an actionable
 /// notice over `sb-adapter-sim` — one release, mode SIM, the target kept as a
 /// reference, one persisted `ModeSwitch { to: sim }` intervention and the
-/// notice acknowledged as the athlete's without closing it. A second Sim tap
-/// is idempotent: no second release, no second row.
+/// notice acknowledged as the athlete's without closing it. A second Sim tap is
+/// refused (NTC-04, #413: in SIM the notice offers Pause alone): no second
+/// release, no second row.
 #[test]
 fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
     let dir = DataDir::new("notice-action-sim");
@@ -1670,13 +1671,19 @@ fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
     assert_eq!(sim_notice.state, "acknowledged");
     assert!(sim_notice.standing);
 
-    // A second Sim tap is idempotent: the ride is already in SIM, so no
-    // second release and no second row.
-    let again = shell
-        .notice_action(&notice_id, "sim")
-        .expect("a second sim tap");
-    assert_eq!(again.control_mode, "sim");
-    assert_eq!(again.written_target_w, None);
+    // A second Sim tap is refused: the ride is in SIM, so Sim is no longer one
+    // of the slots the notice offers (NTC-04) — no second release, no second
+    // row and the ride stays in SIM.
+    let again = shell.notice_action(&notice_id, "sim").unwrap_err();
+    assert!(!again.retryable);
+    assert!(
+        again.message.contains("offers no action"),
+        "the refusal names the notice: {}",
+        again.message
+    );
+    let after = shell.session_state();
+    assert_eq!(after.control_mode, "sim");
+    assert_eq!(after.written_target_w, None);
 
     let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
     let record = store

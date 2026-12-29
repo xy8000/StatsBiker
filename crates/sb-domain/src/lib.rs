@@ -110,9 +110,9 @@ pub use mode_switch::{
 };
 pub use notice::{
     NOTICE_COOLDOWN_MS, NOTICE_PRIMARY_ACTION, NOTICE_SECONDARY_ACTION, Notice,
-    NoticeAcknowledgedBy, NoticeAction, NoticeActionability, NoticeAnnouncement, NoticeBook,
-    NoticeCause, NoticeLogEntry, NoticeLogEvent, NoticePhase, NoticeSeverity, NoticeSource,
-    NoticeSpec, NoticeState, notice_phase,
+    NoticeAcknowledgedBy, NoticeAction, NoticeActionSlots, NoticeActionability, NoticeAnnouncement,
+    NoticeBook, NoticeCause, NoticeLogEntry, NoticeLogEvent, NoticePhase, NoticeSeverity,
+    NoticeSource, NoticeSpec, NoticeState, notice_action_slots, notice_phase,
 };
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{

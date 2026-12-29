@@ -310,9 +310,10 @@ Rules:
    (NTC-04, NFR-30). While the ERG fault is recoverable the notice carries **no
    action group at all** — text only, the rail at the same height (§9.5, §9.7 of
    the requirements).
-2. **Exactly one primary per view**, with one exception: the notice has two fixed
-   slots (Pause, Sim) — one primary, one secondary — in the phone's dialog or the
-   laptop's rail (§9).
+2. **Exactly one primary per view**, with one exception: the notice's action
+   slots — Pause then Sim in ERG, Pause alone in SIM (NTC-04) — carry one primary
+   and, where there is a second slot, one secondary, in the phone's dialog or
+   the laptop's rail (§9).
 3. A screen sets no fill, border, weight, radius or size on an action itself. It
    passes a variant name down.
 4. **A primary style hard-coded outside the theme is a review failure.** A hex
@@ -426,10 +427,12 @@ the notice shows.
 
 - `type.notice`, two lines at 100%, wrapping at larger sizes; never scrolling,
   never truncating an action label.
-- Two action slots in fixed order: **Pause, Sim**, present **only when the
-  notice is actionable** (the fault is not recoverable). Equal width,
-  `(box width − 2 × padding − 8) / 2`: 159 × 44 with an 8 px gap in the phone
-  dialog (§18), 32 px high in the laptop rail, `radius.md`. Pause carries primary
+- The action slots the control mode offers, in fixed order, present **only when
+  the notice is actionable** (the fault is not recoverable): **Pause, Sim** in
+  ERG (two equal slots, `(box width − 2 × padding − 8) / 2`: 159 × 44 with an
+  8 px gap in the phone dialog (§18), 32 px high in the laptop rail, `radius.md`)
+  and **Pause alone** in SIM (one full-width slot of the same height — Sim would
+  be the no-op and is not drawn; NTC-04, 2026-12-29). Pause carries primary
   emphasis, Sim secondary; when the fault is recoverable the laptop rail renders
   text alone at the same height, and the phone's dialog renders the description
   and a dismiss control that stands in for the back gesture, with no action group.
@@ -905,7 +908,16 @@ window, one nav rail, one content area.
   `color.border.subtle` top rule, 12 / 24 padding, 16 gap, one 200 × 44 primary at the
   right end on the gutter line). This is the operator decision of 2026-12-20 (ISSUE-249,
   ISSUE-258) and is the footer of Devices, Add device, Workouts (`Choose`, ISSUE-270) and
-  Ready to ride (`GO`, ISSUE-271). The narrow composition (under 1200 px) keeps the
+  Ready to ride (`GO`, ISSUE-271). Since issue 416 the footer may also carry **leading
+  secondary / destructive actions in a fixed order before the one primary**: at most one
+  `button-secondary` (200 × 44) and the destructive text action (`color.status.danger`,
+  13/600, `min-block-size` 44, `.sb-wide-action-bar__footer-danger`), laid out left → right
+  on the bar's 16 gap, right-aligned on the 24 px gutter with the primary last — L04 Summary
+  `Delete…` · `Export` · `Done`, L11 Ride details `Delete…` · `Export` (no primary there;
+  the header chevron is the way back). The footer stays **one bar, one component**: the
+  `LaptopShell` footer takes the ordered list (`footerLeading` / `ScreenContext.
+  setFooterAction`) and the screen never adds a second action row of its own. The narrow
+  composition (under 1200 px) keeps the
   screen's own footer bar (`padding: 16 G`, a full-width primary) with the same anatomy
   as the wide bar (surface fill, 1 px `color.border.subtle` top rule) and **pins it to
   the bottom edge of the visible screen** (shared `.sb-compact-footer-bar`, ISSUE-438):

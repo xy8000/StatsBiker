@@ -31,7 +31,12 @@
 import "./app.css";
 import { EmptyState } from "./components/EmptyState";
 import { ButtonSecondary } from "./components/ButtonSecondary";
-import { LaptopShell } from "./components/LaptopShell";
+import {
+  LaptopShell,
+  normalizeFooterActions,
+  sameFooterActions,
+  type LaptopFooterAction
+} from "./components/LaptopShell";
 import { NAV_RAIL_ACTION, type NavRailDeviceRow } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
 import { railDeviceRows } from "./lib/deviceRail";
@@ -455,6 +460,8 @@ export class SbAppShell extends SbElement {
   #wideFooterLabel = "";
   #wideFooterAction = "";
   #wideFooterDisabled = false;
+  // The footer's optional leading actions (issue 416), in caller order.
+  #wideFooterLeading: LaptopFooterAction[] = [];
   // The ride the `summary` route was opened for (History row, UI-27/UI-28):
   // the screen then renders that stored ride as `Ride details`. The row
   // action carries the ride id (and a merged row its other sources); the
@@ -653,6 +660,7 @@ export class SbAppShell extends SbElement {
     this.#wideFooterLabel = "";
     this.#wideFooterAction = "";
     this.#wideFooterDisabled = false;
+    this.#wideFooterLeading = [];
   }
 
   /** The fixture set to answer ipc from; "" means the real bridge. */
@@ -1157,7 +1165,8 @@ export class SbAppShell extends SbElement {
       actionName: this.#wideActionName,
       footerLabel: this.#wideFooterLabel,
       footerAction: this.#wideFooterAction,
-      footerDisabled: this.#wideFooterDisabled
+      footerDisabled: this.#wideFooterDisabled,
+      footerLeading: this.#wideFooterLeading
     };
   }
 
@@ -1371,8 +1380,8 @@ export class SbAppShell extends SbElement {
       setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle),
       setHeaderAction: (label, actionName) => this.#setWideHeaderAction(label, actionName),
       setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
-      setFooterAction: (label, actionName, disabled) =>
-        this.#setWideFooterAction(label, actionName, disabled)
+      setFooterAction: (label, actionName, disabled, leading) =>
+        this.#setWideFooterAction(label, actionName, disabled, leading)
     };
   }
 
@@ -1458,25 +1467,37 @@ export class SbAppShell extends SbElement {
     });
   }
 
-  /** Update the wide LaptopShell footer's one primary action (ISSUE-249). */
-  #setWideFooterAction(label: string, actionName: string, disabled = false): void {
+  /**
+   * Update the wide LaptopShell footer: the one primary action (ISSUE-249)
+   * and the optional leading actions before it (issue 416).
+   */
+  #setWideFooterAction(
+    label: string,
+    actionName: string,
+    disabled = false,
+    leading: readonly LaptopFooterAction[] = []
+  ): void {
     const nextLabel = label ?? "";
     const nextAction = actionName ?? "";
     const nextDisabled = disabled === true;
+    const nextLeading = normalizeFooterActions(leading);
     if (
       nextLabel === this.#wideFooterLabel &&
       nextAction === this.#wideFooterAction &&
-      nextDisabled === this.#wideFooterDisabled
+      nextDisabled === this.#wideFooterDisabled &&
+      sameFooterActions(nextLeading, this.#wideFooterLeading)
     ) {
       return;
     }
     this.#wideFooterLabel = nextLabel;
     this.#wideFooterAction = nextAction;
     this.#wideFooterDisabled = nextDisabled;
+    this.#wideFooterLeading = nextLeading;
     this.#laptopShell?.applyProps({
       footerLabel: this.#wideFooterLabel,
       footerAction: this.#wideFooterAction,
-      footerDisabled: this.#wideFooterDisabled
+      footerDisabled: this.#wideFooterDisabled,
+      footerLeading: this.#wideFooterLeading
     });
   }
 
@@ -2038,10 +2059,12 @@ export class SbAppShell extends SbElement {
     this.#wideFooterLabel = "";
     this.#wideFooterAction = "";
     this.#wideFooterDisabled = false;
+    this.#wideFooterLeading = [];
     this.#laptopShell?.applyProps({
       footerLabel: "",
       footerAction: "",
-      footerDisabled: false
+      footerDisabled: false,
+      footerLeading: []
     });
     this.requestRender();
   }

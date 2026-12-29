@@ -131,10 +131,7 @@ fn actionable_ride() -> (SessionHost, FakeTrainer, InMemoryLog, ManualClock, Str
     let notice = host.notices()[0].clone();
     assert_eq!(notice.cause, NoticeCause::Fault(Fault::InvalidParameter));
     assert_eq!(notice.actionability, NoticeActionability::Actionable);
-    assert_eq!(
-        notice.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim])
-    );
+    assert_eq!(notice.action_slots(), Some(erg_slots()));
     assert_eq!(notice.state, NoticeState::Raised);
     assert_eq!(notice.raised_at, Millis::from_millis(10_000));
     (host, trainer, log, clock, notice.id)
@@ -214,14 +211,20 @@ fn sim_action_releases_once_keeps_the_reference_and_writes_no_more_setpoints() {
     );
     assert_eq!(trainer.releases, 1);
 
-    // A second Sim tap is idempotent: no second release, no second row.
+    // A second Sim tap is idempotent: the ride is in SIM, so Sim is no longer
+    // one of the slots the notice offers (NTC-04) — the tap is refused and
+    // releases nothing, records nothing and moves no acknowledgement.
     let again = with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.notice_action(ports, &id, NoticeAction::Sim)
-    })
-    .unwrap();
+    });
+    assert_eq!(
+        again.unwrap_err(),
+        AppError::NoticeNotActionable(id.clone())
+    );
     assert_eq!(trainer.releases, 1, "a second tap releases nothing");
     assert_eq!(log.interventions.len(), 1, "a second tap records nothing");
-    assert_eq!(again.target_w, Some(watts(200)));
+    let after = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(after.target_w, Some(watts(200)));
     assert_eq!(
         host.notices()[0].acknowledged_at,
         Some(Millis::from_millis(10_000)),
@@ -404,6 +407,86 @@ fn an_action_on_a_recoverable_notice_is_impossible() {
     assert!(matches!(missing, Err(AppError::NoticeNotFound(_))));
 }
 
+/// NTC-04, NFR-30, §9.7 — a notice offers only the actions that do something
+/// in the control mode. In ERG the actionable notice carries `["pause",
+/// "sim"]` and says `Choose Pause or Sim.`; once the ride is in SIM (the Sim
+/// slot switched it there) the same open notice carries `["pause"]` and says
+/// `Choose Pause.`, a `Sim` tap is refused as `NoticeNotActionable` and `Pause`
+/// still pauses the ride.
+#[test]
+fn ntc_04_in_sim_the_actionable_notice_offers_pause_only_and_refuses_sim() {
+    let (mut host, mut trainer, mut log, clock, id) = actionable_ride();
+    let erg = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    let erg_view = &erg.live.as_ref().unwrap().notices[0];
+    assert_eq!(
+        erg_view
+            .notice
+            .action_slots()
+            .map(|slots| slots.iter().map(|a| a.word()).collect::<Vec<_>>()),
+        Some(vec!["pause", "sim"]),
+        "ERG: the two fixed slots Pause then Sim"
+    );
+    assert!(
+        erg_view.body.ends_with("Choose Pause or Sim."),
+        "{}",
+        erg_view.body
+    );
+
+    // The athlete takes the Sim slot: the ride switches to SIM and the notice
+    // stays open (acknowledged) until the fault clears.
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.notice_action(ports, &id, NoticeAction::Sim)
+    })
+    .unwrap();
+    clock.advance_ms(1_000);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(sim.control_mode, sb_domain::ControlMode::Sim);
+    let view = &sim.live.as_ref().unwrap().notices[0];
+    assert_eq!(view.notice.id, id, "same notice, not re-raised");
+    assert_eq!(view.notice.actionability, NoticeActionability::Actionable);
+    assert_eq!(
+        view.notice.action_slots(),
+        Some(sb_domain::NoticeActionSlots {
+            primary: NoticeAction::Pause,
+            secondary: None
+        }),
+        "SIM: Pause only, never a Sim slot"
+    );
+    assert_eq!(
+        view.notice
+            .action_slots()
+            .map(|slots| slots.iter().map(|a| a.word()).collect::<Vec<_>>()),
+        Some(vec!["pause"]),
+        "the snapshot carries only the slot SIM offers"
+    );
+    assert!(view.body.ends_with("Choose Pause."), "{}", view.body);
+    assert!(
+        !view.body.contains("Sim"),
+        "the body names no Sim while in SIM: {}",
+        view.body
+    );
+
+    // Sim is not offered, so a tap on it is refused and changes nothing.
+    let refused = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.notice_action(ports, &id, NoticeAction::Sim)
+    });
+    assert_eq!(
+        refused.unwrap_err(),
+        AppError::NoticeNotActionable(id.clone())
+    );
+    assert_eq!(trainer.releases, 1, "no second release command");
+    assert_eq!(log.interventions.len(), 1, "no second mode-switch row");
+
+    // Pause is still on offer in SIM and pauses the ride.
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.notice_action(ports, &id, NoticeAction::Pause)
+    })
+    .unwrap();
+    assert!(paused.paused);
+}
+
 #[test]
 fn a_wrong_session_state_refuses_a_notice_action() {
     let blocks = template(
@@ -421,4 +504,11 @@ fn a_wrong_session_state_refuses_a_notice_action() {
         refused,
         Err(AppError::WrongSessionState { state: "idle", .. })
     ));
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

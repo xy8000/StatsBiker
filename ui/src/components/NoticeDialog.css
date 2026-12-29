@@ -15,7 +15,8 @@
  * color.bg.canvas; the tone colours the triangle and the 2 px track fill only
  * — the text stays text.primary / text.secondary (style-guide §9).
  *
- * Slots (NTC-04, NFR-30): two equal columns, 8 px apart, 44 px high, radius.md
+ * Slots (NTC-04, NFR-30): the slots the notice carries — two equal columns
+ * 8 px apart in ERG, one full-width slot in SIM (Pause), 44 px high, radius.md
  * (style-guide §9); emphasis resolves only through the --action-primary-* /
  * --action-secondary-* tokens (never a hard-coded primary style).
  *
@@ -125,13 +126,19 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- the two fixed action slots (NTC-04) --------------------------------- */
+/* ---- the action slots the notice offers (NTC-04, NFR-30) ----------------- */
 
 .sb-notice-dialog__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   min-inline-size: 0;
+}
+
+/* SIM offers Pause alone: the one slot takes the full width of the same 44 px
+ * row, so the card keeps its height and no empty column is left behind. */
+.sb-notice-dialog__actions[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* 159 x 44 at 358: equal columns, 8 px gap, 44 px high, radius.md. */
