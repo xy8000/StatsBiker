@@ -60,6 +60,7 @@ import * as Summary from "./Summary";
 import type { ScreenContext } from "./screen";
 import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { setPlotDriver, type PlotData, type PlotOptions } from "../ride/uplot";
+import { POWER_CURVE_WIDE_FALLBACK_WIDTH, POWER_CURVE_WIDE_HEIGHT } from "../ride/PowerCurve";
 
 const flush = async (turns = 20): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -501,11 +502,13 @@ describe("summary interval table (WKT-23)", () => {
   it("closes the phone body with the interval (laps) table (operator finding 6, issue 552)", async () => {
     const screen = await renderDto(fixtureDto());
     // The laps sit at the bottom of the page, under the devices and sync rows
-    // (operator finding 6, v0.1.25, 2026-12-29), in live and historical mode.
+    // (operator finding 6, v0.1.25, 2026-12-29), in live and historical mode;
+    // the power curve sits directly under the ride graph (issue 551).
     expect(bodyBlockOrder(screen)).toEqual([
       "stats",
       "zones",
       "graph",
+      "power-curve",
       "details",
       "ride-log",
       "intervals"
@@ -516,7 +519,13 @@ describe("summary interval table (WKT-23)", () => {
 
   it("keeps the sync block last on a free ride (no interval block without intervals)", async () => {
     const screen = await renderDto(withDto({ freeRide: true, zones: [], sweetSpot: null, intervals: [] }));
-    expect(bodyBlockOrder(screen)).toEqual(["stats", "graph", "details", "ride-log"]);
+    expect(bodyBlockOrder(screen)).toEqual([
+      "stats",
+      "graph",
+      "power-curve",
+      "details",
+      "ride-log"
+    ]);
   });
 
   it("attaches neither the zone distribution nor the interval table on a free ride (WKT-26, BE-22)", async () => {
@@ -539,7 +548,8 @@ describe("summary interval table (WKT-23)", () => {
 describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
   it("configures two y-axes: Power (W) from 0 W and Heart rate (bpm) over the observed range", async () => {
     const screen = await renderDto(fixtureDto());
-    expect(plots).toHaveLength(1);
+    // The graph mounts first; the power curve (issue 551) is the second plot.
+    expect(plots).toHaveLength(2);
     const plot = plots[0];
     if (plot === undefined) throw new Error("plot was not created");
 
@@ -614,7 +624,7 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
     };
 
     const screen = await renderDto(dto);
-    expect(plots).toHaveLength(1);
+    expect(plots).toHaveLength(2);
     const plot = plots[0];
     if (plot === undefined) throw new Error("plot was not created");
 
@@ -641,7 +651,7 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
     dto.graph.maxHeartRateBpm = null;
 
     const screen = await renderDto(dto);
-    expect(plots).toHaveLength(1);
+    expect(plots).toHaveLength(2);
     const plot = plots[0];
     if (plot === undefined) throw new Error("plot was not created");
 
@@ -667,9 +677,13 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
       minHeartRateBpm: null,
       maxHeartRateBpm: null
     };
+    // No graph and no curve: neither block is attached, no plot is mounted.
+    dto.powerCurve = [];
     const screen = await renderDto(dto);
     expect(screen.querySelector(".sb-screen-summary__graph")).toBeNull();
     expect(screen.querySelector(".sb-screen-summary__plot")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__power-curve")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__power-plot")).toBeNull();
     expect(plots).toHaveLength(0);
     // The rest of the summary is still there.
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
@@ -707,16 +721,208 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
 
   it("destroys the plot on re-render and when the screen leaves the DOM", async () => {
     const screen = await renderDto(fixtureDto());
-    expect(plots).toHaveLength(1);
-    const first = plots[0];
+    // One graph plot and one power-curve plot per render (issue 551).
+    expect(plots).toHaveLength(2);
+    const firstGraph = plots[0];
+    const firstCurve = plots[1];
     screen.dto = withDto({ rideId: "ride-02" });
     await flush();
-    expect(first?.destroy).toHaveBeenCalledTimes(1);
-    expect(plots).toHaveLength(2);
+    expect(firstGraph?.destroy).toHaveBeenCalledTimes(1);
+    expect(firstCurve?.destroy).toHaveBeenCalledTimes(1);
+    expect(plots).toHaveLength(4);
 
-    const second = plots[1];
+    const secondGraph = plots[2];
+    const secondCurve = plots[3];
     screen.remove();
-    expect(second?.destroy).toHaveBeenCalledTimes(1);
+    expect(secondGraph?.destroy).toHaveBeenCalledTimes(1);
+    expect(secondCurve?.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("summary power curve card (issue 551, DATA-15, design comment 2026-12-29)", () => {
+  it("renders the Power curve overline and raised card directly under the Ride graph card", async () => {
+    const screen = await renderDto(fixtureDto());
+    const body = screen.querySelector(".sb-screen-summary__body");
+    const children = [...(body?.children ?? [])];
+    const graphIndex = children.findIndex((child) =>
+      child.classList.contains("sb-screen-summary__graph")
+    );
+    const block = screen.querySelector(".sb-screen-summary__power-curve");
+    expect(block).not.toBeNull();
+    // Directly under the ride graph; the two power charts read as a pair.
+    expect(children[graphIndex + 1]).toBe(block);
+
+    // The ride graph card gained the same overline in the same pass.
+    const graphBlock = screen.querySelector(".sb-screen-summary__graph");
+    expect(graphBlock?.querySelector("sb-section-label h2")?.textContent).toBe("Ride graph");
+    expect(
+      graphBlock?.querySelector(".sb-screen-summary__graph-card .sb-screen-summary__plot")
+    ).not.toBeNull();
+
+    // The power curve: overline, raised card and the plot inside it.
+    expect(block?.getAttribute("aria-label")).toBe("Power curve");
+    expect(block?.querySelector("sb-section-label h2")?.textContent).toBe("Power curve");
+    const card = block?.querySelector(".sb-screen-summary__power-curve-card");
+    expect(card).not.toBeNull();
+    const plotEl = card?.querySelector(".sb-screen-summary__power-plot");
+    expect(plotEl?.getAttribute("role")).toBe("img");
+    expect(plotEl?.getAttribute("aria-label")).toBe("Power curve");
+    expect(plotEl?.getAttribute("data-series")).toBe("power");
+  });
+
+  it("plots the DTO points as returned on the fixed log duration axis with Power (W) as the y title", async () => {
+    const fixture = fixtureDto();
+    const screen = await renderDto(fixture);
+    // The graph plot first, the power curve second (issue 551).
+    expect(plots).toHaveLength(2);
+    const plot = plots[1];
+    if (plot === undefined) throw new Error("power curve plot not created");
+
+    const axes = plot.options.axes ?? [];
+    expect(axes.map((axis) => axis.scale)).toEqual(["x", "power"]);
+    expect(axes[0]?.label).toBe("Duration");
+    expect(axes[1]?.label).toBe("Power (W)");
+
+    // x logarithmic and fixed to 1 s … 60 min — never auto-scaled to the ride.
+    expect(plot.options.scales?.x).toEqual({ time: false, distr: 3, log: 10, range: [1, 3600] });
+    // y linear from 0 W to the 50 W-rounded ceiling (207 W ⇒ 250 W).
+    expect(plot.options.scales?.power?.range).toEqual([0, 250]);
+    expect(axes[1]?.splits).toEqual([0, 50, 100, 150, 200, 250]);
+    expect(axes[1]?.grid?.show).toBe(true);
+    expect(axes[0]?.grid?.show).toBe(false);
+
+    // One series only: series.power, 2 px, 3 px markers, no fill, no cursor.
+    expect(plot.options.series.map((series) => series.scale)).toEqual([undefined, "power"]);
+    expect(plot.options.series[1]?.width).toBe(2);
+    expect(plot.options.series[1]?.points).toMatchObject({ show: true, size: 3 });
+    expect(plot.options.series[1]?.fill).toBeUndefined();
+    expect(plot.options.cursor?.show).toBe(false);
+    expect(plot.options.legend?.show).toBe(false);
+
+    // The plotted values equal the DTO points: no recompute, no extrapolation
+    // past the last point and no zero padding up to 60 min.
+    expect(plot.data[0]).toEqual(fixture.powerCurve.map((point) => point.durationS));
+    expect(plot.data[1]).toEqual(fixture.powerCurve.map((point) => point.bestPowerW));
+    expect(plot.data[0]).toHaveLength(12);
+    expect(plot.data[0]).not.toContain(3600);
+
+    expect(plot.options.width).toBe(SUMMARY_GRAPH_FALLBACK_WIDTH);
+    expect(plot.options.height).toBe(SUMMARY_GRAPH_HEIGHT);
+    expect(plot.target).toBe(screen.querySelector(".sb-screen-summary__power-plot"));
+  });
+
+  it("attaches no overline, no card and no axes for an empty curve", async () => {
+    const screen = await renderDto(withDto({ powerCurve: [] }));
+    expect(screen.querySelector(".sb-screen-summary__power-curve")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__power-curve-card")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__power-plot")).toBeNull();
+    // The ride graph is still there; only the curve's plot is missing.
+    expect(screen.querySelector(".sb-screen-summary__graph")).not.toBeNull();
+    expect(plots).toHaveLength(1);
+  });
+
+  it("attaches nothing for a single-point curve and mounts the card from two points", async () => {
+    const one = await renderDto(withDto({ powerCurve: [{ durationS: 60, bestPowerW: 185 }] }));
+    expect(one.querySelector(".sb-screen-summary__power-curve")).toBeNull();
+    expect(plots).toHaveLength(1);
+
+    const two = await renderDto(
+      withDto({
+        powerCurve: [
+          { durationS: 60, bestPowerW: 185 },
+          { durationS: 120, bestPowerW: 182 }
+        ]
+      })
+    );
+    expect(two.querySelector(".sb-screen-summary__power-curve")).not.toBeNull();
+    expect(plots).toHaveLength(3);
+    const curve = plots[2];
+    if (curve === undefined) throw new Error("two-point curve plot not created");
+    expect(curve.data[0]).toEqual([60, 120]);
+    expect(curve.data[1]).toEqual([185, 182]);
+    expect(curve.options.scales?.power?.range).toEqual([0, 200]);
+  });
+
+  it("mounts the power curve as a ChartPanel (Wide) directly under the graph panel with the covered span as meta", async () => {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    screen.wide = true;
+    document.body.append(screen);
+    screen.dto = fixtureDto();
+    await flush();
+
+    const main = screen.querySelector(".sb-screen-summary__wide-main");
+    const sections = [...(main?.children ?? [])].map(
+      (child) => child.className.split(/\s+/)[0] ?? ""
+    );
+    expect(sections.slice(0, 2)).toEqual([
+      "sb-screen-summary__wide-chart",
+      "sb-screen-summary__wide-power-curve"
+    ]);
+    // The graph's ChartPanel keeps its single ride graph child.
+    expect(screen.querySelectorAll(".sb-screen-summary__wide-chart sb-chart-panel")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-ride-graph")).toHaveLength(1);
+
+    const panels = [...screen.querySelectorAll("sb-chart-panel")];
+    expect(panels).toHaveLength(2);
+    const panel = panels[1];
+    expect(panel?.getAttribute("data-bp")).toBe("wide");
+    expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Power curve");
+    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe("1 s – 45:00");
+    expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
+    const plotEl = panel?.querySelector(".sb-screen-summary__power-plot");
+    expect(plotEl?.getAttribute("data-series")).toBe("power");
+    expect(plotEl?.getAttribute("aria-label")).toBe("Power curve");
+
+    // The wide plot: 726 x 260 (half the graph's 520), 12 DTO points.
+    expect(plots).toHaveLength(2);
+    const curve = plots.find((plot) => plot.options.height === POWER_CURVE_WIDE_HEIGHT);
+    if (curve === undefined) throw new Error("no wide power curve plot");
+    expect(curve.options.width).toBe(POWER_CURVE_WIDE_FALLBACK_WIDTH);
+    expect(curve.target).toBe(plotEl);
+    expect(curve.data[0]).toHaveLength(12);
+    expect(curve.data[0]?.[11]).toBe(2700);
+  });
+
+  it("attaches no power-curve panel on the laptop for an empty curve", async () => {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    screen.wide = true;
+    document.body.append(screen);
+    screen.dto = withDto({ powerCurve: [] });
+    await flush();
+    expect(screen.querySelector(".sb-screen-summary__wide-power-curve")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-chart")).not.toBeNull();
+    expect(screen.querySelectorAll("sb-chart-panel")).toHaveLength(1);
+    expect(plots).toHaveLength(1);
+  });
+
+  it("resizes the power-curve plot when its container reports a new width", async () => {
+    const callbacks: Array<() => void> = [];
+    class StubResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    try {
+      const screen = await renderDto(fixtureDto());
+      const curve = plots[1];
+      const observer = callbacks[1];
+      if (curve === undefined || observer === undefined) {
+        throw new Error("missing power-curve plot or observer");
+      }
+      Object.defineProperty(curve.target, "clientWidth", { configurable: true, value: 360 });
+      observer();
+      expect(curve.setSize).toHaveBeenCalledWith(360, SUMMARY_GRAPH_HEIGHT);
+      Object.defineProperty(curve.target, "clientWidth", { configurable: true, value: 0 });
+      observer();
+      expect(curve.setSize).toHaveBeenCalledTimes(1);
+      expect(screen.querySelector(".sb-screen-summary__power-plot")).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -1332,7 +1538,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
     expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
-    expect(plots).toHaveLength(1);
+    expect(plots).toHaveLength(2);
     expect(
       [...screen.querySelectorAll("sb-device-chip .sb-device-chip__label")].map(
         (node) => node.textContent
@@ -1346,6 +1552,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       "zones",
       "hr-zones",
       "graph",
+      "power-curve",
       "details",
       "ride-log",
       "intervals"
@@ -2121,6 +2328,7 @@ describe("wide L04 Summary (UI-21)", () => {
     // distribution before the ride details (issue 548 page order).
     expect(blockClasses(main)).toEqual([
       "sb-screen-summary__wide-chart",
+      "sb-screen-summary__wide-power-curve",
       "sb-screen-summary__zones",
       "sb-screen-summary__details",
       "sb-screen-summary__intervals"
@@ -2136,11 +2344,20 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(screen.querySelectorAll(".sb-screen-summary__interval-table")).toHaveLength(1);
     expect(screen.querySelectorAll("sb-ride-graph")).toHaveLength(1);
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
-    // Only the wide RideGraph drew a plot; the compact plot never mounted.
-    expect(plots).toHaveLength(1);
-    expect(plots[0]?.options.axes).toHaveLength(3);
-    const axisScales = (plots[0]?.options.axes ?? []).map((axis: { scale?: string }) => axis.scale);
-    expect(axisScales).toEqual(["x", "power", "hr"]);
+    // Two plots on the laptop: the wide RideGraph's detail plot (three axes)
+    // and the power curve's own plot (two axes, 260 px high, issue 551); the
+    // compact graph plot never mounted.
+    expect(plots).toHaveLength(2);
+    const detailPlot = plots.find((plot) => (plot.options.axes ?? []).length === 3);
+    const curvePlot = plots.find((plot) => (plot.options.axes ?? []).length === 2);
+    expect(
+      detailPlot?.options.axes?.map((axis: { scale?: string }) => axis.scale)
+    ).toEqual(["x", "power", "hr"]);
+    expect(curvePlot?.options.height).toBe(POWER_CURVE_WIDE_HEIGHT);
+    expect(curvePlot?.options.axes?.map((axis: { scale?: string }) => axis.scale)).toEqual([
+      "x",
+      "power"
+    ]);
   });
 
   it("shows Done as the one primary, reports Quit to the shell header and routes both home", async () => {

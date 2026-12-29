@@ -107,16 +107,32 @@ describe("summary screen stylesheet", () => {
     expect(css).toContain("inline-size: 100%");
   });
 
-  it(`${SUMMARY_CSS} draws the compact graph card 164 px high in the raised surface (UI-16)`, () => {
+  it(`${SUMMARY_CSS} draws the compact graph and power-curve cards 164 px high in the raised surface (UI-16, #551)`, () => {
     const css = stripComments(readCss(SUMMARY_CSS));
+    // Both chart cards carry the same raised-card anatomy (issue 551): the
+    // overline sits in the section above, the card is `__graph-card` /
+    // `__power-curve-card`.
     expect(css).toMatch(
-      /\.sb-screen-summary__graph\s*\{[^}]*background-color:\s*var\(--color-bg-raised\)/
+      /\.sb-screen-summary__graph-card,\s*\.sb-screen-summary__power-curve-card\s*\{[^}]*background-color:\s*var\(--color-bg-raised\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-summary__graph\s*\{[^}]*border-radius:\s*var\(--radius-md\)/
+      /\.sb-screen-summary__graph-card,\s*\.sb-screen-summary__power-curve-card\s*\{[^}]*border-radius:\s*var\(--radius-md\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__graph-card,\s*\.sb-screen-summary__power-curve-card\s*\{[^}]*padding:\s*var\(--space-2\)/
     );
     expect(css).toMatch(/\.sb-screen-summary__plot\s*\{[^}]*block-size:\s*164px/);
     expect(css).toMatch(/\.sb-screen-summary__plot\s*\{[^}]*inline-size:\s*100%/);
+    expect(css).toMatch(/\.sb-screen-summary__power-plot\s*\{[^}]*block-size:\s*164px/);
+    expect(css).toMatch(/\.sb-screen-summary__power-plot\s*\{[^}]*inline-size:\s*100%/);
+    // The laptop plot is 260 px (half the wide ride graph's 520).
+    expect(css).toMatch(
+      /\.sb-screen-summary\[data-layout="wide"\]\s+\.sb-screen-summary__power-plot\s*\{[^}]*block-size:\s*260px/
+    );
+    // The power curve's ChartPanel (Wide) drops the contract 460 px floor.
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-power-curve\s+\.sb-chart-panel\[data-bp="wide"\]\s*\{[^}]*min-block-size:\s*0/
+    );
   });
 
   it(`${SUMMARY_CSS} wraps the DeviceChip line and lays the ride-log section out as a grid row (issue #550)`, () => {

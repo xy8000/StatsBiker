@@ -6227,3 +6227,87 @@ the 358 px column at 390; block order before the laps), `audit.spec.ts` (the
 upload facts, the ≥ 44 × 44 audit target and the destination in its accessible
 name), `wide.spec.ts` (the 368 px card, 44 px row, no horizontal overflow at
 1440).
+
+## Power curve card on the finished-ride page (issue #551, 2026-12-29)
+
+Operator finding 2026-12-29 in v0.1.25 ("5) Please add a power Curve"), verified on
+issue #551. The binding spec is the **design comment on #551**
+(issuecomment-8183870519, 2026-12-29); the data comes from the merged BE contract
+(PR #557, DATA-15): `SummaryDto.powerCurve: PowerCurvePointDto[]` = `{ durationS,
+bestPowerW }`, ascending, always an array (empty without power), carried by
+`ride_detail` and the post-ride `summary`. The design places and styles the card
+and adds no arithmetic; this card is UI only.
+
+| Piece | What it is |
+|---|---|
+| pure builders | `src/ride/PowerCurve.ts` (no DOM element): `powerCurveHasCurve` (the `>= 2` points gate), `powerCurveData` (DTO points as returned, no gap fill, no extrapolation, no zero padding), `powerCurveCeiling` + `powerCurveYSplits` (peak rounded up to the next 50 W step, `207 W ⇒ 250 W`, floor one step), `powerCurveTickLabel` / `powerCurveDurationText` / `powerCurveSpanText` (the five labels and `1 s – 45:00`), `powerCurveOptions(points, width, height)` with `POWER_CURVE_SPLITS` (13 standard durations), `POWER_CURVE_X_RANGE = [1, 3600]`, `POWER_CURVE_STEP_W = 50`, `POWER_CURVE_WIDE_HEIGHT = 260`, `POWER_CURVE_WIDE_FALLBACK_WIDTH = 726` |
+| chart | mounted through the one chart wrapper `src/ride/uplot.ts` (`createPlot`, `plotTheme().power`) with its own `ResizeObserver`, exactly like `mountGraph`. One series (`series.power`, `width: 2`, `points: { show: true, size: 3, width: 0 }`, no `fill`, no paths/spline), `legend.show: false`, `cursor.show: false`. x scale `{ time: false, distr: 3, log: 10, range: [1, 3600] }` with `splits: POWER_CURVE_SPLITS`, an identity `filter` (uPlot's base-10 default `log10AxisValsFilt` would drop marks) and `values` returning `1 s, null, 10 s, null, null, 1 min, null, null, 10 min, null, null, null, 60 min`. y scale linear `[0, ceiling]`, gridlines every 50 W on `color.data.grid`, every gridline labelled, axis titles `Duration` / `Power (W)` (reuses `screens.summary.graph.powerAxis`) |
+| compact | `<section class="sb-screen-summary__power-curve">` right after the ride graph block in the phone body: `sb-section-label` overline `Power curve` (`screens.summary.powerCurve.label`), then `<div class="sb-screen-summary__power-curve-card">` (the ride graph card's anatomy: `color.bg.raised`, `--radius-md`, `padding: var(--space-2)`, `gap: var(--space-2)`) holding `.sb-screen-summary__power-plot` (342 × 164 = `SUMMARY_GRAPH_HEIGHT`, `role="img"`, `aria-label="Power curve"`, `data-series="power"`). Overline → card gap `--space-3` (12 px), body gap 24 px |
+| ride graph overline | in the same pass the compact ride graph block gained the same overline (`screens.summary.graph.label` = `Ride graph`) above a new `.sb-screen-summary__graph-card` wrapper — previously `.sb-screen-summary__graph` was itself the raised card. The plot element, its classes and selectors are unchanged |
+| laptop | main column directly under the ride graph's `sb-chart-panel` (16 px = the `wide-main` gap): `<section class="sb-screen-summary__wide-power-curve">` holding its own contract `<sb-chart-panel>` (`bp="wide"`, `label = Power curve`, `meta = 1 s – 45:00`, `axis-unit = Power (W)`), plot `.sb-screen-summary__power-plot` 726 × 260 (half the graph's 520). The panel measures ≈322 px: the scoped rule `.sb-screen-summary__wide-power-curve .sb-chart-panel[data-bp="wide"] { min-block-size: 0 }` lifts the contract Wide floor (460 px) for this panel only |
+| gate | attached only when `powerCurve.length >= 2` (`powerCurveHasCurve`). `powerCurve: []` (free ride / no power source) or a single point attaches no overline, no card, no axes and mounts no plot — the ride graph block stays as before |
+| copy | `screens.summary.powerCurve.label` (`Power curve`), `.durationAxis` (`Duration`), `.seconds` (` s`), `.minutes` (` min`); reused `screens.summary.graph.label` (`Ride graph`), `.powerAxis` (`Power (W)`), `.spanDash` (` – `). No literal unit string in the screen or the builder |
+| tokens | none added: `series.power`, `color.data.grid`, `color.border.strong`, `color.text.secondary`, `color.bg.raised`, `radius-md` all exist |
+
+**Recorded conflicts / decisions**
+
+- **Laptop panel height vs the contract Wide variant.** The design wants
+  `sb-chart-panel` (Wide) ≈322 px with a 726 × 260 plot; `ChartPanel.css` floors
+  Wide / Medium at `min-block-size: 460px` and the component has no height prop
+  (heights live in the uPlot options). The scoped rule under
+  `.sb-screen-summary__wide-power-curve` lifts the floor for this panel only —
+  the contract component and its stylesheet are untouched.
+- **Page order.** The design's full order lists zones / HR zones / details before
+  laps and assumes the #548 HR block and #550 devices & sync block splits; this
+  tree already carries both, and the card is inserted **directly under the ride
+  graph only** on both layouts (compact: stats → zones → hr-zones → graph →
+  power-curve → details → ride-log → intervals; wide main: graph → power-curve →
+  zones → hr-zones → details → intervals). Zones and details were not moved.
+- **Tick labels are not `formatDuration`.** `formatDuration` prints `mm:ss` /
+  `h:mm:ss` (`1 s ⇒ 00:01`, `60 s ⇒ 01:00`), while the design wants `1 s`,
+  `10 s`, `1 min`, `10 min`, `60 min`. The labels are built from the
+  `seconds` / `minutes` catalogue keys plus the number; the `>= 60 s` part of
+  the laptop span meta uses `formatDuration` (`2700 s ⇒ 45:00`), giving
+  `1 s – 45:00`.
+- **uPlot log-axis `filter`.** For `distr: 3, log: 10` uPlot defaults the axis
+  filter to `log10AxisValsFilt`, which drops some of the 13 custom splits. The x
+  axis passes an identity filter so every standard-duration mark renders; only
+  the `values` nulls suppress the eight unlabelled labels.
+- **Degenerate y ceiling.** The design only defines
+  `ceil(max(bestPowerW) / 50) × 50`; an empty or all-zero curve would give
+  `[0, 0]`. `powerCurveCeiling` floors at one step (50 W) so the axis keeps a
+  positive span; tested.
+- **`PowerCurvePointDto` re-exported from `ui/src/ipc.ts`.** Only `ipc.ts`
+  touches `ipc.generated.ts` (Q5 = b); the point DTO was added to its
+  `export type { … }` list rather than importing the generated module from the
+  chart builder.
+- **No neue fachliche Core-Regel**: the mean-max curve and the DATA-15 contract
+  shipped with PR #557 (`sb-domain::power_curve`); this card renders the DTO
+  (ADR-0006) — UI only.
+- **Compact graph block restructure.** `summary-screen-css.test.ts` pinned the
+  raised-card rule on `.sb-screen-summary__graph`; the rule now sits on the
+  shared `.sb-screen-summary__graph-card, .sb-screen-summary__power-curve-card`
+  selector and the test pins both card classes plus the two plot classes.
+
+**Tests**
+
+`src/ride/PowerCurve.test.ts` (the gate for 0 / 1 / 2 points and null; the DTO
+points plotted as returned with no 3600 s padding; the ceiling 250 / 300 / 50
+floor and the 50 W ladder; the 13 splits and the five labels; the covered spans;
+the options shape — log x scale fixed to `[1, 3600]`, both axis titles, the two
+axes, the identity filter and the five-label `values`, one `series.power` line
+with 3 px markers, no fill, no cursor, no legend, width floor and height),
+`src/screens/Summary.test.ts` describe "summary power curve card (issue 551)"
+(overline + raised card directly under the ride graph, the ride graph overline,
+the plotted values and scales against the fixture, the empty / single-point
+gate, the two-point mount, the wide ChartPanel with meta `1 s – 45:00` and
+726 × 260, the wide empty gate, the curve's own `ResizeObserver`), plus the
+existing order / plot-count assertions in `Summary.test.ts`,
+`SummaryDetails.test.ts`, `SummaryEdge.test.ts`,
+`tests/summary-screen-css.test.ts` (both card rules, both plot heights, the
+260 px wide plot, the lifted Wide panel floor) and `ui/e2e/`:
+`summary.spec.ts` (a new test measuring the card at 390 px — 24 px body gap,
+12 px overline gap, 180 px card, 342 × 164 plot, one canvas, two axes — plus
+the overline and block order), `wide.spec.ts` (the power panel: label, meta,
+axis unit, 726 × 260 plot, two axes, ≈322 px panel, 16 px gap under the graph
+panel).

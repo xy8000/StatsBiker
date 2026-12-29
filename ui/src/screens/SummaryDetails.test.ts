@@ -195,7 +195,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     ).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-legend-item")).toHaveLength(5);
     // The laps close the compact past-ride page (operator finding 6, issue 552):
-    // stats → zones → hr-zones → graph → details → ride-log → intervals.
+    // stats → zones → hr-zones → graph → power-curve → details → ride-log → intervals.
     const body = screen.querySelector(".sb-screen-summary__body");
     expect(
       [...(body?.children ?? [])].map(
@@ -206,6 +206,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
       "zones",
       "hr-zones",
       "graph",
+      "power-curve",
       "details",
       "ride-log",
       "intervals"
@@ -216,8 +217,9 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     const { screen } = mountScreen({ rideId: "ride-7f3a" });
     await flush();
 
-    // Compact: the phone's own uPlot plot, axes x/power/hr, no cadence.
-    expect(plots).toHaveLength(1);
+    // Compact: the phone's own uPlot plot, axes x/power/hr, no cadence — the
+    // power curve (issue 551) is the second plot.
+    expect(plots).toHaveLength(2);
     const compact = plots[0]?.options;
     if (compact === undefined) throw new Error("no compact plot captured");
     expect((compact.axes ?? []).map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
@@ -231,16 +233,19 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
       "power hr"
     );
 
-    // Wide: the L11 detail variant (520 px, cursor on, no rail, no switch).
+    // Wide: the L11 detail variant (520 px, cursor on, no rail, no switch)
+    // plus the power curve's own plot.
     const wide = mountScreen({ rideId: "ride-7f3a", wide: true });
     await flush();
     const graph = wide.screen.querySelector("sb-ride-graph");
     expect(graph?.getAttribute("data-variant")).toBe("detail");
     expect(graph?.getAttribute("data-rail")).toBeNull();
     expect(graph?.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
-    expect(plots).toHaveLength(2);
-    const detail = plots[1]?.options;
-    if (detail === undefined) throw new Error("no detail plot captured");
+    expect(plots).toHaveLength(4);
+    const widePlots = plots.slice(2).map((plot) => plot.options);
+    const detail = widePlots.find((options) => options.height === 520);
+    const curve = widePlots.find((options) => options.height === 260);
+    if (detail === undefined || curve === undefined) throw new Error("no wide plot captured");
     expect(detail.cursor?.show).toBe(true);
     expect(detail.legend?.show).toBe(false);
     expect(detail.height).toBe(520);
@@ -249,6 +254,8 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     expect((detail.series ?? []).map((series) => (typeof series.label === "string" ? series.label : "")).join(" ")).not.toMatch(
       /cadence/i
     );
+    expect(curve.cursor?.show).toBe(false);
+    expect((curve.axes ?? []).map((axis) => axis.scale)).toEqual(["x", "power"]);
   });
 
   it("renders HR max not set and no HR rows when the stored ride carries no bands", async () => {
@@ -597,8 +604,10 @@ describe("summary screen edge paths after the snapshot removal (2026-12-29)", ()
     try {
       mountScreen({ rideId: "ride-7f3a" });
       await flush();
-      expect(plots).toHaveLength(1);
+      // The graph and the power curve (issue 551) both measure the 358 px card.
+      expect(plots).toHaveLength(2);
       expect(plots[0]?.options.width).toBe(358);
+      expect(plots[1]?.options.width).toBe(358);
     } finally {
       if (original !== undefined) {
         Object.defineProperty(window.HTMLElement.prototype, "clientWidth", original);
