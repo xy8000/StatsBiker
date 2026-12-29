@@ -91,6 +91,45 @@ describe("NoticeDialog rendering", () => {
     expect(buttons.every((button) => button.type === "button")).toBe(true);
   });
 
+  it("draws only the slots the notice carries: Pause alone in SIM, no Sim control (NTC-04, NFR-30)", async () => {
+    // SIM: the core sends `actions: ["pause"]` — the dialog renders exactly
+    // that slot: no Sim button exists in the DOM (not hidden, absent).
+    const el = create({ actions: ["pause"] });
+    await flush();
+
+    expect(el.actions).toEqual(["pause"]);
+    expect(el.getAttribute("actions")).toBe("pause");
+    const buttons = slots(el);
+    expect(buttons).toHaveLength(1);
+    expect(buttons.map((button) => button.getAttribute("data-slot"))).toEqual(["pause"]);
+    expect(buttons[0]?.textContent).toBe("Pause");
+    expect(buttons[0]?.classList.contains("sb-notice-dialog__slot-primary")).toBe(true);
+    expect(el.querySelector('[data-slot="sim"]')).toBeNull();
+    expect(el.querySelectorAll("button")).toHaveLength(1);
+    // The group says how many slots it draws, so the CSS gives the one slot
+    // the full width of the 44 px row.
+    expect(el.querySelector(".sb-notice-dialog__actions")?.getAttribute("data-count")).toBe("1");
+
+    // The slot list is the only rule: the same notice with both slots draws
+    // both, in the fixed order (ERG), and the group counts two.
+    el.actions = ["pause", "sim"];
+    await flush();
+    expect(slots(el).map((button) => button.getAttribute("data-slot"))).toEqual(["pause", "sim"]);
+    expect(el.querySelector(".sb-notice-dialog__actions")?.getAttribute("data-count")).toBe("2");
+
+    // The attribute form is the same state as the property.
+    el.setAttribute("actions", "pause");
+    await flush();
+    expect(el.actions).toEqual(["pause"]);
+    expect(slots(el).map((button) => button.getAttribute("data-slot"))).toEqual(["pause"]);
+
+    // No slot at all: no group, even though the notice is actionable.
+    el.actions = [];
+    await flush();
+    expect(el.querySelector(".sb-notice-dialog__actions")).toBeNull();
+    expect(el.querySelectorAll("button")).toHaveLength(0);
+  });
+
   it("renders no action group at all while the notice is recoverable (NTC-04)", async () => {
     const el = create({ ...noticeDialogFixture, actionability: "recoverable" });
     await flush();

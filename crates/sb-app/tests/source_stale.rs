@@ -794,10 +794,7 @@ fn an_actionable_fault_notice_and_a_standing_source_notice_coexist() {
         NoticeActionability::Actionable,
         "the fault notice keeps the fixed Pause/Sim slots"
     );
-    assert_eq!(
-        fault.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim])
-    );
+    assert_eq!(fault.action_slots(), Some(erg_slots()));
 
     // Acting on the fault notice still finds it by id while the source notice
     // is open (no single-open-notice assumption).
@@ -854,4 +851,11 @@ fn an_actionable_fault_notice_and_a_standing_source_notice_coexist() {
     });
     assert!(matches!(error, AppError::NoticeNotFound(_)));
     let _ = SetpointState::Warned;
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

@@ -320,7 +320,7 @@ fn a_recoverable_notice_escalates_in_place_without_reordering_the_slots() {
     assert_eq!(after.actionability, NoticeActionability::Actionable);
     assert_eq!(
         after.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim]),
+        Some(erg_slots()),
         "the two fixed slots, Pause then Sim"
     );
     assert_eq!(after.primary_action, Some(NoticeAction::Pause));
@@ -383,10 +383,7 @@ fn a_permanent_fault_raises_an_actionable_notice_without_escalated() {
     );
     assert!(!notice.tone);
     assert_eq!(notice.actionability, NoticeActionability::Actionable);
-    assert_eq!(
-        notice.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim])
-    );
+    assert_eq!(notice.action_slots(), Some(erg_slots()));
     assert_eq!(
         notice.state,
         NoticeState::Raised,
@@ -628,4 +625,11 @@ fn the_tone_flag_sounds_only_for_a_warmup_notice_with_audio_enabled() {
             .all(|signal| signal.kind != sb_app::SignalKind::NoticeTone)
     );
     assert_eq!(host.state(), SessionState::Running);
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

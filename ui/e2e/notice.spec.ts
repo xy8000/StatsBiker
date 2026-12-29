@@ -10,7 +10,9 @@
 // Proven in a real layout engine:
 //   - the dialog card carries the two FIXED slots Pause then Sim, equal size,
 //     44 px high, 8 px apart, and the caption "Clears itself in 8 s · logs
-//     cleared automatically" (NTC-02, NTC-04);
+//     cleared automatically" (NTC-02, NTC-04) — the ERG case; the `sim-notice`
+//     set proves the SIM case: the dialog and the rail draw the Pause slot
+//     alone and no Sim control at all (NTC-04, NFR-30);
 //   - NFR-27 box stability through the shared helper of e2e/layout.ts: the
 //     gauge, the progress bar, the value rows, the control band and the action
 //     bar keep their boxes while the dialog opens and closes (0 px movement);
@@ -78,6 +80,32 @@ test("the notice dialog carries two equal slots Pause then Sim and the 8 s capti
   expect(Math.round(simBox.height)).toBe(44);
   expect(Math.round(pauseBox.y)).toBe(Math.round(simBox.y));
   expect(Math.round(simBox.x - (pauseBox.x + pauseBox.width))).toBe(8);
+});
+
+test("the SIM notice offers Pause alone: no Sim slot in the dialog or the rail (NTC-04, NFR-30)", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto(`/?route=${ROUTE}&fixture=sim-notice`);
+  await page.locator(SCREEN).waitFor({ state: "visible" });
+  await expect(page.locator("sb-notice-dialog")).toBeVisible();
+
+  // The core sends `actions: ["pause"]` for a notice raised in SIM: the body
+  // says `Choose Pause.` and only the Pause slot exists.
+  await expect(page.locator(".sb-notice-dialog__title")).toHaveText("Trainer connection lost");
+  await expect(page.locator(".sb-notice-dialog__body")).toContainText("Choose Pause.");
+  await expect(page.locator("sb-notice-dialog button")).toHaveCount(1);
+  const pause = page.locator('.sb-notice-dialog__slot[data-slot="pause"]');
+  await expect(pause).toHaveText("Pause");
+  await expect(page.locator('.sb-notice-dialog__slot[data-slot="sim"]')).toHaveCount(0);
+
+  const box = await pause.boundingBox();
+  if (box === null) throw new Error("the pause slot has no box");
+  // One slot takes the full width of the master's 44 px action row.
+  expect(Math.round(box.height)).toBe(44);
+
+  // The laptop rail draws the same slots: Pause up, no Sim.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(page.locator(".sb-screen-workout__rail-pause")).toBeVisible();
+  await expect(page.locator(".sb-screen-workout__rail-sim")).toBeHidden();
 });
 
 test("opening and closing the notice dialog moves nothing behind it (NFR-27)", async ({ page }) => {

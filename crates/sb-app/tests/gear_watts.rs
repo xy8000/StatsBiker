@@ -669,10 +669,7 @@ fn the_sim_notice_action_on_a_free_ride_releases_and_writes_the_selected_gear() 
     .unwrap();
     assert!(!warned.enforcing);
     let notice = host.notices()[0].clone();
-    assert_eq!(
-        notice.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim])
-    );
+    assert_eq!(notice.action_slots(), Some(erg_slots()));
 
     // Sim on the notice is the free ride's release + selected gear write.
     let after = with_ports(&mut trainer, &mut log, &clock, |ports| {
@@ -1182,4 +1179,11 @@ fn a_planned_ride_on_a_read_only_trainer_shows_the_gear_and_accepts_steps_withou
     );
     assert!(trainer.resistance_writes.is_empty());
     assert!(trainer.writes.is_empty());
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

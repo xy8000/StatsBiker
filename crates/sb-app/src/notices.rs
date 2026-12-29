@@ -3,17 +3,18 @@
 //!
 //! All notice copy of the core lives here, in one place: the title of the
 //! cause and the one body sentence the §9.5 text rules ask for — cause, target
-//! and measured power, the attempt count, and the two actions in their fixed
-//! order only while the notice is actionable. A recoverable notice says what
-//! is true and that the system is still retrying; it names no action, because
-//! it offers none.
+//! and measured power, the attempt count, and the actions the notice actually
+//! offers, in their fixed order, only while the notice is actionable
+//! (`Choose Pause or Sim.` in ERG, `Choose Pause.` in SIM — NTC-04, NFR-30).
+//! A recoverable notice says what is true and that the system is still
+//! retrying; it names no action, because it offers none.
 //!
 //! A standing-only source notice (a sensor that stopped sending, NTC-01) has
 //! its own pair of sentences: the title names the metric the source stopped
 //! delivering and the body names the device it came from — the age stays in
 //! the LIVE-06 stale label, never in the frozen notice text.
 
-use sb_domain::{Fault, Metric, Notice, NoticeAction, NoticeActionability, NoticeCause};
+use sb_domain::{Fault, Metric, Notice, NoticeAction, NoticeActionSlots, NoticeCause};
 
 /// One notice as the live read model carries it to the UI contract: the
 /// domain record (lifecycle, actionability, timestamps) and the copy.
@@ -86,9 +87,11 @@ fn cause_sentence(cause: Fault) -> &'static str {
 }
 
 /// The body sentence of §9.5's text rules: cause, target and measured power,
-/// attempt count, and — only while actionable — the two actions in their fixed
-/// Pause then Sim order. A source notice names what is missing and from which
-/// device, followed by the same recoverable closing sentence.
+/// attempt count, and — only while actionable — the actions the notice offers
+/// in the control mode, in their fixed Pause then Sim order (NTC-04: in SIM
+/// the notice carries Pause only, so the sentence names no Sim). A source
+/// notice names what is missing and from which device, followed by the same
+/// recoverable closing sentence.
 pub fn notice_body(notice: &Notice) -> String {
     match &notice.cause {
         NoticeCause::SourceStale(source) => {
@@ -118,14 +121,9 @@ pub fn notice_body(notice: &Notice) -> String {
                 Some(w) => format!("{} W", w.value()),
                 None => "no reading".to_owned(),
             };
-            let tail = match notice.actionability {
-                NoticeActionability::Recoverable => "The system is still retrying.".to_owned(),
-                NoticeActionability::Actionable => {
-                    let slots = notice
-                        .action_slots()
-                        .unwrap_or([NoticeAction::Pause, NoticeAction::Sim]);
-                    format!("Choose {} or {}.", slots[0].label(), slots[1].label())
-                }
+            let tail = match notice.action_slots() {
+                Some(slots) => slot_sentence(slots),
+                None => "The system is still retrying.".to_owned(),
             };
             format!(
                 "{} Target {} W · measured {measured} · attempt {}. {tail}",
@@ -134,6 +132,18 @@ pub fn notice_body(notice: &Notice) -> String {
                 notice.attempts
             )
         }
+    }
+}
+
+/// The closing sentence of an actionable notice (§9.5 text rules, NTC-04):
+/// the slots the notice actually carries — `Choose Pause or Sim.` with two,
+/// `Choose Pause.` with one (SIM).
+fn slot_sentence(slots: NoticeActionSlots) -> String {
+    match (slots.primary, slots.secondary) {
+        (primary, Some(secondary)) => {
+            format!("Choose {} or {}.", primary.label(), secondary.label())
+        }
+        (primary, None) => format!("Choose {}.", primary.label()),
     }
 }
 
@@ -154,10 +164,15 @@ impl ActionLabel for NoticeAction {
 mod tests {
     use super::*;
     use sb_domain::{
-        DeviceId, Millis, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, NoticeState, Watt,
+        ControlMode, DeviceId, Millis, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec,
+        NoticeState, Watt,
     };
 
     fn notice(recoverable: bool) -> Notice {
+        notice_in(ControlMode::Erg, recoverable)
+    }
+
+    fn notice_in(mode: ControlMode, recoverable: bool) -> Notice {
         let spec = NoticeSpec {
             at: Millis::from_millis(1_000),
             cause: NoticeCause::Fault(Fault::NoResponse),
@@ -165,6 +180,7 @@ mod tests {
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable,
+            mode,
             announce: true,
             target_w: Watt::new(200).unwrap(),
             measured_w: Some(Watt::new(150).unwrap()),
@@ -188,6 +204,7 @@ mod tests {
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable: true,
+            mode: ControlMode::Erg,
             announce: false,
             target_w: Watt::saturating(0),
             measured_w: None,
@@ -225,6 +242,46 @@ mod tests {
         assert_eq!(actionable.notice.state, NoticeState::Raised);
     }
 
+    /// NTC-04, NFR-30, §9.5 — the body names the actions the notice offers and
+    /// no others: `Choose Pause or Sim.` in ERG, `Choose Pause.` in SIM (Sim
+    /// there would be the no-op); a recoverable notice in SIM names no action
+    /// either.
+    #[test]
+    fn ntc_04_the_body_names_the_actions_the_control_mode_offers() {
+        let erg = NoticeView::from_notice(&notice_in(ControlMode::Erg, false));
+        assert!(
+            erg.body.ends_with("Choose Pause or Sim."),
+            "ERG: {}",
+            erg.body
+        );
+        assert!(erg.body.find("Pause") < erg.body.find("Sim"));
+
+        let sim = NoticeView::from_notice(&notice_in(ControlMode::Sim, false));
+        assert!(sim.body.ends_with("Choose Pause."), "SIM: {}", sim.body);
+        assert!(
+            !sim.body.contains("Sim"),
+            "SIM offers no Sim slot, so the body names none: {}",
+            sim.body
+        );
+        assert!(
+            !sim.body.contains(" or "),
+            "one action, no choice to state: {}",
+            sim.body
+        );
+        assert_eq!(
+            sim.notice.action_slots(),
+            Some(NoticeActionSlots {
+                primary: NoticeAction::Pause,
+                secondary: None
+            })
+        );
+        assert_eq!(sim.notice.actionability.word(), "actionable");
+
+        let recoverable = NoticeView::from_notice(&notice_in(ControlMode::Sim, true));
+        assert!(recoverable.body.ends_with("The system is still retrying."));
+        assert!(!recoverable.body.contains("Pause") && !recoverable.body.contains("Sim"));
+    }
+
     #[test]
     fn a_missing_reading_is_named_not_printed_as_zero() {
         let spec = NoticeSpec {
@@ -234,6 +291,7 @@ mod tests {
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable: false,
+            mode: ControlMode::Erg,
             announce: true,
             target_w: Watt::new(200).unwrap(),
             measured_w: None,
@@ -255,6 +313,7 @@ mod tests {
             phase: NoticePhase::Work,
             audio_enabled: true,
             recoverable: true,
+            mode: ControlMode::Erg,
             announce: false,
             target_w: Watt::saturating(0),
             measured_w: None,
