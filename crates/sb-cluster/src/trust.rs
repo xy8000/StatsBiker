@@ -50,7 +50,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// `len` bytes from the OS CSPRNG.
 pub fn random_bytes(len: usize) -> Result<Vec<u8>, PortError> {
     let mut buffer = vec![0u8; len];
-    getrandom::getrandom(&mut buffer)
+    getrandom::fill(&mut buffer)
         .map_err(|error| PortError::Cluster(format!("os random: {error}")))?;
     Ok(buffer)
 }

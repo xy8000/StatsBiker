@@ -154,7 +154,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
         ("build-tools;", "sdkmanager build-tools;<version>"),
         ("nttld/setup-ndk@v1", "NDK setup action"),
-        ("ndk-version: r27d", "pinned NDK r27d"),
+        ("ndk-version: r30", "pinned NDK r30"),
         ("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "NDK_HOME exported from the NDK step"),
         ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
         ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
@@ -544,13 +544,15 @@ def check_other_workflows(platforms: str, arch: str, ci: str, errors: list[str])
 def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
     """16 KB page size (Android 15 QPR+ / 16): the link flag and the gate.
 
-    NDK r27d links aarch64 shared libraries with 4 KB segment alignment; the
+    NDK r27d linked aarch64 shared libraries with 4 KB segment alignment and the
     v0.1.18 release APK shipped such a library (PT_LOAD p_align=0x1000, the
-    GNU_RELRO end 4096 past the page) and bionic refused to map it out of the
-    APK on a 16 KB device — the process died before the first frame. The flag
-    `-Wl,-z,max-page-size=16384` lives in `.cargo/config.toml` under
-    `[target.aarch64-linux-android]`, and `scripts/apk_launch_test.py` is the
-    gate that proves the packaged APK carries it.
+    GNU_RELRO end 4096 past the page); bionic refused to map it out of the APK
+    on a 16 KB device and the process died before the first frame. NDK r30
+    (like r28+) defaults to 16 KB, but the flags stay pinned in the committed
+    `.cargo/config.toml` under `[target.aarch64-linux-android]` so the
+    alignment never depends on the NDK default again — and
+    `scripts/apk_launch_test.py` is the gate that proves the packaged APK
+    carries it.
     """
     cargo_config = sources.get("cargo_config") or ""
     table = re.search(
@@ -559,8 +561,8 @@ def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
     if table is None:
         errors.append(
             f"{CARGO_CONFIG_REL}: missing the `[target.{ANDROID_TARGET}]` table — the 16 KB "
-            "page-size link flag lives there (NDK r27d links 4 KB-aligned by default; a "
-            "4 KB APK does not start on a 16 KB page-size device)"
+            "page-size link flag lives there (a 4 KB-aligned library does not load on a "
+            "16 KB page-size device)"
         )
     else:
         rest = cargo_config[table.end() :]
@@ -575,9 +577,9 @@ def check_page_size_gate(sources: dict[str, Any], errors: list[str]) -> None:
         if PAGE_SIZE_LINK_FLAG not in block:
             errors.append(
                 f"{CARGO_CONFIG_REL}: [target.{ANDROID_TARGET}] lost the 16 KB page-size "
-                f"link flag `{PAGE_SIZE_LINK_FLAG}` — without it NDK r27d links PT_LOAD "
-                "segments with p_align=0x1000 and the APK dies in dlopen on a 16 KB "
-                "page-size device (v0.1.18)"
+                f"link flag `{PAGE_SIZE_LINK_FLAG}` — without it the PT_LOAD alignment "
+                "depends on the NDK default (r27d linked p_align=0x1000) and the APK dies "
+                "in dlopen on a 16 KB page-size device (v0.1.18)"
             )
         if PAGE_SIZE_RELRO_LINK_FLAG not in block:
             errors.append(
@@ -663,7 +665,7 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
             ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
             ("build-tools;", "sdkmanager build-tools;<version>"),
             ("nttld/setup-ndk@v1", "NDK setup action"),
-            ("ndk-version: r27d", "pinned NDK r27d"),
+            ("ndk-version: r30", "pinned NDK r30"),
             (
                 "NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}",
                 "NDK_HOME exported from the NDK step",
