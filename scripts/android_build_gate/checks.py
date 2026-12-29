@@ -154,7 +154,7 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
         ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
         ("build-tools;", "sdkmanager build-tools;<version>"),
         ("nttld/setup-ndk@v1", "NDK setup action"),
-        ("ndk-version: r31", "pinned NDK r31"),
+        ("ndk-version: 31.0.16996043", "pinned NDK r31 (31.0.16996043)"),
         ("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "NDK_HOME exported from the NDK step"),
         ("dtolnay/rust-toolchain@stable", "Rust toolchain"),
         ("targets: aarch64-linux-android", "aarch64-linux-android Rust target"),
@@ -665,7 +665,7 @@ def check_release_job(release: str, plan: str, errors: list[str]) -> None:
             ("platforms;android-", "sdkmanager platforms;android-<compileSdk>"),
             ("build-tools;", "sdkmanager build-tools;<version>"),
             ("nttld/setup-ndk@v1", "NDK setup action"),
-            ("ndk-version: r31", "pinned NDK r31"),
+            ("ndk-version: 31.0.16996043", "pinned NDK r31 (31.0.16996043)"),
             (
                 "NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}",
                 "NDK_HOME exported from the NDK step",

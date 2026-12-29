@@ -46,7 +46,7 @@ def self_test() -> list[str]:
     plant("no platform package", lambda s: s.__setitem__("platforms", s["platforms"].replace('sdkmanager "platform-tools" "platforms;android-37.0"', 'sdkmanager "platform-tools"')), "platforms;android-")
     plant("no build-tools", lambda s: s.__setitem__("platforms", s["platforms"].replace("build-tools;${BUILD_TOOLS}", "extra")), "build-tools;")
     plant("no NDK_HOME", lambda s: s.__setitem__("platforms", s["platforms"].replace("NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}", "FOO: bar")), "NDK_HOME")
-    plant("wrong NDK pin", lambda s: s.__setitem__("platforms", s["platforms"].replace("ndk-version: r31", "ndk-version: r26b")), "r31")
+    plant("wrong NDK pin", lambda s: s.__setitem__("platforms", s["platforms"].replace("ndk-version: 31.0.16996043", "ndk-version: r26b")), "31.0.16996043")
     plant("missing android rust target", lambda s: s.__setitem__("platforms", s["platforms"].replace("targets: aarch64-linux-android", "targets: x86_64-unknown-linux-gnu")), "aarch64-linux-android")
     plant("no ui build", lambda s: s.__setitem__("platforms", s["platforms"].replace("          npm ci\n          npm run build\n", "")), "ui npm ci")
     plant("no tauri-cli install", lambda s: s.__setitem__("platforms", s["platforms"].replace("cargo install --locked tauri-cli --version '^2'", "cargo install tauri-cli")), "tauri-cli install")
@@ -1349,7 +1349,7 @@ def self_test() -> list[str]:
     )
     release_plant(
         "release android NDK pin lost",
-        "          ndk-version: r31",
+        "          ndk-version: 31.0.16996043",
         "          ndk-version: r26b",
         "pinned NDK r31",
     )

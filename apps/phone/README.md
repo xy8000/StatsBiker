@@ -402,8 +402,8 @@ BE-98.
 
 ## Toolchain and checks
 
-The Android toolchain (JDK 17, Android SDK, NDK r31, `tauri-cli`, Gradle
-9.9.4, AGP 9.5.3, Kotlin 2.5.0) is
+The Android toolchain (JDK 17, Android SDK, NDK r31 = `31.0.16996043`,
+`tauri-cli`, Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0) is
 CI-only: this machine has no SDK/NDK/JDK and does not build an APK. The
 GitHub Actions jobs are the gate:
 

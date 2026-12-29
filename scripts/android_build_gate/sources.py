@@ -21,7 +21,7 @@ APK_JOB_FIXTURE = """  android-apk:
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: r31
+          ndk-version: 31.0.16996043
       - name: Install SDK packages
         run: |
           COMPILE_SDK=37
@@ -322,7 +322,7 @@ RELEASE_FIXTURE = """jobs:
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: r31
+          ndk-version: 31.0.16996043
       - name: Install the Android SDK platform and build-tools the build names
         run: |
           COMPILE_SDK=37
