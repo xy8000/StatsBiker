@@ -600,6 +600,12 @@ live: LiveReadoutDto | null,
  */
 devices: Array<DeviceLineDto>, };
 
+export type EndWorkoutDto = { "outcome": "finished", summary: SummaryDto, } | { "outcome": "decisionRequired" };
+
+export type EndDecisionDto = "discard" | "save";
+
+export type EndDecisionAnswerDto = { "outcome": "saved", summary: SummaryDto, } | { "outcome": "discarded", session: SessionStateDto, };
+
 export type ZoneShareDto = { 
 /**
  * The zone word `z1` … `z7` (ANA-11).

@@ -19,10 +19,9 @@ use sb_domain::{
 };
 use sb_ports::{DeletionReason, PortError, RetentionPort, RideLogPort, SchemaPort};
 
-/// The newest shipped migration this build carries (migration 35: the
-/// device-local cluster identity and trust — `cluster_self` and
-/// `cluster_peers`, Cluster-Sync-MVP).
-const CURRENT_VERSION: u32 = 36;
+/// The newest shipped migration this build carries (migration 37: the
+/// tombstone-free discard of a never-finalised ride, SYNC-18).
+const CURRENT_VERSION: u32 = 37;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;

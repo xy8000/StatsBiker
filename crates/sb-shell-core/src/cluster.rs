@@ -835,7 +835,7 @@ mod tests {
             name: "Pixel 8".to_string(),
             platform: ClusterPlatform::Phone,
             proto_version: 2,
-            data_version: 36,
+            data_version: 37,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: sb_ports::ClusterTransportKind::Wifi,
@@ -1047,7 +1047,7 @@ mod tests {
             runtime.state().unwrap().protocol_version,
             sb_ports::CLUSTER_PROTOCOL_VERSION
         );
-        assert_eq!(runtime.state().unwrap().data_version, 36);
+        assert_eq!(runtime.state().unwrap().data_version, 37);
     }
 
     #[test]

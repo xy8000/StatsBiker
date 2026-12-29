@@ -67,7 +67,7 @@ fn a_fresh_store_has_no_conflict_rows_and_the_newest_schema_version() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36, "migration 35 is recorded in user_version");
+    assert_eq!(version, 37, "migration 35 is recorded in user_version");
     let tables: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' \
@@ -135,7 +135,7 @@ fn migration_23_applies_on_a_store_at_22() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let triggers: Vec<String> = raw
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'trigger' \
@@ -292,6 +292,25 @@ fn the_conflict_tables_have_typed_columns_checks_and_an_insert_only_field_table(
         )
         .expect_err("a conflict field row is never updated");
     assert!(update.to_string().contains("insert-only"), "{update}");
+    // SYNC-18: since migration 37 only a **finalised** ride's rows stay
+    // immutable (a never-finalised ride's rows go through the discard); mark
+    // the ride finalised so the insert-only field trigger is what refuses the
+    // delete.
+    raw.execute(
+        "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+         start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+         start_mode_source) \
+         VALUES ('ride-a', 1, 1796000000000, 250, 0, 0, 250, 'coggan', NULL, 'erg', 'override')",
+        [],
+    )
+    .unwrap();
+    raw.execute(
+        "INSERT INTO ride_finalisations (ride_id, ended_at_ms, duration_ms, work_kj, \
+         avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
+         VALUES ('ride-a', 1796000000000, 1000, NULL, NULL, 0, 'fnv1a64:test', 1796000000000)",
+        [],
+    )
+    .unwrap();
     let delete = raw
         .execute(
             "DELETE FROM ride_sync_conflict_fields WHERE ride_id = 'ride-a'",

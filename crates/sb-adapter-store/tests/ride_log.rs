@@ -48,6 +48,20 @@ fn watts(value: u16) -> Watt {
     Watt::new(value).expect("in range")
 }
 
+/// Mark `ride` as finalised on the raw connection. Since migration 37 (SYNC-18)
+/// the ride tables' `no_delete` trigger lets a never-finalised ride's rows go
+/// (the `Discard` path); a finalised ride's rows stay immutable (ADR-0004), so
+/// an immutability assertion writes this row first.
+fn mark_finalised(raw: &Connection, ride: &RideId) {
+    raw.execute(
+        "INSERT INTO ride_finalisations (ride_id, ended_at_ms, duration_ms, work_kj, \
+         avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
+         VALUES (?1, 1796000000000, 1000, NULL, NULL, 0, 'fnv1a64:test', 1796000000000)",
+        [ride.as_str()],
+    )
+    .unwrap();
+}
+
 fn ride_id() -> RideId {
     RideId::new("ride-0001").unwrap()
 }
@@ -449,8 +463,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 36,
-        "migrations 1 to 35 are recorded in user_version"
+        version, 37,
+        "migrations 1 to 36 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -801,7 +815,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 36,
+        version, 37,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -832,12 +846,13 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         ],
         "the insert-only triggers are recreated"
     );
+    mark_finalised(&raw, &ride);
     let err = raw
         .execute(
             "DELETE FROM ride_interventions WHERE ride_id = ?1",
             [ride.as_str()],
         )
-        .expect_err("mutation must still be refused");
+        .expect_err("a finalised ride's rows still refuse the delete");
     assert!(err.to_string().contains("ADR-0004"), "{err}");
     // The next AUTOINCREMENT row continues past the copied ids.
     let next_id: i64 = raw
@@ -916,7 +931,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -925,6 +940,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
         )
         .expect_err("300 km/h is outside the column's 0..=255 bound");
     assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    mark_finalised(&raw, &ride);
     let err = raw
         .execute(
             "DELETE FROM ride_samples WHERE ride_id = ?1",
@@ -1095,7 +1111,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1350,7 +1366,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1471,7 +1487,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1517,6 +1533,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
         )
         .expect_err("an update is refused by the trigger");
     assert!(err.to_string().contains("insert-only"), "{err}");
+    mark_finalised(&raw, &ride);
     let err = raw
         .execute(
             "DELETE FROM ride_connection_log WHERE ride_id = ?1",
@@ -1760,7 +1777,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -2341,7 +2358,7 @@ fn migration_15_backfills_ended_rides_and_rebuilds_the_plan_record() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     let rows: Vec<String> = raw
         .prepare("SELECT ride_id FROM ride_finalisations ORDER BY ride_id")
         .unwrap()
@@ -2784,7 +2801,7 @@ fn migration_16_backfills_hr_zone_times_for_finalised_rides_with_max_hr() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
 
     let rows = store.hr_zone_times(&with_hr).unwrap();
     assert_eq!(

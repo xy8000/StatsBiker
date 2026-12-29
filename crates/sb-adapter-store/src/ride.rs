@@ -1667,6 +1667,65 @@ impl RideLogPort for SqliteStore {
         }
         Ok(times)
     }
+
+    fn discard_ride(&mut self, ride: &RideId) -> Result<(), PortError> {
+        let tx = self.write_tx().map_err(db_error)?;
+        let stored: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if stored.is_none() {
+            return Err(PortError::Store(format!(
+                "ride '{ride}' is not stored and cannot be discarded"
+            )));
+        }
+        let finalised: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM ride_finalisations WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if finalised.is_some() {
+            return Err(PortError::Store(format!(
+                "ride '{ride}' is finalised and cannot be discarded"
+            )));
+        }
+        // Migration 37 lets a never-finalised ride's rows go without a
+        // tombstone; the statement list is the confirmed delete's own,
+        // child-first one. The ride's replication meta row goes too: the
+        // discarded ride never existed, so no peer may replicate it (and no
+        // cluster tombstone is written, SYNC-18).
+        for statement in crate::retention::DELETE_RIDE_STATEMENTS {
+            tx.execute(statement, [ride.as_str()]).map_err(db_error)?;
+        }
+        tx.execute(
+            "DELETE FROM cluster_replication_meta WHERE entity_kind = 'ride' AND entity_id = ?1",
+            [ride.as_str()],
+        )
+        .map_err(db_error)?;
+        // Belt and braces: the header must be gone now, or the transaction is
+        // rolled back with the error.
+        let remaining: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if remaining != 0 {
+            return Err(PortError::Store(format!(
+                "discard_ride: ride '{ride}' still has {remaining} header row(s) after the discard"
+            )));
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
 }
 
 /// Build the finalisation index row from the stored record (BE-32): the

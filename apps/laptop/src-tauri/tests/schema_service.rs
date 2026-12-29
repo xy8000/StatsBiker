@@ -24,9 +24,9 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 36: the
-/// Cluster-Sync replication tables).
-const CURRENT_VERSION: u32 = 36;
+/// The newest shipped migration this build carries (migration 37: the
+/// tombstone-free discard of a never-finalised ride, SYNC-18).
+const CURRENT_VERSION: u32 = 37;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;

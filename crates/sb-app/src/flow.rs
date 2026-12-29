@@ -32,17 +32,17 @@
 
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
-    EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
-    FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GearLearn, GearLevel,
-    GearWattModel, HrZoneBand, InterventionKind, LadderStep, MaxHr, Metric, Millis, ModeSwitch,
-    ModeSwitchDecision, ModeSwitchEffect, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
-    NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec, PauseEvent,
-    Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder, ReconnectOutcome, RideDevice, RideGap,
-    RideHeader, RideId, RideIntervention, RidePlanSnapshot, RunningSettings, SCALE_DEFAULT_N,
-    SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SettingsPatch, SimGear,
-    SourcePriority, StartModeSource, SwitchLink, SwitchTarget, Watt, WorkoutId, WorkoutTemplate,
-    advance_block, block_elapsed_ms, build_plan, erg_tolerance, momentary_target, notice_phase,
-    reconnect_delay_ms, resume_execution, sim_entry_target,
+    EndRequirement, EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass,
+    FaultContext, FaultDetection, FaultEvent, FreeTarget, FtpScale, GEAR_DEFAULT, GearLearn,
+    GearLevel, GearWattModel, HrZoneBand, InterventionKind, LadderStep, MaxHr, Metric, Millis,
+    ModeSwitch, ModeSwitchDecision, ModeSwitchEffect, Notice, NoticeAcknowledgedBy, NoticeAction,
+    NoticeBook, NoticeCause, NoticeLogEntry, NoticePhase, NoticeSeverity, NoticeSource, NoticeSpec,
+    PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder, ReconnectOutcome,
+    RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, RunningSettings,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SettingsPatch,
+    SimGear, SourcePriority, StartModeSource, SwitchLink, SwitchTarget, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, erg_tolerance, momentary_target,
+    notice_phase, reconnect_delay_ms, resume_execution, sim_entry_target,
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, Finalised, PortError, READ_ONLY_TRAINER_REASON,
@@ -531,6 +531,13 @@ struct RunningWorkout {
     /// boundary, no target write — and the plan's displayed target and
     /// remaining times stay where the ride ended.
     execution_ended_at_ms: Option<i64>,
+    /// The wall-clock start of a ride this session opened (`clock.epoch_millis`
+    /// at GO or at the free-ride start), for the SYNC-18 end decision: the
+    /// wall clock from this instant to the explicit `End workout` tap, pauses
+    /// included (the epoch difference, never the ride clock that pauses
+    /// freeze). `None` on a ride continued after a crash — crash recovery
+    /// never asks the dialog (SYNC-18).
+    started_at_epoch_ms: Option<u64>,
     scale: FtpScale,
     /// The athlete's max HR and its source in force for this running ride
     /// (ANA-12, BE-39). A max-HR change during the ride replaces it at once
@@ -3488,6 +3495,7 @@ impl SessionHost {
             plan,
             free_ride,
             execution_ended_at_ms,
+            started_at_epoch_ms: None,
             scale,
             max_hr: self.settings.max_hr,
             block_index,
@@ -3755,9 +3763,10 @@ impl SessionHost {
             }
         }
         let plan_snapshot = RidePlanSnapshot::from_plan(&selected.plan);
+        let started_at_epoch_ms = clock.epoch_millis();
         let header = RideHeader::at_start(
             ride.ride().clone(),
-            clock.epoch_millis(),
+            started_at_epoch_ms,
             selected.scale.base(),
             selected.scale.start_n(),
             prep.start_mode,
@@ -3790,6 +3799,7 @@ impl SessionHost {
             plan: Some(selected.plan),
             free_ride: false,
             execution_ended_at_ms: None,
+            started_at_epoch_ms: Some(started_at_epoch_ms),
             scale: selected.scale,
             max_hr: self.settings.max_hr,
             block_index: 0,
@@ -3950,9 +3960,10 @@ impl SessionHost {
         if let Some(FreeRideWrite::Release { gear: _ }) = prep.write {
             ride.note_released();
         }
+        let started_at_epoch_ms = clock.epoch_millis();
         let header = RideHeader::at_start(
             ride.ride().clone(),
-            clock.epoch_millis(),
+            started_at_epoch_ms,
             self.settings.ftp,
             SCALE_DEFAULT_N,
             ControlMode::Sim,
@@ -3973,6 +3984,7 @@ impl SessionHost {
             plan: None,
             free_ride: true,
             execution_ended_at_ms: None,
+            started_at_epoch_ms: Some(started_at_epoch_ms),
             scale,
             max_hr: self.settings.max_hr,
             block_index: 0,
@@ -5760,6 +5772,55 @@ impl SessionHost {
         (outcome, reconnect)
     }
 
+    /// The running ride's wall-clock duration from its start to `clock`'s now,
+    /// pauses included (SYNC-18): the epoch difference against the instant
+    /// this session opened the ride. `None` while no ride runs and on a ride
+    /// continued after a crash (crash recovery never asks, SYNC-18).
+    pub fn wall_clock_ms(&self, clock: &dyn ClockPort) -> Option<u64> {
+        let running = self.running.as_ref()?;
+        let started_at_epoch_ms = running.started_at_epoch_ms?;
+        Some(sb_domain::wall_clock_ms(
+            started_at_epoch_ms,
+            clock.epoch_millis(),
+        ))
+    }
+
+    /// The requirement of an explicit `End workout` on the running ride
+    /// (SYNC-18): the domain rule over the wall clock. A ride continued after
+    /// a crash, or no ride at all, requires no decision — the finish path
+    /// answers as it always has.
+    pub fn end_requirement(&self, clock: &dyn ClockPort) -> EndRequirement {
+        match self.wall_clock_ms(clock) {
+            Some(elapsed) => sb_domain::end_requirement(elapsed),
+            None => EndRequirement::Finish,
+        }
+    }
+
+    /// Discard the running ride (SYNC-18): the stored rows go in one step
+    /// through the log port — no finalisation row, no tombstone — and the
+    /// host forgets the ride, back at `Idle` with the per-ride connection log
+    /// cleared. The next `go` or free ride mints a fresh ride id; a follow-up
+    /// `finish` finds no running ride and is refused, so the discarded ride
+    /// can never be resurrected. Refused when no ride runs.
+    pub fn discard(&mut self, ports: &mut SessionPorts<'_>) -> Result<(), AppError> {
+        let state = self.state;
+        let Some(ride) = self
+            .running
+            .as_ref()
+            .map(|running| running.ride.ride().clone())
+        else {
+            return Err(wrong_state(state, "discard the ride"));
+        };
+        ports.log.discard_ride(&ride)?;
+        self.running = None;
+        self.state = SessionState::Idle;
+        self.connection_log.clear();
+        self.connection_persisted = 0;
+        self.connection_cursors =
+            ConnectionCursors::at_ride_start(self.devices.transitions().len());
+        Ok(())
+    }
+
     pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
         let state = self.state;
         {
@@ -6150,6 +6211,16 @@ impl<'a> WorkoutFlow<'a> {
 
     pub fn finish(&mut self) -> Result<Finalised, AppError> {
         self.host.finish(&mut self.ports)
+    }
+
+    /// See [`SessionHost::end_requirement`] (SYNC-18).
+    pub fn end_requirement(&self) -> EndRequirement {
+        self.host.end_requirement(self.ports.clock)
+    }
+
+    /// See [`SessionHost::discard`] (SYNC-18).
+    pub fn discard(&mut self) -> Result<(), AppError> {
+        self.host.discard(&mut self.ports)
     }
 
     /// See [`SessionHost::reopen_notice`].

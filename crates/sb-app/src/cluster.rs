@@ -346,7 +346,7 @@ mod tests {
             name: "Pixel 8".to_string(),
             platform: ClusterPlatform::Phone,
             proto_version: 1,
-            data_version: 36,
+            data_version: 37,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: ClusterTransportKind::Wifi,
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(pairing.valid_for_ms, 120_000);
         assert_eq!(pairing.rolls_in_ms, 30_000);
         assert_eq!(state.protocol_version, CLUSTER_PROTOCOL_VERSION);
-        assert_eq!(state.data_version, 36);
+        assert_eq!(state.data_version, 37);
         let replication = &state.paired[0].replication;
         assert_eq!(replication.state, sb_ports::ReplicationState::Pending);
         assert_eq!(replication.pending_count, 2);
@@ -604,7 +604,7 @@ mod tests {
             }),
             pairing_outcome: None,
             protocol_version: 2,
-            data_version: 36,
+            data_version: 37,
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Settled,
         };
@@ -656,7 +656,7 @@ mod tests {
             pairing: None,
             pairing_outcome: None,
             protocol_version: 0,
-            data_version: 36,
+            data_version: 37,
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Scanning,
         };
