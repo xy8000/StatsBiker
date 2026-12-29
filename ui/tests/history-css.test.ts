@@ -168,4 +168,65 @@ describe("history screen stylesheet (UI-25)", () => {
       /\.sb-screen-history__wide-row:hover td,\s*\.sb-screen-history__wide-row:focus-visible td\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
     );
   });
+
+  it(`${PATH} draws the multi-select checkbox column, the checked fill and the batch chrome (issue 419)`, () => {
+    const css = stripComments(readCss(PATH));
+    const historyTs = readCss("src/screens/History.ts");
+
+    // The leading checkbox column: the 48 px cell in the column plan, the
+    // 44 x 44 hit of the native input, the 20 x 20 drawn box.
+    expect(historyTs).toContain('{ key: "checkbox", plan: 48');
+    expect(historyTs).toMatch(/readCss|key: "checkbox"/);
+    const check = /\.sb-screen-history__check-input\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(check).toContain("inline-size: 44px");
+    expect(check).toContain("block-size: 44px");
+    const box = /\.sb-screen-history__check-input::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(box).toContain("inline-size: 20px");
+    expect(box).toContain("block-size: 20px");
+    expect(box).toContain("border: 1px solid var(--color-border-strong)");
+    // Checked and indeterminate draw the brand fill with the on-brand mark.
+    expect(css).toMatch(
+      /\.sb-screen-history__check-input:checked::before,\s*\.sb-screen-history__check-input:indeterminate::before\s*\{[^}]*background-color:\s*var\(--color-accent-brand\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__check-input:checked::after\s*\{[^}]*content:\s*"✓"/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__check-input:indeterminate::after\s*\{[^}]*content:\s*"–"/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__check-input:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--color-focus-ring\)/
+    );
+    // Wide checkbox cell: the 48 px column with the 44 px hit centred.
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-table th\[data-column="checkbox"\],\s*\.sb-screen-history__wide-table td\[data-column="checkbox"\]\s*\{[^}]*padding-inline:\s*2px/
+    );
+    // Selection fill on `color.bg.subtle` for both compositions; the focus rim
+    // (`data-selected`) stays the separate state.
+    expect(css).toMatch(
+      /\.sb-screen-history__row\[data-checked="true"\]\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-row\[data-checked="true"\] td\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
+    );
+    expect(css).toContain('.sb-screen-history__wide-row[data-selected="true"]');
+    // The count, the result line (danger tone) and the compact batch bar.
+    expect(css).toMatch(/\.sb-screen-history__count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+    expect(css).toMatch(
+      /\.sb-screen-history__result\[data-tone="danger"\]\s*\{[^}]*color:\s*var\(--color-status-danger\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__select-all,\s*\.sb-screen-history__clear-selection\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-history__batch-bar \.sb-bottom-bar__slot--secondary\s*\{[^}]*color:\s*var\(--color-status-danger\)/
+    );
+    // The compact row wrapper keeps the 72 px row rhythm and the 44 px hit.
+    expect(css).toMatch(/\.sb-screen-history__item\s*\{[^}]*min-block-size:\s*72px/);
+    // The screen builds the checkbox column, the checked attribute and the
+    // BottomBarTwoAction batch bar.
+    expect(historyTs).toContain('row.setAttribute("data-checked", checked ? "true" : "false")');
+    expect(historyTs).toContain("sb-bottom-bar-two-action");
+    expect(historyTs).toContain("sb-compact-footer-bar");
+  });
 });

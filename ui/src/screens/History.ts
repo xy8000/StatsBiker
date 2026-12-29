@@ -72,9 +72,26 @@
 // click/Enter opening `detail` with the ride id. A merged row names both
 // sources (`merged from <primary> + <duplicate>`) and opens the primary ride;
 // Q36 = b draws no duplicate dialog.
+//
+// Multi-select (DATA-03, DATA-09 batch delete, SYNC-08 §6 batch sync; issue
+// 419, the 2026-12-26 review): both compositions carry the same leading
+// checkbox column (a 44 × 44 hit per row, header `Select all` with the
+// indeterminate state on a partial selection), a count line (`3 selected` +
+// `Clear selection`) and the batch actions `Delete N…` / `Sync N` — in the
+// shared wide shell footer (`.sb-wide-action-bar`, issue 416: the destructive
+// text action left, `Sync N` the one primary right) and in the compact
+// `BottomBarTwoAction`. The selection is `#checkedIds` with `#anchorId` for
+// the Shift range; **the filter applies first**: the selection is pruned to
+// the ids of the current read on every render, select-all only ever selects
+// the filtered rows, a filter change drops the hidden ids, a sort change
+// keeps the set (the range follows the new order) and the result line above
+// the list clears on the next read or filter change. Focus (`data-selected`,
+// the 1 px brand rim) and selection (`data-checked`, `color.bg.subtle`) are
+// two different states.
 
 import "./History.css";
 import "../lib/tableBand.css";
+import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
@@ -83,13 +100,16 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { t, type StringKey } from "../copy/strings";
 import {
   deleteRide,
+  deleteRides,
   rideHistory,
+  syncRides,
   toErrorDto,
   type ErrorDto,
   type HistoryDto,
   type HistoryQueryDto,
   type HistoryRideDto,
-  type HistoryWorkoutDto
+  type HistoryWorkoutDto,
+  type SyncRidesResultDto
 } from "../ipc";
 import {
   DELETE_REMOTE_DESTINATION,
@@ -99,7 +119,7 @@ import {
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
-import type { ScreenContext } from "./screen";
+import type { LaptopFooterAction, ScreenContext } from "./screen";
 
 /** The sb-action names the history screen handles (and the shell may observe). */
 export const HISTORY_ACTIONS = {
@@ -109,7 +129,10 @@ export const HISTORY_ACTIONS = {
   openRide: "openRide",
   retry: "retry",
   deleteConfirm: "deleteConfirm",
-  deleteCancel: "deleteCancel"
+  deleteCancel: "deleteCancel",
+  /** The batch actions of the selection (issue 419): `Delete N…` / `Sync N`. */
+  batchDelete: "batchDelete",
+  batchSync: "batchSync"
 } as const;
 
 const SETTINGS_ACTION = "settings";
@@ -135,25 +158,42 @@ interface WideColumn {
 }
 
 /**
- * The L12 History column plan over the 1152-wide table: DATE 160, WORKOUT
- * 360, DURATION 160, AVG W 140, WORK 124, a 22 px spacer, SYNC 150 and the
- * 36 px chevron cell (20 px glyph + 16 px trailing inset, ISSUE-259) —
- * responsive.md `L12 History`, 1440 frame. The colgroup widths are set inline
- * from this plan (percentages of the table), like the wide L04 zone table.
+ * The L12 History column plan over the 1152-wide table (issue 419, the
+ * 2026-12-26 review): the leading checkbox column 48, DATE 152, WORKOUT 356,
+ * DURATION 152, AVG W 132, WORK 116, an 18 px spacer, SYNC 140 and the 38 px
+ * chevron cell (20 px glyph + 16 px trailing inset, ISSUE-259) — the sum is
+ * 1152. The colgroup widths are set inline from this plan (percentages of the
+ * table), like the wide L04 zone table.
  */
 const WIDE_COLUMNS: readonly WideColumn[] = [
-  { key: "date", plan: 160, labelKey: "screens.history.wide.columns.date" },
-  { key: "workout", plan: 360, labelKey: "screens.history.wide.columns.workout" },
-  { key: "duration", plan: 160, labelKey: "screens.history.wide.columns.duration" },
-  { key: "avgPower", plan: 140, labelKey: "screens.history.wide.columns.avgPower" },
-  { key: "work", plan: 124, labelKey: "screens.history.wide.columns.work" },
-  { key: "spacer", plan: 22, labelKey: null },
-  { key: "sync", plan: 150, labelKey: "screens.history.wide.columns.sync" },
-  { key: "chevron", plan: 36, labelKey: null }
+  { key: "checkbox", plan: 48, labelKey: null },
+  { key: "date", plan: 152, labelKey: "screens.history.wide.columns.date" },
+  { key: "workout", plan: 356, labelKey: "screens.history.wide.columns.workout" },
+  { key: "duration", plan: 152, labelKey: "screens.history.wide.columns.duration" },
+  { key: "avgPower", plan: 132, labelKey: "screens.history.wide.columns.avgPower" },
+  { key: "work", plan: 116, labelKey: "screens.history.wide.columns.work" },
+  { key: "spacer", plan: 18, labelKey: null },
+  { key: "sync", plan: 140, labelKey: "screens.history.wide.columns.sync" },
+  { key: "chevron", plan: 38, labelKey: null }
 ];
 
 /** The 1152 px table width the column plan is drawn against. */
 const WIDE_TABLE_PLAN_PX = 1152;
+
+/**
+ * The ride sync words the batch `Sync N` action can queue or repair
+ * (SYNC-08 §6, issue 419): `localOnly` is queued, `failed` is reset for
+ * repair, `pending` is already queued (the core counts it, no duplicate).
+ * `synced`, `conflict` and `merged` rows are skipped, so a selection made of
+ * them alone disables the sync action.
+ */
+const SYNCABLE_STATES: readonly string[] = ["localOnly", "pending", "failed"];
+
+/** One word of the batch result line above the list (`data-tone` picks its colour). */
+interface BatchResult {
+  readonly text: string;
+  readonly tone: "info" | "danger";
+}
 
 /** The twelve month entries of the catalogue, in calendar order (0 = January). */
 const MONTHS: readonly {
@@ -312,9 +352,18 @@ interface HistoryParts {
   chip: HTMLButtonElement;
   chipLabel: HTMLSpanElement;
   templateMenu: HTMLDivElement;
+  /** The compact selection line under the filters (`Select all` + `N selected` + `Clear selection`). */
+  selection: HTMLDivElement;
+  selectAll: HTMLButtonElement;
+  count: HTMLSpanElement;
+  clearSelection: HTMLButtonElement;
+  /** The batch result line above the list (`Queued 3 rides` · `1 of 3 failed: …`). */
+  result: HTMLParagraphElement;
   list: HTMLDivElement;
   empty: EmptyState;
   errorView: EmptyState;
+  /** The compact batch bar (`Delete N` | `Sync N`): replaces the tab bar while a selection is active. */
+  batchBar: BottomBarTwoAction;
   tabBar: SbTabBar;
   sheetLayer: HTMLDivElement;
   sheetLine: HTMLParagraphElement;
@@ -324,6 +373,9 @@ interface HistoryParts {
   /** The opt-in row `Also delete in Intervals.icu` (Q48 = c): attached to the
    * dialog's question slot only while the ride is synced there. */
   deleteRemoteOption: DeleteRemoteOption;
+  /** The caption span of the opt-in row (re-labelled with the `N of M synced`
+   * count for a multi-selection, issue 419). */
+  deleteRemoteLabel: HTMLSpanElement;
 }
 
 /** The wide L12 History elements (UI-26) inside the LaptopShell content slot. */
@@ -336,6 +388,12 @@ interface WideParts {
   templateMenu: HTMLDivElement;
   sortChip: HTMLButtonElement;
   clear: HTMLButtonElement;
+  /** The wide selection line right of `Clear filters` (`N selected` + `Clear selection`). */
+  selection: HTMLDivElement;
+  count: HTMLSpanElement;
+  clearSelection: HTMLButtonElement;
+  /** The batch result line above the table. */
+  result: HTMLParagraphElement;
   content: HTMLDivElement;
   empty: EmptyState;
   errorView: EmptyState;
@@ -361,6 +419,8 @@ export class ScreenHistory extends SbElement {
   // Row action sheet and the destructive confirmation.
   #sheetRideId: string | null = null;
   #deleteRideId: string | null = null;
+  /** The batch delete confirmation's ride ids in current order, or null (issue 419). */
+  #batchDeleteIds: string[] | null = null;
   #deleteError: string | null = null;
   #deleteBusy = false;
   /** The opt-in `Also delete in Intervals.icu` box (Q48 = c): off by default,
@@ -373,6 +433,14 @@ export class ScreenHistory extends SbElement {
   /** Whether the ride of the open delete dialog is synced at Intervals.icu
    * (Q48 = c): the confirmation asks `Also delete in Intervals.icu` only then. */
   #deleteRemoteAvailable = false;
+
+  /** The checked ride ids (issue 419). Pruned to the current read's ids on
+   * every render — the filter applies first. */
+  #checkedIds = new Set<string>();
+  /** The last toggled / clicked ride id: the Shift range starts here. */
+  #anchorId: string | null = null;
+  /** The batch result line above the list; cleared on the next read or filter change. */
+  #result: BatchResult | null = null;
 
   #loadToken = 0;
   #longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -461,8 +529,39 @@ export class ScreenHistory extends SbElement {
     return this.#workoutId !== null;
   }
 
+  /** The checked ride ids in the order of the current read (issue 419). */
+  get checkedIds(): string[] {
+    return this.selectedIds();
+  }
+
+  /** The result line above the list, or null while none is shown. */
+  get batchResult(): BatchResult | null {
+    return this.#result;
+  }
+
+  /** True while the batch delete confirmation is open. */
+  get batchDeleteOpen(): boolean {
+    return this.#batchDeleteIds !== null;
+  }
+
+  /**
+   * Report the wide shell footer (issue 416; set by mount from
+   * ScreenContext.setFooterAction; null in compact): empty without a
+   * selection, then the leading `Delete N…` destructive text action and `Sync
+   * N` as the one primary (issue 419).
+   */
+  public setFooterAction:
+    | ((
+        label: string,
+        actionName: string,
+        disabled?: boolean,
+        leading?: readonly LaptopFooterAction[]
+      ) => void)
+    | null = null;
+
   /** Re-read the history with the filter state in force. */
-  reload(): void {
+  reload(keepResult = false): void {
+    if (!keepResult) this.#result = null;
     const token = ++this.#loadToken;
     const query: HistoryQueryDto = {
       range: this.#range,
@@ -492,6 +591,9 @@ export class ScreenHistory extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-history");
+    // The filter applies first: the selection only ever holds ids of the
+    // current read (issue 419).
+    this.pruneSelection();
     if (this.getAttribute("data-layout") === "wide") {
       this.renderWide();
       return;
@@ -510,6 +612,7 @@ export class ScreenHistory extends SbElement {
         actionLabel: t("app.error.retry"),
         actionName: HISTORY_ACTIONS.retry
       });
+      this.syncBatchChrome();
       return;
     }
 
@@ -517,10 +620,12 @@ export class ScreenHistory extends SbElement {
     const dto = this.#dto;
     if (dto === null) {
       parts.body.hidden = true;
+      this.syncBatchChrome();
       return;
     }
     parts.body.hidden = false;
     this.renderBody(parts, dto);
+    this.syncBatchChrome();
   }
 
   // ---- wide L12 History composition (UI-26) --------------------------------
@@ -546,6 +651,8 @@ export class ScreenHistory extends SbElement {
         actionLabel: t("app.error.retry"),
         actionName: HISTORY_ACTIONS.retry
       });
+      this.renderResultInto(wide.result);
+      this.syncBatchChrome();
       return;
     }
 
@@ -554,17 +661,21 @@ export class ScreenHistory extends SbElement {
       wide.filters.hidden = true;
       wide.content.hidden = true;
       wide.empty.hidden = true;
+      this.renderResultInto(wide.result);
+      this.syncBatchChrome();
       return;
     }
 
     wide.filters.hidden = false;
     this.renderWideControls(wide);
+    this.renderResultInto(wide.result);
 
     if (dto.rides.length === 0) {
       wide.content.hidden = true;
       wide.content.replaceChildren();
       wide.empty.hidden = false;
       this.renderEmptyInto(wide.empty);
+      this.syncBatchChrome();
       return;
     }
 
@@ -575,6 +686,7 @@ export class ScreenHistory extends SbElement {
     // 2026-12-20, v0.1.5).
     this.#selectedRideId = null;
     wide.content.replaceChildren(this.buildWideTable(dto.rides));
+    this.syncBatchChrome();
   }
 
   private renderWideControls(wide: WideParts): void {
@@ -650,7 +762,26 @@ export class ScreenHistory extends SbElement {
     clear.textContent = t("screens.history.clearFilters");
     clear.hidden = true;
 
-    filters.append(range, template, sortChip, clear);
+    // The wide selection line (issue 419): right of `Clear filters`, shown
+    // only while a selection is active.
+    const selection = document.createElement("div");
+    selection.className = "sb-screen-history__wide-selection";
+    const count = document.createElement("span");
+    count.className = "sb-screen-history__count";
+    const clearSelection = document.createElement("button");
+    clearSelection.type = "button";
+    clearSelection.className = "sb-screen-history__clear-selection";
+    clearSelection.setAttribute("data-role", "clear-selection");
+    clearSelection.textContent = t("screens.history.selection.clear");
+    selection.append(count, clearSelection);
+    selection.hidden = true;
+
+    filters.append(range, template, sortChip, clear, selection);
+
+    const result = document.createElement("p");
+    result.className = "sb-screen-history__result";
+    result.setAttribute("role", "status");
+    result.hidden = true;
 
     const content = document.createElement("div");
     content.className = "sb-screen-history__wide-content";
@@ -663,8 +794,24 @@ export class ScreenHistory extends SbElement {
     errorView.classList.add("sb-screen-history__error");
     errorView.hidden = true;
 
-    layout.append(filters, content, empty, errorView);
-    this.#wideParts = { layout, filters, range, chip, chipLabel, templateMenu, sortChip, clear, content, empty, errorView };
+    layout.append(filters, result, content, empty, errorView);
+    this.#wideParts = {
+      layout,
+      filters,
+      range,
+      chip,
+      chipLabel,
+      templateMenu,
+      sortChip,
+      clear,
+      selection,
+      count,
+      clearSelection,
+      result,
+      content,
+      empty,
+      errorView
+    };
     return this.#wideParts;
   }
 
@@ -752,7 +899,11 @@ export class ScreenHistory extends SbElement {
       const th = document.createElement("th");
       th.scope = "col";
       th.setAttribute("data-column", column.key);
-      if (column.labelKey === null) {
+      if (column.key === "checkbox") {
+        // The header checkbox `Select all` (issue 419): checked when every
+        // filtered ride is checked, indeterminate on a partial selection.
+        th.append(this.createCheckInput("select-all", t("screens.history.selection.selectAll")));
+      } else if (column.labelKey === null) {
         th.setAttribute("aria-hidden", "true");
       } else {
         th.textContent = t(column.labelKey);
@@ -769,7 +920,19 @@ export class ScreenHistory extends SbElement {
       row.setAttribute("tabindex", "0");
       row.setAttribute("data-ride-id", ride.rideId);
       row.setAttribute("data-sync", ride.syncState);
+      // Focus (`data-selected`, the 1 px brand rim) and selection
+      // (`data-checked`, color.bg.subtle) are two different states (issue 419).
       row.setAttribute("data-selected", "false");
+      const checked = this.#checkedIds.has(ride.rideId);
+      row.setAttribute("data-checked", checked ? "true" : "false");
+
+      const checkCell = document.createElement("td");
+      checkCell.className = "sb-screen-history__wide-cell sb-screen-history__wide-check";
+      checkCell.setAttribute("data-column", "checkbox");
+      const box = this.createCheckInput("row-check", t("screens.history.selection.selectRide"));
+      box.checked = checked;
+      checkCell.append(box);
+      row.append(checkCell);
 
       row.append(this.createWideTextCell("date", formatHistoryWideDate(ride.startedAtEpochMs)));
       row.append(this.createWideWorkoutCell(ride));
@@ -858,6 +1021,7 @@ export class ScreenHistory extends SbElement {
     parts.chipLabel.textContent = this.chipLabel();
     parts.chip.setAttribute("aria-expanded", this.#menuOpen ? "true" : "false");
     this.renderTemplateMenuInto(parts.templateMenu);
+    this.renderResultInto(parts.result);
 
     if (dto.rides.length === 0) {
       parts.list.hidden = true;
@@ -961,12 +1125,23 @@ export class ScreenHistory extends SbElement {
     return divider;
   }
 
-  private createRow(ride: HistoryRideDto): HTMLButtonElement {
+  private createRow(ride: HistoryRideDto): HTMLElement {
+    // The leading checkbox sits beside the row button (a button cannot hold
+    // an input): the 44 × 44 hit in the 358 px row leaves the 314 px text
+    // column the review measured (issue 419).
+    const item = document.createElement("div");
+    item.className = "sb-screen-history__item";
+    item.setAttribute("data-ride-id", ride.rideId);
+
+    const box = this.createCheckInput("row-check", t("screens.history.selection.selectRide"));
+    box.checked = this.#checkedIds.has(ride.rideId);
+
     const row = document.createElement("button");
     row.type = "button";
     row.className = "sb-screen-history__row";
     row.setAttribute("data-ride-id", ride.rideId);
     row.setAttribute("data-sync", ride.syncState);
+    row.setAttribute("data-checked", this.#checkedIds.has(ride.rideId) ? "true" : "false");
 
     const when = document.createElement("span");
     when.className = "sb-screen-history__when";
@@ -996,7 +1171,21 @@ export class ScreenHistory extends SbElement {
     chevron.textContent = t("screens.history.chevron");
 
     row.append(when, duration, workout, sync, chevron);
-    return row;
+    item.append(box, row);
+    return item;
+  }
+
+  /** One native checkbox input drawn by the stylesheet (20 px box, 44 px hit). */
+  private createCheckInput(role: "row-check" | "select-all", label: string): HTMLInputElement {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className =
+      role === "select-all"
+        ? "sb-screen-history__check-input sb-screen-history__head-check"
+        : "sb-screen-history__check-input";
+    input.setAttribute("data-role", role);
+    input.setAttribute("aria-label", label);
+    return input;
   }
 
   private renderSheet(parts: HistoryParts): void {
@@ -1017,16 +1206,54 @@ export class ScreenHistory extends SbElement {
   }
 
   private renderDeleteDialog(parts: HistoryParts): void {
-    const rideId = this.#deleteRideId;
-    if (rideId === null) {
+    const batch = this.#batchDeleteIds;
+    const single = this.#deleteRideId;
+    if (batch === null && single === null) {
       parts.deleteShell.remove();
       return;
     }
-    // The opt-in row exists only while the ride's sync word is `synced` (Q48 =
-    // c, DATA-09): attached to the dialog's question slot, never merely
-    // hidden; without it the slot stays empty.
+    const ids = batch ?? [single as string];
+    const many = ids.length > 1;
+    // The single confirmation keeps the #417 wording; a multi-selection speaks
+    // the plural (`Delete 3 rides?` / `Delete 3`, issue 419).
+    parts.deleteDialog.applyProps({
+      title: many
+        ? `${t("screens.history.batch.delete")} ${ids.length} ${this.rideWord(ids.length)}?`
+        : t("screens.history.delete.title"),
+      body: many
+        ? `${t("screens.history.batch.deletes")} ${ids.length} ${this.rideWord(ids.length)} ${t(
+            "screens.history.batch.andSamples"
+          )}`
+        : t("screens.history.delete.body"),
+      primaryLabel: many
+        ? `${t("screens.history.batch.delete")} ${ids.length}`
+        : t("screens.history.delete.primary"),
+      primaryName: HISTORY_ACTIONS.deleteConfirm,
+      secondaryLabel: t("screens.history.delete.secondary"),
+      secondaryName: HISTORY_ACTIONS.deleteCancel
+    });
+    // The opt-in row exists only while the ride (or at least one ride of the
+    // selection) is synced at Intervals.icu with a remote id (Q48 = c, DATA-09,
+    // DATA-09 batch + `HistoryRideDto.remoteTargets` issue 419): attached to
+    // the dialog's question slot, never merely hidden.
     const slot = parts.deleteDialog.bodySlot;
-    if (this.#deleteRemoteAvailable) {
+    const rides = (this.#dto as HistoryDto).rides;
+    const syncedAt =
+      batch === null
+        ? this.#deleteRemoteAvailable
+          ? 1
+          : 0
+        : rides.filter(
+            (ride) => ids.includes(ride.rideId) && ride.remoteTargets.includes("intervals")
+          ).length;
+    const optionLabel =
+      batch !== null && ids.length > 1
+        ? `${t("screens.history.delete.remoteOption")} (${syncedAt} ${t(
+            "screens.history.batch.of"
+          )} ${ids.length} ${t("screens.history.sync.synced")})`
+        : t("screens.history.delete.remoteOption");
+    if (syncedAt > 0) {
+      parts.deleteRemoteLabel.textContent = optionLabel;
       if (parts.deleteRemoteOption.row.parentElement !== slot) {
         slot.replaceChildren(parts.deleteRemoteOption.row);
       }
@@ -1104,6 +1331,30 @@ export class ScreenHistory extends SbElement {
     template.append(chip, templateMenu);
     filters.append(range, template);
 
+    // The compact selection line (issue 419): `Select all` always while the
+    // list has rows, then `N selected` + `Clear selection` only on a selection.
+    const selection = document.createElement("div");
+    selection.className = "sb-screen-history__selection";
+    const selectAll = document.createElement("button");
+    selectAll.type = "button";
+    selectAll.className = "sb-screen-history__select-all";
+    selectAll.setAttribute("data-role", "select-all");
+    selectAll.textContent = t("screens.history.selection.selectAll");
+    const count = document.createElement("span");
+    count.className = "sb-screen-history__count";
+    const clearSelection = document.createElement("button");
+    clearSelection.type = "button";
+    clearSelection.className = "sb-screen-history__clear-selection";
+    clearSelection.setAttribute("data-role", "clear-selection");
+    clearSelection.textContent = t("screens.history.selection.clear");
+    selection.append(selectAll, count, clearSelection);
+    selection.hidden = true;
+
+    const result = document.createElement("p");
+    result.className = "sb-screen-history__result";
+    result.setAttribute("role", "status");
+    result.hidden = true;
+
     const list = document.createElement("div");
     list.className = "sb-screen-history__list";
 
@@ -1115,7 +1366,21 @@ export class ScreenHistory extends SbElement {
     errorView.classList.add("sb-screen-history__error");
     errorView.hidden = true;
 
-    body.append(filters, list, empty, errorView);
+    body.append(filters, selection, result, list, empty);
+
+    // The compact batch bar (issue 419): the contract BottomBarTwoAction with
+    // `Delete N` (destructive secondary) and `Sync N` (primary), pinned by the
+    // shared `.sb-compact-footer-bar`; it replaces the tab bar while a
+    // selection is active.
+    const batchBar = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
+    batchBar.classList.add("sb-screen-history__batch-bar", "sb-compact-footer-bar");
+    batchBar.hidden = true;
+    batchBar.applyProps({
+      secondaryLabel: "",
+      secondaryAction: HISTORY_ACTIONS.batchDelete,
+      primaryLabel: "",
+      primaryAction: HISTORY_ACTIONS.batchSync
+    });
 
     const tabBar = document.createElement("sb-tab-bar") as SbTabBar;
     tabBar.active = "history";
@@ -1201,13 +1466,16 @@ export class ScreenHistory extends SbElement {
     const deleteRemoteOption = createDeleteRemoteOption(
       t("screens.history.delete.remoteOption")
     );
+    const deleteRemoteLabel = deleteRemoteOption.row.querySelector(
+      ".sb-delete-remote-option__label"
+    ) as HTMLSpanElement;
     deleteRemoteOption.input.addEventListener("change", () => {
       this.#deleteRemoteChecked = deleteRemoteOption.input.checked;
     });
 
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
-    this.replaceChildren(header, body, errorView, tabBar);
+    this.replaceChildren(header, body, errorView, batchBar, tabBar);
     this.#parts = {
       header,
       body,
@@ -1215,16 +1483,23 @@ export class ScreenHistory extends SbElement {
       chip,
       chipLabel,
       templateMenu,
+      selection,
+      selectAll,
+      count,
+      clearSelection,
+      result,
       list,
       empty,
       errorView,
+      batchBar,
       tabBar,
       sheetLayer,
       sheetLine,
       deleteShell,
       deleteDialog,
       deleteError,
-      deleteRemoteOption
+      deleteRemoteOption,
+      deleteRemoteLabel
     };
     return this.#parts;
   }
@@ -1276,6 +1551,7 @@ export class ScreenHistory extends SbElement {
   private requestDelete(rideId: string | null): void {
     if (rideId === null || rideId === "") return;
     this.#sheetRideId = null;
+    this.#batchDeleteIds = null;
     this.#deleteRideId = rideId;
     this.#deleteError = null;
     this.#deleteRemoteAvailable = this.#sheetRemoteDelete;
@@ -1284,22 +1560,20 @@ export class ScreenHistory extends SbElement {
   }
 
   private cancelDelete(): void {
-    if (this.#deleteBusy || this.#deleteRideId === null) return;
+    if (this.#deleteBusy) return;
     this.#deleteRideId = null;
+    this.#batchDeleteIds = null;
     this.#deleteError = null;
     this.#deleteRemoteChecked = false;
     this.requestRender();
   }
 
-  /**
-   * `delete_ride { rideId, confirmed: true }` — plus `remote: ["intervals"]`
-   * when the athlete ticked `Also delete in Intervals.icu` (Q48 = c: the
-   * default path sends no `remote` list and makes zero remote calls; the row
-   * exists only for a synced ride and renderDeleteDialog clears the tick
-   * otherwise). A failed remote delete keeps the dialog open with the core's
-   * message.
-   */
+  /** `delete_ride` or `delete_rides` — the open confirmation decides which. */
   private confirmDelete(): void {
+    if (this.#batchDeleteIds !== null) {
+      this.confirmBatchDelete(this.#batchDeleteIds);
+      return;
+    }
     const rideId = this.#deleteRideId;
     if (rideId === null || this.#deleteBusy) return;
     this.#deleteBusy = true;
@@ -1323,6 +1597,63 @@ export class ScreenHistory extends SbElement {
     );
   }
 
+  /**
+   * `delete_rides { rideIds, confirmed: true, remote? }` (DATA-09 batch,
+   * issue 419): every deleted ride leaves the list and the selection; a ride
+   * the core answered in `failed` stays in the list and stays checked, and the
+   * result line names the failure (`1 of 3 failed: <reason>`).
+   */
+  private confirmBatchDelete(ids: string[]): void {
+    if (this.#deleteBusy) return;
+    this.#deleteBusy = true;
+    const remote = this.#deleteRemoteChecked ? [DELETE_REMOTE_DESTINATION] : undefined;
+    deleteRides(ids, true, remote).then(
+      (result) => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#batchDeleteIds = null;
+        this.#deleteError = null;
+        this.#deleteRemoteChecked = false;
+        for (const entry of result.deleted) {
+          this.#checkedIds.delete(entry.rideId);
+          this.dropRide(entry.rideId);
+        }
+        const failed = result.failed;
+        if (failed.length > 0) {
+          const first = failed[0] as { message: string };
+          this.#result = {
+            text: `${failed.length} ${t("screens.history.batch.of")} ${ids.length} ${t(
+              "screens.history.batch.failed"
+            )}: ${first.message}`,
+            tone: "danger"
+          };
+        } else {
+          this.#result = null;
+        }
+        this.requestRender();
+      },
+      (error: unknown) => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#deleteError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Open the batch delete confirmation for the current selection. */
+  private openBatchDelete(): void {
+    if (this.#deleteBusy) return;
+    const ids = this.selectedIds();
+    if (ids.length === 0) return;
+    this.#sheetRideId = null;
+    this.#deleteRideId = null;
+    this.#batchDeleteIds = ids;
+    this.#deleteError = null;
+    this.#deleteRemoteChecked = false;
+    this.requestRender();
+  }
+
   private dropRide(rideId: string): void {
     const dto = this.#dto;
     if (dto === null) return;
@@ -1331,6 +1662,259 @@ export class ScreenHistory extends SbElement {
       rides: dto.rides.filter((ride) => ride.rideId !== rideId),
       matchedCount: Math.max(0, dto.matchedCount - 1)
     };
+  }
+
+  // ---- multi-select model (issue 419) -------------------------------------
+
+  /** The ride ids of the current read, in its sort order (the filtered set). */
+  private visibleIds(): string[] {
+    return (this.#dto?.rides ?? []).map((ride) => ride.rideId);
+  }
+
+  /** The checked ids in the order of the current read. */
+  private selectedIds(): string[] {
+    return this.visibleIds().filter((id) => this.#checkedIds.has(id));
+  }
+
+  /** Whether at least one of the selected rides can be queued or repaired. */
+  private anySyncable(ids: readonly string[]): boolean {
+    const rides = (this.#dto as HistoryDto).rides;
+    return rides.some((ride) => ids.includes(ride.rideId) && SYNCABLE_STATES.includes(ride.syncState));
+  }
+
+  /**
+   * The filter applies first: only ids of the current read stay checked and
+   * the Shift anchor is dropped once its row is filtered out.
+   */
+  private pruneSelection(): void {
+    const ids = new Set(this.visibleIds());
+    for (const id of [...this.#checkedIds]) {
+      if (!ids.has(id)) this.#checkedIds.delete(id);
+    }
+    if (this.#anchorId !== null && !ids.has(this.#anchorId)) this.#anchorId = null;
+  }
+
+  private clearSelection(): void {
+    this.#checkedIds.clear();
+    this.#anchorId = null;
+    this.syncBatchChrome();
+  }
+
+  /** Toggle one row's checkbox; the row becomes the new Shift anchor. */
+  private toggleChecked(rideId: string): void {
+    if (this.#checkedIds.has(rideId)) this.#checkedIds.delete(rideId);
+    else this.#checkedIds.add(rideId);
+    this.#anchorId = rideId;
+    this.syncBatchChrome();
+  }
+
+  /**
+   * Shift-click / Shift+arrow: the range from the anchor to the clicked row in
+   * the current sort order — replacing the selection unless Ctrl/Cmd adds to
+   * it. The clicked row becomes the new anchor (review 2026-12-26).
+   */
+  private selectRange(toId: string, additive: boolean): void {
+    const ids = this.visibleIds();
+    const toIndex = Math.max(ids.indexOf(toId), 0);
+    const anchorIndex = Math.max(ids.indexOf(this.#anchorId ?? toId), 0);
+    const lo = Math.min(anchorIndex, toIndex);
+    const hi = Math.max(anchorIndex, toIndex);
+    if (!additive) this.#checkedIds.clear();
+    for (const id of ids.slice(lo, hi + 1)) this.#checkedIds.add(id);
+    this.#anchorId = toId;
+    this.syncBatchChrome();
+  }
+
+  /**
+   * Select-all over the filtered set only: a press of the header checkbox /
+   * compact `Select all` toggles (all filtered rows checked clears them again,
+   * a partial selection fills up to every filtered row); Ctrl/Cmd+A always
+   * marks every filtered row. Rides a filter hides are never reached.
+   */
+  private selectAllVisible(toggle = true): void {
+    const ids = this.visibleIds();
+    if (ids.length === 0) return;
+    const clear = toggle && ids.every((id) => this.#checkedIds.has(id));
+    for (const id of ids) {
+      if (clear) this.#checkedIds.delete(id);
+      else this.#checkedIds.add(id);
+    }
+    this.#anchorId = clear ? null : (ids[0] as string);
+    this.syncBatchChrome();
+  }
+
+  /** `ride` / `rides` for the count. */
+  private rideWord(count: number): string {
+    return t(count === 1 ? "screens.history.wide.rideOne" : "screens.history.wide.rideOther");
+  }
+
+  /** The drawn skip word of a `SyncRidesResultDto.skipped[].reason`. */
+  private skipReasonWord(reason: string): string {
+    if (reason === "alreadySynced") return t("screens.history.batch.alreadySynced");
+    if (reason === "conflict") return t("screens.history.sync.conflict");
+    if (reason === "merged") return t("screens.history.batch.merged");
+    if (reason === "notFound") return t("screens.history.batch.notFound");
+    return reason;
+  }
+
+  /**
+   * The result line of a batch sync (review 2026-12-26): `Queued 3 rides` when
+   * every ride was queued, `2 queued · 1 already synced` with skips grouped by
+   * reason, and the core's stop word as a danger line when nothing was queued.
+   */
+  private syncResultLine(result: SyncRidesResultDto): BatchResult {
+    if (result.stop !== null) {
+      return {
+        text: t(
+          result.stop === "authRejected"
+            ? "screens.history.batch.stopAuthRejected"
+            : "screens.history.batch.stopSwitchOff"
+        ),
+        tone: "danger"
+      };
+    }
+    const skipped = result.skipped;
+    if (skipped.length === 0) {
+      return {
+        text: `${t("screens.history.batch.queued")} ${result.queued} ${this.rideWord(result.queued)}`,
+        tone: "info"
+      };
+    }
+    const parts: string[] = [`${result.queued} ${t("screens.history.batch.queuedLower")}`];
+    const byReason = new Map<string, number>();
+    for (const skip of skipped) {
+      const word = this.skipReasonWord(skip.reason);
+      byReason.set(word, (byReason.get(word) ?? 0) + 1);
+    }
+    for (const [word, count] of byReason) parts.push(`${count} ${word}`);
+    return { text: parts.join(t("screens.history.batch.separator")), tone: "info" };
+  }
+
+  /**
+   * `sync_rides { rideIds }` (SYNC-08 §6, issue 419): the selection is cleared,
+   * the result line reports queued / skipped / stop and the history is
+   * re-read (the rows show `pending`) with the result line kept.
+   */
+  private runBatchSync(): void {
+    if (this.#deleteBusy) return;
+    const ids = this.selectedIds();
+    if (ids.length === 0 || !this.anySyncable(ids)) return;
+    this.#deleteBusy = true;
+    syncRides(ids).then(
+      (result) => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#checkedIds.clear();
+        this.#anchorId = null;
+        this.#result = this.syncResultLine(result);
+        this.reload(true);
+        this.syncBatchChrome();
+        this.renderResultInto(this.#parts?.result);
+        this.renderResultInto(this.#wideParts?.result);
+      },
+      (error: unknown) => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#result = { text: toErrorDto(error).message, tone: "danger" };
+        this.syncBatchChrome();
+        this.renderResultInto(this.#parts?.result);
+        this.renderResultInto(this.#wideParts?.result);
+      }
+    );
+  }
+
+  /** Write the result line into one `<p>` (compact or wide, if mounted). */
+  private renderResultInto(element: HTMLParagraphElement | undefined): void {
+    if (element === undefined) return;
+    const result = this.#result;
+    element.hidden = result === null;
+    element.textContent = result?.text ?? "";
+    element.setAttribute("data-tone", result?.tone ?? "info");
+  }
+
+  /**
+   * Push the selection state into the DOM and the chrome: row
+   * `data-checked` + checkbox, the header checkbox (checked / indeterminate),
+   * the count lines, the compact batch bar / wide footer.
+   */
+  private syncBatchChrome(): void {
+    this.pruneSelection();
+    const visible = this.visibleIds();
+    const selected = visible.filter((id) => this.#checkedIds.has(id));
+    const count = selected.length;
+
+    for (const row of this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row")) {
+      const id = row.getAttribute("data-ride-id") as string;
+      const checked = this.#checkedIds.has(id);
+      row.setAttribute("data-checked", checked ? "true" : "false");
+      const box = row.querySelector(".sb-screen-history__check-input") as HTMLInputElement;
+      box.checked = checked;
+    }
+    const head = this.querySelector<HTMLInputElement>(".sb-screen-history__head-check");
+    if (head !== null) {
+      head.checked = visible.length > 0 && count === visible.length;
+      head.indeterminate = count > 0 && count < visible.length;
+    }
+    for (const item of this.querySelectorAll<HTMLElement>(".sb-screen-history__item")) {
+      const id = item.getAttribute("data-ride-id") as string;
+      const checked = this.#checkedIds.has(id);
+      const row = item.querySelector(".sb-screen-history__row") as HTMLElement;
+      row.setAttribute("data-checked", checked ? "true" : "false");
+      const box = item.querySelector(".sb-screen-history__check-input") as HTMLInputElement;
+      box.checked = checked;
+    }
+
+    const countText = `${count} ${t("screens.history.selection.selected")}`;
+    const parts = this.#parts;
+    if (parts !== null) {
+      parts.selection.hidden = visible.length === 0;
+      parts.selectAll.hidden = visible.length === 0;
+      parts.count.hidden = count === 0;
+      parts.count.textContent = countText;
+      parts.clearSelection.hidden = count === 0;
+      parts.batchBar.hidden = count === 0;
+      parts.tabBar.hidden = count > 0;
+      if (count > 0) {
+        parts.batchBar.applyProps({
+          secondaryLabel: `${t("screens.history.batch.delete")} ${count}`,
+          secondaryAction: HISTORY_ACTIONS.batchDelete,
+          primaryLabel: `${t("screens.history.batch.sync")} ${count}`,
+          primaryAction: HISTORY_ACTIONS.batchSync,
+          primaryDisabled: !this.anySyncable(selected)
+        });
+      }
+    }
+    const wide = this.#wideParts;
+    if (wide !== null) {
+      wide.selection.hidden = count === 0;
+      wide.count.textContent = countText;
+      wide.clearSelection.hidden = count === 0;
+    }
+    this.reportFooter(selected);
+  }
+
+  /** Report the wide shell footer (issue 416): empty without a selection. */
+  private reportFooter(selected: readonly string[]): void {
+    const writer = this.setFooterAction;
+    if (writer === null || !this.wideMode) return;
+    if (selected.length === 0) {
+      writer("", "", false, []);
+      return;
+    }
+    const count = selected.length;
+    writer(
+      `${t("screens.history.batch.sync")} ${count}`,
+      HISTORY_ACTIONS.batchSync,
+      !this.anySyncable(selected),
+      [
+        {
+          label: `${t("screens.history.batch.delete")} ${count}${t("screens.history.batch.ellipsis")}`,
+          action: HISTORY_ACTIONS.batchDelete,
+          variant: "danger",
+          className: "sb-screen-history__batch-delete"
+        }
+      ]
+    );
   }
 
   // ---- events ------------------------------------------------------------
@@ -1359,7 +1943,8 @@ export class ScreenHistory extends SbElement {
     }
 
     if (this.handleFilterClick(target)) return;
-    if (this.handleRowClick(target)) return;
+    if (this.handleCheckClick(target)) return;
+    if (this.handleRowClick(target, event as MouseEvent)) return;
     this.handleSheetClick(target);
   };
 
@@ -1387,20 +1972,62 @@ export class ScreenHistory extends SbElement {
       this.clearFilters();
       return true;
     }
+
+    if (target.closest(".sb-screen-history__select-all") !== null) {
+      this.selectAllVisible();
+      return true;
+    }
+
+    if (target.closest(".sb-screen-history__clear-selection") !== null) {
+      this.clearSelection();
+      return true;
+    }
     return false;
   }
 
-  private handleRowClick(target: Element): boolean {
+  /** A click on a header or row checkbox toggles the selection (issue 419). */
+  private handleCheckClick(target: Element): boolean {
+    const box = target.closest<HTMLInputElement>(".sb-screen-history__check-input");
+    if (box === null) return false;
+    if (box.classList.contains("sb-screen-history__head-check")) {
+      this.selectAllVisible();
+      return true;
+    }
+    const holder = box.closest(".sb-screen-history__wide-row, .sb-screen-history__item") as HTMLElement;
+    this.toggleChecked(holder.getAttribute("data-ride-id") as string);
+    return true;
+  }
+
+  private handleRowClick(target: Element, event: MouseEvent): boolean {
+    const additive = event.ctrlKey || event.metaKey;
     const wideRow = target.closest(".sb-screen-history__wide-row");
     if (wideRow !== null) {
-      const rideId = wideRow.getAttribute("data-ride-id");
-      if (rideId !== null && rideId !== "") this.openWideRide(rideId);
+      const rideId = wideRow.getAttribute("data-ride-id") as string;
+      // Shift = range from the anchor (replaces), Ctrl/Cmd = additive range;
+      // Ctrl/Cmd on a row toggles it without opening; plain click opens.
+      if (event.shiftKey) {
+        this.selectRange(rideId, additive);
+        return true;
+      }
+      if (additive) {
+        this.toggleChecked(rideId);
+        return true;
+      }
+      this.openWideRide(rideId);
       return true;
     }
 
     const row = this.rowOf(target);
     if (row === null) return false;
-    const rideId = row.getAttribute("data-ride-id");
+    const rideId = row.getAttribute("data-ride-id") as string;
+    if (event.shiftKey) {
+      this.selectRange(rideId, additive);
+      return true;
+    }
+    if (additive) {
+      this.toggleChecked(rideId);
+      return true;
+    }
     const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
     const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
     // A row opens the ride on the summary screen as `Ride details`
@@ -1484,7 +2111,13 @@ export class ScreenHistory extends SbElement {
     // An arrow press with no focused row starts at the first row.
     if (currentId === null) {
       event.preventDefault();
-      this.selectWideRide(ids[0] as string, true);
+      const first = ids[0] as string;
+      this.selectWideRide(first, true);
+      if (event.shiftKey) {
+        this.#checkedIds.add(first);
+        this.#anchorId = this.#anchorId ?? first;
+        this.syncBatchChrome();
+      }
       return true;
     }
 
@@ -1497,12 +2130,66 @@ export class ScreenHistory extends SbElement {
     if (nextId === undefined) return false;
     event.preventDefault();
     this.selectWideRide(nextId, true);
+    // Shift + ↑ / ↓ extends the selection and moves the focus with it (issue
+    // 419); the range starts at the anchor (or the row the focus left).
+    if (event.shiftKey) {
+      this.#anchorId = this.#anchorId ?? currentId;
+      this.#checkedIds.add(currentId);
+      this.#checkedIds.add(nextId);
+      this.syncBatchChrome();
+    }
+    return true;
+  }
+
+  /** Ctrl/Cmd+A selects every filtered row while the focus is inside the screen. */
+  private handleSelectAllKey(event: KeyboardEvent): boolean {
+    if (event.key.toLowerCase() !== "a" || !(event.ctrlKey || event.metaKey)) return false;
+    if (
+      this.#menuOpen ||
+      this.#sheetRideId !== null ||
+      this.#deleteRideId !== null ||
+      this.#batchDeleteIds !== null
+    ) {
+      return false;
+    }
+    if (this.#error !== null || this.#dto === null) return false;
+    event.preventDefault();
+    this.selectAllVisible(false);
+    return true;
+  }
+
+  /** Space on a focused row toggles its selection (Enter still opens it). */
+  private handleRowSpace(event: KeyboardEvent): boolean {
+    if (event.key !== " ") return false;
+    const target = event.target as Element;
+    if (target.closest(".sb-screen-history__wide-filters") !== null) return false;
+    // A native checkbox toggles itself; its click lands in handleCheckClick.
+    if (target.closest(".sb-screen-history__check-input") !== null) return false;
+    const row = target.closest(".sb-screen-history__wide-row, .sb-screen-history__row");
+    if (row === null) return false;
+    if (
+      this.#menuOpen ||
+      this.#sheetRideId !== null ||
+      this.#deleteRideId !== null ||
+      this.#batchDeleteIds !== null
+    ) {
+      return false;
+    }
+    event.preventDefault();
+    this.toggleChecked(row.getAttribute("data-ride-id") as string);
     return true;
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.wideMode && this.handleWideNavigation(event)) return;
+    if (this.handleSelectAllKey(event)) return;
+    if (this.handleRowSpace(event)) return;
     if (event.key !== "Escape") return;
+    // Escape clears the selection first, then the menu / sheet / dialog.
+    if (this.#checkedIds.size > 0) {
+      this.clearSelection();
+      return;
+    }
     if (this.#menuOpen) {
       this.#menuOpen = false;
       this.requestRender();
@@ -1512,15 +2199,16 @@ export class ScreenHistory extends SbElement {
       this.closeSheet();
       return;
     }
-    if (this.#deleteRideId !== null) this.cancelDelete();
+    if (this.#deleteRideId !== null || this.#batchDeleteIds !== null) this.cancelDelete();
   };
 
   private readonly onAction = (event: Event): void => {
-    // Our own re-emits bubble back to the host; ignore them so the screen
-    // never answers itself.
-    if (event.target === this) return;
+    // Our own re-emits carry a `route` and bubble back to the host; ignore
+    // them so the screen never answers itself. A forwarded chrome action (the
+    // wide shell footer, issue 416) targets this screen with no route.
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
+    if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
@@ -1543,6 +2231,12 @@ export class ScreenHistory extends SbElement {
         break;
       case HISTORY_ACTIONS.deleteCancel:
         this.cancelDelete();
+        break;
+      case HISTORY_ACTIONS.batchDelete:
+        this.openBatchDelete();
+        break;
+      case HISTORY_ACTIONS.batchSync:
+        this.runBatchSync();
         break;
       case SETTINGS_ACTION:
         this.emit("sb-action", { name: SETTINGS_ACTION, route: "settings" });
@@ -1571,6 +2265,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.setAttribute("data-route", ctx.route);
   screen.setAttribute("data-layout", wide ? "wide" : "compact");
   screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
+  screen.setFooterAction = wide ? (ctx.setFooterAction ?? null) : null;
   active = screen;
   root.replaceChildren(screen);
   screen.reload();
@@ -1586,6 +2281,8 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active !== null) {
     active.destroy();
+    active.setFooterAction?.("", "", false, []);
+    active.setFooterAction = null;
     active.remove();
     active = null;
   }

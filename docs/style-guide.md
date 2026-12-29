@@ -916,7 +916,13 @@ window, one nav rail, one content area.
   `Delete…` · `Export` · `Done`, L11 Ride details `Delete…` · `Export` (no primary there;
   the header chevron is the way back). The footer stays **one bar, one component**: the
   `LaptopShell` footer takes the ordered list (`footerLeading` / `ScreenContext.
-  setFooterAction`) and the screen never adds a second action row of its own. The narrow
+  setFooterAction`) and the screen never adds a second action row of its own. **History
+  multi-select (issue 419)** uses the same contract: a checked row puts `Delete N…` (the
+  `.sb-wide-action-bar__footer-danger` destructive text action) left and `Sync N` as the one
+  primary right; with no selection the footer hides again (`label`, leading list empty). On
+  the narrow composition the batch bar is the contract `BottomBarTwoAction` (`Delete N`
+  secondary with a destructive label, `Sync N` primary, 56 px slots) shown in the tab bar's
+  place while a selection is active. The narrow
   composition (under 1200 px) keeps the
   screen's own footer bar (`padding: 16 G`, a full-width primary) with the same anatomy
   as the wide bar (surface fill, 1 px `color.border.subtle` top rule) and **pins it to
@@ -1063,6 +1069,24 @@ reconciled (open follow-up).
 
 A new pattern that has no component is added to `COMPONENTS` first and recorded
 in the component contract; no screen introduces the first copy.
+
+**Checkbox (issue 419).** There is no Penpot `cmp / checkbox` master and Penpot is
+off since 2026-12-20, so the pattern is recorded here: a native
+`<input type="checkbox">` is the control (role, keyboard, focus ring stay the
+browser's; the focus ring is the base `:focus-visible` pair `2px solid
+color.focus.ring` + 2 px offset). It is a **44 × 44 hit** at every density
+(NFR-63 floor; History's leading column cell is 48 px wide with the 44 px hit
+centred, the compact row keeps its 72 px height beside the 314 px text column).
+Its visible box is **20 × 20**, drawn by the input's own pseudo-elements:
+1 px `color.border.strong` on `color.bg.surface` with `radius.sm`; checked —
+and indeterminate (the `Select all` header on a partial selection, drawn with
+`–`) — fills `color.accent.brand` with the mark in `color.accent.on-brand`.
+The History checkbox lives in the screen stylesheet
+(`.sb-screen-history__check-input`, `ui/src/screens/History.css`) as a
+hand-built pattern like the `Also delete in Intervals.icu` row of issue 417;
+the master becomes `cmp / checkbox` when Penpot returns. A selected row is
+`color.bg.subtle` with `data-checked="true"`; focus stays its own 1 px
+`color.accent.brand` rim — focus is never selection.
 
 ## 21. The ride chart draws samples, not curves
 

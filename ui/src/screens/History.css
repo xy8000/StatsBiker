@@ -807,3 +807,184 @@
 .sb-screen-history[data-layout="wide"] .sb-screen-history__error {
   padding-block-start: var(--space-4);
 }
+
+/* ---- multi-select (issue 419, review 2026-12-26) -------------------------
+ * The leading checkbox (no drawn master exists: a native input whose 20 x 20
+ * box and check mark are drawn by its own pseudo-elements inside a fixed
+ * 44 x 44 hit), the compact row wrapper (44 px hit + 314 px text column in the
+ * 358 px row), the count and result lines and the compact batch bar. Wide
+ * rows take `data-checked` on `color.bg.subtle`; the 1 px brand rim of
+ * `data-selected` stays the keyboard focus (focus != selection). */
+
+.sb-screen-history__item {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 72px;
+}
+
+.sb-screen-history__item > .sb-screen-history__row {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-history__row[data-checked="true"] {
+  background-color: var(--color-bg-subtle);
+}
+
+.sb-screen-history__check-input {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 44px;
+  block-size: 44px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.sb-screen-history__check-input::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: 20px;
+  block-size: 20px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-surface);
+}
+
+.sb-screen-history__check-input:checked::before,
+.sb-screen-history__check-input:indeterminate::before {
+  border-color: var(--color-accent-brand);
+  background-color: var(--color-accent-brand);
+}
+
+.sb-screen-history__check-input::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-accent-on-brand);
+}
+
+.sb-screen-history__check-input:checked::after {
+  content: "✓";
+}
+
+.sb-screen-history__check-input:indeterminate::after {
+  content: "–";
+}
+
+.sb-screen-history__check-input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-history__selection {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-history__wide-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-history__select-all,
+.sb-screen-history__clear-selection {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  border: none;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-history__count {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sb-screen-history__selection > .sb-screen-history__count {
+  margin-inline-start: auto;
+}
+
+.sb-screen-history__result {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-history__result[data-tone="danger"] {
+  color: var(--color-status-danger);
+}
+
+/* Compact batch bar: `Delete N` (destructive label) | `Sync N`, pinned by the
+ * shared `.sb-compact-footer-bar`; shown in the tab bar's place while a
+ * selection is active. */
+.sb-screen-history__batch-bar {
+  flex: 0 0 auto;
+  margin-block-start: auto;
+}
+
+.sb-screen-history__batch-bar .sb-bottom-bar__slot--secondary {
+  color: var(--color-status-danger);
+}
+
+/* Wide: the 48 px checkbox cell (44 px hit, 2 px cell padding), the checked
+ * row fill and the selection line beside `Clear filters`. */
+.sb-screen-history__wide-table th[data-column="checkbox"],
+.sb-screen-history__wide-table td[data-column="checkbox"] {
+  padding-inline: 2px;
+  text-align: start;
+}
+
+.sb-screen-history__wide-table th[data-column="checkbox"] {
+  position: relative;
+  overflow: visible;
+}
+
+/* The header checkbox hit is centred on the 40 px band without growing it
+ * (the band stays 40, the 44 px hit protrudes 2 px above and below). */
+.sb-screen-history__wide-table th[data-column="checkbox"] .sb-screen-history__check-input {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 2px;
+  transform: translateY(-50%);
+}
+
+.sb-screen-history__wide-row[data-checked="true"] td {
+  background-color: var(--color-bg-subtle);
+}

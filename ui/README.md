@@ -6483,6 +6483,65 @@ open, `remoteDeleteAvailable` table), `src/screens/SummaryDetails.test.ts`,
   `record_boot_failure` and the screen still stands) — replaces
   `e2e/start-surface.spec.ts`.
 
+## History multi-select and batch actions (UI, issue 419 — 2026-12-26 review round)
+
+The binding spec is the review comment of 2026-12-26 on issue 419. The screen stays one
+component (`src/screens/History.ts` / `History.css`) in both compositions.
+
+| piece | where | notes |
+| --- | --- | --- |
+| Selection model | `History.ts` (`#checkedIds`, `#anchorId`, `checkedIds` getter, `pruneSelection`, `toggleChecked`, `selectRange`, `selectAllVisible`, `clearSelection`) | The filter applies first: `render()` and `syncBatchChrome()` prune the set to the ids of the current read; select-all only ever touches the filtered rows (the header checkbox / compact `Select all` toggle, `Ctrl/Cmd+A` always marks); a filter change drops hidden ids, a sort change keeps the set, `Clear filters` resurrects nothing, an empty list empties the selection. |
+| Pointer / keyboard | `handleCheckClick`, `handleRowClick`, `handleWideNavigation`, `handleSelectAllKey`, `handleRowSpace`, `onKeyDown` | Row click / Enter opens the ride; checkbox click toggles; Ctrl/Cmd-click toggles without opening; Shift-click selects the anchor range in the current sort order (Ctrl/Cmd adds); ↑/↓ move focus, Space toggles the focused row, Shift+↑/↓ extends, Escape clears the selection first, then listbox / sheet / dialog. |
+| Checkbox | `.sb-screen-history__check-input` (`History.css`) | Native `<input type="checkbox">`, fixed 44 × 44 hit (`inline-size`/`block-size` literals per the review geometry), 20 × 20 drawn box (`::before`/`::after`), `:checked` and `:indeterminate` fill `--color-accent-brand` with the `--color-accent-on-brand` mark; focus ring is the base 2 px pair. No Penpot `cmp / checkbox` exists and Penpot is off — the pattern is recorded in style-guide §20. |
+| Wide column plan | `WIDE_COLUMNS` in `History.ts` | `Checkbox 48 · DATE 152 · WORKOUT 356 · DURATION 152 · AVG W 132 · WORK 116 · Spacer 18 · SYNC 140 · Chevron 38 = 1152`. Header checkbox `Select all` (`aria-label`), indeterminate on a partial selection; the 44 px hit is absolutely centred so the 40 px band stays 40. Row 56. |
+| Selection visuals | `data-checked="true"` on `tr` / compact row button, `data-selected` stays focus | Checked cells / row fill `--color-bg-subtle`; the 1 px `--color-accent-brand` rim stays the focus state (`data-selected`) — focus ≠ selection. |
+| Count line / result line | `.sb-screen-history__selection` (compact), `.sb-screen-history__wide-selection` (wide, beside `Clear filters`), `.sb-screen-history__result` | `N selected` + `Clear selection` only while a selection is active (compact also carries the `Select all` text action); result line above the list: `Queued 3 rides` · `2 queued · 1 already synced` · `1 of 3 failed: <reason>` (danger tone); stop words `Nothing was queued: ride upload is off.` / `… the Intervals.icu key was rejected.` |
+| Batch bar (wide) | `setFooterAction` (issue 416 footer contract) | `Delete N…` leading danger text action (`variant: "danger"`, `.sb-wide-action-bar__footer-danger`) + `Sync N` primary; hidden (empty label, empty leading) with no selection; `Sync N` disabled when no checked ride is `localOnly` / `pending` / `failed`. |
+| Batch bar (compact) | contract `BottomBarTwoAction` (`sb-compact-footer-bar`) | `Delete N` destructive secondary label | `Sync N` primary, 56 px slots; shown in the tab bar's place while a selection is active (tab bar hidden). |
+| Batch delete | `openBatchDelete`, `confirmBatchDelete`, `renderDeleteDialog` | `deleteRides(ids, true, remote?)` → `delete_rides { rideIds, confirmed, remote? }`. Dialog reuses `DialogDanger` (#417): `Delete 3 rides?`, `Deletes 3 rides and their samples on this device.`, primary `Delete 3` (single ride keeps `Delete this ride?` / `Delete`), opt-in row `Also delete in Intervals.icu (2 of 3 synced)` only while at least one checked ride lists `intervals` in `HistoryRideDto.remoteTargets` (batch), `remote` sent only when ticked. Deleted rows drop, failed rows stay **checked**, result line `1 of 3 failed: <reason>`; a whole-batch refusal keeps the dialog open with the core message. |
+| Batch sync | `runBatchSync`, `syncResultLine`, `skipReasonWord` | `syncRides(ids)` → `sync_rides { rideIds }`; selection cleared, result line set, `ride_history` re-read with the line kept (`reload(true)`); skip words `already synced`, `conflict`, `merged`, `not found` grouped in order, an unknown reason printed as-is. |
+| IPC / fixtures | `src/ipc.ts` (`deleteRides`, `syncRides` + type re-exports), `src/fixtures/transport.ts` | The fixture transport answers `ride_history` with the query's template filter applied and derives `delete_rides` / `sync_rides` from the active set's own history fixture (`remote` option honoured on a ride with `intervals` in `remoteTargets`); DOM tests install their own transport for partial failures and stop states. |
+| Copy | `src/copy/strings.ts` (`screens.history.selection.*`, `screens.history.batch.*`) | All words in the catalogue; compose the counts in code (`ride`/`rides` from `wide.rideOne`/`rideOther`). |
+
+**Recorded deviations / decisions**
+
+- Compact batch bar geometry: the contract `BottomBarTwoAction` gives the secondary ≤ 132 px
+  and the primary 200 px at the right edge (responsive.md §8, 56 px slots) instead of the
+  review's "two 171 × 56 slots"; the contract component was kept (one bottom bar, shown in
+  the tab bar's place while a selection is active — the tab bar has no selection state of its
+  own).
+- The result line survives the sync-triggered `ride_history` re-read (otherwise the answer
+  would vanish at once) and clears on the next user read, filter or sort change.
+- The single-ride delete dialog keeps the #417 gate (`syncState === "synced"`); the batch
+  dialog uses `HistoryRideDto.remoteTargets` as the review's Voraussetzung line asks. The
+  `remoteTargets` read landed with the #419 BE PR (#600).
+- `Escape` clears the selection before closing the listbox / sheet / dialog (review line), so
+  a dialog open over a selection takes two presses.
+- The fixture transport's `ride_history` now applies the query's template filter (it was
+  static before); the existing history e2e assertions still hold and the filter invariant is
+  reachable in the browser harness.
+
+**Measured in Chromium (Playwright, `ui/e2e/history.spec.ts`)**
+
+- 1440 px: table 1152 wide at x 264, thead band 40, rows 56, checkbox cell 48, row checkbox
+  hit 44 × 44, header checkbox hit 44 × 44, checked cell fill differs from the rest row, the
+  wide footer shows `Delete 1…` / `Sync 1` (then `Delete 2…` / `Sync 2`) and hides again when
+  the header checkbox clears the selection.
+- 390 px: checkbox hit 44 × 44, row button 314 wide (358 − 44), row 72 high, count line
+  `1 selected` / `2 selected`, compact batch bar `Delete 1` | `Sync 1` in place of the tab bar,
+  batch delete confirmation drops both fixture rows.
+- NFR-63 six-width gate with a selection active (390 / 600 / 768 / 1200 / 1440 / 1920): no
+  horizontal overflow, no clipped text, no control under 44 px; the batch bar is visible in the
+  footer (wide) or as the compact bottom bar.
+
+**Tests**: `src/screens/History.test.ts` (selection model, filter invariant, modifier clicks,
+keyboard incl. Ctrl+A / Shift+arrows / Space / Escape order, header indeterminate states,
+footer reporting incl. the synced-only disabled Sync, batch delete payload + remote option +
+partial failure + refusal, batch sync result lines / stop words / skips / refusal),
+`tests/history-css.test.ts` (checkbox hit + box, checked fill, band stays 40, batch chrome),
+`src/fixtures/transport.test.ts` (batch answers from the fixture set, wrapped-command list),
+`e2e/history.spec.ts` (the three browser tests above).
+
 ## Short-ride end decision — the Discard/Save dialog after `End workout` (SYNC-18, issue #588, 2026-12-29)
 
 - **`ui/src/ipc.ts`** — two wrappers over the BE card's commands:

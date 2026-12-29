@@ -193,6 +193,16 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
   `#5B8CFF` stroke — and its radius was 8 on all corners; it is `0` now, like `row-2 … row-6`. Not a
   master: the fix is local to this frame. (`DSN-06 · Duplicate ride — laptop`'s own `row-1` at
   `1752, 51 044` was 8 and is `0` since 2026-12-12: the selection defect existed on both frames.)
+- **Multi-select (issue 419, 2026-12-29).** The frame predates the review pass: a leading
+  checkbox column joins the table on the 1152 plan `Checkbox 48 · DATE 152 · WORKOUT 356 ·
+  DURATION 152 · AVG W 132 · WORK 116 · Spacer 18 · SYNC 140 · Chevron 38` (row 56, head band
+  40), the header checkbox is `Select all` with the indeterminate state, a checked row is
+  `data-checked="true"` on `color.bg.subtle` while the focus keeps its 1 px `#5B8CFF` rim, and
+  the batch `Delete N…` / `Sync N` actions live in the shared shell footer (`.sb-wide-action-bar`)
+  with the count line (`3 selected` + `Clear selection`) beside `Clear filters`. The full
+  record, the compact composition and the selection states are in
+  [`dsn-06-history-actions.md`](dsn-06-history-actions.md) `History multi-select and batch
+  actions`.
 
 ## The sample ride (canonical numbers)
 
