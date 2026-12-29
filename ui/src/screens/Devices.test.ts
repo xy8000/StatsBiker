@@ -2979,31 +2979,56 @@ describe("Devices live values and value types (ISSUE-238)", () => {
   });
 });
 
-describe("Devices Bluetooth contention note (issue 286)", () => {
-  it("shows the honest note in the connection cell of a stuck device", async () => {
-    const stuck = row(
+describe("Devices Bluetooth contention note (issue 553)", () => {
+  it("prints the contention hint once on the page for two stuck devices, never in the rows", async () => {
+    const stuckA = row(
       {
         id: "ble:kickr",
         name: "Wahoo Kickr",
         role: "control",
-        state: "lost",
+        state: "reconnecting",
         ready: false,
-        contention: "busy"
+        contention: "noAnswer"
       },
       "trainer",
       "good"
     );
-    const world = deviceWorld(dtoWith([stuck]));
+    const stuckB = row(
+      {
+        id: "ble:hrm",
+        name: "Garmin HRM",
+        role: "heartRate",
+        state: "reconnecting",
+        ready: false,
+        heartRate: true,
+        contention: "noAnswer"
+      },
+      "heartRate",
+      "fair"
+    );
+    const world = deviceWorld(dtoWith([stuckA, stuckB]));
     const mounted = await mountScreen({ world });
-    const cell = mounted.screen.querySelector(".sb-screen-devices__connection-cell");
-    const note = cell?.querySelector(".sb-screen-devices__connection-note");
-    expect(note?.textContent).toBe(t("common.bluetoothContention.busy"));
-    expect(note?.getAttribute("data-contention")).toBe("busy");
+    const notes = [
+      ...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__contention-note")
+    ];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.hidden).toBe(false);
+    expect(notes[0]?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
+    expect(notes[0]?.getAttribute("data-contention")).toBe("noAnswer");
+    expect(mounted.screen.querySelectorAll(".sb-screen-devices__connection-note")).toHaveLength(0);
+  });
+
+  it("hides the page hint when no device carries a contention word", async () => {
+    const world = deviceWorld(dtoWith([row({ id: "ble:kickr", name: "Wahoo Kickr", contention: null })]));
+    const mounted = await mountScreen({ world });
+    const note = mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__contention-note");
+    expect(note?.hidden).toBe(true);
+    expect(note?.textContent).toBe("");
   });
 });
 
 describe("Devices adapter connection limit note (DEV-14 / F4)", () => {
-  it("prints the core's limit sentence on the refused device's line", async () => {
+  it("prints the core's limit sentence on the refused device's line, not the contention hint", async () => {
     const limit =
       "2 devices are connected and this Bluetooth adapter cannot hold another connection. Disconnect a device and try again.";
     const refused = row(
@@ -3019,12 +3044,29 @@ describe("Devices adapter connection limit note (DEV-14 / F4)", () => {
       "cyclingPower",
       "good"
     );
-    const world = deviceWorld(dtoWith([refused]));
+    const stuck = row(
+      {
+        id: "ble:kickr",
+        name: "Wahoo Kickr",
+        role: "control",
+        state: "reconnecting",
+        ready: false,
+        contention: "noAnswer"
+      },
+      "trainer",
+      "good"
+    );
+    const world = deviceWorld(dtoWith([refused, stuck]));
     const mounted = await mountScreen({ world });
-    const cell = mounted.screen.querySelector(".sb-screen-devices__connection-cell");
-    const note = cell?.querySelector(".sb-screen-devices__connection-note");
-    expect(note?.textContent).toBe(limit);
-    expect(note?.textContent).not.toContain("another program");
-    expect(note?.getAttribute("data-contention")).toBe("");
+    const cells = [...mounted.screen.querySelectorAll(".sb-screen-devices__connection-cell")];
+    const refusedNote = cells[0]?.querySelector(".sb-screen-devices__connection-note");
+    expect(refusedNote?.textContent).toBe(limit);
+    expect(refusedNote?.textContent).not.toContain("another program");
+    expect(cells[1]?.querySelector(".sb-screen-devices__connection-note")).toBeNull();
+    const pageNote = mounted.screen.querySelector<HTMLElement>(
+      ".sb-screen-devices__contention-note"
+    );
+    expect(pageNote?.hidden).toBe(false);
+    expect(pageNote?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
   });
 });
