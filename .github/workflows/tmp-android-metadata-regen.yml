@@ -1,0 +1,94 @@
+name: tmp android verification-metadata regen
+
+# TEMPORARY, not for merge: regenerates gen/android/gradle/verification-metadata.xml
+# for the bumped build stack (Kotlin 2.5.0, AGP 9.5.3, Gradle 9.9.4, NDK r31) by
+# running the real APK build with Gradle's `--write-verification-metadata sha256`
+# writer (the container has no JDK; text:S8569 requires a real Gradle run).
+# Removed again in the same PR once the metadata is committed.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: 24
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK command-line tools (licenses accepted)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r31
+
+      - name: Install the Android SDK platform and build-tools the build names
+        run: |
+          set -euo pipefail
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build ui/dist (the phone shell's frontendDist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install tauri-cli (the same command as the platforms workflow)
+        run: cargo install --locked tauri-cli --version '^2'
+
+      - name: Derive gen/android/app/tauri.properties from Cargo.toml
+        run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
+
+      - name: Start from a clean verification metadata file and arm the writer
+        run: |
+          set -euo pipefail
+          cd apps/phone/src-tauri/gen/android
+          rm -f gradle/verification-metadata.xml
+          cp gradlew gradlew.real
+          printf '%s\n' '#!/bin/sh' \
+            'exec "$(dirname "$0")/gradlew.real" "$@" --write-verification-metadata sha256' > gradlew
+          chmod +x gradlew gradlew.real
+          test -x gradlew
+
+      - name: Build the APK with Gradle writing the verification metadata (NDK r31, Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0)
+        working-directory: apps/phone/src-tauri
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: cargo tauri android build --apk --target aarch64 --features shell,ble --ci
+
+      - name: Restore gradlew and report the toolchain
+        run: |
+          set -euo pipefail
+          cd apps/phone/src-tauri/gen/android
+          mv gradlew.real gradlew
+          ./gradlew --version
+          ls -l gradle/verification-metadata.xml
+          wc -lc gradle/verification-metadata.xml
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verification-metadata
+          path: apps/phone/src-tauri/gen/android/gradle/verification-metadata.xml
