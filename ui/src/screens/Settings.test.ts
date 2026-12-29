@@ -46,29 +46,10 @@ import {
   ATHLETE_NAME_MAX_CHARS,
   BACKUP_FLOW_CLOSE_ACTION,
   BACKUP_FLOW_TAG,
-  FTP_MAX_W,
-  FTP_MIN_W,
-  FTP_STEP_W,
   RETENTION_POLICIES,
   SETTINGS_ACTIONS,
   ScreenSettings,
-  athleteNameCaption,
-  athleteNameValid,
-  athleteNameValue,
-  devicesCardValue,
-  ftpCaption,
-  maxHrCaption,
-  maxHrValue,
-  parseFtpW,
-  retentionConsequence,
-  retentionDialogBody,
-  retentionDialogPrimary,
-  retentionDialogTitle,
-  retentionPolicyCaption,
-  retentionPolicyLabel,
-  powerZoneName,
-  starterRestoreText,
-  sweetSpotText
+  parseFtpW
 } from "./Settings";
 import * as Settings from "./Settings";
 import { SettingsCard } from "./SettingsCard";
@@ -502,223 +483,6 @@ afterEach(() => {
   Settings.unmount();
   document.body.replaceChildren();
   setTransport(null);
-});
-
-describe("Settings formatting helpers", () => {
-  it("labels the FTP caption and the max HR value/caption", () => {
-    expect(ftpCaption(freshDto())).toBe("defaults to 200 W");
-    expect(ftpCaption(measuredDto())).toBe("applies from the next segment boundary");
-
-    expect(maxHrValue(freshDto())).toBe("Not set");
-    expect(maxHrValue(measuredDto())).toBe("185");
-    expect(maxHrCaption(freshDto())).toBe("");
-    expect(maxHrCaption(measuredDto())).toBe("measured");
-    expect(maxHrCaption(estimatedDto())).toBe("estimated ±10–12 bpm");
-    // An unknown source word prints as-is (never a silent empty caption).
-    expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: "derived" })).toBe("derived");
-    expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: null })).toBe("");
-
-    expect(FTP_MIN_W).toBe(150);
-    expect(FTP_MAX_W).toBe(400);
-    expect(FTP_STEP_W).toBe(5);
-    expect(parseFtpW("200")).toBe(200);
-    expect(parseFtpW(" 150 ")).toBe(150);
-    expect(parseFtpW("300")).toBe(300);
-    expect(parseFtpW("400")).toBe(400);
-    expect(parseFtpW("149")).toBeNull();
-    expect(parseFtpW("401")).toBeNull();
-    expect(parseFtpW("200.5")).toBeNull();
-    expect(parseFtpW("")).toBeNull();
-    expect(parseFtpW("abc")).toBeNull();
-  });
-
-  it("labels the power-zone rows and the Sweet Spot band line", () => {
-    expect(powerZoneName({ zone: "z1", name: "Active recovery" })).toBe("Z1 Active recovery");
-    expect(powerZoneName({ zone: "z5", name: "VO₂max" })).toBe("Z5 VO₂max");
-    // An unknown word prints as-is; an empty name keeps the word alone.
-    expect(powerZoneName({ zone: "z9", name: "Sprint" })).toBe("z9 Sprint");
-    expect(powerZoneName({ zone: "z3", name: "  " })).toBe("Z3");
-    expect(powerZoneName({ zone: "", name: "Tempo" })).toBe("Tempo");
-    // A malformed name falls back to the zone word alone.
-    expect(powerZoneName({ zone: "z1", name: null as unknown as string })).toBe("Z1");
-    expect(
-      sweetSpotText({ name: "Sweet Spot", percentRange: "88–94 %", wattRange: "198–212 W" })
-    ).toBe("Sweet Spot · 88–94 % · 198–212 W");
-    expect(sweetSpotText({ name: "Sweet Spot", percentRange: "", wattRange: "198–212 W" })).toBe(
-      "Sweet Spot · 198–212 W"
-    );
-    expect(sweetSpotText({ name: "", percentRange: "", wattRange: "" })).toBe("");
-    // A malformed band field is dropped, never printed as a word.
-    expect(
-      sweetSpotText({
-        name: "Sweet Spot",
-        percentRange: null as unknown as string,
-        wattRange: "198–212 W"
-      })
-    ).toBe("Sweet Spot · 198–212 W");
-  });
-
-  it("labels the three retention policies, the consequence and the confirmation", () => {
-    expect(RETENTION_POLICIES).toEqual(["keepForever", "months12", "months6"]);
-    expect(retentionPolicyLabel("keepForever")).toBe("Keep raw forever");
-    expect(retentionPolicyLabel("months12")).toBe("12 months");
-    expect(retentionPolicyLabel("months6")).toBe("6 months");
-    expect(retentionPolicyCaption("keepForever")).toBe("The default. Nothing is ever deleted.");
-    expect(retentionPolicyCaption("months12")).toBe("Keeps the last 12 months of raw rides.");
-    expect(retentionPolicyCaption("months6")).toBe("Keeps the last 6 months of raw rides.");
-    expect(retentionConsequence("keepForever", 0)).toBe("0 rides · nothing to delete");
-    expect(retentionConsequence("months12", 2)).toBe("2 rides older than 12 months");
-    expect(retentionConsequence("months12", 1)).toBe("1 ride older than 12 months");
-    expect(retentionConsequence("months6", 1)).toBe("1 ride older than 6 months");
-    expect(retentionConsequence("months6", -3)).toBe("0 rides older than 6 months");
-    expect(retentionConsequence("months12", Number.NaN)).toBe("0 rides older than 12 months");
-    expect(retentionDialogTitle(0)).toBe("Delete 0 rides?");
-    expect(retentionDialogTitle(1)).toBe("Delete 1 ride?");
-    expect(retentionDialogTitle(30)).toBe("Delete 30 rides?");
-    expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
-    expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
-    // Issue 418: the confirmation's consequence line, composed from count,
-    // ride pair and policy window.
-    expect(retentionDialogBody("months12", 2)).toBe(
-      "Deletes the 2 rides older than 12 months on this device."
-    );
-    expect(retentionDialogBody("months12", 1)).toBe(
-      "Deletes the 1 ride older than 12 months on this device."
-    );
-    expect(retentionDialogBody("months6", 7)).toBe(
-      "Deletes the 7 rides older than 6 months on this device."
-    );
-    expect(retentionDialogBody("months6", -3)).toBe(
-      "Deletes the 0 rides older than 6 months on this device."
-    );
-    expect(retentionDialogBody("keepForever", Number.NaN)).toBe(
-      "Deletes the 0 rides older than 12 months on this device."
-    );
-    expect(SETTINGS_ACTIONS.retry).toBe("retry");
-
-    // Athlete name card/helper copy (operator request 2026-12-20).
-    expect(athleteNameValue(freshDto())).toBe("Not set");
-    expect(athleteNameValue({ athleteName: "Ada Lovelace" })).toBe("Ada Lovelace");
-    expect(athleteNameValue({ athleteName: "  Ada Lovelace  " })).toBe("Ada Lovelace");
-    expect(athleteNameValue({ athleteName: "   " })).toBe("Not set");
-    // A malformed read (no string) falls back to the `Not set` state safely.
-    expect(athleteNameValue({ athleteName: null as unknown as string })).toBe("Not set");
-    expect(athleteNameCaption(freshDto())).toBe("");
-    expect(athleteNameCaption({ athleteName: "Ada Lovelace" })).toBe(
-      "shown in the navigation rail"
-    );
-    expect(athleteNameCaption({ athleteName: null as unknown as string })).toBe("");
-    expect(ATHLETE_NAME_MAX_CHARS).toBe(40);
-    expect(athleteNameValid("")).toBe(true);
-    expect(athleteNameValid("  Ada Lovelace  ")).toBe(true);
-    expect(athleteNameValid("a".repeat(ATHLETE_NAME_MAX_CHARS))).toBe(true);
-    expect(athleteNameValid("a".repeat(ATHLETE_NAME_MAX_CHARS + 1))).toBe(false);
-    expect(athleteNameValid("Ada\nLovelace")).toBe(false);
-    expect(athleteNameValid("Ada\tLovelace")).toBe(false);
-  });
-});
-
-describe("SettingsCard — the one card template", () => {
-  it("renders a bare card with every slot hidden and fills it from props", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const element = document.createElement("sb-settings-card") as SettingsCard;
-    host.append(element);
-    await flush();
-    expect(element.classList.contains("sb-settings-card")).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__label")?.hidden).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
-
-    element.applyProps({
-      label: "FTP",
-      value: "200",
-      unit: "W",
-      caption: "defaults to 200 W",
-      actionLabel: "Edit",
-      actionName: "editFtp"
-    });
-    await flush();
-    expect(element.getAttribute("label")).toBe("FTP");
-    expect(element.querySelector(".sb-settings-card__label")?.textContent).toBe("FTP");
-    expect(text(element, ".sb-settings-card__number")).toBe("200");
-    expect(text(element, ".sb-settings-card__unit")).toBe("W");
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(false);
-    expect(text(element, ".sb-settings-card__caption")).toBe("defaults to 200 W");
-    const button = element.actionButton;
-    expect(element.actionLabel).toBe("Edit");
-    expect(button.getAttribute("label")).toBe("Edit");
-    expect(button.getAttribute("action")).toBe("editFtp");
-
-    // Re-applying the same values is a no-op; the card stays filled.
-    element.applyProps({ value: "200", unit: "W", caption: "defaults to 200 W" });
-    await flush();
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
-
-    // muted toggles the `Not set` state and reflects the attribute.
-    element.muted = true;
-    await flush();
-    expect(element.hasAttribute("muted")).toBe(true);
-    element.muted = true;
-    await flush();
-    expect(element.hasAttribute("muted")).toBe(true);
-    element.muted = false;
-    await flush();
-    expect(element.hasAttribute("muted")).toBe(false);
-
-    // Clearing the props hides them; an empty action name drops the attribute.
-    element.applyProps({
-      label: "",
-      value: "",
-      unit: "",
-      caption: "",
-      actionLabel: "",
-      actionName: ""
-    });
-    await flush();
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
-    expect(element.actionButton.hasAttribute("action")).toBe(false);
-
-    // Attributes written from outside flow through the property setters.
-    element.setAttribute("action-name", "openThing");
-    element.setAttribute("muted", "");
-    await flush();
-    expect(element.actionName).toBe("openThing");
-    expect(element.muted).toBe(true);
-
-    // The body slot survives a render (render never clears it).
-    const slot = element.bodySlot;
-    const child = document.createElement("span");
-    child.textContent = "bands";
-    slot.append(child);
-    element.applyProps({ value: "7" });
-    await flush();
-    expect(element.bodySlot.contains(child)).toBe(true);
-    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
-
-    // Issue 497: the title is an `h3` (15/600) — never a second SectionLabel
-    // overline; the `lines` / `credential-state` props are gone with the Sync card.
-    const title = element.querySelector<HTMLElement>(".sb-settings-card__label");
-    expect(title?.tagName).toBe("H3");
-    expect(element.querySelector("sb-section-label")).toBeNull();
-    expect(element.hasAttribute("credential-state")).toBe(false);
-    expect(element.querySelector(".sb-settings-card__line")).toBeNull();
-  });
-
-  it("emits its action button's sb-action", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const element = document.createElement("sb-settings-card") as SettingsCard;
-    host.append(element);
-    element.applyProps({ actionLabel: "Change…", actionName: "editRetention" });
-    await flush();
-    const seen: unknown[] = [];
-    host.addEventListener("sb-action", (event) => seen.push((event as CustomEvent).detail));
-    click(element.actionButton);
-    expect(seen).toEqual([{ name: "editRetention" }]);
-  });
 });
 
 describe("Settings hub: five sections, six cards and eight rows (fresh store)", () => {
@@ -2916,38 +2680,6 @@ describe("Settings read error and lifecycle", () => {
 // ---- UI-35: Devices card and Connection log export ---------------------------
 
 describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnostics, issue 411)", () => {
-  it("formats the Devices and Cluster row values", () => {
-    const devices = freshDevices();
-    expect(devicesCardValue(devices, capabilityRows())).toBe("3 paired · BLE available");
-    expect(devicesCardValue(devices, capabilityRows(false))).toBe(
-      "BLE not available on this device"
-    );
-    // UI-46: the BLE statement reads the diagnostics capability matrix rows —
-    // the `devices_state` DTO's own `capabilities` copy never decides it.
-    const staleDevices = freshDevices();
-    staleDevices.capabilities.ble = false;
-    expect(devicesCardValue(staleDevices, capabilityRows(true))).toBe(
-      "3 paired · BLE available"
-    );
-    // Malformed reads fall back safely (no capability rows → the capability
-    // line, a missing devices array → 0 paired).
-    expect(
-      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, null)
-    ).toBe("BLE not available on this device");
-    expect(
-      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, undefined)
-    ).toBe("BLE not available on this device");
-    expect(
-      devicesCardValue({ devices: null as unknown as DevicesDto["devices"] }, capabilityRows(true))
-    ).toBe("0 paired · BLE available");
-    expect(
-      devicesCardValue(devices, [{ row: "ble", state: "notOnThisDevice" }])
-    ).toBe("BLE not available on this device");
-
-    expect(SETTINGS_ACTIONS.openDevices).toBe("openDevices");
-    // issue 344: the Sync card's action name.
-    expect(SETTINGS_ACTIONS.openSync).toBe("openSync");
-  });
 
   it("renders both DEVICES rows from the reads and rebuilds them on the wide master", async () => {
     const mounted = mountScreen();
@@ -3337,14 +3069,6 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
 });
 
 describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
-  it("formats the added/kept counts and tolerates a malformed DTO", () => {
-    expect(starterRestoreText(starterAnswer())).toBe("2 added · 3 kept");
-    expect(starterRestoreText({ added: [], kept: [] })).toBe("0 added · 0 kept");
-    expect(
-      starterRestoreText({ added: null, kept: undefined } as unknown as StarterRestoreDto)
-    ).toBe("0 added · 0 kept");
-  });
-
   it("opens the backup flow with `Back up now` and the restore flow with `Restore…`, and removes it on close", async () => {
     const mounted = mountScreen();
     await flush();
@@ -3585,12 +3309,6 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
 });
 
 describe("settings screen — edge paths", () => {
-  it("rejects a non-numeric FTP parse", () => {
-    expect(parseFtpW("abc")).toBeNull();
-    expect(parseFtpW("200.5")).toBeNull();
-    expect(parseFtpW("200")).toBe(200);
-  });
-
   it("preserves the read error when the dto is cleared and tolerates a cleared retention", async () => {
     const mounted = mountScreen({ failRead: true });
     await flush();

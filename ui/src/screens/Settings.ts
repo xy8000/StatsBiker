@@ -49,24 +49,15 @@
 // element and ignores a late answer.
 
 import "./Settings.css";
-// UI-44: the backup and restore flow element the `Backup & restore` card
-// mounts (`<sb-backup-flow mode="backup|restore">`) — registered by its module.
 import "./BackupFlow";
-import "../components/ButtonSecondary";
-import { ButtonSecondary } from "../components/ButtonSecondary";
-import { DialogDanger } from "../components/DialogDanger";
-import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
-import { EmptyState } from "../components/EmptyState";
 import { HrZoneRow } from "../components/HrZoneRow";
-import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
-import { PrefRowPhone } from "../components/PrefRowPhone";
-import { PrefRowWide } from "../components/PrefRowWide";
-import { SectionLabel } from "../components/SectionLabel";
-import { SegmentedControl } from "../components/SegmentedControl";
-import { SettingsCard } from "./SettingsCard";
-import { t, type StringKey } from "../copy/strings";
-import { FtpStepper } from "../lib/ftpStepper";
+import { t } from "../copy/strings";
+import { SbElement } from "../lib/element";
+import { formatMetricValue } from "../lib/format";
+import { PrefRowBase } from "../lib/prefRow";
+import { SYNC_PROVIDERS, credentialStateOf, credentialSummaryText } from "../lib/syncWords";
+import type { ScreenContext } from "./screen";
 import {
   athleteSettings,
   clusterState,
@@ -89,7 +80,6 @@ import {
   type DevicesDto,
   type ErrorDto,
   type HeartRateZoneDto,
-  type PowerBandDto,
   type PowerZoneDto,
   type RetentionPolicyDto,
   type RetentionPreviewDto,
@@ -97,419 +87,90 @@ import {
   type StarterRestoreDto,
   type SyncStatusDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
-import { capabilityAvailable } from "../lib/capabilities";
-import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
-import { PrefRowBase } from "../lib/prefRow";
 import {
-  SYNC_PROVIDERS,
-  credentialStateOf,
-  credentialSummaryText,
-  destinationLabel,
-  type SyncProvider
-} from "../lib/syncWords";
-import { APP_VERSION } from "../version.generated";
-import type { ScreenContext } from "./screen";
+  attach,
+  createSettingsParts,
+  createSettingsRowSet,
+  detach,
+  FOCUSABLE_SELECTOR,
+  type SettingsParts
+} from "./settings/parts";
+import {
+  FTP_MAX_W,
+  FTP_MIN_W,
+  athleteNameValid,
+  finiteBpm,
+  parseFtpW,
+  wholeNumber
+} from "./settings/validation";
+import {
+  RETENTION_POLICIES,
+  retentionConsequence,
+  retentionDialogBody,
+  retentionDialogPrimary,
+  retentionDialogTitle,
+  retentionPolicyLabel
+} from "./settings/retention";
+import {
+  athleteNameCaption,
+  athleteNameValue,
+  clusterCardValue,
+  devicesCardValue,
+  ftpCaption,
+  maxHrCaption,
+  maxHrValue,
+  powerZoneName,
+  starterRestoreText,
+  sweetSpotText
+} from "./settings/cards";
+import {
+  BACKUP_FLOW_CLOSE_ACTION,
+  BACKUP_FLOW_TAG,
+  SETTINGS_ACTIONS,
+  type BackupFlowMode,
+  type MaxHrMode,
+  type SettingsDialog
+} from "./settings/actions";
 
-/** The sb-action names the settings screen handles (and the shell may observe). */
-export const SETTINGS_ACTIONS = {
-  editAthleteName: "editAthleteName",
-  editFtp: "editFtp",
-  editMaxHr: "editMaxHr",
-  editRetention: "editRetention",
-  athleteNameSave: "athleteNameSave",
-  athleteNameCancel: "athleteNameCancel",
-  // Re-emitted to the shell after a successful save so the wide navigation
-  // rail can show (or drop) the athlete line without re-reading the store.
-  athleteNameChanged: "athleteNameChanged",
-  ftpSave: "ftpSave",
-  ftpCancel: "ftpCancel",
-  // The shared FtpStepper's step actions (the Settings FTP dialog's draft).
-  ftpDecrease: "ftpDecrease",
-  ftpIncrease: "ftpIncrease",
-  maxHrMode: "maxHrMode",
-  maxHrEstimate: "maxHrEstimate",
-  maxHrSave: "maxHrSave",
-  maxHrCancel: "maxHrCancel",
-  retentionApply: "retentionApply",
-  retentionCancel: "retentionCancel",
-  deleteOld: "deleteOld",
-  deleteConfirm: "deleteOldConfirm",
-  deleteCancel: "deleteOldCancel",
-  retry: "retry",
-  // UI-35: the Devices row (routed to `pair` compact / `devices` wide). The
-  // per-ride connection log is reached under Diagnostics only (#411).
-  openDevices: "openDevices",
-  // UI-45: the Diagnostics card's action — the one entry into the
-  // diagnostics screen (`diagnostics` route, DSN-09 acceptance).
-  openDiagnostics: "openDiagnostics",
-  // UI-47: the Setup card's action — the one entry into the setup screen
-  // (`setup` route, §8.11 "reachable again from settings").
-  openSetup: "openSetup",
-  // issue 344: the Sync card — the one entry into the Sync screen (`sync` route).
-  openSync: "openSync",
-  // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster screen
-  // (`cluster` route) in both widths (DSN-10 entry, plan §4.3).
-  openCluster: "openCluster",
-  // UI-42 (DSN-08, DATA-10, WKT-25): the `Backup & restore` card — the two
-  // flow entries (UI-44) and the `Restore starter workouts` action (BE-74).
-  backupNow: "backupNow",
-  restoreBackup: "restoreBackup",
-  restoreStarters: "restoreStarters"
-} as const;
+// The moved helpers keep their place on this module's public surface: other
+// screens and the tests import them from `./Settings`. The concern modules
+// live beside the screen in `screens/settings/`.
+export {
+  ATHLETE_NAME_MAX_CHARS,
+  FTP_MAX_W,
+  FTP_MIN_W,
+  FTP_STEP_W,
+  athleteNameValid,
+  parseFtpW
+} from "./settings/validation";
+export {
+  RETENTION_POLICIES,
+  retentionConsequence,
+  retentionDialogBody,
+  retentionDialogPrimary,
+  retentionDialogTitle,
+  retentionPolicyCaption,
+  retentionPolicyLabel
+} from "./settings/retention";
+export {
+  athleteNameCaption,
+  athleteNameValue,
+  clusterCardValue,
+  devicesCardValue,
+  ftpCaption,
+  maxHrCaption,
+  maxHrValue,
+  powerZoneName,
+  starterRestoreText,
+  sweetSpotText
+} from "./settings/cards";
+export {
+  BACKUP_FLOW_CLOSE_ACTION,
+  BACKUP_FLOW_TAG,
+  SETTINGS_ACTIONS
+} from "./settings/actions";
+export type { BackupFlowMode, MaxHrMode, SettingsDialog } from "./settings/actions";
 
-/**
- * The backup/restore flow element (UI-44, the export flow's pattern): the
- * Settings screen appends `<sb-backup-flow mode="backup|restore">` when
- * `Back up now` / `Restore…` is pressed and drops it when the flow emits
- * `sb-action { name: "backupFlowClose" }` (the flow may also remove itself).
- * UI-44 defines the element; this screen supplies only the mode and the slot.
- */
-export const BACKUP_FLOW_TAG = "sb-backup-flow";
-export const BACKUP_FLOW_CLOSE_ACTION = "backupFlowClose";
-export type BackupFlowMode = "backup" | "restore";
-
-/** The four dialogs the Settings screen can open. */
-export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention";
-
-/**
- * The longest athlete name the dialog accepts, in characters: sb-domain's
- * `ATHLETE_NAME_MAX_CHARS` (the core refuses anything longer; the input's
- * maxlength keeps typing inside the same limit).
- */
-export const ATHLETE_NAME_MAX_CHARS = 40;
-
-/** The two modes of the Max-HR dialog (SegmentedControl segments). */
-export type MaxHrMode = "measured" | "estimate";
-
-/** The three DATA-09 retention policies in the drawn row order. */
-export const RETENTION_POLICIES: readonly RetentionPolicyDto[] = [
-  "keepForever",
-  "months12",
-  "months6"
-];
-
-/** The policy row label (`Keep raw forever` / `12 months` / `6 months`). */
-export function retentionPolicyLabel(policy: RetentionPolicyDto): string {
-  if (policy === "months12") return t("screens.settings.retentionDialog.policy.months12");
-  if (policy === "months6") return t("screens.settings.retentionDialog.policy.months6");
-  return t("screens.settings.retentionDialog.policy.keepForever");
-}
-
-/**
- * The caption under a policy row: every policy carries one, so the three
- * option rows share one height and one label line (design comment F4).
- */
-export function retentionPolicyCaption(policy: RetentionPolicyDto): string {
-  if (policy === "months12") return t("screens.settings.retentionDialog.policy.months12Caption");
-  if (policy === "months6") return t("screens.settings.retentionDialog.policy.months6Caption");
-  return t("screens.settings.retentionDialog.policy.keepForeverCaption");
-}
-
-/** `N rides older than 12 months` / `1 ride older than 6 months` — count only. */
-export function retentionConsequence(
-  policy: RetentionPolicyDto,
-  rideCount: number
-): string {
-  const count = Number.isFinite(rideCount) ? Math.max(0, Math.trunc(rideCount)) : 0;
-  const ride =
-    count === 1
-      ? t("screens.settings.retentionDialog.ride.one")
-      : t("screens.settings.retentionDialog.ride.other");
-  if (policy === "keepForever") {
-    return `${count} ${ride}${t("screens.settings.retentionDialog.join")}${t("screens.settings.retentionDialog.nothingToDelete")}`;
-  }
-  const window =
-    policy === "months6"
-      ? t("screens.settings.retentionDialog.olderThan6")
-      : t("screens.settings.retentionDialog.olderThan12");
-  return `${count} ${ride} ${window}`;
-}
-
-/** `Delete N rides?` / `Delete 1 ride?` — the confirmation title. */
-export function retentionDialogTitle(rideCount: number): string {
-  const count = Math.max(0, Math.trunc(rideCount));
-  if (count === 1) return t("screens.settings.retentionDialog.delete.title.one");
-  return `${t("screens.settings.retentionDialog.delete.title.manyPrefix")}${count}${t("screens.settings.retentionDialog.delete.title.manySuffix")}`;
-}
-
-/** `Delete N rides` / `Delete 1 ride` — the destructive confirm label. */
-export function retentionDialogPrimary(rideCount: number): string {
-  const count = Math.max(0, Math.trunc(rideCount));
-  if (count === 1) return t("screens.settings.retentionDialog.delete.primary.one");
-  return `${t("screens.settings.retentionDialog.delete.primary.manyPrefix")}${count}${t("screens.settings.retentionDialog.delete.primary.manySuffix")}`;
-}
-
-/**
- * `Deletes the 2 rides older than 12 months on this device.` — the consequence
- * the confirmation states (issue 418: no instruction to export first, DATA-09
- * offers no export on the delete path). Composed from the count, the ride
- * pair and the policy window like `retentionConsequence`; the retention
- * confirmation asks no remote-delete question (Q48 = c is the single-ride
- * delete only, SYNC-13).
- */
-export function retentionDialogBody(policy: RetentionPolicyDto, rideCount: number): string {
-  const count = Number.isFinite(rideCount) ? Math.max(0, Math.trunc(rideCount)) : 0;
-  const ride =
-    count === 1
-      ? t("screens.settings.retentionDialog.ride.one")
-      : t("screens.settings.retentionDialog.ride.other");
-  const window =
-    policy === "months6"
-      ? t("screens.settings.retentionDialog.olderThan6")
-      : t("screens.settings.retentionDialog.olderThan12");
-  return `${t("screens.settings.retentionDialog.delete.body.prefix")}${count} ${ride} ${window}${t("screens.settings.retentionDialog.delete.body.suffix")}`;
-}
-
-// ---- UI-35: Devices card and Connection log card ---------------------------
-
-/**
- * The Devices card value (UI-35, PLT-12, DEV-05; UI-46): `N paired · BLE
- * available` while the capability matrix says the `ble` row is available,
- * else the capability line `BLE not available on this device`. N is the
- * registry row count of `devices_state()`; the BLE statement comes from the
- * `capabilities` rows of the one capability read (`diagnostics()`), never
- * from the `devices_state` DTO — the UI derives nothing else from either.
- */
-export function devicesCardValue(
-  dto: Pick<DevicesDto, "devices">,
-  capabilities: readonly CapabilityRowDto[] | null | undefined
-): string {
-  if (!capabilityAvailable(capabilities, "ble")) {
-    return t("screens.settings.cards.devices.bleUnavailable");
-  }
-  const devices = Array.isArray(dto.devices) ? dto.devices : [];
-  return `${devices.length} ${t("screens.settings.cards.devices.paired")}${t("screens.settings.cards.devices.join")}${t("screens.settings.cards.devices.bleAvailable")}`;
-}
-
-/**
- * The Cluster card value (Cluster-Sync-MVP, DSN-10 entry): `No paired devices`
- * while the trust list is empty, else `N paired · M connected` from
- * `cluster_state()` — the paired row count and how many of them report a live
- * link. Every number comes from the DTO (ADR-0006).
- */
-export function clusterCardValue(dto: Pick<ClusterStateDto, "paired">): string {
-  const paired = Array.isArray(dto.paired) ? dto.paired : [];
-  if (paired.length === 0) return t("screens.settings.cards.cluster.noPaired");
-  const connected = paired.filter((peer) => peer.connected === true).length;
-  return `${paired.length} ${t("screens.settings.cards.cluster.paired")}${t(
-    "screens.settings.cards.cluster.join"
-  )}${connected} ${t("screens.settings.cards.cluster.connected")}`;
-}
-
-// ---- UI-42: the Backup & restore card (DATA-10, WKT-25) -------------------
-
-/**
- * The counts line after `Restore starter workouts` (WKT-25, BE-74):
- * `2 added · 3 kept`. The DTO's `added` / `kept` are the starter template
- * ids; the card shows their lengths.
- */
-export function starterRestoreText(answer: Pick<StarterRestoreDto, "added" | "kept">): string {
-  const added = Array.isArray(answer.added) ? answer.added.length : 0;
-  const kept = Array.isArray(answer.kept) ? answer.kept.length : 0;
-  return `${added} ${t("screens.settings.cards.backup.added")}${t("screens.settings.cards.backup.join")}${kept} ${t("screens.settings.cards.backup.kept")}`;
-}
-
-/**
- * The FTP bounds: RC-06's `AthleteSettingsDto` carries no `ftpMinW` /
- * `ftpMaxW` (the `PreRideDto` does); these are sb-domain's `FTP_MIN_W` /
- * `FTP_MAX_W` (BE-01; 150 / 400 W since the operator decision 2026-12-20, not
- * displayed anywhere). The 5 W step is the style-guide §16 FTP step shared
- * with the L02 check.
- */
-export const FTP_MIN_W = 150;
-export const FTP_MAX_W = 400;
-export const FTP_STEP_W = 5;
-
-/** The FTP card's caption: `defaults to 200 W` while ftpIsDefault, else the boundary line. */
-export function ftpCaption(dto: Pick<AthleteSettingsDto, "ftpIsDefault" | "ftpW">): string {
-  if (!dto.ftpIsDefault) return t("screens.settings.cards.ftp.boundary");
-  return `${t("screens.settings.cards.ftp.defaultsTo")} ${formatWatts(dto.ftpW)}`;
-}
-
-function finiteBpm(value: number | null | undefined): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/** The Max-HR card value: the whole bpm, or `Not set` while the field is null. */
-export function maxHrValue(dto: Pick<AthleteSettingsDto, "maxHrBpm">): string {
-  const bpm = finiteBpm(dto.maxHrBpm);
-  return bpm === null
-    ? t("screens.settings.cards.maxHr.notSet")
-    : formatMetricValue(bpm);
-}
-
-/** The Athlete-name card value: the stored name, or `Not set` when it is empty. */
-export function athleteNameValue(dto: Pick<AthleteSettingsDto, "athleteName">): string {
-  const name = typeof dto.athleteName === "string" ? dto.athleteName.trim() : "";
-  return name === "" ? t("screens.settings.cards.athleteName.notSet") : name;
-}
-
-/** The Athlete-name card caption: where the name shows, else "". */
-export function athleteNameCaption(dto: Pick<AthleteSettingsDto, "athleteName">): string {
-  const name = typeof dto.athleteName === "string" ? dto.athleteName.trim() : "";
-  return name === "" ? "" : t("screens.settings.cards.athleteName.caption");
-}
-
-/**
- * The typed athlete name as the dialog sends it: the raw value is passed to
- * the core, which trims it; the UI only refuses what the input's maxlength
- * already keeps out (more than 40 characters, a control character) so the
- * inline message appears instead of a round trip.
- */
-export function athleteNameValid(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (trimmed.length > ATHLETE_NAME_MAX_CHARS) return false;
-  return !/[\u0000-\u001f\u007f]/.test(trimmed);
-}
-
-/** The Max-HR card caption: `measured` / `estimated ±10–12 bpm`, else "". */
-export function maxHrCaption(
-  dto: Pick<AthleteSettingsDto, "maxHrBpm" | "maxHrSource">
-): string {
-  if (finiteBpm(dto.maxHrBpm) === null) return "";
-  if (dto.maxHrSource === "measured") {
-    return t("screens.settings.cards.maxHr.captionMeasured");
-  }
-  if (dto.maxHrSource === "estimated") {
-    return t("screens.settings.cards.maxHr.captionEstimated");
-  }
-  return dto.maxHrSource ?? "";
-}
-
-/** A whole-number entry (digits only) from a text/number field, else null. */
-function wholeNumber(value: string): number | null {
-  const text = value.trim();
-  if (!/^\d+$/.test(text)) return null;
-  const parsed = Number(text);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-/**
- * The typed FTP value: a whole watt inside the sb-domain bounds
- * (`FTP_MIN_W` … `FTP_MAX_W`), else null (inline error, no command).
- */
-export function parseFtpW(value: string): number | null {
-  const ftpW = wholeNumber(value);
-  if (ftpW === null || ftpW < FTP_MIN_W || ftpW > FTP_MAX_W) return null;
-  return ftpW;
-}
-
-/** One power zone's row title: `Z1 Active recovery` (word + name from the DTO). */
-export function powerZoneName(zone: Pick<PowerZoneDto, "zone" | "name">): string {
-  const word = formatZoneLabel(zone.zone);
-  const name = typeof zone.name === "string" ? zone.name.trim() : "";
-  if (word === "") return name;
-  return name === "" ? word : `${word} ${name}`;
-}
-
-/** The Sweet Spot band line: `Sweet Spot · 88–94 % · 198–212 W`. */
-export function sweetSpotText(
-  band: Pick<PowerBandDto, "name" | "percentRange" | "wattRange">
-): string {
-  const join = t("screens.settings.cards.powerZones.join");
-  const parts = [band.name, band.percentRange, band.wattRange]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
-    .filter((part) => part !== "");
-  return parts.join(join);
-}
-
-/** Every focusable control the Tab trap cycles through inside an open dialog. */
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), input:not([disabled]), [role="radio"]:not([disabled]), [tabindex]:not([tabindex="-1"]), a[href], select, textarea';
-
-/** The pref-row elements of the four entry sections (built per layout). */
-interface SettingsRowSet {
-  pairedRow: PrefRowBase;
-  clusterRow: PrefRowBase;
-  syncRows: PrefRowBase[];
-  retentionRow: PrefRowBase;
-  diagnosticsRow: PrefRowBase;
-  setupRow: PrefRowBase;
-}
-
-interface SettingsParts extends SettingsRowSet {
-  header: ScreenHeaderPhone;
-  body: HTMLDivElement;
-  sections: HTMLDivElement;
-  footer: HTMLElement;
-  athleteCard: SettingsCard;
-  ftpCard: SettingsCard;
-  maxHrCard: SettingsCard;
-  powerZonesCard: SettingsCard;
-  powerList: HTMLUListElement;
-  sweetSpot: HTMLParagraphElement;
-  sweetSpotText: HTMLSpanElement;
-  zonesCard: SettingsCard;
-  backupCard: SettingsCard;
-  backupNowButton: ButtonSecondary;
-  restoreBackupButton: ButtonSecondary;
-  restoreStartersButton: ButtonSecondary;
-  starterStatus: HTMLParagraphElement;
-  starterError: HTMLParagraphElement;
-  zonesHost: HTMLDivElement;
-  zonesEmpty: HTMLParagraphElement;
-  errorView: EmptyState;
-  // issue 497: the section hosts whose visibility depends on the tolerant
-  // reads and the row hosts the layout switch rebuilds.
-  devicesSection: HTMLElement;
-  syncSection: HTMLElement;
-  syncNote: HTMLParagraphElement;
-  devicesRows: HTMLDivElement;
-  syncRowsHost: HTMLDivElement;
-  privacyRows: HTMLDivElement;
-  appRows: HTMLDivElement;
-  // Athlete-name dialog
-  athleteShell: DialogShell;
-  athleteForm: DialogForm;
-  athleteInput: HTMLInputElement;
-  athleteHint: HTMLParagraphElement;
-  athleteError: HTMLParagraphElement;
-  // FTP dialog
-  ftpShell: DialogShell;
-  ftpForm: DialogForm;
-  ftpStepper: FtpStepper;
-  ftpHint: HTMLParagraphElement;
-  ftpError: HTMLParagraphElement;
-  // Max-HR dialog
-  maxHrShell: DialogShell;
-  maxHrForm: DialogForm;
-  maxHrModeControl: SegmentedControl;
-  maxHrMeasured: HTMLDivElement;
-  bpmLabel: HTMLParagraphElement;
-  bpmInput: HTMLInputElement;
-  bpmUnit: HTMLSpanElement;
-  maxHrEstimate: HTMLDivElement;
-  ageLabel: HTMLParagraphElement;
-  ageLabelText: HTMLSpanElement;
-  ageInput: HTMLInputElement;
-  ageHint: HTMLSpanElement;
-  estimateButton: ButtonSecondary;
-  estimateNote: HTMLParagraphElement;
-  estimateResult: HTMLParagraphElement;
-  maxHrError: HTMLParagraphElement;
-  // Retention dialog
-  retentionShell: DialogShell;
-  retentionForm: DialogForm;
-  policyGroup: HTMLDivElement;
-  policyRows: HTMLButtonElement[];
-  consequence: HTMLParagraphElement;
-  retentionRule: HTMLParagraphElement;
-  deleteButton: ButtonSecondary;
-  retentionError: HTMLParagraphElement;
-  // Delete confirmation (inside the retention dialog)
-  deleteShell: DialogShell;
-  deleteDialog: DialogDanger;
-  deleteError: HTMLParagraphElement;
-}
-
-function attach(host: HTMLElement, node: HTMLElement): void {
-  if (node.parentElement !== host) host.append(node);
-}
-
-function detach(host: HTMLElement, node: HTMLElement): void {
-  if (node.parentElement === host) node.remove();
-}
 
 export class ScreenSettings extends SbElement {
   #dto: AthleteSettingsDto | null = null;
@@ -1271,7 +932,7 @@ export class ScreenSettings extends SbElement {
     if (this.#appliedWide !== null) {
       Object.assign(
         parts,
-        this.createRowSet(wide, parts.devicesRows, parts.syncRowsHost, parts.privacyRows, parts.appRows)
+        createSettingsRowSet(wide, parts.devicesRows, parts.syncRowsHost, parts.privacyRows, parts.appRows)
       );
     }
     if (wide) this.replaceChildren(parts.body, parts.errorView);
@@ -1282,86 +943,6 @@ export class ScreenSettings extends SbElement {
     this.#appliedWide = wide;
   }
 
-  /**
-   * Build the eight entry rows for one layout (issue 497): the phone's
-   * `<sb-pref-row-phone>` or the laptop's `<sb-pref-row-wide>`. Label and
-   * action name are static; value, `hidden` and `data-credential-state` are
-   * applied per render.
-   */
-  private createRowSet(
-    wide: boolean,
-    devicesHost: HTMLDivElement,
-    syncHost: HTMLDivElement,
-    privacyHost: HTMLDivElement,
-    appHost: HTMLDivElement
-  ): SettingsRowSet {
-    const make = (className: string): PrefRowBase => {
-      const row = wide
-        ? (document.createElement("sb-pref-row-wide") as PrefRowWide)
-        : (document.createElement("sb-pref-row-phone") as PrefRowPhone);
-      row.classList.add(className);
-      return row;
-    };
-    const pairedRow = make("sb-screen-settings__paired-devices");
-    pairedRow.applyProps({
-      label: t("screens.settings.rows.pairedDevices"),
-      value: "",
-      action: SETTINGS_ACTIONS.openDevices
-    });
-    pairedRow.hidden = true;
-    const clusterRow = make("sb-screen-settings__cluster");
-    clusterRow.applyProps({
-      label: t("screens.settings.rows.cluster"),
-      value: "",
-      action: SETTINGS_ACTIONS.openCluster
-    });
-    clusterRow.hidden = true;
-    const syncRows: PrefRowBase[] = SYNC_PROVIDERS.map((destination: SyncProvider) => {
-      const row = make("sb-screen-settings__sync-row");
-      row.setAttribute("data-destination", destination);
-      row.applyProps({
-        label: destinationLabel(destination),
-        value: "",
-        action: SETTINGS_ACTIONS.openSync
-      });
-      row.hidden = true;
-      return row;
-    });
-
-    const retentionRow = make("sb-screen-settings__retention");
-    retentionRow.applyProps({
-      label: t("screens.settings.rows.retention"),
-      value: "",
-      action: SETTINGS_ACTIONS.editRetention
-    });
-    retentionRow.hidden = true;
-
-    const diagnosticsRow = make("sb-screen-settings__diagnostics");
-    diagnosticsRow.applyProps({
-      label: t("screens.settings.rows.diagnostics"),
-      value: "",
-      action: SETTINGS_ACTIONS.openDiagnostics
-    });
-    const setupRow = make("sb-screen-settings__setup");
-    setupRow.applyProps({
-      label: t("screens.settings.rows.setup"),
-      value: "",
-      action: SETTINGS_ACTIONS.openSetup
-    });
-
-    devicesHost.replaceChildren(pairedRow, clusterRow);
-    syncHost.replaceChildren(...syncRows);
-    privacyHost.replaceChildren(retentionRow);
-    appHost.replaceChildren(diagnosticsRow, setupRow);
-    return {
-      pairedRow,
-      clusterRow,
-      syncRows,
-      retentionRow,
-      diagnosticsRow,
-      setupRow
-    };
-  }
 
   // ---- dialog open / close / focus ------------------------------------------
 
@@ -2122,426 +1703,12 @@ export class ScreenSettings extends SbElement {
 
   private ensureParts(): SettingsParts {
     if (this.#parts !== null) return this.#parts;
-
-    const header = document.createElement("sb-screen-header-phone") as ScreenHeaderPhone;
-    header.classList.add("sb-screen-settings__header");
-    header.applyProps({ title: t("screens.settings.title"), back: true });
-
-    const body = document.createElement("div");
-    body.className = "sb-screen-settings__body";
-    const sections = document.createElement("div");
-    sections.className = "sb-screen-settings__sections";
-
-    // ---- the ATHLETE cards of one template ----------------------------------
-    const athleteCard = document.createElement("sb-settings-card") as SettingsCard;
-    athleteCard.classList.add("sb-screen-settings__athlete-name");
-    const ftpCard = document.createElement("sb-settings-card") as SettingsCard;
-    ftpCard.classList.add("sb-screen-settings__ftp");
-    const maxHrCard = document.createElement("sb-settings-card") as SettingsCard;
-    maxHrCard.classList.add("sb-screen-settings__max-hr");
-    const powerZonesCard = document.createElement("sb-settings-card") as SettingsCard;
-    powerZonesCard.classList.add("sb-screen-settings__power-zones");
-    const zonesCard = document.createElement("sb-settings-card") as SettingsCard;
-    zonesCard.classList.add("sb-screen-settings__zones");
-    // UI-42: the Backup & restore card — one template, three actions in its
-    // body slot (Back up now, Restore…, Restore starter workouts).
-    const backupCard = document.createElement("sb-settings-card") as SettingsCard;
-    backupCard.classList.add("sb-screen-settings__backup");
-    const backupActions = document.createElement("div");
-    backupActions.className = "sb-screen-settings__backup-actions";
-    const backupNowButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    backupNowButton.classList.add("sb-screen-settings__backup-action");
-    const restoreBackupButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    restoreBackupButton.classList.add("sb-screen-settings__backup-action");
-    const restoreStartersButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    restoreStartersButton.classList.add("sb-screen-settings__backup-action");
-    backupActions.append(backupNowButton, restoreBackupButton, restoreStartersButton);
-    const starterStatus = document.createElement("p");
-    starterStatus.className = "sb-screen-settings__starter-status";
-    starterStatus.hidden = true;
-    const starterError = document.createElement("p");
-    starterError.className = "sb-screen-settings__starter-error";
-    starterError.setAttribute("role", "alert");
-    starterError.hidden = true;
-    backupCard.bodySlot.append(backupActions, starterStatus, starterError);
-
-    const powerList = document.createElement("ul");
-    powerList.className = "sb-screen-settings__power-list";
-    const sweetSpot = document.createElement("p");
-    sweetSpot.className = "sb-screen-settings__sweet-spot";
-    sweetSpot.setAttribute("data-band", "ss");
-    sweetSpot.hidden = true;
-    const sweetSpotKey = document.createElement("span");
-    sweetSpotKey.className = "sb-screen-settings__sweet-spot-key";
-    sweetSpotKey.setAttribute("aria-hidden", "true");
-    const sweetSpotTextEl = document.createElement("span");
-    sweetSpotTextEl.className = "sb-screen-settings__sweet-spot-text";
-    sweetSpot.append(sweetSpotKey, sweetSpotTextEl);
-    powerZonesCard.bodySlot.append(powerList, sweetSpot);
-
-    const zonesHost = document.createElement("div");
-    zonesHost.className = "sb-screen-settings__zones-host";
-    const zonesEmpty = document.createElement("p");
-    zonesEmpty.className = "sb-screen-settings__zones-empty";
-    zonesEmpty.hidden = true;
-    zonesCard.bodySlot.append(zonesEmpty, zonesHost);
-
-    // ---- the five labelled sections (issue 497) -----------------------------
-    const section = (key: string, labelKey: StringKey): HTMLElement => {
-      const root = document.createElement("section");
-      root.className = "sb-screen-settings__section";
-      root.setAttribute("data-section", key);
-      const label = document.createElement("sb-section-label") as SectionLabel;
-      label.id = `sb-settings-section-${key}`;
-      label.classList.add("sb-screen-settings__section-label");
-      label.applyProps({ label: t(labelKey) });
-      root.setAttribute("aria-labelledby", label.id);
-      root.append(label);
-      return root;
-    };
-    const rowsHost = (): HTMLDivElement => {
-      const host = document.createElement("div");
-      host.className = "sb-screen-settings__rows";
-      return host;
-    };
-
-    const athleteSection = section("athlete", "screens.settings.sections.athlete");
-    const athleteCards = document.createElement("div");
-    athleteCards.className = "sb-screen-settings__cards";
-    athleteCards.append(athleteCard, ftpCard, maxHrCard, powerZonesCard, zonesCard);
-    athleteSection.append(athleteCards);
-
-    const devicesSection = section("devices", "screens.settings.sections.devices");
-    const devicesRows = rowsHost();
-    devicesSection.append(devicesRows);
-    devicesSection.hidden = true;
-
-    const syncSection = section("sync", "screens.settings.sections.sync");
-    const syncRowsHost = rowsHost();
-    const syncNote = document.createElement("p");
-    syncNote.className = "sb-screen-settings__note";
-    syncNote.textContent = t("screens.settings.sections.syncNote");
-    syncSection.append(syncRowsHost, syncNote);
-    syncSection.hidden = true;
-
-    const privacySection = section("privacy", "screens.settings.sections.privacy");
-    const privacyRows = rowsHost();
-    privacySection.append(privacyRows, backupCard);
-
-    const appSection = section("app", "screens.settings.sections.app");
-    const appRows = rowsHost();
-    appSection.append(appRows);
-
-    sections.append(athleteSection, devicesSection, syncSection, privacySection, appSection);
-
-    const footer = document.createElement("footer");
-    footer.className = "sb-screen-settings__footer";
-    const appName = document.createElement("span");
-    appName.className = "sb-screen-settings__app-name";
-    appName.textContent = t("app.name");
-    const version = document.createElement("span");
-    version.className = "sb-screen-settings__version";
-    version.textContent = `${t("app.footer.version")} ${APP_VERSION}`;
-    footer.append(appName, document.createTextNode(" "), version);
-
-    body.append(sections, footer);
-
-    const errorView = document.createElement("sb-empty-state") as EmptyState;
-    errorView.classList.add("sb-screen-settings__error");
-    errorView.hidden = true;
-
-    // ---- Athlete-name dialog --------------------------------------------------
-    const athleteShell = document.createElement("sb-dialog-shell") as DialogShell;
-    athleteShell.classList.add(
-      "sb-screen-settings__dialog-shell",
-      "sb-screen-settings__athlete-name-shell"
-    );
-    athleteShell.dismissName = SETTINGS_ACTIONS.athleteNameCancel;
-    const athleteForm = document.createElement("sb-dialog-form") as DialogForm;
-    athleteForm.classList.add("sb-screen-settings__dialog-form");
-    athleteShell.cardSlot.append(athleteForm);
-
-    const athleteFields = document.createElement("div");
-    athleteFields.className = "sb-screen-settings__fields";
-    const athleteLabel = document.createElement("p");
-    athleteLabel.className = "sb-screen-settings__field-label";
-    athleteLabel.textContent = t("screens.settings.athleteNameDialog.fieldLabel");
-    const athleteRow = document.createElement("div");
-    athleteRow.className = "sb-screen-settings__stepper-row";
-    const athleteInput = document.createElement("input");
-    athleteInput.className = "sb-screen-settings__input";
-    athleteInput.type = "text";
-    athleteInput.maxLength = ATHLETE_NAME_MAX_CHARS;
-    athleteInput.autocomplete = "off";
-    athleteInput.setAttribute("aria-label", t("screens.settings.athleteNameDialog.aria"));
-    athleteInput.addEventListener("input", this.onAthleteNameInput);
-    athleteRow.append(athleteInput);
-
-    const athleteHint = document.createElement("p");
-    athleteHint.className = "sb-screen-settings__hint";
-    const athleteError = document.createElement("p");
-    athleteError.className = "sb-screen-settings__error-text";
-    athleteError.setAttribute("role", "alert");
-    athleteError.hidden = true;
-
-    athleteFields.append(athleteLabel, athleteRow, athleteHint, athleteError);
-    athleteForm.bodySlot.append(athleteFields);
-
-    // ---- FTP dialog -----------------------------------------------------------
-    const ftpShell = document.createElement("sb-dialog-shell") as DialogShell;
-    ftpShell.classList.add("sb-screen-settings__dialog-shell", "sb-screen-settings__ftp-shell");
-    ftpShell.dismissName = SETTINGS_ACTIONS.ftpCancel;
-    const ftpForm = document.createElement("sb-dialog-form") as DialogForm;
-    ftpForm.classList.add("sb-screen-settings__dialog-form");
-    ftpShell.cardSlot.append(ftpForm);
-
-    const ftpFields = document.createElement("div");
-    ftpFields.className = "sb-screen-settings__fields";
-
-    // The shared stepper (ui/src/lib/ftpStepper.ts) in editable mode: the
-    // number field plus −5 / −1 / +1 / +5 across the full card width.
-    const ftpStepper = document.createElement("sb-ftp-stepper") as FtpStepper;
-    ftpStepper.editable = true;
-    ftpStepper.addEventListener("input", this.onFtpInput);
-
-    const ftpHint = document.createElement("p");
-    ftpHint.className = "sb-screen-settings__hint";
-
-    const ftpError = document.createElement("p");
-    ftpError.className = "sb-screen-settings__error-text";
-    ftpError.setAttribute("role", "alert");
-    ftpError.hidden = true;
-
-    ftpFields.append(ftpStepper, ftpHint, ftpError);
-    ftpForm.bodySlot.append(ftpFields);
-
-    // ---- Max-HR dialog --------------------------------------------------------
-    const maxHrShell = document.createElement("sb-dialog-shell") as DialogShell;
-    maxHrShell.classList.add("sb-screen-settings__dialog-shell", "sb-screen-settings__max-hr-shell");
-    maxHrShell.dismissName = SETTINGS_ACTIONS.maxHrCancel;
-    const maxHrForm = document.createElement("sb-dialog-form") as DialogForm;
-    maxHrForm.classList.add("sb-screen-settings__dialog-form");
-    maxHrShell.cardSlot.append(maxHrForm);
-
-    const maxHrFields = document.createElement("div");
-    maxHrFields.className = "sb-screen-settings__fields";
-
-    const maxHrModeWrap = document.createElement("div");
-    maxHrModeWrap.className = "sb-screen-settings__dialog-mode";
-    const maxHrModeControl = document.createElement("sb-segmented-control") as SegmentedControl;
-    maxHrModeWrap.append(maxHrModeControl);
-
-    const maxHrMeasured = document.createElement("div");
-    maxHrMeasured.className = "sb-screen-settings__fields sb-screen-settings__measured";
-    const bpmLabel = document.createElement("p");
-    bpmLabel.className = "sb-screen-settings__field-label";
-    const bpmRow = document.createElement("div");
-    bpmRow.className = "sb-screen-settings__stepper-row";
-    const bpmInput = document.createElement("input");
-    bpmInput.className = "sb-screen-settings__input";
-    bpmInput.type = "number";
-    bpmInput.inputMode = "numeric";
-    bpmInput.min = "1";
-    bpmInput.max = "255";
-    bpmInput.step = "1";
-    bpmInput.autocomplete = "off";
-    bpmInput.setAttribute("aria-label", t("screens.settings.maxHrDialog.bpmAria"));
-    bpmInput.addEventListener("input", this.onBpmInput);
-    const bpmUnit = document.createElement("span");
-    bpmUnit.className = "sb-screen-settings__unit";
-    bpmRow.append(bpmInput, bpmUnit);
-    maxHrMeasured.append(bpmLabel, bpmRow);
-
-    const maxHrEstimate = document.createElement("div");
-    maxHrEstimate.className = "sb-screen-settings__fields sb-screen-settings__estimate";
-    const ageLabel = document.createElement("p");
-    ageLabel.className = "sb-screen-settings__field-label";
-    const ageLabelText = document.createElement("span");
-    ageLabelText.className = "sb-screen-settings__field-label-text";
-    const ageHint = document.createElement("span");
-    ageHint.className = "sb-screen-settings__field-hint";
-    ageLabel.append(ageLabelText, ageHint);
-    const ageRow = document.createElement("div");
-    ageRow.className = "sb-screen-settings__stepper-row";
-    const ageInput = document.createElement("input");
-    ageInput.className = "sb-screen-settings__input";
-    ageInput.type = "number";
-    ageInput.inputMode = "numeric";
-    ageInput.step = "1";
-    ageInput.autocomplete = "off";
-    ageInput.setAttribute("aria-label", t("screens.settings.maxHrDialog.ageAria"));
-    ageInput.addEventListener("input", this.onAgeInput);
-    const estimateButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    estimateButton.classList.add("sb-screen-settings__estimate");
-    ageRow.append(ageInput, estimateButton);
-
-    const estimateNote = document.createElement("p");
-    estimateNote.className = "sb-screen-settings__hint";
-    const estimateResult = document.createElement("p");
-    estimateResult.className = "sb-screen-settings__result";
-    estimateResult.hidden = true;
-    maxHrEstimate.append(ageLabel, ageRow, estimateNote, estimateResult);
-
-    const maxHrError = document.createElement("p");
-    maxHrError.className = "sb-screen-settings__error-text";
-    maxHrError.setAttribute("role", "alert");
-    maxHrError.hidden = true;
-
-    maxHrFields.append(maxHrModeWrap, maxHrMeasured, maxHrEstimate, maxHrError);
-    maxHrForm.bodySlot.append(maxHrFields);
-
-    // ---- Retention dialog ------------------------------------------------------
-    const retentionShell = document.createElement("sb-dialog-shell") as DialogShell;
-    retentionShell.classList.add(
-      "sb-screen-settings__dialog-shell",
-      "sb-screen-settings__retention-shell"
-    );
-    retentionShell.dismissName = SETTINGS_ACTIONS.retentionCancel;
-    const retentionForm = document.createElement("sb-dialog-form") as DialogForm;
-    retentionForm.classList.add("sb-screen-settings__dialog-form");
-    retentionShell.cardSlot.append(retentionForm);
-
-    const retentionFields = document.createElement("div");
-    retentionFields.className = "sb-screen-settings__fields";
-
-    const policyGroup = document.createElement("div");
-    policyGroup.className = "sb-screen-settings__policy-group";
-    policyGroup.setAttribute("role", "radiogroup");
-    policyGroup.setAttribute("aria-label", t("screens.settings.retentionDialog.policyGroup"));
-
-    const policyRows: HTMLButtonElement[] = [];
-    for (const policy of RETENTION_POLICIES) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "sb-screen-settings__policy-row";
-      row.setAttribute("role", "radio");
-      row.setAttribute("aria-checked", "false");
-      row.setAttribute("data-policy", policy);
-      row.setAttribute("data-selected", "false");
-      const radio = document.createElement("span");
-      radio.className = "sb-screen-settings__policy-radio";
-      radio.setAttribute("aria-hidden", "true");
-      const label = document.createElement("span");
-      label.className = "sb-screen-settings__policy-label";
-      label.textContent = retentionPolicyLabel(policy);
-      const caption = document.createElement("span");
-      caption.className = "sb-screen-settings__policy-caption";
-      caption.textContent = retentionPolicyCaption(policy);
-      const text = document.createElement("span");
-      text.className = "sb-screen-settings__policy-text";
-      text.append(label, caption);
-      row.append(radio, text);
-      policyGroup.append(row);
-      policyRows.push(row);
-    }
-
-    const consequence = document.createElement("p");
-    consequence.className = "sb-screen-settings__consequence";
-    consequence.hidden = true;
-
-    const retentionRule = document.createElement("p");
-    retentionRule.className = "sb-screen-settings__hint";
-
-    const retentionActions = document.createElement("div");
-    retentionActions.className = "sb-screen-settings__retention-actions";
-    const deleteButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-    deleteButton.classList.add("sb-screen-settings__delete-old");
-    retentionActions.append(deleteButton);
-
-    const retentionError = document.createElement("p");
-    retentionError.className = "sb-screen-settings__error-text";
-    retentionError.setAttribute("role", "alert");
-    retentionError.hidden = true;
-
-    retentionFields.append(
-      policyGroup,
-      consequence,
-      retentionRule,
-      retentionActions,
-      retentionError
-    );
-    retentionForm.bodySlot.append(retentionFields);
-
-    // ---- Delete confirmation (DialogDanger inside its own DialogShell) --------
-    const deleteShell = document.createElement("sb-dialog-shell") as DialogShell;
-    deleteShell.classList.add("sb-screen-settings__delete-shell");
-    deleteShell.dismissName = SETTINGS_ACTIONS.deleteCancel;
-    const deleteDialog = document.createElement("sb-dialog-danger") as DialogDanger;
-    const deleteError = document.createElement("p");
-    deleteError.className = "sb-screen-settings__delete-error";
-    deleteError.setAttribute("role", "alert");
-    deleteError.hidden = true;
-    deleteShell.cardSlot.append(deleteDialog, deleteError);
-
-    this.replaceChildren(header, body, errorView);
-    this.#parts = {
-      header,
-      body,
-      sections,
-      footer,
-      athleteCard,
-      ftpCard,
-      maxHrCard,
-      powerZonesCard,
-      powerList,
-      sweetSpot,
-      sweetSpotText: sweetSpotTextEl,
-      zonesCard,
-      backupCard,
-      backupNowButton,
-      restoreBackupButton,
-      restoreStartersButton,
-      starterStatus,
-      starterError,
-      zonesHost,
-      zonesEmpty,
-      errorView,
-      devicesSection,
-      syncSection,
-      syncNote,
-      devicesRows,
-      syncRowsHost,
-      privacyRows,
-      appRows,
-      ...this.createRowSet(this.wideMode, devicesRows, syncRowsHost, privacyRows, appRows),
-      athleteShell,
-      athleteForm,
-      athleteInput,
-      athleteHint,
-      athleteError,
-      ftpShell,
-      ftpForm,
-      ftpStepper,
-      ftpHint,
-      ftpError,
-      maxHrShell,
-      maxHrForm,
-      maxHrModeControl,
-      maxHrMeasured,
-      bpmLabel,
-      bpmInput,
-      bpmUnit,
-      maxHrEstimate,
-      ageLabel,
-      ageLabelText,
-      ageInput,
-      ageHint,
-      estimateButton,
-      estimateNote,
-      estimateResult,
-      maxHrError,
-      retentionShell,
-      retentionForm,
-      policyGroup,
-      policyRows,
-      consequence,
-      retentionRule,
-      deleteButton,
-      retentionError,
-      deleteShell,
-      deleteDialog,
-      deleteError
-    };
+    this.#parts = createSettingsParts(this, this.wideMode, {
+      onAthleteNameInput: this.onAthleteNameInput,
+      onFtpInput: this.onFtpInput,
+      onBpmInput: this.onBpmInput,
+      onAgeInput: this.onAgeInput
+    });
     return this.#parts;
   }
 }
