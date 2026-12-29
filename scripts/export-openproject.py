@@ -112,6 +112,20 @@ def short(text: str, limit: int = 95) -> str:
     return head[:limit].rsplit(" ", 1)[0] + "…"
 
 
+# A design feature moves New → Specified only by the operator's approval: its
+# Approval paragraph then carries a bold sentence naming the id and the transition
+# — ``**DSN-10 approved 2026-12-29 on the operator's directive („DSN-10 freigeben“).
+# Status New → Specified. …**``. An approval of one section is not an approval of the
+# design feature — DSN-09's PLT-25 Error reports note stays ``New`` — so the marker
+# needs both the id and the transition, never the word "approved" alone.
+SPECIFIED_RE = r"\*\*{id} approved\b[^*\n]*Status New → Specified\."
+
+
+def design_status(design_id: str, body: str) -> str:
+    """Status of a design feature: Specified once the operator approved it."""
+    return "Specified" if re.search(SPECIFIED_RE.format(id=re.escape(design_id)), body) else "New"
+
+
 def render_csv(rows: list[dict[str, str]]) -> str:
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=list(rows[0].keys()))
@@ -173,6 +187,33 @@ def self_test() -> int:
         got = short(text)
         if got != expected:
             raise AssertionError(f"short({text[:60]!r}) = {got!r}, expected {expected!r}")
+    # The Status of a design feature: Specified only when the operator approved it.
+    approved = (
+        "Approval: operator sign-off required before implementation. Status moves New "
+        "to Specified only after approval. **DSN-10 approved 2026-12-29 on the operator's "
+        "directive („DSN-10 freigeben“). Status New → Specified. The session frames stay "
+        "unbuilt until their own v0.5 session slice.**"
+    )
+    section_only = (
+        "Approval: operator sign-off required before implementation. Status moves New to "
+        "Specified only after approval. **Error reports section (PLT-25): approved "
+        "2026-12-26 on the operator's directive (`docs/requirements.md` revision "
+        "2026-12-26, §8.13).**"
+    )
+    pending = (
+        "Approval: operator sign-off required before implementation. Status moves New to "
+        "Specified only after approval."
+    )
+    status_cases = [
+        (approved, "DSN-10", "Specified"),
+        (approved, "DSN-09", "New"),
+        (section_only, "DSN-09", "New"),
+        (pending, "DSN-01", "New"),
+    ]
+    for body, design_id, expected in status_cases:
+        got = design_status(design_id, body)
+        if got != expected:
+            raise AssertionError(f"design_status({design_id}) = {got!r}, expected {expected!r}")
     print("export-openproject: self-test PASS")
     return 0
 
@@ -358,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
                 "Parent": design["cap"],
                 "Description": body,
                 "Priority": "High" if version.startswith(DESIGN_CRITICAL) else "Normal",
-                "Status": "New",
+                "Status": design_status(design["id"], body),
                 "Milestone": version,
                 "Labels": f"{design['cap'].lower()}, design",
                 "References": ", ".join(sorted(refs_of(body) | gated_by(design["gates"]))),
