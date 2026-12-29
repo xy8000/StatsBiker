@@ -114,6 +114,15 @@ impl RetentionPort for InMemoryLog {
             .find(|deletion| deletion.ride_id == *ride)
             .cloned())
     }
+
+    /// The double models no cluster replication tombstones, so there is
+    /// nothing to prune (Q60).
+    fn prune_replication_tombstones(
+        &mut self,
+        _cutoff_epoch_ms: Option<u64>,
+    ) -> Result<u32, PortError> {
+        Ok(0)
+    }
 }
 
 fn watts(value: u16) -> Watt {

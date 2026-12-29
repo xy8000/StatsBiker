@@ -12,10 +12,10 @@ use sb_adapter_store::SqliteStore;
 use sb_domain::{ControlMode, RideHeader, RideId, StartModeSource, Watt};
 use sb_ports::{
     ApplyOutcome, AthleteValueDirection, ClusterPlatform, ClusterReplicationStorePort,
-    ClusterTrustStorePort, EntityKind, Hlc, RepChange, ReplicatedRecord, RideLogPort, SecretPort,
-    SettingsPort, SyncAthleteValuesPort, SyncCredentialsPort, SyncDestination,
-    SyncFieldMappingPort, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, ThisDevice,
-    TrainerGearWattsPort, TrustedPeer,
+    ClusterTrustStorePort, EntityKind, Hlc, RepChange, ReplicatedRecord, RetentionPort,
+    RideLogPort, SecretPort, SettingsPort, SyncAthleteValuesPort, SyncCredentialsPort,
+    SyncDestination, SyncFieldMappingPort, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
+    ThisDevice, TrainerGearWattsPort, TrustedPeer,
 };
 
 const OWN: &str = "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3";
@@ -695,6 +695,45 @@ fn the_owner_queues_a_replicated_ride_and_a_non_owner_queues_nothing() {
             .any(|change| change.kind == EntityKind::Upload),
         "a non-owner stamps no upload record"
     );
+}
+
+#[test]
+fn the_tombstone_prune_follows_the_retention_window() {
+    let dir = TempDir::new("prune");
+    let mut store = store(&dir, "data");
+    seed_identity(&mut store, OWN, "Laptop");
+    install_clock(&store, &Arc::new(AtomicI64::new(8_000)));
+    store
+        .record_local_change(
+            EntityKind::Ride,
+            "ride-old",
+            &hlc(1_000, 0, OWN),
+            sb_ports::ChangeOp::Delete,
+        )
+        .unwrap();
+    store
+        .record_local_change(
+            EntityKind::Ride,
+            "ride-new",
+            &hlc(5_000, 0, OWN),
+            sb_ports::ChangeOp::Delete,
+        )
+        .unwrap();
+
+    // keepForever prunes nothing (Q60).
+    assert_eq!(store.prune_replication_tombstones(None).unwrap(), 0);
+    // A cutoff between the two tombstones drops the older one only.
+    assert_eq!(store.prune_replication_tombstones(Some(3_000)).unwrap(), 1);
+    let deletes: Vec<String> = store
+        .changes_after(0)
+        .unwrap()
+        .into_iter()
+        .filter(|change| change.op == sb_ports::ChangeOp::Delete)
+        .map(|change| change.entity_id)
+        .collect();
+    assert_eq!(deletes, vec!["ride-new".to_string()]);
+    // A second prune of the same window removes nothing.
+    assert_eq!(store.prune_replication_tombstones(Some(3_000)).unwrap(), 0);
 }
 
 #[test]
