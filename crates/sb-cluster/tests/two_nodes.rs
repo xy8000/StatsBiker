@@ -485,7 +485,7 @@ fn a_protocol_version_mismatch_is_refused_with_the_reason() {
         ClusterPlatform::Phone,
         clock.clone(),
         35,
-        3,
+        sb_ports::CLUSTER_PROTOCOL_VERSION + 1,
         InMemoryClusterTrust::new(),
         InMemoryClusterDiscovery::new(),
         InMemorySecrets::new(),
@@ -573,23 +573,27 @@ fn unpair_disconnects_immediately_and_the_other_side_marks_refused_without_a_wip
     assert!(
         wait_until(2_000, || {
             let snapshot = joiner.snapshot();
-            snapshot.paired.is_empty()
+            // CLU-02, issue 544: the refusal never demotes the pairing — the
+            // joiner keeps its paired row and carries the refusal beside it.
+            snapshot.paired.len() == 1
                 && snapshot.refused.iter().any(|row| {
                     row.device_id == host_id && row.reason == RefusalReason::NotInTrustList
                 })
                 && !snapshot.link_of(&host_id).0
         }),
-        "the other side marks refused and disconnects within 2 s: {:?}",
+        "the other side keeps the pairing, carries the refusal and disconnects within 2 s: {:?}",
         joiner.snapshot()
     );
-    // The joiner kept its own store; it just no longer trusts the host.
+    // The joiner kept its own store and its pin; the refusal is carried
+    // separately, so the pairing row is still there to be unpaired.
+    assert_eq!(
+        joiner.trust.peers().unwrap().len(),
+        1,
+        "the paired row and its pin survive the refusal"
+    );
     assert!(
-        joiner
-            .trust
-            .refused()
-            .unwrap()
-            .iter()
-            .any(|row| row.device_id == host_id)
+        joiner.trust.refused().unwrap().is_empty(),
+        "a refusal beside a pairing is never written as a demoted refused row"
     );
 }
 
@@ -664,7 +668,7 @@ fn the_snapshot_reports_the_local_pairing_window_against_the_injected_clock() {
     // The use case reads the same numbers through the port.
     let clock_port: &dyn ClockPort = clock.as_ref();
     assert_eq!(clock_port.epoch_millis(), 10_031_000);
-    assert_eq!(state.protocol_version, 2);
+    assert_eq!(state.protocol_version, sb_ports::CLUSTER_PROTOCOL_VERSION);
     assert_eq!(state.this_device.platform, ClusterPlatform::Laptop);
 }
 
@@ -708,7 +712,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -741,7 +745,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -766,7 +770,7 @@ fn an_untrusted_rejoin_a_listen_intent_and_a_bad_pairing_frame_are_refused_with_
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: intruder_id.to_string(),
         name: "Intruder".to_string(),
@@ -820,7 +824,7 @@ fn a_non_hello_first_frame_and_an_unknown_platform_are_handled_without_a_store_w
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_string(),
         name: "Mystery".to_string(),
@@ -908,8 +912,9 @@ fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
     assert_eq!(state.paired.len(), 1);
     assert!(!state.link_of(&host_id).0);
 
-    // A peer advert without an address cannot be dialed: the connect records
-    // the refusal instead of pairing or connecting.
+    // A peer advert without an address cannot be dialed: a failed dial is no
+    // refusal (CLU-02, issue 544) — the pairing stays and no refused row is
+    // invented for an unreachable peer.
     joiner.discovery.inject(PeerAdvert {
         id: host_id.clone(),
         name: "LP-XPS 15".to_string(),
@@ -923,12 +928,14 @@ fn invalid_inputs_and_unreachable_or_missing_peers_leave_the_state_unchanged() {
     let state = joiner.service.connect(&host_id);
     assert!(!state.link_of(&host_id).0);
     assert_eq!(
-        state
-            .refused
-            .iter()
-            .find(|row| row.device_id == host_id)
-            .map(|row| row.reason),
-        Some(RefusalReason::NotInTrustList)
+        state.paired.len(),
+        1,
+        "the pairing survives an unreachable dial"
+    );
+    assert!(
+        state.refused.iter().all(|row| row.device_id != host_id),
+        "an unreachable dial records no refusal: {:?}",
+        state.refused
     );
 
     // The host drops the trust row; a rejoin from the still-paired joiner is
@@ -1137,7 +1144,7 @@ fn malformed_pair_messages_and_stray_connections_do_not_consume_the_host_session
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 2,
+            proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
             data: 35,
             device_id: "cccccccccccccccccccccccccccccccc".to_string(),
             name: "Malformed".to_string(),
@@ -1705,7 +1712,7 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     let (mut conn, _der) =
         TlsConn::dial("127.0.0.1", host_port, &raw.cert_der, &raw.key_der, None).unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: raw_id.to_string(),
         name: "Old Phone".to_string(),
@@ -1768,7 +1775,7 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     )
     .unwrap();
     conn.write_frame(&Frame::Hello {
-        proto: 2,
+        proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
         data: 35,
         device_id: "ffffffffffffffffffffffffffffffff".to_string(),
         name: "Intruder".to_string(),
@@ -1794,4 +1801,563 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     );
     assert!(host.snapshot().this_device.id == host_id);
     let _ = InMemoryClusterReplication::new();
+}
+
+/// A trust store that refuses to write the paired row — the side that
+/// cannot commit its trust (CLU-02, issue 544).
+#[derive(Clone)]
+struct FailingTrust {
+    inner: InMemoryClusterTrust,
+    fail_device: String,
+}
+
+impl ClusterTrustStorePort for FailingTrust {
+    fn self_identity(&self) -> Result<Option<sb_ports::ThisDevice>, sb_ports::PortError> {
+        self.inner.self_identity()
+    }
+
+    fn save_self_identity(
+        &mut self,
+        device: &sb_ports::ThisDevice,
+    ) -> Result<(), sb_ports::PortError> {
+        self.inner.save_self_identity(device)
+    }
+
+    fn certificate(&self) -> Result<Option<(String, String)>, sb_ports::PortError> {
+        self.inner.certificate()
+    }
+
+    fn save_certificate(
+        &mut self,
+        pem: &str,
+        fingerprint: &str,
+    ) -> Result<(), sb_ports::PortError> {
+        self.inner.save_certificate(pem, fingerprint)
+    }
+
+    fn peers(&self) -> Result<Vec<TrustedPeer>, sb_ports::PortError> {
+        self.inner.peers()
+    }
+
+    fn refused(&self) -> Result<Vec<sb_ports::RefusedPeer>, sb_ports::PortError> {
+        self.inner.refused()
+    }
+
+    fn upsert_paired(&mut self, peer: &TrustedPeer) -> Result<(), sb_ports::PortError> {
+        if peer.device_id == self.fail_device {
+            return Err(sb_ports::PortError::Store(
+                "the trust row cannot be written".to_string(),
+            ));
+        }
+        self.inner.upsert_paired(peer)
+    }
+
+    fn upsert_refused(&mut self, peer: &sb_ports::RefusedPeer) -> Result<(), sb_ports::PortError> {
+        self.inner.upsert_refused(peer)
+    }
+
+    fn remove_peer(&mut self, device_id: &str) -> Result<(), sb_ports::PortError> {
+        self.inner.remove_peer(device_id)
+    }
+}
+
+/// CLU-02 (issue 544): one code entry pairs both devices, whichever side shows
+/// the code — entering the code on the laptop as well as on the phone leaves
+/// both sides paired with the other's pin, and both lists survive a restart.
+#[test]
+fn clu02_one_code_entry_pairs_both_devices_in_either_direction() {
+    for (index, (host_platform, joiner_platform)) in [
+        (ClusterPlatform::Laptop, ClusterPlatform::Phone),
+        (ClusterPlatform::Phone, ClusterPlatform::Laptop),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let clock = clock_at(70_000_000 + index as u64 * 1_000);
+        let host = node_with("Admitting", host_platform, clock.clone(), 35);
+        let joiner = node_with("Joining", joiner_platform, clock.clone(), 35);
+        pair(&host, &joiner);
+        let host_id = host.device_id();
+        let joiner_id = joiner.device_id();
+        let host_pin = host.service.fingerprint();
+        let joiner_pin = joiner.service.fingerprint();
+        assert_eq!(
+            joiner.snapshot().paired.len(),
+            1,
+            "direction {index}: the joiner lists the admitting device"
+        );
+        assert_eq!(joiner.snapshot().paired[0].cert_fingerprint, host_pin);
+        assert_eq!(host.snapshot().paired.len(), 1);
+        assert_eq!(host.snapshot().paired[0].cert_fingerprint, joiner_pin);
+
+        // Both trust lists come back from the store after a restart.
+        let host_again = host.restart();
+        let joiner_again = joiner.restart();
+        assert_eq!(
+            host_again.snapshot().paired.len(),
+            1,
+            "direction {index}: the admitting device reloads the pairing"
+        );
+        assert_eq!(host_again.snapshot().paired[0].device_id, joiner_id);
+        assert_eq!(
+            joiner_again.snapshot().paired.len(),
+            1,
+            "direction {index}: the joining device reloads the pairing"
+        );
+        assert_eq!(joiner_again.snapshot().paired[0].device_id, host_id);
+    }
+}
+
+/// CLU-02 (issue 544): when one side cannot write its trust row, neither side
+/// stays trusted — the admitting device rolls its own row back.
+#[test]
+fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
+    let clock = clock_at(72_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let host_id = host.device_id();
+    let joiner_trust = InMemoryClusterTrust::new();
+    let joiner_discovery = InMemoryClusterDiscovery::new();
+    let mut secrets = InMemorySecrets::new();
+    let joiner = ClusterService::open(
+        ClusterConfig::new("Pixel 8", ClusterPlatform::Phone, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Unknown),
+        Box::new(FailingTrust {
+            inner: joiner_trust.clone(),
+            fail_device: host_id.clone(),
+        }),
+        &mut secrets,
+        Box::new(joiner_discovery.clone()),
+        Box::new(InMemoryClusterReplication::new()),
+        clock.clone(),
+    )
+    .expect("the joining service opens on loopback");
+    joiner_discovery.inject(host.advert());
+    host.discovery.inject(joiner.local_advert());
+
+    let code = host
+        .service
+        .start_pairing()
+        .pairing
+        .expect("a pairing code is shown")
+        .code;
+    let joined = joiner.pair_with_code(&host_id, &code);
+    assert!(
+        joined.paired.is_empty(),
+        "the joiner could not write its trust row"
+    );
+    assert_eq!(joined.pairing_outcome, Some(PairingOutcome::Failed));
+    assert!(
+        joined.refused.is_empty(),
+        "a failed trust write is no refusal: {:?}",
+        joined.refused
+    );
+    assert!(wait_until(2_000, || {
+        let snapshot = host.snapshot();
+        snapshot.paired.is_empty() && snapshot.pairing_outcome == Some(PairingOutcome::Failed)
+    }));
+    let host_after = host.snapshot();
+    assert!(
+        host_after.paired.is_empty(),
+        "the admitting device rolled its row back: {:?}",
+        host_after.paired
+    );
+    assert!(
+        host_after.refused.is_empty(),
+        "no refused row is left behind: {:?}",
+        host_after.refused
+    );
+    assert!(host.trust.peers().unwrap().is_empty());
+    assert!(joiner_trust.peers().unwrap().is_empty());
+    assert!(!host_after.link_of(&joiner.snapshot().this_device.id).0);
+}
+
+/// CLU-02 (issue 544): a host that confirms the code but never acknowledges
+/// the joiner's ack leaves neither side paired — the joiner rolls its trust
+/// row back instead of keeping a pairing the host never accepted. The same
+/// holds when the link drops, when the host answers `Refuse` instead of
+/// `Accepted`, and when it answers anything else.
+#[test]
+fn clu02_a_confirmation_that_is_never_accepted_leaves_neither_side_paired() {
+    use sb_cluster::trust::{Confirmation, confirm_hash, hex_decode, hex_encode};
+    use spake2::{Ed25519Group, Identity, Password, Spake2};
+
+    for (index, mode) in ["drop", "refuse", "ping"].into_iter().enumerate() {
+        let clock = clock_at(73_000_000 + index as u64 * 1_000);
+        let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+        let cert = generate_device_certificate("silent-host").unwrap();
+        let host_id = format!("silent-host-{index}");
+        let host_fingerprint = sha256_hex(&cert.cert_der);
+        let code = "123456";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let host_id_for_thread = host_id.clone();
+        let handle = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            let (mut conn, peer_der) = TlsConn::accept(tcp, &cert.cert_der, &cert.key_der).unwrap();
+            let joiner_fingerprint = sha256_hex(&peer_der);
+            let Frame::Hello {
+                proto,
+                data,
+                device_id: joiner_id,
+                ..
+            } = conn.read_frame().unwrap()
+            else {
+                panic!("the joiner opens with Hello");
+            };
+            let (state_a, msg_a) = Spake2::<Ed25519Group>::start_a(
+                &Password::new(code.as_bytes()),
+                &Identity::new(host_id_for_thread.as_bytes()),
+                &Identity::new(joiner_id.as_bytes()),
+            );
+            conn.write_frame(&Frame::PairOffer {
+                msgs: vec![hex_encode(&msg_a)],
+            })
+            .unwrap();
+            let Frame::PairMsg { responses } = conn.read_frame().unwrap() else {
+                panic!("the joiner answers the offer");
+            };
+            let key = state_a
+                .finish(&hex_decode(&responses[0].msg).unwrap())
+                .unwrap();
+            let confirmation = Confirmation {
+                host_id: &host_id_for_thread,
+                joiner_id: &joiner_id,
+                host_fingerprint: &host_fingerprint,
+                joiner_fingerprint: &joiner_fingerprint,
+                proto_version: proto,
+                data_version: data,
+            };
+            assert_eq!(
+                confirm_hash(&key, &confirmation, "joiner"),
+                responses[0].confirm
+            );
+            let host_confirm = confirm_hash(&key, &confirmation, "host");
+            conn.write_frame(&Frame::PairConfirm {
+                confirm: host_confirm,
+            })
+            .unwrap();
+            // The joiner acknowledges and wrote its trust row — the host then
+            // never answers `Accepted`.
+            let ack = conn.read_frame();
+            assert!(
+                matches!(ack, Ok(Frame::PairAck)),
+                "the joiner acknowledged the confirmation: {ack:?}"
+            );
+            match mode {
+                "refuse" => {
+                    conn.write_frame(&Frame::Refuse {
+                        reason: RefusalReason::NotInTrustList.word().to_string(),
+                    })
+                    .unwrap();
+                }
+                "ping" => {
+                    conn.write_frame(&Frame::Ping).unwrap();
+                }
+                _ => {}
+            }
+            conn.shutdown();
+        });
+        let advert = scripted_advert(port, &host_id);
+        joiner.discovery.inject(advert);
+
+        let state = joiner.service.pair_with_code(&host_id, code);
+        handle.join().unwrap();
+        assert!(
+            state.paired.is_empty(),
+            "case {mode}: the joiner rolls its trust row back: {:?}",
+            state.paired
+        );
+        assert!(joiner.trust.peers().unwrap().is_empty());
+        if mode == "refuse" {
+            // The host refused after the ack: the rollback leaves an unpaired
+            // peer whose refusal is recorded.
+            assert_eq!(
+                state.pairing_outcome,
+                Some(PairingOutcome::Refused {
+                    reason: RefusalReason::NotInTrustList
+                }),
+                "case {mode}"
+            );
+            assert_eq!(
+                state
+                    .refused
+                    .iter()
+                    .find(|row| row.device_id == host_id)
+                    .map(|row| row.reason),
+                Some(RefusalReason::NotInTrustList),
+                "case {mode}"
+            );
+        } else {
+            assert_eq!(
+                state.pairing_outcome,
+                Some(PairingOutcome::Failed),
+                "case {mode}"
+            );
+            assert!(
+                state.refused.is_empty(),
+                "case {mode}: a dropped or unexpected answer is no refusal: {:?}",
+                state.refused
+            );
+        }
+    }
+}
+
+/// CLU-02 (issue 544): an admitting device that cannot write its own trust
+/// row sends no confirmation and leaves neither side paired.
+#[test]
+fn clu02_when_the_admitting_device_cannot_write_its_trust_neither_side_stays_paired() {
+    let clock = clock_at(76_000_000);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    let joiner_id = joiner.device_id();
+    let host_trust = InMemoryClusterTrust::new();
+    let host_discovery = InMemoryClusterDiscovery::new();
+    let mut secrets = InMemorySecrets::new();
+    let host = ClusterService::open(
+        ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Unknown),
+        Box::new(FailingTrust {
+            inner: host_trust.clone(),
+            fail_device: joiner_id.clone(),
+        }),
+        &mut secrets,
+        Box::new(host_discovery.clone()),
+        Box::new(InMemoryClusterReplication::new()),
+        clock.clone(),
+    )
+    .expect("the admitting service opens on loopback");
+    let host_id = host.snapshot().this_device.id;
+    host_discovery.inject(joiner.advert());
+    joiner.discovery.inject(host.local_advert());
+
+    let code = host
+        .start_pairing()
+        .pairing
+        .expect("a pairing code is shown")
+        .code;
+    let joined = joiner.service.pair_with_code(&host_id, &code);
+    assert!(
+        joined.paired.is_empty(),
+        "the joiner kept no trust row: {:?}",
+        joined.paired
+    );
+    assert_eq!(joined.pairing_outcome, Some(PairingOutcome::Failed));
+    assert!(wait_until(2_000, || {
+        host.snapshot().pairing_outcome == Some(PairingOutcome::Failed)
+    }));
+    assert!(host.snapshot().paired.is_empty());
+    assert!(host.snapshot().refused.is_empty());
+    assert!(host_trust.peers().unwrap().is_empty());
+}
+
+/// CLU-02 (issue 544): a failed re-pairing of an already trusted peer puts the
+/// previous pairing back — the old row and its pin stay.
+#[test]
+fn clu02_a_failed_re_pairing_keeps_the_previous_pairing() {
+    use sb_cluster::trust::{Confirmation, confirm_hash, hex_decode, hex_encode};
+    use spake2::{Ed25519Group, Identity, Password, Spake2};
+
+    let clock = clock_at(77_000_000);
+    let mut joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    let cert = generate_device_certificate("repairing-host").unwrap();
+    let host_id = "b".repeat(32);
+    let host_fingerprint = sha256_hex(&cert.cert_der);
+    let old_pin = "cd".repeat(32);
+    joiner
+        .trust
+        .upsert_paired(&TrustedPeer {
+            device_id: host_id.clone(),
+            name: "Scripted".to_string(),
+            platform: ClusterPlatform::Laptop,
+            cert_fingerprint: old_pin.clone(),
+            cert_pem: der_to_pem(&cert.cert_der),
+            paired_at_ms: 1_000,
+        })
+        .unwrap();
+    let code = "654321";
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host_id_for_thread = host_id.clone();
+    let handle = std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        let (mut conn, peer_der) = TlsConn::accept(tcp, &cert.cert_der, &cert.key_der).unwrap();
+        let joiner_fingerprint = sha256_hex(&peer_der);
+        let Frame::Hello {
+            proto,
+            data,
+            device_id: joiner_id,
+            ..
+        } = conn.read_frame().unwrap()
+        else {
+            panic!("the joiner opens with Hello");
+        };
+        let (state_a, msg_a) = Spake2::<Ed25519Group>::start_a(
+            &Password::new(code.as_bytes()),
+            &Identity::new(host_id_for_thread.as_bytes()),
+            &Identity::new(joiner_id.as_bytes()),
+        );
+        conn.write_frame(&Frame::PairOffer {
+            msgs: vec![hex_encode(&msg_a)],
+        })
+        .unwrap();
+        let Frame::PairMsg { responses } = conn.read_frame().unwrap() else {
+            panic!("the joiner answers the offer");
+        };
+        let key = state_a
+            .finish(&hex_decode(&responses[0].msg).unwrap())
+            .unwrap();
+        let confirmation = Confirmation {
+            host_id: &host_id_for_thread,
+            joiner_id: &joiner_id,
+            host_fingerprint: &host_fingerprint,
+            joiner_fingerprint: &joiner_fingerprint,
+            proto_version: proto,
+            data_version: data,
+        };
+        let host_confirm = confirm_hash(&key, &confirmation, "host");
+        conn.write_frame(&Frame::PairConfirm {
+            confirm: host_confirm,
+        })
+        .unwrap();
+        let ack = conn.read_frame();
+        assert!(matches!(ack, Ok(Frame::PairAck)), "{ack:?}");
+        // Drop the link instead of answering `Accepted`.
+        conn.shutdown();
+    });
+    let advert = scripted_advert(port, &host_id);
+    joiner.discovery.inject(advert);
+
+    let state = joiner.service.pair_with_code(&host_id, code);
+    handle.join().unwrap();
+    assert_eq!(state.pairing_outcome, Some(PairingOutcome::Failed));
+    assert_eq!(
+        state.paired.len(),
+        1,
+        "the pairing before the failed attempt is still there"
+    );
+    assert_eq!(
+        state.paired[0].cert_fingerprint, old_pin,
+        "the old pin stays"
+    );
+    assert!(state.refused.is_empty());
+    assert_eq!(joiner.trust.peers().unwrap().len(), 1);
+}
+
+/// CLU-02 (issue 544): a refusal never demotes a paired row. The paired
+/// device stays paired with its pin, carries the refusal beside the pairing,
+/// and can still be unpaired.
+#[test]
+fn clu02_a_refusal_never_demotes_a_paired_row_and_it_can_still_be_unpaired() {
+    let clock = clock_at(74_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+
+    // The admitting device forgets the joiner: the open link carries
+    // `Refuse { not in the trust list }` to the still-paired joiner.
+    host.service.unpair(&joiner_id);
+    assert!(
+        wait_until(2_000, || {
+            joiner
+                .snapshot()
+                .refused
+                .iter()
+                .any(|row| row.device_id == host_id && row.reason == RefusalReason::NotInTrustList)
+        }),
+        "the joiner records the refusal beside its pairing: {:?}",
+        joiner.snapshot()
+    );
+    let after_refusal = joiner.snapshot();
+    assert_eq!(
+        after_refusal.paired.len(),
+        1,
+        "the joiner stays paired (no demotion)"
+    );
+    assert_eq!(
+        after_refusal.paired[0].cert_fingerprint,
+        host.service.fingerprint(),
+        "the pin survives the refusal"
+    );
+    assert_eq!(
+        after_refusal
+            .refused
+            .iter()
+            .find(|row| row.device_id == host_id)
+            .map(|row| row.reason),
+        Some(RefusalReason::NotInTrustList)
+    );
+    assert_eq!(joiner.trust.peers().unwrap().len(), 1);
+
+    // A rejoin from the still-paired joiner is refused again and still keeps
+    // the pairing row.
+    let state = joiner.service.connect(&host_id);
+    assert_eq!(state.paired.len(), 1);
+    assert!(
+        state
+            .refused
+            .iter()
+            .any(|row| row.device_id == host_id && row.reason == RefusalReason::NotInTrustList)
+    );
+
+    // The paired row is still removable: one unpair forgets the peer and the
+    // refusal beside it.
+    let forgotten = joiner.service.unpair(&host_id);
+    assert!(forgotten.paired.is_empty(), "unpair removes the pairing");
+    assert!(
+        forgotten.refused.is_empty(),
+        "unpair removes the refusal too: {:?}",
+        forgotten.refused
+    );
+    assert!(joiner.trust.peers().unwrap().is_empty());
+    assert!(joiner.trust.refused().unwrap().is_empty());
+}
+
+/// CLU-02 (issue 544): a peer that was only ever refused can be forgotten —
+/// the refused row disappears from the snapshot and the store.
+#[test]
+fn clu02_forgetting_a_refused_peer_removes_its_row() {
+    let clock = clock_at(75_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    host.discover(&joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    // No pairing session runs on the host: the joiner is refused.
+    joiner.service.pair_with_code(&host_id, "123456");
+    assert!(wait_until(2_000, || {
+        host.snapshot()
+            .refused
+            .iter()
+            .any(|row| row.device_id == joiner_id && row.reason == RefusalReason::NotInTrustList)
+    }));
+    assert!(host.snapshot().paired.is_empty());
+    assert_eq!(host.trust.refused().unwrap().len(), 1);
+
+    let forgotten = host.service.unpair(&joiner_id);
+    assert!(
+        forgotten
+            .refused
+            .iter()
+            .all(|row| row.device_id != joiner_id),
+        "forgetting the refused peer removes its row: {:?}",
+        forgotten.refused
+    );
+    assert!(host.trust.refused().unwrap().is_empty());
+    assert!(host.snapshot().paired.is_empty());
+
+    // The refused side forgets the host the same way.
+    assert!(joiner.snapshot().paired.is_empty());
+    assert!(
+        joiner
+            .snapshot()
+            .refused
+            .iter()
+            .any(|row| row.device_id == host_id)
+    );
+    let forgotten = joiner.service.unpair(&host_id);
+    assert!(forgotten.refused.is_empty());
+    assert!(joiner.trust.refused().unwrap().is_empty());
 }

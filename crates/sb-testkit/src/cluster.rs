@@ -161,7 +161,11 @@ impl ClusterTrustStorePort for InMemoryClusterTrust {
             .data
             .lock()
             .map_err(|_| PortError::Store("fake trust lock".to_string()))?;
-        data.peers.retain(|p| p.device_id != peer.device_id);
+        // CLU-02 (issue 544): a refusal never demotes a paired row — the
+        // pairing keeps its pin and the refusal is not written as a row.
+        if data.peers.iter().any(|p| p.device_id == peer.device_id) {
+            return Ok(());
+        }
         data.refused.retain(|p| p.device_id != peer.device_id);
         data.refused.push(peer.clone());
         Ok(())
@@ -711,6 +715,9 @@ impl ClusterServicePort for FakeClusterService {
     fn unpair(&self, device_id: &str) -> ClusterSnapshot {
         if let Ok(mut data) = self.data.lock() {
             data.paired.retain(|peer| peer.device_id != device_id);
+            // Forgetting a peer forgets the refusal carried beside it too
+            // (CLU-02, issue 544).
+            data.refused.retain(|peer| peer.device_id != device_id);
             data.links.remove(device_id);
             return self.build(&mut data);
         }
@@ -779,7 +786,8 @@ mod tests {
         };
         trust.upsert_paired(&paired).unwrap();
         assert_eq!(trust.peers().unwrap().len(), 1);
-        // A refused row replaces the paired row of the same device.
+        // CLU-02 (issue 544): a refused row never demotes the paired row of
+        // the same device; the pairing keeps its pin.
         trust
             .upsert_refused(&RefusedPeer {
                 device_id: "dev-1".to_string(),
@@ -789,17 +797,34 @@ mod tests {
                 reason: RefusalReason::CodeExpired,
             })
             .unwrap();
-        assert!(trust.peers().unwrap().is_empty());
+        assert_eq!(trust.peers().unwrap().len(), 1);
+        assert!(trust.refused().unwrap().is_empty());
+        // An unpaired device is refused as a row of its own; pairing again
+        // clears that refusal; remove_peer clears both lists.
+        trust
+            .upsert_refused(&RefusedPeer {
+                device_id: "dev-2".to_string(),
+                name: "Tablet".to_string(),
+                platform: ClusterPlatform::Phone,
+                asked_at_ms: 2_000,
+                reason: RefusalReason::CodeExpired,
+            })
+            .unwrap();
         assert_eq!(
             trust.refused().unwrap()[0].reason,
             RefusalReason::CodeExpired
         );
-        // Pairing again clears the refusal; remove_peer clears both lists.
-        trust.upsert_paired(&paired).unwrap();
+        trust
+            .upsert_paired(&TrustedPeer {
+                device_id: "dev-2".to_string(),
+                ..paired.clone()
+            })
+            .unwrap();
         assert!(trust.refused().unwrap().is_empty());
+        assert_eq!(trust.peers().unwrap().len(), 2);
         trust.seed_paired(paired.clone());
-        assert_eq!(trust.peers().unwrap().len(), 1);
         trust.remove_peer("dev-1").unwrap();
+        trust.remove_peer("dev-2").unwrap();
         assert!(trust.peers().unwrap().is_empty());
         assert!(trust.refused().unwrap().is_empty());
     }

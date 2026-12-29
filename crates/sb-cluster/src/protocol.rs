@@ -70,7 +70,7 @@ pub struct RepHlc {
     pub device_id: String,
 }
 
-/// Every frame of wire protocol 2.
+/// Every frame of wire protocol 3.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub enum Frame {
@@ -97,6 +97,10 @@ pub enum Frame {
     PairMsg { responses: Vec<PairResponse> },
     /// The accepting side's key confirmation after the code matched.
     PairConfirm { confirm: String },
+    /// The joiner verified the confirmation and wrote its own trust row
+    /// (CLU-02, issue 544): the accepting side keeps its row only after this
+    /// ack and answers `Accepted`, on which the joiner keeps its own.
+    PairAck,
     /// The code did not match; `attempts_left` is the remaining budget of the
     /// accepting side's session.
     WrongCode { attempts_left: u8 },
@@ -147,6 +151,7 @@ impl Frame {
             Frame::PairOffer { .. } => "PairOffer",
             Frame::PairMsg { .. } => "PairMsg",
             Frame::PairConfirm { .. } => "PairConfirm",
+            Frame::PairAck => "PairAck",
             Frame::WrongCode { .. } => "WrongCode",
             Frame::Ping => "Ping",
             Frame::RepHello { .. } => "RepHello",
@@ -314,6 +319,7 @@ mod tests {
     fn every_frame_round_trips_through_the_length_prefixed_json() {
         round_trip(hello("LP-XPS 15"));
         round_trip(Frame::Accepted);
+        round_trip(Frame::PairAck);
         round_trip(Frame::Refuse {
             reason: "data version".to_string(),
         });
