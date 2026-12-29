@@ -8,7 +8,7 @@
 //! keystore behind `SecretPort`. A row the port types cannot accept is a loud
 //! [`PortError::Store`], never a silent default (PLT-09).
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use sb_ports::{
     ClusterPlatform, ClusterTransportKind, ClusterTrustStorePort, PortError, RefusalReason,
     RefusedPeer, ThisDevice, TrustedPeer, short_id,
@@ -272,8 +272,21 @@ impl ClusterTrustStorePort for SqliteStore {
         let name = require_text(&peer.name, "peer name")?;
         let short = short_id(&device_id);
         let tx = self.write_tx().map_err(db_error)?;
-        // A refused row on an existing paired row keeps its certificate and
-        // pin (plan §5.4): only state, instant and reason change.
+        // CLU-02 (issue 544): a refusal never demotes a paired row. A row in
+        // the trust list keeps its state, certificate and pin; the refusal is
+        // carried beside the pairing, not written over it.
+        let state: Option<String> = tx
+            .query_row(
+                "SELECT state FROM cluster_peers WHERE device_id = ?1",
+                params![device_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if state.as_deref() == Some("paired") {
+            drop(tx);
+            return Ok(());
+        }
         tx.execute(
             "INSERT INTO cluster_peers \
                (device_id, short_id, name, platform, cert_pem, cert_fingerprint, state, \

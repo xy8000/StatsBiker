@@ -1013,7 +1013,10 @@ mod tests {
         service.add_nearby(peer());
         let snapshot: ClusterSnapshot = service.snapshot();
         assert_eq!(snapshot.this_device.id, device().id);
-        assert_eq!(runtime.state().unwrap().protocol_version, 2);
+        assert_eq!(
+            runtime.state().unwrap().protocol_version,
+            sb_ports::CLUSTER_PROTOCOL_VERSION
+        );
         assert_eq!(runtime.state().unwrap().data_version, 36);
     }
 
@@ -1120,7 +1123,7 @@ mod tests {
         let service = SimClusterService::new(clock);
         let empty = service.snapshot();
         assert!(empty.nearby.is_empty() && empty.paired.is_empty());
-        assert_eq!(empty.protocol_version, 2);
+        assert_eq!(empty.protocol_version, sb_ports::CLUSTER_PROTOCOL_VERSION);
         assert_eq!(empty.data_version, sb_adapter_store::CURRENT_SCHEMA_VERSION);
         assert_eq!(
             empty.discovery,

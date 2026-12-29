@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_ports::{
-    ClockPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
-    PeerAdvert, TrustedPeer,
+    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
+    ClusterTransportKind, PeerAdvert, TrustedPeer,
 };
 use sb_shell_laptop::cluster::CLUSTER_NOT_WIRED;
 use sb_shell_laptop::{Runtime, Shell};
@@ -162,7 +162,7 @@ fn the_seven_cluster_commands_answer_the_full_state() {
     assert!(state.paired.is_empty());
     assert!(state.refused.is_empty());
     assert!(state.pairing.is_none());
-    assert_eq!(state.protocol_version, 2);
+    assert_eq!(state.protocol_version, CLUSTER_PROTOCOL_VERSION);
     assert_eq!(state.data_version, 36);
 
     let started = shell

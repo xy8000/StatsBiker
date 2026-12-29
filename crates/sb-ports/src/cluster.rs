@@ -27,10 +27,13 @@ pub const CLUSTER_SERVICE_TYPE: &str = "_statsbiker._tcp.local.";
 pub const CLUSTER_PREFERRED_PORT: u16 = 47820;
 
 /// The wire protocol version (`Hello.proto`, plan §5.3, replication plan
-/// §4.4): 2 adds the five `Rep*` frames of the replication. A v0.1.22 peer
-/// (protocol 1) is refused with `protocol version` before anything is read
-/// or written (PLT-13).
-pub const CLUSTER_PROTOCOL_VERSION: u16 = 2;
+/// §4.4): 2 adds the five `Rep*` frames of the replication; 3 adds the
+/// joiner's `PairAck` (CLU-02, issue 544): the admitting side keeps its trust
+/// row only after the joiner acknowledged the confirmation, and the joiner
+/// keeps its own row only after the admitting side answered `Accepted`. A
+/// peer on another version is refused with `protocol version` before anything
+/// is read or written (PLT-13).
+pub const CLUSTER_PROTOCOL_VERSION: u16 = 3;
 
 /// The OS-keystore reference of the device's private key (`SecretPort`,
 /// plan §5.4). The key is never in the database, a dump or a log.
@@ -549,15 +552,19 @@ pub trait ClusterTrustStorePort {
     /// The paired peers (`state = paired`) in pairing order.
     fn peers(&self) -> Result<Vec<TrustedPeer>, PortError>;
 
-    /// The refused peers (`state = refused`) in the order they were asked.
+    /// The refused peers (`state = refused`) in the order they were asked:
+    /// devices refused without a pairing. A refusal beside a pairing is never
+    /// stored here and never demotes the paired row (CLU-02, issue 544) — the
+    /// service carries it separately beside the pairing.
     fn refused(&self) -> Result<Vec<RefusedPeer>, PortError>;
 
     /// Insert or update a paired peer; an existing refused row becomes paired
     /// with its new certificate and `paired_at_ms`.
     fn upsert_paired(&mut self, peer: &TrustedPeer) -> Result<(), PortError>;
 
-    /// Insert or update a refused peer; an existing paired row keeps its
-    /// certificate and pin (only the state, instant and reason change).
+    /// Insert or update a refused peer. A device that is in the trust list is
+    /// left untouched: a refusal never demotes a paired row (CLU-02, issue
+    /// 544); it keeps its state, certificate and pin.
     fn upsert_refused(&mut self, peer: &RefusedPeer) -> Result<(), PortError>;
 
     /// Remove one peer from the trust list (unpair).
