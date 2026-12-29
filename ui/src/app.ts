@@ -397,16 +397,32 @@ interface ShellParts {
 const BOOT_HINT_DELAY_MS = 300;
 
 /**
- * issue 507: how long `boot()` may wait for its three start reads
- * (`capabilities` → `athlete_settings` → `setup_state`) before it lands in
- * the existing error state with `Retry`. The shell bounds each read on its
- * own side (`STARTUP_BUDGET` 0.5 s for the window, `STARTUP_WAIT` 2.5 s per
- * command — `crates/sb-shell-core/src/startup.rs`), so a legitimate boot
- * answers inside those bounds; 8 s sits above even three full `STARTUP_WAIT`
- * waits in a row. Past it an IPC answer is not coming, and the quiet start
- * line must not stay up without a way out.
+ * issue 543 (F2): how long ONE start read (`capabilities`, `athlete_settings`,
+ * `setup_state`) may wait for its answer before the boot lands in the existing
+ * error state with `Retry` and that read named. The budget is per read and
+ * counted from the moment that read is sent — not one wall-clock window for
+ * the whole boot (issue 507), so a slow first read cannot spend the budget of
+ * the reads after it, and a user who waits on a slow start is never told that a
+ * read "did not answer" while the shell is still working on it.
+ *
+ * Why 20 s — the core's own bound for one read plus the measured cold start:
+ * - the shell answers one read on its own, within `STARTUP_WAIT` 2.5 s for a
+ *   shell that is still opening (`crates/sb-shell-core/src/startup.rs`) plus
+ *   `LANE_CALL_TIMEOUT` 15 s for the session-lane call behind it
+ *   (`crates/sb-shell-core/src/service.rs`) = 17.5 s until the core answers a
+ *   named error of its own. The UI budget sits above that, so the core's answer
+ *   (the value or its own named error) always arrives first: the UI deadline
+ *   is left for an IPC answer that is not coming at all.
+ * - measured on the phone (v0.1.25, Pixel 9 / Android 17, issue 543): a cold
+ *   start after a force-stop entered `boot()` 1.31 s after `am start` and the
+ *   first read `capabilities` was still unanswered when the old 8 000 ms
+ *   window fired (dialog at 11:58:06.370 = 9.31 s after `am start`); the Retry
+ *   right after ran all three reads in 1.6 s. So a cold first read costs more
+ *   than 8 s and the read is not hung — 8 s was simply below both the
+ *   measurement and the core's own bound.
+ * 20 s = 17.5 s core bound + 2.5 s transport margin.
  */
-const BOOT_DEADLINE_MS = 8_000;
+const BOOT_READ_DEADLINE_MS = 20_000;
 
 export class SbAppShell extends SbElement {
   static observedAttributes = ["route", "fixture", "theme", "density"];
@@ -420,9 +436,9 @@ export class SbAppShell extends SbElement {
   #error: ErrorDto | null = null;
   /** issue 281: the timer that reveals the start hint after 300 ms. */
   #bootHintTimer: ReturnType<typeof setTimeout> | null = null;
-  /** issue 507: the timer that ends a boot which overran BOOT_DEADLINE_MS. */
-  #bootDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
-  /** issue 507: wakes a start read still pending when the boot it belongs to ends. */
+  /** issue 543: the budget timer of the start read boot() is waiting on now. */
+  #bootReadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** issue 507/543: wakes a start read still pending when its boot ends. */
   #endBootDeadline: (() => void) | null = null;
   /**
    * issue 507: the start read the running boot is waiting on. Written to the root
@@ -741,9 +757,10 @@ export class SbAppShell extends SbElement {
    * installs that fixture transport before the probe; the probe is
    * `capabilities()`, the one wrapper the shell itself needs. Any failure (no
    * bridge, unknown fixture, unknown route) becomes the error state — boot
-   * never throws. issue 507: the three start reads run under one boot deadline, so
-   * a read that never answers also ends in that error state (with `Retry`,
-   * the pending read named) instead of leaving the quiet start line up.
+   * never throws. issue 507/543: each of the three start reads runs under its
+   * own budget (`BOOT_READ_DEADLINE_MS`), so a read that never answers also
+   * ends in that error state (with `Retry`, the read named) instead of leaving
+   * the start surface up.
    */
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
@@ -759,37 +776,49 @@ export class SbAppShell extends SbElement {
         this.requestRender();
       }
     }, BOOT_HINT_DELAY_MS);
-    // issue 507: one deadline per boot. `deadline` settles with `null` when this boot
-    // ends — the timer below for a read that never answers, `#clearBootHint` for
-    // a boot a newer one took over — and wakes the read still waiting on it.
+    // issue 507/543: the reads of one boot share a single "this boot ended"
+    // signal — `deadline` settles with `null` when `#clearBootHint` ends the
+    // boot (a failure, a newer boot, a disconnect), which wakes the read still
+    // pending so it stops without touching the shell. The budget itself is
+    // armed per read in `step` below, so a slow read only spends its own.
     let endDeadline!: () => void;
     const deadline = new Promise<null>((resolve) => {
       endDeadline = () => resolve(null);
     });
     this.#endBootDeadline = endDeadline;
-    this.#bootDeadlineTimer = setTimeout(() => {
-      this.#bootDeadlineTimer = null;
-      const command = this.#bootPendingCommand;
-      this.#fail(
-        {
-          message: `the start did not finish within ${BOOT_DEADLINE_MS} ms — ${command} did not answer`,
-          retryable: true
-        },
-        command
-      );
-    }, BOOT_DEADLINE_MS);
     /**
-     * Wait for one start read under this boot's deadline. The race settles with
-     * `null` when the boot ended first (the deadline failed it into the error
-     * state, or a newer boot took over), so the caller stops there without
-     * touching the shell. A read that fails itself rejects, as before.
+     * Wait for one start read under its own [`BOOT_READ_DEADLINE_MS`] budget,
+     * counted from this call. The race answers `null` when the read delivered
+     * no value: its budget ran out (the timer below failed the boot into the
+     * error state naming this read), or the boot ended first (a newer boot took
+     * over), so the caller stops there without touching the shell. A read that
+     * fails itself rejects, as before. The previous read's budget is disarmed
+     * here and the last one by `#clearBootHint` when the boot ends, so no timer
+     * of one read can fire into a later step or a finished boot.
      */
     const step = <T>(command: string, read: () => Promise<T>): Promise<T | null> => {
+      if (this.#bootReadTimer !== null) {
+        clearTimeout(this.#bootReadTimer);
+        this.#bootReadTimer = null;
+      }
       this.#bootPendingCommand = command;
       if (this.getAttribute("data-boot") === "pending") {
         this.setAttribute("data-boot-step", command);
       }
-      return Promise.race([read(), deadline]);
+      const budget = new Promise<null>((resolve) => {
+        this.#bootReadTimer = setTimeout(() => {
+          this.#bootReadTimer = null;
+          this.#fail(
+            {
+              message: `the start did not finish within ${BOOT_READ_DEADLINE_MS} ms — ${command} did not answer`,
+              retryable: true
+            },
+            command
+          );
+          resolve(null);
+        }, BOOT_READ_DEADLINE_MS);
+      });
+      return Promise.race([read(), budget, deadline]);
     };
     this.#stopPoll();
     this.#unmountScreen();
@@ -877,20 +906,21 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Cancel the start-hint timer and take the pending hint off the root. Every
-   * way out of `boot()` — finished, failed (issue 507 deadline included), taken
-   * over by a newer boot, disconnected — runs through here, so the quiet line
-   * can never be left standing on its own; the boot still in charge is woken
-   * through the deadline it was given.
+   * Cancel the start-hint timer, the budget of the read in flight, and take the
+   * pending hint off the root. Every way out of `boot()` — finished, failed
+   * (issue 507/543 deadline included), taken over by a newer boot, disconnected
+   * — runs through here, so the quiet line can never be left standing on its
+   * own and no read timer survives its boot; the read still pending is woken
+   * through the boot-ended signal it was given.
    */
   #clearBootHint(): void {
     if (this.#bootHintTimer !== null) {
       clearTimeout(this.#bootHintTimer);
       this.#bootHintTimer = null;
     }
-    if (this.#bootDeadlineTimer !== null) {
-      clearTimeout(this.#bootDeadlineTimer);
-      this.#bootDeadlineTimer = null;
+    if (this.#bootReadTimer !== null) {
+      clearTimeout(this.#bootReadTimer);
+      this.#bootReadTimer = null;
     }
     const end = this.#endBootDeadline;
     this.#endBootDeadline = null;
