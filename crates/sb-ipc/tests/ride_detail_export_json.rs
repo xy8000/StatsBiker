@@ -41,8 +41,8 @@ fn format_word(format: ExportFormatDto) -> &'static str {
 }
 
 /// The third band (70–80 % of 185 bpm) of the ride's five-band HR-zone
-/// time block: the bounds and time the block prints, so the UI does no zone
-/// arithmetic.
+/// time block: the bounds, time and per-mille share the block prints, so the
+/// UI does no zone arithmetic.
 fn hr_zone_row() -> HrZoneTimeDto {
     HrZoneTimeDto {
         index: 3,
@@ -51,6 +51,7 @@ fn hr_zone_row() -> HrZoneTimeDto {
         low_bpm: 130,
         high_bpm: 148,
         duration_ms: 420_000,
+        share_permille: 368,
     }
 }
 
@@ -95,7 +96,8 @@ fn hr_zone_time_dto_golden() {
             "highPercent",
             "index",
             "lowBpm",
-            "lowPercent"
+            "lowPercent",
+            "sharePermille"
         ]
     );
 }
@@ -238,6 +240,7 @@ fn the_ride_detail_carries_five_hr_zone_bands_with_bounds_and_time() {
 
     let expected_percents = [(50u64, 60u64), (60, 70), (70, 80), (80, 90), (90, 100)];
     let mut total_ms = 0u64;
+    let mut total_share = 0u64;
     for (i, (band, (low_percent, high_percent))) in bands.iter().zip(expected_percents).enumerate()
     {
         assert_eq!(
@@ -248,7 +251,8 @@ fn the_ride_detail_carries_five_hr_zone_bands_with_bounds_and_time() {
                 "highPercent",
                 "index",
                 "lowBpm",
-                "lowPercent"
+                "lowPercent",
+                "sharePermille"
             ]
         );
         assert_eq!(band["index"], (i + 1) as u64, "index 1..5");
@@ -258,6 +262,10 @@ fn the_ride_detail_carries_five_hr_zone_bands_with_bounds_and_time() {
         let high_bpm = band["highBpm"].as_u64().unwrap();
         assert!(low_bpm < high_bpm, "a band has a bpm range: {band}");
         assert!(band["durationMs"].as_u64().is_some(), "time is a number");
+        assert!(
+            band["sharePermille"].as_u64().is_some(),
+            "Q35 = b: every band carries its per-mille share as a number: {band}"
+        );
         // The band bounds are derived from the ride's own max HR, so the UI
         // does no zone arithmetic: band 1 starts at 50 % of it, band 5 ends
         // exactly at it.
@@ -265,7 +273,12 @@ fn the_ride_detail_carries_five_hr_zone_bands_with_bounds_and_time() {
         assert_eq!(low_bpm, (max_hr * low_percent).div_ceil(100), "band {i}");
         assert_eq!(high_bpm, (max_hr * high_percent + 50) / 100, "band {i}");
         total_ms += band["durationMs"].as_u64().unwrap();
+        total_share += band["sharePermille"].as_u64().unwrap();
     }
+    assert_eq!(
+        total_share, 1_000,
+        "Q35 = b (issue 548): the five band shares add up to exactly 1 000"
+    );
     assert_eq!(
         bands[4]["highBpm"].as_u64().unwrap(),
         summary["maxHrBpm"].as_u64().unwrap(),

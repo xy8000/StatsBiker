@@ -40,10 +40,10 @@ use sb_adapter_sim::{Fault, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::{AppError, DeletionReason, WorkoutLibrary, delete_ride};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause, GearLevel, HrSample,
-    InterventionKind, Metric, Millis, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
-    Sample, SourceId, StartModeSource, Watt, hr_zones, ride_export, ride_hr_zone_times,
-    summarize_ride,
+    ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy, GapCause, GearLevel,
+    HR_ZONE_BAND_COUNT, HrSample, InterventionKind, Metric, Millis, RideDevice, RideHeader, RideId,
+    RideIntervention, RideRecord, Sample, SourceId, StartModeSource, Watt, hr_zone_shares_permille,
+    hr_zones, ride_export, ride_hr_zone_times, summarize_ride,
 };
 use sb_ipc::{
     ExportFormatDto, ExportPreviewDto, HistoryQueryDto, HrZoneTimeDto, SaveMaxHrDto,
@@ -339,18 +339,25 @@ fn assert_detail_is_the_stored_record(detail: &SummaryDto, record: &RideRecord) 
         .collect();
     let times = ride_hr_zone_times(&hr_samples, max_hr);
     expected.hr_zone_times = match hr_zones(max_hr) {
-        Some(bands) if !times.is_empty() => bands
-            .iter()
-            .zip(&times)
-            .map(|(band, time)| HrZoneTimeDto {
-                index: band.index,
-                low_percent: band.low_percent,
-                high_percent: band.high_percent,
-                low_bpm: band.low_bpm,
-                high_bpm: band.high_bpm,
-                duration_ms: time.duration_ms,
-            })
-            .collect(),
+        Some(bands) if !times.is_empty() => {
+            let durations: [i64; HR_ZONE_BAND_COUNT] =
+                std::array::from_fn(|i| times[i].duration_ms);
+            let shares = hr_zone_shares_permille(&durations);
+            bands
+                .iter()
+                .zip(&times)
+                .zip(shares)
+                .map(|((band, time), share_permille)| HrZoneTimeDto {
+                    index: band.index,
+                    low_percent: band.low_percent,
+                    high_percent: band.high_percent,
+                    low_bpm: band.low_bpm,
+                    high_bpm: band.high_bpm,
+                    duration_ms: time.duration_ms,
+                    share_permille,
+                })
+                .collect()
+        }
         _ => Vec::new(),
     };
     assert_eq!(

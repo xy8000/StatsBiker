@@ -8,8 +8,8 @@ export type SampleDto = { seq: number, tMs: number, powerW: number | null, caden
 
 export type HrZoneTimeDto = { 
 /**
- * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-27 prints
- * the neutral chip from it.
+ * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); the block's
+ * band word and its HR palette key derive from it.
  */
 index: number, 
 /**
@@ -31,9 +31,18 @@ lowBpm: number,
 highBpm: number, 
 /**
  * Time the ride's resolved heart-rate series spent in this band,
- * milliseconds (UI-27 formats it `mm:ss`).
+ * milliseconds (UI-27 formats it `mm:ss`); the block's bar segment and
+ * its share track read it.
  */
-durationMs: number, };
+durationMs: number, 
+/**
+ * This band's share of the ride's total HR-zone time in per-mille
+ * (`0` … `1000`): the five bands of one distribution add up to exactly
+ * `1 000`, and all five are `0` when the ride spent no time in any
+ * band. The screen prints the share text and fills the share track
+ * from it and computes no share itself (ADR-0006, issue 548).
+ */
+sharePermille: number, };
 
 export type ExportFormatDto = "fit" | "tcx" | "csv";
 
@@ -825,9 +834,13 @@ planChecksum: string | null,
  */
 sampleCount: number, 
 /**
- * The five HR-zone bands with their stored time (Q35 = b), so the UI
- * does no zone arithmetic: five rows when the ride's header carried a
- * max HR, empty otherwise and always empty on the live `summary`.
+ * The five HR-zone bands with their stored time and per-mille share
+ * (Q35 = b), so the UI does no zone arithmetic: five rows when the
+ * ride's header carried a max HR, empty otherwise and always empty on
+ * the live `summary`. Each band's `sharePermille` is its share of the
+ * ride's total HR-zone time (five shares add up to exactly 1 000, all
+ * zero when the total is zero), so the HR-zone block draws the same
+ * bar + legend + table anatomy as the power-zone block (issue 548).
  * UI-27's five-band HR-zone time block; UI-28 never renders it.
  */
 hrZoneTimes: Array<HrZoneTimeDto>, 

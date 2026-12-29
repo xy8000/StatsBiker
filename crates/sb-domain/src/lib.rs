@@ -94,8 +94,8 @@ pub use gear::{
 pub use hr_zone::{
     HR_ZONE_BAND_COUNT, HR_ZONE_PERCENT_EDGES, HrSample, HrZoneBand, HrZoneTime,
     MAX_HR_ESTIMATE_MAX_AGE, MAX_HR_ESTIMATE_MIN_AGE, MAX_HR_MAX_BPM, MAX_HR_MIN_BPM,
-    MAX_HR_TYPICAL_DEVIATION, MaxHr, MaxHrSource, estimate_max_hr, hr_zone_times, hr_zones,
-    ride_hr_zone_times,
+    MAX_HR_TYPICAL_DEVIATION, MaxHr, MaxHrSource, estimate_max_hr, hr_zone_shares_permille,
+    hr_zone_times, hr_zones, ride_hr_zone_times,
 };
 pub use import::{
     IMPORT_ACTIVITY_ID_MAX_CHARS, IMPORT_DUPLICATE_SAME_ID,

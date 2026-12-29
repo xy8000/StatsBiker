@@ -204,13 +204,13 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.hr_zone_times.len(), 5, "five bands at max HR 185");
     let expected = [
-        (1u8, 50u8, 60u8, 93u16, 111u16, 0i64),
-        (2, 60, 70, 111, 130, 0),
-        (3, 70, 80, 130, 148, 0),
-        (4, 80, 90, 148, 167, 1_000),
-        (5, 90, 100, 167, 185, 0),
+        (1u8, 50u8, 60u8, 93u16, 111u16, 0i64, 0u32),
+        (2, 60, 70, 111, 130, 0, 0),
+        (3, 70, 80, 130, 148, 0, 0),
+        (4, 80, 90, 148, 167, 1_000, 1_000),
+        (5, 90, 100, 167, 185, 0, 0),
     ];
-    for (row, (index, low_percent, high_percent, low_bpm, high_bpm, duration_ms)) in
+    for (row, (index, low_percent, high_percent, low_bpm, high_bpm, duration_ms, share_permille)) in
         mapped.hr_zone_times.iter().zip(expected)
     {
         assert_eq!(
@@ -220,7 +220,8 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
                 row.high_percent,
                 row.low_bpm,
                 row.high_bpm,
-                row.duration_ms
+                row.duration_ms,
+                row.share_permille
             ),
             (
                 index,
@@ -228,9 +229,10 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
                 high_percent,
                 low_bpm,
                 high_bpm,
-                duration_ms
+                duration_ms,
+                share_permille
             ),
-            "band {index} carries its percent and bpm bounds with the stored time"
+            "band {index} carries its percent and bpm bounds with the stored time and share"
         );
     }
     assert!(
@@ -245,4 +247,78 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
     let mut without_rows = detail;
     without_rows.hr_zone_times = Vec::new();
     assert!(ride_detail_dto(&without_rows).hr_zone_times.is_empty());
+}
+
+/// Q35 = b (issue 548): the ride detail's five HR-zone bands carry their
+/// per-mille share of the ride's total HR-zone time (`sharePermille`), so the
+/// screen prints the share text and fills its share track without any zone
+/// arithmetic (ADR-0006). Five bands stay five rows, their shares add up to
+/// exactly 1 000, and a ride whose bands hold no time gets five zero shares
+/// (never a division by zero or NaN).
+#[test]
+fn q35_b_the_ride_detail_hr_zone_bands_carry_shares_that_sum_to_1000() {
+    let record = stored_record();
+    let summary = summarize_ride(&record, None, true);
+    let rows = vec![
+        HrZoneTime {
+            index: 1,
+            duration_ms: 120_000,
+        },
+        HrZoneTime {
+            index: 2,
+            duration_ms: 300_000,
+        },
+        HrZoneTime {
+            index: 3,
+            duration_ms: 420_000,
+        },
+        HrZoneTime {
+            index: 4,
+            duration_ms: 240_000,
+        },
+        HrZoneTime {
+            index: 5,
+            duration_ms: 60_000,
+        },
+    ];
+    let detail = RideDetail {
+        summary: summary.clone(),
+        sample_count: 2,
+        hr_zone_times: rows.clone(),
+        merged_sources: Default::default(),
+    };
+    let mapped = ride_detail_dto(&detail);
+    assert_eq!(mapped.hr_zone_times.len(), 5, "five bands stay five rows");
+    let shares: Vec<u32> = mapped
+        .hr_zone_times
+        .iter()
+        .map(|band| band.share_permille)
+        .collect();
+    assert_eq!(
+        shares,
+        vec![105, 263, 368, 211, 53],
+        "02:00 / 05:00 / 07:00 / 04:00 / 01:00 of 19:00 — largest remainder"
+    );
+    assert_eq!(shares.iter().sum::<u32>(), 1_000);
+
+    // The bands hold no time at all: five rows of zero share, never a
+    // division by zero.
+    let mut no_time = detail;
+    no_time.hr_zone_times = rows
+        .iter()
+        .map(|row| HrZoneTime {
+            index: row.index,
+            duration_ms: 0,
+        })
+        .collect();
+    let empty_shares: Vec<u32> = ride_detail_dto(&no_time)
+        .hr_zone_times
+        .iter()
+        .map(|band| band.share_permille)
+        .collect();
+    assert_eq!(
+        empty_shares,
+        vec![0, 0, 0, 0, 0],
+        "five bands stay five rows with an empty total and a zero share"
+    );
 }

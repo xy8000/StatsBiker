@@ -183,7 +183,8 @@ fn graph() -> RideGraphDto {
 /// The five HR-zone time bands of Q35 = b for the ride's own max HR 185:
 /// 50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of 185 bpm, with the time the
 /// resolved heart-rate series spent in each band (the first 60 s of the
-/// 20-minute ride were below 50 % and belong to no band).
+/// 20-minute ride were below 50 % and belong to no band) and each band's
+/// per-mille share of the 19:00 total (`105 + 263 + 368 + 211 + 53 = 1 000`).
 fn hr_zone_times() -> Vec<HrZoneTimeDto> {
     vec![
         HrZoneTimeDto {
@@ -193,6 +194,7 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
             low_bpm: 93,
             high_bpm: 111,
             duration_ms: 120_000,
+            share_permille: 105,
         },
         HrZoneTimeDto {
             index: 2,
@@ -201,6 +203,7 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
             low_bpm: 111,
             high_bpm: 130,
             duration_ms: 300_000,
+            share_permille: 263,
         },
         HrZoneTimeDto {
             index: 3,
@@ -209,6 +212,7 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
             low_bpm: 130,
             high_bpm: 148,
             duration_ms: 420_000,
+            share_permille: 368,
         },
         HrZoneTimeDto {
             index: 4,
@@ -217,6 +221,7 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
             low_bpm: 148,
             high_bpm: 167,
             duration_ms: 240_000,
+            share_permille: 211,
         },
         HrZoneTimeDto {
             index: 5,
@@ -225,6 +230,7 @@ fn hr_zone_times() -> Vec<HrZoneTimeDto> {
             low_bpm: 167,
             high_bpm: 185,
             duration_ms: 60_000,
+            share_permille: 53,
         },
     ]
 }
