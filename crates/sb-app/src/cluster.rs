@@ -409,7 +409,7 @@ mod tests {
         assert_eq!(pairing.code, FAKE_PAIRING_CODE);
         assert_eq!(pairing.valid_for_ms, 120_000);
         assert_eq!(pairing.rolls_in_ms, 30_000);
-        assert_eq!(state.protocol_version, 2);
+        assert_eq!(state.protocol_version, CLUSTER_PROTOCOL_VERSION);
         assert_eq!(state.data_version, 36);
         let replication = &state.paired[0].replication;
         assert_eq!(replication.state, sb_ports::ReplicationState::Pending);
@@ -629,7 +629,7 @@ mod tests {
             reason: RefusalReason::CodeExpired,
         });
         let view = refresh_discovery(&service, &clock).unwrap();
-        assert_eq!(view.protocol_version, 2);
+        assert_eq!(view.protocol_version, CLUSTER_PROTOCOL_VERSION);
         // The fake keeps its own lists; the view reflects the snapshot.
         assert_eq!(view.nearby.len(), 1);
         assert_eq!(view.paired.len(), 1);
@@ -707,5 +707,60 @@ mod tests {
             ClusterDiscoveryState::Scanning,
             "scan_discovery restarts the interval from now"
         );
+    }
+
+    /// CLU-02 (issue 544): a refusal beside a pairing never hides the paired
+    /// row, and a refused peer — paired before or never paired — can be
+    /// forgotten through the same `unpair` use case.
+    #[test]
+    fn clu02_a_refused_peer_is_forgettable_and_a_refusal_never_hides_a_pairing() {
+        let service = FakeClusterService::new(device(), 3_000_000);
+        let clock = service.clock();
+        // Paired, then refused: the paired row and the refusal stand side by
+        // side.
+        service.add_paired(TrustedPeer {
+            device_id: peer().id,
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".repeat(32),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 2_900_000,
+        });
+        service.add_refused(RefusedPeer {
+            device_id: peer().id,
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            asked_at_ms: 2_950_000,
+            reason: RefusalReason::NotInTrustList,
+        });
+        let state = cluster_state(&service, &clock).unwrap();
+        assert_eq!(state.paired.len(), 1, "the pairing stays listed");
+        assert_eq!(
+            state.refused.len(),
+            1,
+            "the refusal is carried separately beside it"
+        );
+        assert_eq!(state.refused[0].device_id, peer().id);
+        assert_eq!(state.refused[0].reason, RefusalReason::NotInTrustList);
+        // One unpair forgets the peer and the refusal beside it.
+        let state = unpair(&service, &clock, &peer().id).unwrap();
+        assert!(state.paired.is_empty());
+        assert!(state.refused.is_empty(), "the refusal goes with the peer");
+
+        // A peer that was only ever refused is forgotten the same way.
+        service.add_refused(RefusedPeer {
+            device_id: "ffff".to_string(),
+            name: "ThinkPad".to_string(),
+            platform: ClusterPlatform::Laptop,
+            asked_at_ms: 2_960_000,
+            reason: RefusalReason::NotInTrustList,
+        });
+        assert_eq!(cluster_state(&service, &clock).unwrap().refused.len(), 1);
+        let state = unpair(&service, &clock, "ffff").unwrap();
+        assert!(
+            state.refused.is_empty(),
+            "forgetting the refused peer removes its row"
+        );
+        assert!(state.paired.is_empty());
     }
 }

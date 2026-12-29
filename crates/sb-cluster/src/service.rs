@@ -127,6 +127,11 @@ struct ServiceState {
     /// How the last pairing attempt ended (CLU-02, issue 515); the snapshot
     /// carries it as the contract's `pairing_outcome`.
     pairing_outcome: Option<PairingOutcome>,
+    /// Refusals of paired devices, carried beside the pairing (CLU-02, issue
+    /// 544): a refusal never demotes the paired row in the trust list, so the
+    /// reason and instant of the last refusal live here and the snapshot lists
+    /// them next to the paired row.
+    refusals: HashMap<String, RefusedPeer>,
     links: HashMap<String, LinkHandle>,
     last_seen: HashMap<String, i64>,
     manual_blocks: HashSet<String>,
@@ -221,9 +226,35 @@ impl Inner {
             asked_at_ms,
             reason,
         };
+        // CLU-02 (issue 544): a refusal beside a pairing never demotes the
+        // paired row. The pairing keeps its pin and the refusal is carried
+        // separately — the snapshot lists it beside the paired row, the trust
+        // list is left untouched.
+        if self.paired_peer(device_id).is_some() {
+            let _ = self
+                .state
+                .lock()
+                .map(|mut state| state.refusals.insert(device_id.to_string(), refused));
+            return;
+        }
         if let Ok(mut trust) = self.trust.lock() {
             let _ = trust.upsert_refused(&refused);
         }
+    }
+
+    /// Undo a pairing row this handshake wrote (CLU-02, issue 544): the
+    /// previous row (a re-pairing of an already trusted peer) comes back, or
+    /// the row is removed when there was none — so a failure leaves neither
+    /// side paired.
+    fn restore_pairing(&self, device_id: &str, previous: Option<&TrustedPeer>) {
+        let _ = self.trust.lock().map(|mut trust| match previous {
+            Some(previous) => trust.upsert_paired(previous),
+            None => trust.remove_peer(device_id),
+        });
+        let _ = self
+            .state
+            .lock()
+            .map(|mut state| state.refusals.remove(device_id));
     }
 
     fn refuse(&self, conn: &mut TlsConn, peer: &PeerAdvert, reason: RefusalReason) {
@@ -371,7 +402,7 @@ impl Inner {
             .map(|discovery| discovery.peers())
             .unwrap_or_default();
         nearby.retain(|peer| peer.id != this_device.id);
-        let (paired, refused) = match self.trust.lock() {
+        let (paired, mut refused) = match self.trust.lock() {
             Ok(trust) => (
                 trust.peers().unwrap_or_default(),
                 trust.refused().unwrap_or_default(),
@@ -393,6 +424,15 @@ impl Inner {
                 discovery,
             };
         };
+        // CLU-02 (issue 544): a refusal beside a pairing is carried separately
+        // and listed next to the paired row (the trust list never demotes it).
+        let mut notes: Vec<&RefusedPeer> = state
+            .refusals
+            .values()
+            .filter(|note| paired.iter().any(|peer| peer.device_id == note.device_id))
+            .collect();
+        notes.sort_by_key(|note| (note.asked_at_ms, note.device_id.clone()));
+        refused.extend(notes.into_iter().cloned());
         let pairing = state
             .pairing
             .as_ref()
@@ -489,6 +529,9 @@ impl Inner {
             };
             let now_ms = self.now_ms();
             state.manual_blocks.remove(&device_id);
+            // A successful link makes an earlier refusal stale (CLU-02, issue
+            // 544): the refusal carried beside the pairing goes away.
+            state.refusals.remove(&device_id);
             state.last_seen.insert(device_id.clone(), now_ms);
             state.links.insert(
                 device_id.clone(),
@@ -841,6 +884,7 @@ impl Inner {
                 return;
             }
             let host_confirm = confirm_hash(&key, &confirmation, "host");
+            let previous = self.paired_peer(&peer.id);
             let trusted = TrustedPeer {
                 device_id: peer.id.clone(),
                 name: peer.name.clone(),
@@ -849,21 +893,44 @@ impl Inner {
                 cert_pem: der_to_pem(&peer_der),
                 paired_at_ms: self.now_ms(),
             };
-            if let Ok(mut trust) = self.trust.lock() {
-                let _ = trust.upsert_paired(&trusted);
+            // CLU-02 (issue 544): the admitting side writes its row before the
+            // confirmation and keeps it only once the joiner acknowledged it;
+            // without the ack the row is rolled back, so a link drop between
+            // the two trust writes leaves neither side paired.
+            let written = self
+                .trust
+                .lock()
+                .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
+                .unwrap_or(false);
+            if !written {
+                self.note_pairing_outcome(PairingOutcome::Failed);
+                return;
             }
             if let Ok(mut state) = self.state.lock() {
                 state.pairing = None;
-                state.pairing_outcome = Some(PairingOutcome::Paired);
+                state.refusals.remove(&peer.id);
             }
-            if !self.send_frame(
+            // The confirmation goes out, the joiner's `PairAck` comes back on the
+            // same link, and `Accepted` answers it. Without the ack — or on a
+            // dead link — the row is rolled back (CLU-02, issue 544).
+            let confirmed = self.send_frame(
                 &mut conn,
                 &Frame::PairConfirm {
                     confirm: host_confirm,
                 },
-            ) {
+            ) && match conn.read_frame() {
+                Ok(frame) => {
+                    self.log_frame("rx", &frame);
+                    matches!(frame, Frame::PairAck)
+                }
+                Err(_) => false,
+            };
+            if !(confirmed && self.send_frame(&mut conn, &Frame::Accepted)) {
+                self.restore_pairing(&peer.id, previous.as_ref());
+                self.note_pairing_outcome(PairingOutcome::Failed);
                 return;
             }
+            self.note_pairing_outcome(PairingOutcome::Paired);
             let name = peer.name.clone();
             let platform = peer.platform;
             self.install_link(peer.id, name, platform, conn);
@@ -976,22 +1043,11 @@ impl Inner {
         };
         let host_fingerprint = sha256_hex(&peer_der);
         let host_pem = der_to_pem(&peer_der);
-        match self.joiner_pairing(&mut conn, &peer, &host_fingerprint, code) {
+        match self.joiner_pairing(&mut conn, &peer, &host_fingerprint, &host_pem, code) {
             JoinerPair::Paired => {
-                let trusted = TrustedPeer {
-                    device_id: peer.id.clone(),
-                    name: peer.name.clone(),
-                    platform: peer.platform,
-                    cert_fingerprint: host_fingerprint,
-                    cert_pem: host_pem,
-                    paired_at_ms: self.now_ms(),
-                };
-                if let Ok(mut trust) = self.trust.lock() {
-                    let _ = trust.upsert_paired(&trusted);
-                }
                 let name = peer.name.clone();
                 let platform = peer.platform;
-                self.install_link(peer.id, name, platform, conn);
+                self.install_link(peer.id.clone(), name, platform, conn);
                 self.note_pairing_outcome(PairingOutcome::Paired);
             }
             JoinerPair::Refused(reason) => {
@@ -1015,10 +1071,11 @@ impl Inner {
     }
 
     fn joiner_pairing(
-        &self,
+        self: &Arc<Self>,
         conn: &mut TlsConn,
         peer: &PeerAdvert,
         host_fingerprint: &str,
+        host_pem: &str,
         code: &str,
     ) -> JoinerPair {
         let frame = match conn.read_frame() {
@@ -1084,10 +1141,58 @@ impl Inner {
                     let verified = keys
                         .iter()
                         .any(|key| confirm_hash(key, &confirmation, "host") == confirm);
-                    return if verified {
-                        JoinerPair::Paired
-                    } else {
-                        JoinerPair::Failed
+                    if !verified {
+                        return JoinerPair::Failed;
+                    }
+                    // CLU-02 (issue 544): the code matched on both sides. The
+                    // joiner writes its row, acknowledges with `PairAck`, and
+                    // keeps the row only when the admitting side answers
+                    // `Accepted`; without it the row is rolled back, so a drop
+                    // between the two trust writes leaves neither side paired.
+                    let previous = self.paired_peer(&peer.id);
+                    let trusted = TrustedPeer {
+                        device_id: peer.id.clone(),
+                        name: peer.name.clone(),
+                        platform: peer.platform,
+                        cert_fingerprint: host_fingerprint.to_string(),
+                        cert_pem: host_pem.to_string(),
+                        paired_at_ms: self.now_ms(),
+                    };
+                    let written = self
+                        .trust
+                        .lock()
+                        .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
+                        .unwrap_or(false);
+                    if !written {
+                        return JoinerPair::Failed;
+                    }
+                    let _ = self
+                        .state
+                        .lock()
+                        .map(|mut state| state.refusals.remove(&peer.id));
+                    // `PairAck` goes out on the link the confirmation arrived
+                    // on; a dead link sends nothing and falls into the same
+                    // rollback as a missing `Accepted`.
+                    let sent = self.send_frame(conn, &Frame::PairAck);
+                    let reply = sent.then(|| conn.read_frame().ok()).flatten();
+                    let Some(frame) = reply else {
+                        self.restore_pairing(&peer.id, previous.as_ref());
+                        return JoinerPair::Failed;
+                    };
+                    self.log_frame("rx", &frame);
+                    return match frame {
+                        Frame::Accepted => JoinerPair::Paired,
+                        Frame::Refuse { reason } => {
+                            self.restore_pairing(&peer.id, previous.as_ref());
+                            JoinerPair::Refused(
+                                RefusalReason::parse(&reason)
+                                    .unwrap_or(RefusalReason::NotInTrustList),
+                            )
+                        }
+                        _ => {
+                            self.restore_pairing(&peer.id, previous.as_ref());
+                            JoinerPair::Failed
+                        }
                     };
                 }
                 Frame::WrongCode { attempts_left } => {
@@ -1120,12 +1225,9 @@ impl Inner {
         let (mut conn, _peer_der) = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
             Ok(pair) => pair,
             Err(_) => {
-                self.record_refused(
-                    &peer.id,
-                    &peer.name,
-                    peer.platform,
-                    RefusalReason::NotInTrustList,
-                );
+                // A dial that fails is not a refusal: the pairing stays and no
+                // refused row is invented for an unreachable peer (CLU-02,
+                // issue 544).
                 return self.snapshot();
             }
         };
@@ -1181,6 +1283,9 @@ impl Inner {
     fn unpair(&self, device_id: &str) -> ClusterSnapshot {
         if let Ok(mut trust) = self.trust.lock() {
             let _ = trust.remove_peer(device_id);
+        }
+        if let Ok(mut state) = self.state.lock() {
+            state.refusals.remove(device_id);
         }
         self.close_link(device_id, Some(RefusalReason::NotInTrustList));
         self.snapshot()
@@ -1287,6 +1392,7 @@ impl ClusterService {
                 device: device.clone(),
                 pairing: None,
                 pairing_outcome: None,
+                refusals: HashMap::new(),
                 links: HashMap::new(),
                 last_seen: HashMap::new(),
                 manual_blocks: HashSet::new(),
@@ -1586,7 +1692,7 @@ mod tests {
         assert!(snapshot.refused.is_empty());
         assert!(snapshot.links.is_empty());
         assert!(snapshot.pairing.is_none());
-        assert_eq!(snapshot.protocol_version, 2);
+        assert_eq!(snapshot.protocol_version, CLUSTER_PROTOCOL_VERSION);
         assert_eq!(snapshot.data_version, 35);
         service.refresh_discovery();
         assert!(service.start_pairing().pairing.is_none());
@@ -1735,7 +1841,7 @@ mod tests {
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 2,
+            proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
             data: 35,
             device_id: client_id.to_string(),
             name: "Intruder".to_string(),
@@ -1759,7 +1865,7 @@ mod tests {
             joiner_id: client_id,
             host_fingerprint: &host_fingerprint,
             joiner_fingerprint: &client_fingerprint,
-            proto_version: 2,
+            proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
             data_version: 35,
         };
         let response = PairResponse {
@@ -1788,7 +1894,7 @@ mod tests {
         )
         .unwrap();
         conn.write_frame(&Frame::Hello {
-            proto: 2,
+            proto: sb_ports::CLUSTER_PROTOCOL_VERSION,
             data: 35,
             device_id: client_id.to_string(),
             name: "Intruder".to_string(),

@@ -193,7 +193,7 @@ fn paired_rows_round_trip_persist_across_reopen_and_never_duplicate() {
 }
 
 #[test]
-fn a_refused_row_on_a_paired_peer_keeps_the_certificate_and_pairing_again_restores_it() {
+fn a_refused_row_on_a_paired_peer_never_demotes_the_pairing() {
     let dir = TempDir::new("refused");
     let path = db_path(&dir);
     let peer = paired("a41f2a3b4c5d6e7f8091a2b3c4d5e9a41", "Pixel 8", 1_000);
@@ -207,28 +207,39 @@ fn a_refused_row_on_a_paired_peer_keeps_the_certificate_and_pairing_again_restor
             RefusalReason::NotInTrustList,
         ))
         .unwrap();
-    assert!(store.peers().unwrap().is_empty());
-    let rows = store.refused().unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].reason, RefusalReason::NotInTrustList);
-    assert_eq!(rows[0].asked_at_ms, 5_000);
-    let (pem, fingerprint): (Option<String>, Option<String>) = Connection::open(&path)
+    // CLU-02 (issue 544): the pairing keeps its row, certificate and pin; the
+    // refusal is carried beside the pairing, never as a demoted state.
+    let peers = store.peers().unwrap();
+    assert_eq!(peers.len(), 1);
+    assert_eq!(peers[0].cert_fingerprint, peer.cert_fingerprint);
+    assert_eq!(peers[0].cert_pem, peer.cert_pem);
+    assert!(store.refused().unwrap().is_empty());
+    let (pem, fingerprint, state, asked_at_ms): (
+        Option<String>,
+        Option<String>,
+        String,
+        Option<i64>,
+    ) = Connection::open(&path)
         .unwrap()
         .query_row(
-            "SELECT cert_pem, cert_fingerprint FROM cluster_peers WHERE device_id = ?1",
+            "SELECT cert_pem, cert_fingerprint, state, asked_at_ms \
+             FROM cluster_peers WHERE device_id = ?1",
             [&peer.device_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .unwrap();
     assert_eq!(pem.as_deref(), Some(peer.cert_pem.as_str()));
     assert_eq!(fingerprint.as_deref(), Some(peer.cert_fingerprint.as_str()));
+    assert_eq!(state, "paired");
+    assert_eq!(asked_at_ms, None);
 
-    // The row persists as refused across a reopen.
+    // The paired row persists across a reopen.
     drop(store);
     let mut store = SqliteStore::open(&path).unwrap();
-    assert_eq!(store.refused().unwrap().len(), 1);
+    assert_eq!(store.peers().unwrap().len(), 1);
+    assert!(store.refused().unwrap().is_empty());
 
-    // Pairing again returns the row to paired with the new certificate.
+    // Pairing again rewrites the certificate.
     let renewed = TrustedPeer {
         cert_fingerprint: "ef".repeat(32),
         cert_pem: "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n".to_string(),
