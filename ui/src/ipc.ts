@@ -29,6 +29,9 @@ import type {
   DiagnosticsReportDto,
   ErrorReportsDto,
   DuplicateCandidateDto,
+  EndDecisionAnswerDto,
+  EndDecisionDto,
+  EndWorkoutDto,
   ErrorDto,
   ExportFormatDto,
   ExportPreviewDto,
@@ -65,6 +68,9 @@ import type {
 } from "./ipc.generated";
 
 export type {
+  EndDecisionAnswerDto,
+  EndDecisionDto,
+  EndWorkoutDto,
   ExportFormatDto,
   ExportPreviewDto,
   ExportResultDto,
@@ -472,6 +478,27 @@ export const noticeAction = (noticeId: string, action: NoticeActionWord) =>
  * same summary from the stored record.
  */
 export const finishRide = () => invoke<SummaryDto>("finish_ride");
+
+/**
+ * The paused card's explicit `End workout` (SYNC-18, issue 588). The core
+ * decides from the ride's wall clock whether the short-ride dialog is due and
+ * answers the tagged `EndWorkoutDto`: `{ outcome: "decisionRequired" }` for a
+ * ride strictly under five minutes (nothing is finalised yet — answer with
+ * `resolveEndDecision`) or `{ outcome: "finished", summary }` for a ride of
+ * five minutes or more (today's finish path). The UI computes no duration and
+ * holds no threshold (ADR-0006).
+ */
+export const endWorkout = () => invoke<EndWorkoutDto>("end_workout");
+
+/**
+ * The athlete's answer to the short-ride end dialog (SYNC-18, issue 588). The
+ * Tauri command's parameter is `decision`, so the invoke payload is
+ * `{ decision }` with the generated `EndDecisionDto` word (`discard` or
+ * `save`). `save` answers `{ outcome: "saved", summary }`; `discard` drops the
+ * ride with no trace and answers `{ outcome: "discarded", session }`.
+ */
+export const resolveEndDecision = (decision: EndDecisionDto) =>
+  invoke<EndDecisionAnswerDto>("resolve_end_decision", { decision });
 
 /**
  * Write the athlete FTP the laptop check, the Setup screen and the Settings

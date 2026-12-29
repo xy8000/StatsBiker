@@ -6541,3 +6541,54 @@ partial failure + refusal, batch sync result lines / stop words / skips / refusa
 `tests/history-css.test.ts` (checkbox hit + box, checked fill, band stays 40, batch chrome),
 `src/fixtures/transport.test.ts` (batch answers from the fixture set, wrapped-command list),
 `e2e/history.spec.ts` (the three browser tests above).
+
+## Short-ride end decision — the Discard/Save dialog after `End workout` (SYNC-18, issue #588, 2026-12-29)
+
+- **`ui/src/ipc.ts`** — two wrappers over the BE card's commands:
+  `endWorkout()` (`end_workout`, tags `EndWorkoutDto`) and
+  `resolveEndDecision(decision)` (`resolve_end_decision`, payload
+  `{ decision }`, tags `EndDecisionAnswerDto`). Both types are re-exported from
+  the generated `ipc.generated.ts`; the UI holds no five-minute constant, no
+  duration check and no clock of its own (ADR-0006) — the core decides from the
+  ride's wall clock.
+- **`ui/src/app.ts`** — `End workout` on the paused card calls `end_workout`:
+  `{ outcome: "finished", summary }` opens the summary exactly as before (a
+  ride of five minutes or more); `{ outcome: "decisionRequired" }` calls
+  `Workout.requestEndDecision()` and nothing else is sent. The dialog's two
+  actions reach the shell as `discard` / `save`: `resolve_end_decision` answers
+  `{ outcome: "saved", summary }` (summary route, seeded like today) or
+  `{ outcome: "discarded", session }` (poll stopped, `home` route — Home on the
+  phone, the workout chooser on the laptop — no summary). The guarded leave
+  (`leave`) keeps calling `finish_ride` and never raises the dialog.
+- **`ui/src/screens/Workout.ts` / `Workout.css`** — the DSN-14 paused pattern
+  again: a `DialogForm` (`closable: false`) inside a `DialogShell`
+  (`.sb-screen-workout__end-shell`, z-index 4, attached only while it stands).
+  Two actions and no third: `Discard` in the secondary slot, in the DSN-14
+  warning token (like `End workout`), `Save` primary; both keep the contract
+  buttons' size and emphasis rules, and the wide analysis-density floor
+  (`min-block-size: var(--density-target-min)`) like the paused card. While it
+  stands the paused scrim is hidden, so ONE dialog is on screen. The shell's
+  `dismiss-name` is `endDecisionDismiss`, which the screen swallows: a backdrop
+  tap does nothing.
+- **Copy** — `screens.workout.endDecision.*`: title `Ride under five minutes`,
+  body `Discard removes the ride — it is not saved and not synced. Save keeps
+  the ride and syncs it as usual.`, `Discard`, `Save`.
+- **`ui/src/fixtures/transport.ts`** — every set answers `end_workout`
+  (`finished`) and `resolve_end_decision` (`saved`); the new `short` set (the
+  paused card) answers `end_workout: { outcome: "decisionRequired" }` and
+  mirrors the dialog answers (`discard` → idle session, `save` → summary).
+- **Tests**: `src/screens/Workout.test.ts` (short-ride describe: absent until
+  asked, one dialog with the two actions and no close in compact and wide,
+  Discard/Save re-emitted once each, backdrop tap ignored, idempotent open, no
+  threshold constant in `Workout.ts`/`app.ts`), `src/app-live.test.ts` (the
+  dialog on `decisionRequired`, Discard → Home with no summary, Save → summary,
+  the long ride's `end_workout` → summary with no dialog),
+  `src/app-edge-paths.test.ts` (busy guard, refusals and late answers for
+  `end_workout` / `resolve_end_decision`, guarded leave still on
+  `finish_ride`), `src/fixtures/transport.test.ts` (`short` set),
+  `e2e/short-ride.spec.ts` (the dialog at 390 and 1440, the six-width NFR-63
+  gate, Discard → Home, Save → summary).
+- **Recorded**: `End workout` no longer emits a `route: "summary"` detail —
+  whether the summary opens is the core's answer, not the screen's. The guarded
+  leave dialog keeps its `finish_ride` path (PLT-16 / SYNC-18 "unchanged
+  paths").

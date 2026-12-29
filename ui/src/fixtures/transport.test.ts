@@ -47,6 +47,7 @@ describe("fixture transport", () => {
       "hr-stale",
       "paused",
       "resuming",
+      "short",
       "sim",
       "sim-notice",
       "tones",
@@ -293,6 +294,8 @@ describe("fixture transport", () => {
       "reopen_notice",
       "notice_action",
       "finish_ride",
+      "end_workout",
+      "resolve_end_decision",
       "save_settings",
       "ride_summary",
       "resume_unfinished_ride",
@@ -806,6 +809,37 @@ describe("fixture transport", () => {
     const summary = (await transport("finish_ride")) as SummaryDto;
     expect(summary.finalised).toBe(true);
     expect(summary.rideId).toBe(session.rideId);
+  });
+
+  it("models the short-ride end decision (SYNC-18): end_workout, discard and save answers", async () => {
+    const transport = createFixtureTransport("short");
+    expect(await transport("end_workout")).toEqual({ outcome: "decisionRequired" });
+
+    const discarded = (await transport("resolve_end_decision", { decision: "discard" })) as {
+      outcome: string;
+      session: SessionStateDto;
+    };
+    expect(discarded.outcome).toBe("discarded");
+    expect(discarded.session.state).toBe("idle");
+    expect(discarded.session.paused).toBe(false);
+
+    const saved = (await transport("resolve_end_decision", { decision: "save" })) as {
+      outcome: string;
+      summary: SummaryDto;
+    };
+    expect(saved.outcome).toBe("saved");
+    expect(saved.summary.finalised).toBe(true);
+
+    // Every other set answers the finished path and the saving dialog answer.
+    const plain = createFixtureTransport("default");
+    expect(await plain("end_workout")).toEqual({
+      outcome: "finished",
+      summary: expect.objectContaining({ finalised: true })
+    });
+    expect(await plain("resolve_end_decision", { decision: "save" })).toEqual({
+      outcome: "saved",
+      summary: expect.objectContaining({ finalised: true })
+    });
   });
 
   it("adds the v0.2 read and data-action fixture answers (UI-24, RC-04…RC-07)", async () => {

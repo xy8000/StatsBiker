@@ -352,6 +352,19 @@
   z-index: 3;
 }
 
+/* The short-ride end dialog (SYNC-18, issue 588): the same 406 px DialogForm
+ * inside a DialogShell, above the guarded leave. `Discard` is the secondary
+ * slot in the DSN-14 warning token (like `End workout`), `Save` the primary;
+ * both keep the contract buttons' own size and emphasis rules. */
+.sb-screen-workout .sb-screen-workout__end-shell {
+  z-index: 4;
+}
+
+.sb-screen-workout__end-shell sb-button-secondary {
+  border-color: var(--color-status-warning);
+  color: var(--color-status-warning);
+}
+
 /* ---- wide L03 Ride composition (UI-20) ----------------------------------
  * laptop-screens.md L03 / laptop-ride-brief §3: the ride owns the full canvas
  * (no nav rail, no ScreenHeader). Regions in fixed order: the 64 px
@@ -471,6 +484,12 @@
 /* The same floor for the DSN-14 paused card's two action slots (DSN-14
  * laptop: Pause/Continue and End workout are 44 px hit targets). */
 .sb-screen-workout[data-layout="wide"] .sb-screen-workout__dialog .sb-button {
+  min-block-size: var(--density-target-min);
+}
+
+/* And for the short-ride end dialog's two actions (SYNC-18): at analysis
+ * density the shared buttons are 40 px tall, the NFR-63 floor is 44. */
+.sb-screen-workout[data-layout="wide"] .sb-screen-workout__end-shell .sb-button {
   min-block-size: var(--density-target-min);
 }
 
