@@ -96,6 +96,7 @@ import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.j
 import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairing.json";
 import clusterStateWrongCodeFixture from "../../tests/fixtures/cluster-state-wrong-code.json";
 import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
+import clusterStateReplicationFixture from "../../tests/fixtures/cluster-state-replication.json";
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
@@ -165,6 +166,10 @@ export const FIXTURE_SETS = [
   // (remaining attempts), reachable at `?route=cluster&fixture=cluster-wrong-code`.
   "cluster-wrong-code",
   "cluster-connected",
+  // CLU-23: the replication states that are not on the connected set —
+  // `pending` with a count on Pixel 8 and `blocked` with no convergence yet
+  // on Tab S6 (`?route=cluster&fixture=cluster-replication`).
+  "cluster-replication",
   "cluster-refused",
   // Issue 499: the empty WLAN while the always-on discovery look runs (issue
   // 509), so the `NEARBY` scanning line (shared ring + `Scanning`) is reachable
@@ -741,6 +746,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "cluster-connected": {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStateConnectedFixture
+  },
+  "cluster-replication": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateReplicationFixture
   },
   "cluster-refused": {
     ...fixtureSet(sessionStateFixture),

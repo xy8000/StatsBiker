@@ -73,6 +73,7 @@ const FIXTURES = [
   "cluster-pairing",
   "cluster-wrong-code",
   "cluster-connected",
+  "cluster-replication",
   "cluster-refused",
   "cluster-scanning",
   "cluster-permission"
@@ -105,11 +106,12 @@ test("the wide cluster screen shows the sections, the 56 px rows and the footer 
     "This device",
     "Nearby",
     "Paired devices",
+    "Replication",
     "Refused",
     "What trust means"
   ]);
   await expect(screen.locator("sb-cluster-block")).toBeVisible();
-  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(4);
+  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(5);
   await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(0);
   const row = screen.locator(".sb-screen-cluster__row").first();
   expect(Math.round((await row.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(56);
@@ -198,7 +200,7 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen.locator("sb-screen-header-phone")).toContainText(
     "on local network · no server, no internet"
   );
-  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(4);
+  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(5);
   await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(0);
 
   const pairButton = screen.locator(".sb-screen-cluster__pair");
@@ -382,7 +384,7 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
         };
       });
     });
-    expect(rows.length, `${width}: four rows`).toBe(4);
+    expect(rows.length, `${width}: five rows`).toBe(5);
     for (const row of rows) {
       const label = `${width} ${row.kind}`;
       const rowBox = row.rowBox;
@@ -432,6 +434,7 @@ test("the refused set shows the REFUSED block and the empty set does not", async
     "This device",
     "Nearby",
     "Paired devices",
+    "Replication",
     "Refused",
     "What trust means"
   ]);
@@ -452,10 +455,99 @@ test("the refused set shows the REFUSED block and the empty set does not", async
     "This device",
     "Nearby",
     "Paired devices",
+    "Replication",
     "What trust means"
   ]);
   await expect(empty.locator(".sb-screen-cluster__empty")).toHaveText(
     "No other StatsBiker device on this local network yet."
+  );
+  expect(errors).toEqual([]);
+});
+
+// CLU-23 / DSN-10 REPLICATION block: the reconverged header line, the HLC line
+// under the table, and the per-peer state words from the contract.
+test("the cluster screen shows the REPLICATION rows, the reconverged line and the HLC line (CLU-23)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=cluster&fixture=cluster");
+  const screen = page.locator("sb-laptop-shell sb-screen-cluster");
+  await expect(screen).toBeVisible();
+
+  // Wide: the DSN-10 reconverged line is the header subtitle; the compact-only
+  // paragraph is not attached.
+  const subtitle = page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__subtitle");
+  await expect(subtitle).toContainText(
+    /reconverged .+ ago · FTP 292 W replaced 285 W from Pixel 8/
+  );
+  await expect(screen.locator(".sb-screen-cluster__reconverged")).toHaveCount(0);
+
+  const rows = screen.locator('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("state", "current");
+  await expect(rows.first()).toHaveAttribute("controls", "0 pending");
+  await expect(rows.first()).toHaveAttribute("owns", /^\d\d:\d\d:\d\d$/);
+  await expect(screen.locator(".sb-screen-cluster__replication-caption")).toHaveText(
+    "LAST CONVERGED · PENDING · STATE"
+  );
+  const hlc = screen.locator(".sb-screen-cluster__hlc");
+  await expect(hlc).toBeVisible();
+  await expect(hlc).toContainText(
+    "Rides append-only, never merged · deletions are tombstones · HLC "
+  );
+  await expect(hlc).toContainText(", tie-break 8f3c");
+  await assertLayout(page, "cluster reconverged at 1440 px");
+
+  // Compact: the reconverged line renders in the body above the sections.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/?route=cluster&fixture=cluster");
+  const compact = page.locator("sb-screen-cluster");
+  const line = compact.locator(".sb-screen-cluster__reconverged");
+  await expect(line).toBeVisible();
+  await expect(line).toContainText(/reconverged .+ ago · FTP 292 W replaced 285 W from Pixel 8/);
+  const compactRows = compact.locator('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-phone');
+  await expect(compactRows).toHaveCount(1);
+  await expect(compactRows.first()).toHaveAttribute("state", "current");
+  await expect(compactRows.first()).toHaveAttribute("meta", /LAST CONVERGED \d\d:\d\d:\d\d · 0 pending$/);
+  await expect(compact.locator(".sb-screen-cluster__replication-caption")).toBeHidden();
+  await expect(compact.locator(".sb-screen-cluster__hlc")).toBeVisible();
+  await assertLayout(page, "cluster reconverged at 390 px");
+
+  // The connected set has no lastReplaced: the discovery subtitle stays, no
+  // reconverged line and no HLC line; Pixel 8 is current and Tab S6 stale.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=cluster&fixture=cluster-connected");
+  const connected = page.locator("sb-laptop-shell sb-screen-cluster");
+  await expect(
+    page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__subtitle")
+  ).toHaveText("on local network · no server, no internet");
+  const connectedRows = connected.locator(
+    '.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide'
+  );
+  await expect(connectedRows).toHaveCount(2);
+  await expect(connectedRows.nth(0)).toHaveAttribute("state", "current");
+  await expect(connectedRows.nth(1)).toHaveAttribute("state", "stale");
+  await expect(connected.locator(".sb-screen-cluster__hlc")).toBeHidden();
+
+  // The replication set: pending with its count and blocked with the dash.
+  await page.goto("/?route=cluster&fixture=cluster-replication");
+  const replication = page.locator("sb-laptop-shell sb-screen-cluster");
+  const replicationRows = replication.locator(
+    '.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide'
+  );
+  await expect(replicationRows).toHaveCount(2);
+  await expect(replicationRows.nth(0)).toHaveAttribute("state", "pending");
+  await expect(replicationRows.nth(0)).toHaveAttribute("controls", "3 pending");
+  await expect(replicationRows.nth(1)).toHaveAttribute("state", "blocked");
+  await expect(replicationRows.nth(1)).toHaveAttribute("controls", "2 pending");
+  await expect(replicationRows.nth(1)).toHaveAttribute("owns", "—");
+
+  // The empty set: the honest note in the slot of the list.
+  await page.goto("/?route=cluster&fixture=cluster-empty");
+  const empty = page.locator("sb-laptop-shell sb-screen-cluster");
+  await expect(empty.locator(".sb-screen-cluster__replicated-empty")).toHaveText(
+    "No paired device yet — replication runs only between paired devices."
   );
   expect(errors).toEqual([]);
 });

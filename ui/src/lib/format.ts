@@ -31,6 +31,30 @@ export function formatClockTime(epochMs: number | null | undefined): string {
 }
 
 /**
+ * A wall-clock instant as `HH:MM:SS` in the device's own timezone, 24-hour
+ * (the operator convention for clock times; CLU-23's `LAST CONVERGED` cell
+ * and the reconverged line carry seconds because a convergence is a moment
+ * inside a minute). A missing or non-finite instant renders the empty string.
+ */
+export function formatClockTimeSeconds(epochMs: number | null | undefined): string {
+  if (epochMs === null || epochMs === undefined || !Number.isFinite(epochMs)) return "";
+  const date = new Date(epochMs);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
+/**
+ * A wall-clock instant with milliseconds as `HH:MM:SS.mmm` in the device's own
+ * timezone, 24-hour — the DSN-10 HLC line (`HLC 10:42:07.318`). A missing or
+ * non-finite instant renders the empty string.
+ */
+export function formatClockTimeMillis(epochMs: number | null | undefined): string {
+  if (epochMs === null || epochMs === undefined || !Number.isFinite(epochMs)) return "";
+  const date = new Date(epochMs);
+  const millis = String(date.getMilliseconds()).padStart(3, "0");
+  return `${formatClockTimeSeconds(epochMs)}.${millis}`;
+}
+
+/**
  * Duration as `mm:ss`, or `h:mm:ss` from one hour on (plan order 03 scope:
  * "duration mm:ss / h:mm:ss"). Milliseconds are floored to whole seconds, so a
  * countdown shows the second the athlete still has; negative or non-finite

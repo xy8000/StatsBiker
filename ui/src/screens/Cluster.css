@@ -107,6 +107,7 @@
 
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan,
+.sb-screen-cluster__replicated-empty,
 .sb-screen-cluster__loading,
 .sb-screen-cluster__action-error {
   margin: 0;
@@ -131,6 +132,25 @@
  * the word change moves nothing (style-guide §11 rule 2). */
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan {
+  padding-block: var(--space-2);
+}
+
+/* CLU-23: the DSN-10 column caption over the wide REPLICATION table
+ * (`LAST CONVERGED · PENDING · STATE`, 11/600 in color.text.secondary); the
+ * compact rows carry the words in their meta line. */
+.sb-screen-cluster__replication-caption {
+  margin: 0;
+  padding-block-start: var(--space-2);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* CLU-23: the REPLICATION empty note takes the same row inset. */
+.sb-screen-cluster__replicated-empty {
   padding-block: var(--space-2);
 }
 
@@ -168,6 +188,28 @@
   line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
+}
+
+/* CLU-23: the compact `reconverged … · FTP 292 W replaced 285 W from Pixel 8`
+ * line above the sections (the wide shell header subtitle carries the same
+ * sentence; DSN-10 `Cluster — reconverged`), and the HLC line under the
+ * REPLICATION table (`Rides append-only, never merged · deletions are
+ * tombstones · HLC 10:42:07.318, tie-break 8f3c`). Both wrap instead of
+ * clipping at 320 px (style-guide §7 rule 1). */
+.sb-screen-cluster__reconverged,
+.sb-screen-cluster__hlc {
+  margin: 0;
+  padding-block: var(--space-2);
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__reconverged {
+  color: var(--color-text-primary);
 }
 
 /* The compact primary lives in the body; the wide composition puts the same

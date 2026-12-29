@@ -46,14 +46,7 @@
           "logical": 0,
           "deviceShortId": "8f3c"
         },
-        "lastReplaced": {
-          "key": "ftp",
-          "oldValue": "285",
-          "newValue": "292",
-          "fromDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
-          "fromDeviceName": "Pixel 8",
-          "atMs": 1798342697000
-        }
+        "lastReplaced": null
       }
     },
     {
@@ -65,13 +58,13 @@
       "connected": false,
       "lastSeenAgeMs": 12400,
       "replication": {
-        "state": "pending",
-        "pendingCount": 3,
-        "lastConvergedAtMs": 1798342690000,
+        "state": "stale",
+        "pendingCount": 0,
+        "lastConvergedAtMs": 1798342600000,
         "lastHlc": {
-          "physMs": 1798342691000,
-          "logical": 1,
-          "deviceShortId": "8f3c"
+          "physMs": 1798342600000,
+          "logical": 0,
+          "deviceShortId": "b07d"
         },
         "lastReplaced": null
       }
