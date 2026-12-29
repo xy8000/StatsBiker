@@ -92,7 +92,9 @@ struct ClusterInner {
 
 impl ClusterInner {
     fn lock_state(&self) -> std::sync::MutexGuard<'_, ClusterState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The service of the runtime, or the stored reason as a retryable error.
@@ -110,7 +112,10 @@ impl ClusterInner {
         }
         // One attempt at a time; a command that waited re-checks the state
         // and shares the service the first attempt opened.
-        let _attempt = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let _attempt = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut opener = {
             let mut state = self.lock_state();
             if let Some(service) = &state.service {
@@ -234,7 +239,10 @@ impl ClusterInner {
 
     /// Hold (or release) the shell-side manual-disconnect block of a peer.
     fn set_block(&self, device_id: &str, blocked: bool) {
-        let mut set = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
+        let mut set = self
+            .blocked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if blocked {
             set.insert(device_id.trim().to_string());
         } else {
@@ -251,11 +259,17 @@ impl ClusterInner {
             service.refresh_discovery();
             let snapshot = service.snapshot();
             let blocked = {
-                let guard = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
+                let guard = self
+                    .blocked
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.clone()
             };
             let now = Instant::now();
-            let mut attempts = self.last_attempt.lock().unwrap_or_else(|e| e.into_inner());
+            let mut attempts = self
+                .last_attempt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for peer in &snapshot.paired {
                 let device_id = &peer.device_id;
                 if blocked.contains(device_id) {
@@ -291,12 +305,18 @@ struct RunnerWake {
 
 impl RunnerWake {
     fn wake(&self) {
-        *self.signalled.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        *self
+            .signalled
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         self.signal.notify_all();
     }
 
     fn wait(&self, timeout: Duration) {
-        let signalled = self.signalled.lock().unwrap_or_else(|e| e.into_inner());
+        let signalled = self
+            .signalled
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *signalled {
             return;
         }
@@ -435,7 +455,10 @@ impl ClusterRuntime {
             .spawn(move || cluster_loop(inner, stop_in_thread, wake_in_thread, done_tx))
             .expect("the shell spawns its sb-cluster lane");
         self.lane_starts.fetch_add(1, Ordering::SeqCst);
-        *self.runner.lock().unwrap_or_else(|e| e.into_inner()) = Some(RunnerHandle {
+        *self
+            .runner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RunnerHandle {
             stop,
             wake,
             done,
@@ -451,7 +474,10 @@ impl ClusterRuntime {
 
     /// Whether the `sb-cluster` lane is alive (tests and diagnostics).
     pub fn is_running(&self) -> bool {
-        let runner = self.runner.lock().unwrap_or_else(|e| e.into_inner());
+        let runner = self
+            .runner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         runner
             .as_ref()
             .is_some_and(|runner| !runner.handle.is_finished())
@@ -465,7 +491,11 @@ impl ClusterRuntime {
     }
 
     fn stop(&self) {
-        let runner = self.runner.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let runner = self
+            .runner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let Some(RunnerHandle {
             stop,
             wake,

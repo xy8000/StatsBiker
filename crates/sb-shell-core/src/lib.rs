@@ -29,6 +29,7 @@ pub mod error_store;
 pub mod io;
 pub mod service;
 pub mod startup;
+mod sync_runtime;
 pub mod wire;
 
 /// The one Tauri application every app shell shows (BE-89, D-APK-2/D-APK-3):
