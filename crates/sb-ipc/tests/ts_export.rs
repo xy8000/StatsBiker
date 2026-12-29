@@ -79,6 +79,7 @@ fn every_dto_is_present() {
         "RetentionPreviewDto",
         "RetentionStateDto",
         "DeleteRideResultDto",
+        "RemoteDeleteDto",
         "DiscoveredDeviceDto",
         "ScanResultDto",
         "DeviceRowDto",

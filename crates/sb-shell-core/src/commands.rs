@@ -878,20 +878,29 @@ pub async fn save_retention_policy(
 }
 
 /// Delete one ride after the explicit confirmation (DATA-09, RC-07, Q29 = a,
-/// Q30 = a, BE-42; UI-25, UI-27): the store writes the `athlete` tombstone
-/// and removes the ride's rows in one transaction. The JS payload is
-/// `{ rideId, confirmed }`; without `confirmed: true` the command refuses and
+/// Q30 = a, BE-42; UI-25, UI-27; SYNC-13, Q48 = c, issue 417): the store
+/// writes the `athlete` tombstone and removes the ride's rows in one
+/// transaction. The JS payload is `{ rideId, confirmed, remote? }`; `remote`
+/// is the list of destinations the athlete asked to delete the uploaded copy
+/// at (`["intervals"]`), default/omitted = the local delete only, which makes
+/// **zero** remote calls. Without `confirmed: true` the command refuses and
 /// nothing changes. The answer never carries an export file.
 #[tauri::command]
 pub async fn delete_ride(
     state: State<'_, AppState>,
     ride_id: String,
     confirmed: bool,
+    remote: Option<Vec<String>>,
 ) -> Result<DeleteRideResultDto, ErrorDto> {
     let startup = state.0.clone();
     run_blocking(move || {
         let shell = startup.shell(STARTUP_WAIT)?;
-        shell.delete_ride(&ride_id, confirmed)
+        let remote = remote.unwrap_or_default();
+        if remote.is_empty() {
+            shell.delete_ride(&ride_id, confirmed)
+        } else {
+            shell.delete_ride_with_remote(&ride_id, confirmed, &remote)
+        }
     })
     .await
 }

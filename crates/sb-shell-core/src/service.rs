@@ -63,14 +63,14 @@ use sb_ipc::{
     SyncConflictDto, SyncProbeDto, SyncStatusDto, SyncSwitchesDto, WorkoutLibraryDto,
     apply_ride_sync, athlete_settings_dto, athlete_values_dto, backup_preview_dto,
     backup_result_dto, connection_log_export_dto, connection_log_preview_dto,
-    delete_ride_result_dto, device_entry_line, device_readings_dto, devices_dto, diagnostics_dto,
-    diagnostics_report_dto, duplicate_candidates_dto, error_reports_dto, export_preview_dto,
-    export_result_dto, field_mapping_dto, history_dto, library_dto_with_imports, merge_result_dto,
-    planned_entry_dto, pre_ride_dto, restore_preview_dto, restore_result_dto,
-    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto,
-    schema_rollback_dto, schema_status_dto, session_state, setup_view_dto, starter_restore_dto,
-    summary_dto, sync_audit_dto, sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto,
-    sync_switches_from,
+    delete_ride_result_dto, delete_ride_with_remote_result_dto, device_entry_line,
+    device_readings_dto, devices_dto, diagnostics_dto, diagnostics_report_dto,
+    duplicate_candidates_dto, error_reports_dto, export_preview_dto, export_result_dto,
+    field_mapping_dto, history_dto, library_dto_with_imports, merge_result_dto, planned_entry_dto,
+    pre_ride_dto, restore_preview_dto, restore_result_dto, retention_preview_dto,
+    retention_state_dto, ride_detail_dto, scan_result_dto, schema_rollback_dto, schema_status_dto,
+    session_state, setup_view_dto, starter_restore_dto, summary_dto, sync_audit_dto,
+    sync_audit_export_dto, sync_audit_preview_dto, sync_conflict_dto, sync_switches_from,
 };
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
@@ -4148,6 +4148,30 @@ impl Shell {
         self.lane.call("delete_ride", move |inner| {
             inner.delete_ride(&ride_id, confirmed)
         })?
+    }
+
+    /// `delete_ride` with a requested remote delete (SYNC-13, Q48 = c, issue
+    /// 417): the blocking remote `DELETE` runs on the sync engine thread,
+    /// never on the session lane (issue 518), and the runner is woken so the
+    /// cleared queue and state rows are recomputed. The default command path
+    /// with an empty `remote` list stays [`Shell::delete_ride`] and makes zero
+    /// remote calls.
+    pub fn delete_ride_with_remote(
+        &self,
+        ride_id: &str,
+        confirmed: bool,
+        remote: &[String],
+    ) -> Result<DeleteRideResultDto, ErrorDto> {
+        let ride_id = ride_id.to_owned();
+        let remote = remote.to_vec();
+        let outcome = self
+            .sync_engine
+            .call(move |sync| sync.delete_ride_with_remote(&ride_id, confirmed, &remote))??;
+        self.sync_runner.wake();
+        Ok(delete_ride_with_remote_result_dto(
+            &outcome.deletion,
+            &outcome.remote,
+        ))
     }
 
     pub fn delete_expired_rides(

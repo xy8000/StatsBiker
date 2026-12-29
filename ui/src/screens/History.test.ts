@@ -131,7 +131,8 @@ function historyTransport(base: HistoryDto, refuseDelete = false): Stub {
       }
       const result: DeleteRideResultDto = {
         rideId: payload?.rideId ?? "",
-        deletedAtEpochMs: localEpoch(2026, 12, 19, 12, 0)
+        deletedAtEpochMs: localEpoch(2026, 12, 19, 12, 0),
+        remote: []
       };
       return Promise.resolve(result);
     }

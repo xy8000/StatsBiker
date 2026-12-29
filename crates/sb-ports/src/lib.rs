@@ -105,6 +105,7 @@ pub use ride_log::{
 };
 pub use sb_domain::DeviceFailure;
 pub use sb_domain::Plan;
+pub use sb_domain::RemoteDeleteOutcome;
 pub use sb_domain::SyncCredentialState;
 pub use sb_domain::UploadOutcome;
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
@@ -126,11 +127,12 @@ pub use sync::{
     CredentialProbePort, CredentialProbeReport, CredentialProbeRequest, FIELD_SOURCE_PRIVATE,
     FIELD_SOURCE_RIDE, FIELD_SOURCE_RIDE_NOTES, FIELD_SOURCE_RIDE_TITLE, FieldMapping,
     FieldMappingField, LocalAthleteValue, MappedField, RemoteActivityPort, RemoteAthleteValue,
-    RideFilePort, RideSyncRecord, SyncActor, SyncAthleteValuesPort, SyncAuditEntry, SyncAuditLog,
-    SyncConflictRecord, SyncCredentialRecord, SyncCredentialsPort, SyncDestination, SyncFailure,
-    SyncFieldMappingPort, SyncJob, SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind,
-    SyncSwitches, SyncSwitchesPort, UploadFields, UploadPort, UploadReport, UploadRequest,
-    compare_athlete_value, redact_credentials,
+    RemoteDeletePort, RemoteDeleteReport, RideFilePort, RideSyncRecord, SyncActor,
+    SyncAthleteValuesPort, SyncAuditEntry, SyncAuditLog, SyncConflictRecord, SyncCredentialRecord,
+    SyncCredentialsPort, SyncDestination, SyncFailure, SyncFieldMappingPort, SyncJob,
+    SyncQueuePort, SyncRemoteCheckPort, SyncSwitchKind, SyncSwitches, SyncSwitchesPort,
+    UploadFields, UploadPort, UploadReport, UploadRequest, compare_athlete_value,
+    redact_credentials,
 };
 pub use trainer::{
     Ack, BodyLocation, Capabilities, DeviceKind, DiscoveredTrainer, MissingCharacteristic,

@@ -48,7 +48,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sb_ports::{
     ActivityRequest, CredentialProbeOutcome, CredentialProbePort, CredentialProbeReport,
     CredentialProbeRequest, PortError, REDACTED, RemoteActivity, RemoteActivityPort,
-    SyncDestination, UploadOutcome, UploadPort, UploadReport, UploadRequest,
+    RemoteDeleteOutcome, RemoteDeletePort, RemoteDeleteReport, SyncDestination, UploadOutcome,
+    UploadPort, UploadReport, UploadRequest,
 };
 use ureq::http::Response;
 use ureq::unversioned::multipart::{Form, Part};
@@ -288,6 +289,78 @@ impl RemoteActivityPort for IntervalsUpload {
                 &format!("activity read request failed: {error}"),
                 &secrets,
             ))),
+        }
+    }
+}
+
+impl RemoteDeletePort for IntervalsUpload {
+    /// One `DELETE /api/v1/activity/{id}` with the stored key (SYNC-13,
+    /// Q48 = c, issue 417; Intervals.icu OpenAPI `deleteActivity`): 200/204 is
+    /// `Deleted`, 404 is `AlreadyGone` ("already gone" counts as gone),
+    /// 401/403 is `AuthRejected`, 429 is `RateLimited`, any other status —
+    /// and every transport failure — is `Failed`. No retry, no sleep, and the
+    /// error text is credential-redacted.
+    fn delete_activity(&self, request: &ActivityRequest) -> Result<RemoteDeleteReport, PortError> {
+        if request.destination != SyncDestination::Intervals {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu client deletes the intervals destination only",
+            ));
+        }
+        if self.base_url.is_empty() {
+            return Err(PortError::Unavailable(
+                "the Intervals.icu upload base URL is empty",
+            ));
+        }
+        let remote_id = request.remote_id.trim();
+        if remote_id.is_empty() {
+            return Err(PortError::Unavailable("the remote activity id is empty"));
+        }
+
+        let secrets = Secrets::for_key(request.api_key.expose());
+        let url = format!(
+            "{}{ACTIVITY_PATH}/{}",
+            self.base_url,
+            encode_path_segment(remote_id)
+        );
+        let answer = self
+            .agent
+            .delete(&url)
+            .header("Authorization", secrets.authorization.as_str())
+            .call();
+
+        match answer {
+            Ok(mut response) => {
+                let status = response.status();
+                let code = status.as_u16();
+                let reason = status.canonical_reason();
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                let (outcome, error_text) = match code {
+                    200 | 204 => (RemoteDeleteOutcome::Deleted, None),
+                    404 => (RemoteDeleteOutcome::AlreadyGone, None),
+                    401 | 403 => (
+                        RemoteDeleteOutcome::AuthRejected,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                    429 => (
+                        RemoteDeleteOutcome::RateLimited,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                    _ => (
+                        RemoteDeleteOutcome::Failed,
+                        Some(error_text(code, reason, &body, &secrets)),
+                    ),
+                };
+                Ok(RemoteDeleteReport {
+                    outcome,
+                    http_status: Some(code),
+                    error_text,
+                })
+            }
+            Err(error) => Ok(RemoteDeleteReport {
+                outcome: RemoteDeleteOutcome::Failed,
+                http_status: None,
+                error_text: Some(redact(&format!("delete request failed: {error}"), &secrets)),
+            }),
         }
     }
 }

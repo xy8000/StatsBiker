@@ -123,6 +123,12 @@ impl SyncRunner {
         });
     }
 
+    /// Wake the `sb-sync` runner (the shell calls this after a remote delete
+    /// removed a ride's queue and state rows).
+    pub(super) fn wake(&self) {
+        self.signal.wake();
+    }
+
     pub(super) fn is_running(&self) -> bool {
         self.current
             .lock()
@@ -382,6 +388,40 @@ impl SyncState {
                     api_key,
                 )
             })
+            .map_err(|error| to_error(&error))
+    }
+
+    /// `delete_ride` with a requested remote delete (SYNC-13, Q48 = c, issue
+    /// 417): runs on the sync engine thread (issue 518) because the delete
+    /// call is blocking HTTP. One `RemoteDeletePort` call per requested
+    /// destination (Intervals.icu only, the port is wired at the runtime's
+    /// upload base URL), one audit row each, and the local tombstone delete
+    /// only when every remote delete succeeded. An empty `remote` list never
+    /// reaches this path — the lane's `delete_ride` makes zero remote calls.
+    pub(super) fn delete_ride_with_remote(
+        &mut self,
+        ride_id: &str,
+        confirmed: bool,
+        remote: &[String],
+    ) -> Result<sb_app::RideWithRemoteDeletion, ErrorDto> {
+        let client = sb_adapter_sync::IntervalsUpload::new(
+            self.destination_base_url(SyncDestination::Intervals),
+        );
+        let Self {
+            log,
+            sync_store,
+            secrets,
+            clock,
+            ..
+        } = self;
+        let ports = sb_app::RemoteDeletePorts {
+            store: &mut *sync_store,
+            switches: &*log,
+            records: &*log,
+            secrets: &*secrets,
+            remote_delete: &client,
+        };
+        sb_app::delete_ride_with_remote(ports, clock.as_ref(), ride_id, confirmed, remote)
             .map_err(|error| to_error(&error))
     }
 
