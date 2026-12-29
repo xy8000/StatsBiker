@@ -103,6 +103,7 @@ import {
   setSourcePriority,
   toErrorDto,
   type DeviceLineDto,
+  type ErrorDto,
   type DeviceMetricReadingDto,
   type DeviceReadingRowDto,
   type DeviceReadingsDto,
@@ -585,20 +586,100 @@ function priorityRow(
   return priorities.find((row) => row.metric === metric);
 }
 
+/** One role option of the Change role sheet: the word and whether it is refused. */
+export type RoleOption = {
+  readonly role: string;
+  readonly disabled: boolean;
+};
+
+/** The other row of `devices` that holds the control role, when one does. */
+function controlHolder(
+  line: DeviceLineDto,
+  devices: readonly DeviceRowDto[]
+): DeviceRowDto | undefined {
+  return devices.find((row) => row.line.id !== line.id && row.line.role === "control");
+}
+
 /**
- * The roles the Change role sheet offers for a device. `set_device_role`
- * refuses the control role for any assignment (the control device keeps it,
- * S6), so a control-role device lists its current role only; any other
- * device lists the metrics its capabilities report plus its current role.
+ * The roles the Change role sheet offers for a device (DEV-04, issue 554), in the
+ * fixed core order control, power, cadence, heart rate, speed:
+ *  - the control trainer lists its current role only (no hand-over between
+ *    two connected trainers);
+ *  - every other device lists `control` first when it is a control-capable
+ *    trainer (`control` capability), disabled while another device of
+ *    `devices` holds the control role; then every metric role its capability
+ *    flags report; then its current role at its canonical position. A metric
+ *    the device does not report is hidden, never disabled.
  */
-export function roleOptions(line: DeviceLineDto): string[] {
-  if (line.role === "control") return ["control"];
+export function roleOptions(
+  line: DeviceLineDto,
+  devices: readonly DeviceRowDto[]
+): RoleOption[] {
+  if (line.role === "control") return [{ role: "control", disabled: false }];
+  const held = controlHolder(line, devices) !== undefined;
   const roles: string[] = [];
+  if (line.control) roles.push("control");
   for (const metric of METRICS) {
-    if (line[metric]) roles.push(metric);
+    if (line[metric] || line.role === metric) roles.push(metric);
   }
-  if (!roles.includes(line.role)) roles.unshift(line.role);
-  return roles;
+  if (!roles.includes(line.role)) roles.push(line.role);
+  return roles.map((role) => ({ role, disabled: role === "control" && held }));
+}
+
+/**
+ * The one caption sentence under the role list, empty (hidden) when there is
+ * none: the control trainer keeps Control; a control-capable trainer beside
+ * a control holder names that holder; a single-role device says it measures
+ * one metric only.
+ */
+export function roleCaption(line: DeviceLineDto, devices: readonly DeviceRowDto[]): string {
+  if (line.role === "control") return t("screens.devices.roleSheet.caption.controlKept");
+  const holder = controlHolder(line, devices);
+  if (holder !== undefined && line.control) {
+    return `${t("screens.devices.roleSheet.caption.controlHeldPrefix")} ${holder.line.name}.`;
+  }
+  if (roleOptions(line, devices).length === 1) {
+    return t("screens.devices.roleSheet.caption.singleMetric");
+  }
+  return "";
+}
+
+const ROLE_REFUSAL_KEYS: Readonly<Record<string, StringKey>> = {
+  "screens.devices.roleSheet.refused.controlHeld": "screens.devices.roleSheet.refused.controlHeld",
+  "screens.devices.roleSheet.refused.controlKept": "screens.devices.roleSheet.refused.controlKept",
+  "screens.devices.roleSheet.refused.metricMissing":
+    "screens.devices.roleSheet.refused.metricMissing",
+  "screens.devices.roleSheet.refused.notControllable":
+    "screens.devices.roleSheet.refused.notControllable"
+};
+
+const ROLE_REFUSAL_WORDS: Readonly<Record<string, StringKey>> = {
+  controlHeld: "screens.devices.roleSheet.refused.controlHeld",
+  controlKept: "screens.devices.roleSheet.refused.controlKept",
+  metricMissing: "screens.devices.roleSheet.refused.metricMissing",
+  notControllable: "screens.devices.roleSheet.refused.notControllable"
+};
+
+/**
+ * The copy key of a refused `set_device_role`: the DTO's `copyKey` when it is
+ * one of the refusal vocabulary's keys, else the key of its `reason` word,
+ * else `unknown` — the raw `ErrorDto.message` never reaches the sheet.
+ */
+export function roleRefusalKey(error: ErrorDto | null): StringKey {
+  if (error !== null) {
+    const copyKey = typeof error.copyKey === "string" ? error.copyKey : "";
+    const byCopyKey = ROLE_REFUSAL_KEYS[copyKey];
+    if (byCopyKey !== undefined) return byCopyKey;
+    const word = typeof error.reason === "string" ? error.reason : "";
+    const byWord = ROLE_REFUSAL_WORDS[word];
+    if (byWord !== undefined) return byWord;
+  }
+  return "screens.devices.roleSheet.refused.unknown";
+}
+
+/** The catalogue sentence of a refused role change (issue 554). */
+export function roleRefusalText(error: ErrorDto | null): string {
+  return t(roleRefusalKey(error));
 }
 
 /**
@@ -685,6 +766,7 @@ interface DevicesParts {
   readonly roleShell: DialogShell;
   readonly roleForm: DialogForm;
   readonly roleGroup: HTMLDivElement;
+  readonly roleCaption: HTMLParagraphElement;
   readonly roleError: HTMLParagraphElement;
   readonly forgetShell: DialogShell;
   readonly forgetDialog: DialogDanger;
@@ -1031,7 +1113,11 @@ export class ScreenDevices extends SbElement {
 
   /** Pick a role in the sheet's radiogroup (the draft, not yet sent). */
   private setRoleDraft(role: string): void {
-    if (this.#roleSheetId === null) return;
+    const device = this.roleSheetDevice();
+    if (device === undefined) return;
+    const option = roleOptions(device.line, this.#rows).find((choice) => choice.role === role);
+    // A refused option (shown disabled) never becomes the draft.
+    if (option === undefined || option.disabled) return;
     if (this.#roleDraft === role) return;
     this.#roleDraft = role;
     this.#roleError = null;
@@ -1061,7 +1147,7 @@ export class ScreenDevices extends SbElement {
       (error: unknown) => {
         if (generation !== this.#generation || !this.isConnected) return;
         this.#roleBusy = false;
-        this.#roleError = toErrorDto(error).message;
+        this.#roleError = roleRefusalText(toErrorDto(error));
         this.requestRender();
       }
     );
@@ -1735,21 +1821,33 @@ export class ScreenDevices extends SbElement {
       secondaryName: DEVICES_ACTIONS.cancelRole
     });
 
-    const options = roleOptions(device.line);
-    const signature = `${device.line.id}|${options.join(",")}`;
+    const options = roleOptions(device.line, this.#rows);
+    const caption = roleCaption(device.line, this.#rows);
+    // The signature carries the disabled set and the caption (the holder's
+    // name) so a re-read with a changed holder rebuilds the rows.
+    const signature = `${device.line.id}|${options
+      .map((choice) => `${choice.role}:${choice.disabled ? "refused" : "open"}`)
+      .join(",")}|${caption}`;
     if (parts.roleGroup.getAttribute("data-signature") !== signature) {
       parts.roleGroup.setAttribute("data-signature", signature);
       parts.roleGroup.replaceChildren(
-        ...options.map((role) => {
+        ...options.map((choice) => {
           const option = document.createElement("button");
           option.type = "button";
           option.className = "sb-screen-devices__role-option";
           option.setAttribute("role", "radio");
-          option.setAttribute("data-role", role);
+          option.setAttribute("data-role", choice.role);
+          if (choice.disabled) {
+            option.setAttribute("disabled", "");
+            option.setAttribute("aria-disabled", "true");
+          }
+          const radio = document.createElement("span");
+          radio.className = "sb-screen-devices__role-radio";
+          radio.setAttribute("aria-hidden", "true");
           const label = document.createElement("span");
           label.className = "sb-screen-devices__role-label";
-          label.textContent = roleLabel(role);
-          option.append(label);
+          label.textContent = roleLabel(choice.role);
+          option.append(radio, label);
           return option;
         })
       );
@@ -1762,6 +1860,11 @@ export class ScreenDevices extends SbElement {
       option.setAttribute("aria-checked", selected ? "true" : "false");
       option.setAttribute("data-selected", selected ? "true" : "false");
     }
+
+    parts.roleCaption.hidden = caption === "";
+    parts.roleCaption.textContent = caption;
+    if (caption === "") parts.roleGroup.removeAttribute("aria-describedby");
+    else parts.roleGroup.setAttribute("aria-describedby", parts.roleCaption.id);
 
     parts.roleError.hidden = this.#roleError === null;
     parts.roleError.textContent = this.#roleError ?? "";
@@ -1871,11 +1974,15 @@ export class ScreenDevices extends SbElement {
     roleGroup.setAttribute("role", "radiogroup");
     roleGroup.setAttribute("aria-label", t("screens.devices.roleSheet.roleLabel"));
     roleGroup.addEventListener("click", this.onRoleGroupClick);
+    const roleCaption = document.createElement("p");
+    roleCaption.id = "sb-screen-devices-role-caption";
+    roleCaption.className = "sb-screen-devices__role-caption";
+    roleCaption.hidden = true;
     const roleError = document.createElement("p");
     roleError.className = "sb-screen-devices__sheet-error";
     roleError.setAttribute("role", "alert");
     roleError.hidden = true;
-    roleForm.bodySlot.append(roleLabelNode, roleGroup, roleError);
+    roleForm.bodySlot.append(roleLabelNode, roleGroup, roleCaption, roleError);
 
     // The `dialog / Forget device — laptop`: DialogShell + DialogDanger,
     // attached only while open.
@@ -1901,6 +2008,7 @@ export class ScreenDevices extends SbElement {
       roleShell,
       roleForm,
       roleGroup,
+      roleCaption,
       roleError,
       forgetShell,
       forgetDialog

@@ -807,13 +807,14 @@
 .sb-screen-devices__role-option {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: var(--density-target-min);
   box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   background-color: transparent;
-  border: 1px solid var(--color-border-surface);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font-family: inherit;
@@ -824,9 +825,61 @@
   cursor: pointer;
 }
 
+.sb-screen-devices__role-option:hover:not([disabled]) {
+  background-color: var(--color-bg-subtle);
+}
+
+/* Selected: the accent border, the subtle fill and the 8 px dot inside the
+ * 16 px radio ring carry the state together — never colour alone (NFR-23). */
 .sb-screen-devices__role-option[data-selected="true"] {
   border-color: var(--color-accent-brand);
-  background-color: var(--color-bg-raised);
+  background-color: var(--color-bg-subtle);
+}
+
+/* Refused option: visible and disabled, the caption names the reason. */
+.sb-screen-devices__role-option[disabled],
+.sb-screen-devices__role-option[aria-disabled="true"] {
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-subtle);
+  cursor: default;
+}
+
+.sb-screen-devices__role-radio {
+  position: relative;
+  display: block;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  box-sizing: border-box;
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background-color: transparent;
+}
+
+.sb-screen-devices__role-option[data-selected="true"] .sb-screen-devices__role-radio {
+  border-color: var(--color-accent-brand);
+}
+
+.sb-screen-devices__role-option[data-selected="true"] .sb-screen-devices__role-radio::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-accent-brand);
+}
+
+.sb-screen-devices__role-option[disabled] .sb-screen-devices__role-radio,
+.sb-screen-devices__role-option[aria-disabled="true"] .sb-screen-devices__role-radio {
+  border-color: var(--color-border-subtle);
+}
+
+.sb-screen-devices__role-caption {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .sb-screen-devices__sheet-error {

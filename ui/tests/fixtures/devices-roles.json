@@ -1,0 +1,185 @@
+{
+  "capabilities": {
+    "ble": true,
+    "ant": false,
+    "platform": "linux"
+  },
+  "devices": [
+    {
+      "line": {
+        "id": "ble:aa:bb:cc:dd:ee:ff",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "state": "ready",
+        "control": true,
+        "simulation": true,
+        "resistance": true,
+        "power": true,
+        "cadence": true,
+        "heartRate": false,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "connectionLimit": null,
+        "ready": true
+      },
+      "kind": "trainer",
+      "signal": "good",
+      "sensor": null
+    },
+    {
+      "line": {
+        "id": "ble:cc:dd:ee:ff:00:11",
+        "name": "KICKR CORE 87A9",
+        "role": "power",
+        "state": "ready",
+        "control": true,
+        "simulation": true,
+        "resistance": true,
+        "power": true,
+        "cadence": true,
+        "heartRate": false,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "connectionLimit": null,
+        "ready": true
+      },
+      "kind": "trainer",
+      "signal": "good",
+      "sensor": null
+    },
+    {
+      "line": {
+        "id": "ble:11:22:33:44:55:66",
+        "name": "Assioma Duo",
+        "role": "power",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": true,
+        "cadence": true,
+        "heartRate": false,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "connectionLimit": null,
+        "ready": true
+      },
+      "kind": "cyclingPower",
+      "signal": "fair",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
+    },
+    {
+      "line": {
+        "id": "ble:44:55:66:77:88:99",
+        "name": "HRM-Pro Plus:123456",
+        "role": "heartRate",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": false,
+        "cadence": false,
+        "heartRate": true,
+        "speed": false,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "connectionLimit": null,
+        "ready": true
+      },
+      "kind": "heartRate",
+      "signal": "good",
+      "sensor": {
+        "batteryPercent": 85,
+        "bodyLocation": "chest"
+      }
+    },
+    {
+      "line": {
+        "id": "ble:22:33:44:55:66:77",
+        "name": "Wahoo cadence",
+        "role": "cadence",
+        "state": "ready",
+        "control": false,
+        "simulation": false,
+        "resistance": false,
+        "power": false,
+        "cadence": true,
+        "heartRate": false,
+        "speed": true,
+        "missingCharacteristics": [],
+        "readOnlyReason": null,
+        "contention": null,
+        "connectionLimit": null,
+        "ready": true
+      },
+      "kind": "speedCadence",
+      "signal": "poor",
+      "sensor": {
+        "batteryPercent": null,
+        "bodyLocation": null
+      }
+    }
+  ],
+  "priorities": [
+    {
+      "metric": "power",
+      "deviceIds": [
+        "ble:11:22:33:44:55:66",
+        "ble:cc:dd:ee:ff:00:11",
+        "ble:aa:bb:cc:dd:ee:ff"
+      ]
+    },
+    {
+      "metric": "cadence",
+      "deviceIds": [
+        "ble:22:33:44:55:66:77",
+        "ble:cc:dd:ee:ff:00:11",
+        "ble:aa:bb:cc:dd:ee:ff"
+      ]
+    },
+    {
+      "metric": "heartRate",
+      "deviceIds": [
+        "ble:44:55:66:77:88:99"
+      ]
+    },
+    {
+      "metric": "speed",
+      "deviceIds": [
+        "ble:22:33:44:55:66:77"
+      ]
+    }
+  ],
+  "resolved": [
+    {
+      "metric": "power",
+      "deviceId": "ble:11:22:33:44:55:66",
+      "deviceName": "Assioma Duo"
+    },
+    {
+      "metric": "cadence",
+      "deviceId": "ble:22:33:44:55:66:77",
+      "deviceName": "Wahoo cadence"
+    },
+    {
+      "metric": "heartRate",
+      "deviceId": "ble:44:55:66:77:88:99",
+      "deviceName": "HRM-Pro Plus:123456"
+    },
+    {
+      "metric": "speed",
+      "deviceId": "ble:22:33:44:55:66:77",
+      "deviceName": "Wahoo cadence"
+    }
+  ]
+}

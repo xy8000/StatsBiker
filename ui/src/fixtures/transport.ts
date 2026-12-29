@@ -38,6 +38,7 @@ import devicesContentionFixture from "../../tests/fixtures/devices-contention.js
 import devicesConnectingFixture from "../../tests/fixtures/devices-connecting.json";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesFaultFixture from "../../tests/fixtures/devices-fault.json";
+import devicesRolesFixture from "../../tests/fixtures/devices-roles.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
 import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
@@ -139,6 +140,7 @@ export const FIXTURE_SETS = [
   "devices-fault",
   "devices-connecting",
   "devices-stale",
+  "devices-roles",
   // Issue 553: two devices carrying `contention: "noAnswer"` on Devices, Home
   // and the pre-ride check, so the one page-level contention hint is
   // reachable in the browser harness (`?fixture=contention`).
@@ -203,6 +205,23 @@ export const BACKUP_NEWER_ERROR: ErrorDto = {
     "backup format version 3 is not supported by this app (it reads format version 2) — update the app if the file is newer",
   retryable: false
 };
+
+/**
+ * The role-refusal sentences of the harness (`devices-roles`, issue 554): the
+ * core's `sb_domain::RoleRefusal` words and their athlete sentences, mirrored
+ * for the fixture transport so a refused `set_device_role` carries the same
+ * `reason` / `copyKey` shape the shell answers.
+ */
+const ROLE_REFUSAL_SENTENCE = {
+  controlHeld: "Another device now holds Control. Choose another role.",
+  controlKept: "The control trainer keeps Control while it is connected.",
+  metricMissing: "This device does not measure that metric.",
+  notControllable: "This device cannot take Control — it has no Control Point.",
+  unknown: "The role could not be changed."
+} as const;
+
+/** One word of the role-refusal vocabulary the harness can answer. */
+type RoleRefusalWord = keyof typeof ROLE_REFUSAL_SENTENCE;
 
 /**
  * The `set_device_role` answer (UI-32; BE-16): the device lines of the
@@ -583,6 +602,16 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "devices-stale": {
     ...fixtureSet(sessionStateFixture),
     device_readings: deviceReadingsStaleFixture
+  },
+  // The role-assignment shapes (issue 554, DEV-04): a control trainer, a second
+  // control-capable trainer beside it (`Control` shown disabled, caption
+  // naming the holder), a power-and-cadence meter, an HR strap and a
+  // cadence-and-speed sensor. createFixtureTransport below remembers
+  // `set_device_role` / `forget_device` for this set so forgetting the holder
+  // frees the second trainer's `Control` in the re-read.
+  "devices-roles": {
+    ...fixtureSet(sessionStateFixture),
+    devices_state: devicesRolesFixture
   },
   // Issue 553: two devices carrying the contention word `noAnswer` on every
   // surface that lists devices — `devices_state`, `home_state` and
@@ -1567,6 +1596,76 @@ export function createFixtureTransport(name: string): Transport {
     }
     return undefined;
   };
+  // The role-assignment set (`devices-roles`, issue 554, DEV-04): the harness
+  // remembers `set_device_role` and `forget_device` on its own device list,
+  // mirroring the core's one-holder rule (a control holder keeps Control, a
+  // device without the Control Point capability is `notControllable`, a
+  // second device gets `controlHeld`, a metric needs its capability) so the
+  // e2e can forget the holder, promote the second trainer and read the new
+  // role back from `devices_state`.
+  const roleState = name === "devices-roles"
+    ? (structuredClone(devicesRolesFixture) as unknown as {
+        devices: Array<{ line: DeviceLineDto }>;
+        priorities: Array<{ metric: string; deviceIds: string[] }>;
+        resolved: Array<{ metric: string; deviceId: string | null; deviceName: string | null }>;
+      })
+    : null;
+  const roleRefusalAnswer = (word: RoleRefusalWord): ErrorDto => ({
+    message: ROLE_REFUSAL_SENTENCE[word],
+    retryable: false,
+    reason: word,
+    copyKey: `screens.devices.roleSheet.refused.${word}`
+  });
+  const lineSupplies = (line: DeviceLineDto, role: string): boolean =>
+    role === "power"
+      ? line.power
+      : role === "cadence"
+        ? line.cadence
+        : role === "heartRate"
+          ? line.heartRate
+          : role === "speed"
+            ? line.speed
+            : false;
+  const handleDevicesRoleCommand: FixtureCommandHandler = (command, args) => {
+    if (roleState === null) return undefined;
+    if (command === "devices_state") return Promise.resolve(structuredClone(roleState));
+    if (command === "forget_device") {
+      const deviceId = typeof args?.deviceId === "string" ? args.deviceId : "";
+      roleState.devices = roleState.devices.filter((row) => row.line.id !== deviceId);
+      for (const entry of roleState.priorities) {
+        entry.deviceIds = entry.deviceIds.filter((id) => id !== deviceId);
+      }
+      for (const entry of roleState.resolved) {
+        if (entry.deviceId === deviceId) {
+          entry.deviceId = null;
+          entry.deviceName = null;
+        }
+      }
+      return Promise.resolve(structuredClone(roleState));
+    }
+    if (command === "set_device_role") {
+      const deviceId = typeof args?.deviceId === "string" ? args.deviceId : "";
+      const role = typeof args?.role === "string" ? args.role : "";
+      const entry = roleState.devices.find((row) => row.line.id === deviceId);
+      if (entry === undefined) return Promise.reject(roleRefusalAnswer("unknown"));
+      if (entry.line.role !== role) {
+        if (role === "control") {
+          const held = roleState.devices.some(
+            (row) => row.line.id !== deviceId && row.line.role === "control"
+          );
+          if (held) return Promise.reject(roleRefusalAnswer("controlHeld"));
+          if (!entry.line.control) return Promise.reject(roleRefusalAnswer("notControllable"));
+        } else if (entry.line.role === "control") {
+          return Promise.reject(roleRefusalAnswer("controlKept"));
+        } else if (!lineSupplies(entry.line, role)) {
+          return Promise.reject(roleRefusalAnswer("metricMissing"));
+        }
+        entry.line.role = role;
+      }
+      return Promise.resolve(roleState.devices.map((row) => structuredClone(row.line)));
+    }
+    return undefined;
+  };
   const tableCommandAnswer = (command: string): Promise<unknown> => {
     if (command === "resume_unfinished_ride" || command === "start_fresh") {
       unfinishedRideId = null;
@@ -1593,7 +1692,8 @@ export function createFixtureTransport(name: string): Transport {
     handleSetupCommand,
     handleDiagnosticsCommand,
     handleSyncRecordCommand,
-    handleUnfinishedRideCommand
+    handleUnfinishedRideCommand,
+    handleDevicesRoleCommand
   ];
   return (command, args) => {
     for (const handler of commandHandlers) {
