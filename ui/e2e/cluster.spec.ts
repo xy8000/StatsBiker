@@ -436,6 +436,14 @@ test("the refused set shows the REFUSED block and the empty set does not", async
     "What trust means"
   ]);
   await expect(screen.locator('.sb-screen-cluster__row[data-kind="refused"]')).toHaveCount(2);
+  // CLU-02 (issue 544): every refused row offers its undo (`Forget`), and the
+  // nearby peer offers `Pair…` again — no row is a dead end.
+  await expect(
+    screen.locator('.sb-screen-cluster__row[data-kind="refused"] sb-button-secondary')
+  ).toHaveText(["Pair…", "Forget", "Forget"]);
+  await expect(screen.locator('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary')).toHaveText(
+    "Pair…"
+  );
   await expect(screen).toContainText("data version");
 
   await page.goto("/?route=cluster&fixture=cluster-empty");

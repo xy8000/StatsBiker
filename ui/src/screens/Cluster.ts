@@ -55,6 +55,14 @@
 //
 // `Unpair` sits on the PAIRED DEVICES row without a confirmation dialog
 // (DSN-13: unpair revokes trust, the other device keeps its copy).
+//
+// CLU-02 (issue 544, F3/F5): every row has a way out. A refused-only row
+// offers `Forget` through the same `cluster_unpair` command (and `Pair…` when
+// the peer is in NEARBY, so the state is never a dead row); a refusal beside a
+// pairing stays a note in the paired row's meta (`refused — <reason> · asked
+// <time>`) and never demotes the pairing or removes its `Unpair`. A NEARBY row
+// of a refused-only peer offers `Pair…` again. `asked <time>` is meta beside
+// the reason word (or the pairing state for a paired row).
 
 import "./Cluster.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -81,6 +89,7 @@ import {
   type ClusterPairedPeerDto,
   type ClusterPairingOutcomeDto,
   type ClusterPeerDto,
+  type ClusterRefusedPeerDto,
   type ClusterStateDto,
   type ErrorDto
 } from "../ipc";
@@ -202,22 +211,54 @@ export function isReachable(peer: ClusterPairedPeerDto): boolean {
   return peer.lastSeenAgeMs === null || peer.lastSeenAgeMs <= NOT_REACHABLE_AGE_MS;
 }
 
-/** The state word of a NEARBY row. */
-export function nearbyStateWord(peer: ClusterPeerDto): string {
-  if (typeof peer.refusedReason === "string" && peer.refusedReason !== "") {
-    return peer.refusedReason;
+/** The refused entries without a paired row: the rows of the REFUSED section (CLU-02, issue 544). */
+export function refusedOnlyPeers(dto: ClusterStateDto): ClusterRefusedPeerDto[] {
+  const pairedIds = new Set(dto.paired.map((peer) => peer.deviceId));
+  return dto.refused.filter((peer) => !pairedIds.has(peer.deviceId));
+}
+
+/** The latest refusal note carried beside a paired row, or null (CLU-02, issue 544). */
+export function refusalNoteFor(
+  dto: ClusterStateDto,
+  deviceId: string
+): ClusterRefusedPeerDto | null {
+  let note: ClusterRefusedPeerDto | null = null;
+  for (const peer of dto.refused) {
+    if (peer.deviceId !== deviceId) continue;
+    if (note === null || peer.askedAtMs > note.askedAtMs) note = peer;
   }
+  return note;
+}
+
+/** `refused — not in the trust list · asked 12:34` — the refusal note on a row (CLU-02). */
+export function refusalNoteText(peer: ClusterRefusedPeerDto): string {
+  const asked = `${t("screens.cluster.words.asked")} ${formatClockTime(peer.askedAtMs)}`;
+  const word = t("screens.cluster.words.refused");
+  const join = t("screens.cluster.words.join");
+  return peer.reason === ""
+    ? `${word}${join}${asked}`
+    : `${word} — ${peer.reason}${join}${asked}`;
+}
+
+/** The state word of a NEARBY row: a pairing keeps its state, a refusal reason stands alone. */
+export function nearbyStateWord(peer: ClusterPeerDto): string {
   if (peer.paired) {
     return peer.connected
       ? t("screens.cluster.words.connected")
       : t("screens.cluster.words.notReachable");
   }
+  if (typeof peer.refusedReason === "string" && peer.refusedReason !== "") {
+    return peer.refusedReason;
+  }
   return t("screens.cluster.words.nearby");
 }
 
-/** What a NEARBY row offers: `pair` (discovered), `connect` (paired, offline) or none. */
+/**
+ * What a NEARBY row offers: `pair` (discovered, or refused-only — entering a
+ * new code is the path forward, CLU-02 issue 544), `connect` (paired, offline)
+ * or none.
+ */
 export function nearbyAction(peer: ClusterPeerDto): "pair" | "connect" | "" {
-  if (typeof peer.refusedReason === "string" && peer.refusedReason !== "") return "";
   if (!peer.paired) return "pair";
   return peer.connected ? "" : "connect";
 }
@@ -574,12 +615,15 @@ export class ScreenCluster extends SbElement {
     this.renderThis(parts, dto);
     this.renderNearby(parts, dto);
     this.renderPaired(parts, dto);
-    this.renderRefused(parts, dto);
+    // CLU-02 (issue 544): a refusal beside a pairing is a note on the paired
+    // row, so only a refused-only entry gets a REFUSED row and section.
+    const refusedPeers = refusedOnlyPeers(dto);
+    this.renderRefused(parts, dto, refusedPeers);
 
     // "Rendered only when non-empty": the REFUSED block is attached only
     // while the list has rows (the skill's optional-block rule).
     const blocks: HTMLElement[] = [parts.thisSection, parts.nearbySection, parts.pairedSection];
-    if (dto.refused.length > 0) blocks.push(parts.refusedSection);
+    if (refusedPeers.length > 0) blocks.push(parts.refusedSection);
     blocks.push(parts.trustSection);
     parts.sections.replaceChildren(...blocks);
   }
@@ -687,19 +731,22 @@ export class ScreenCluster extends SbElement {
     const peers = dto.paired;
     const signature = [
       this.#wide ? "wide" : "compact",
-      ...peers.map(
-        (peer) =>
-          `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.pairedAtMs}|${
-            peer.keyPinned ? 1 : 0
-          }|${peer.connected ? 1 : 0}|${peer.lastSeenAgeMs ?? ""}`
-      ),
+      ...peers.map((peer) => {
+        // CLU-02 (issue 544): a refusal beside the pairing is a note on this
+        // row, so its reason and time are part of the signature too.
+        const note = refusalNoteFor(dto, peer.deviceId);
+        const noteKey = note === null ? "" : `${note.reason}|${note.askedAtMs}`;
+        return `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.pairedAtMs}|${
+          peer.keyPinned ? 1 : 0
+        }|${peer.connected ? 1 : 0}|${peer.lastSeenAgeMs ?? ""}|${noteKey}`;
+      }),
       this.rowErrorSignature("paired")
     ].join("\n");
     if (parts.pairedList.getAttribute("data-signature") === signature) return;
     parts.pairedList.setAttribute("data-signature", signature);
     const items: HTMLLIElement[] = [];
     for (const peer of peers) {
-      items.push(this.createPairedRow(peer));
+      items.push(this.createPairedRow(peer, refusalNoteFor(dto, peer.deviceId)));
       const failure = this.rowFailure("paired", peer.deviceId);
       if (failure !== null) items.push(failure);
     }
@@ -723,12 +770,22 @@ export class ScreenCluster extends SbElement {
     return item;
   }
 
-  private createPairedRow(peer: ClusterPairedPeerDto): HTMLLIElement {
+  private createPairedRow(
+    peer: ClusterPairedPeerDto,
+    note: ClusterRefusedPeerDto | null
+  ): HTMLLIElement {
     const reachable = isReachable(peer);
     const state = reachable
       ? t("screens.cluster.words.connected")
       : t("screens.cluster.words.notReachable");
-    const meta = pairedMeta(peer);
+    const baseMeta = pairedMeta(peer);
+    // CLU-02 (issue 544): a refusal never demotes the paired row — it stays a
+    // note beside the pairing, so `Unpair` keeps its row and the state word
+    // stays the pairing's own.
+    const meta =
+      note === null
+        ? baseMeta
+        : `${baseMeta}${t("screens.cluster.words.join")}${refusalNoteText(note)}`;
     const actions: RowActionSpec[] = [
       reachable
         ? { label: t("screens.cluster.actions.disconnect"), action: CLUSTER_ACTIONS.disconnect }
@@ -755,27 +812,46 @@ export class ScreenCluster extends SbElement {
     });
   }
 
-  private renderRefused(parts: ClusterParts, dto: ClusterStateDto): void {
-    const peers = dto.refused;
+  private renderRefused(
+    parts: ClusterParts,
+    dto: ClusterStateDto,
+    peers: readonly ClusterRefusedPeerDto[]
+  ): void {
+    const nearbyIds = new Set(dto.nearby.map((peer) => peer.deviceId));
     const signature = [
       this.#wide ? "wide" : "compact",
       ...peers.map(
-        (peer) => `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.askedAtMs}|${peer.reason}`
-      )
+        (peer) =>
+          `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.askedAtMs}|${peer.reason}|${
+            nearbyIds.has(peer.deviceId) ? 1 : 0
+          }`
+      ),
+      this.rowErrorSignature("refused")
     ].join("\n");
     if (parts.refusedList.getAttribute("data-signature") === signature) return;
     parts.refusedList.setAttribute("data-signature", signature);
-    parts.refusedList.replaceChildren(...peers.map((peer) => this.createRefusedRow(peer)));
+    const items: HTMLLIElement[] = [];
+    for (const peer of peers) {
+      items.push(this.createRefusedRow(peer, nearbyIds.has(peer.deviceId)));
+      const failure = this.rowFailure("refused", peer.deviceId);
+      if (failure !== null) items.push(failure);
+    }
+    parts.refusedList.replaceChildren(...items);
   }
 
-  private createRefusedRow(peer: {
-    deviceId: string;
-    name: string;
-    platform: string;
-    askedAtMs: number;
-    reason: string;
-  }): HTMLLIElement {
+  private createRefusedRow(peer: ClusterRefusedPeerDto, nearby: boolean): HTMLLIElement {
     const asked = `${t("screens.cluster.words.asked")} ${formatClockTime(peer.askedAtMs)}`;
+    // CLU-02 (issue 544): every refused row can be undone through the existing
+    // `cluster_unpair` command (`Forget` — the peer was never trusted), and a
+    // peer that is nearby offers `Pair…` again so the row is never a dead end.
+    const actions: RowActionSpec[] = [];
+    if (nearby) {
+      actions.push({
+        label: t("screens.cluster.actions.pair"),
+        action: CLUSTER_ACTIONS.openPair
+      });
+    }
+    actions.push({ label: t("screens.cluster.actions.forget"), action: CLUSTER_ACTIONS.unpair });
     return this.buildRow({
       deviceId: peer.deviceId,
       kind: "refused",
@@ -792,7 +868,7 @@ export class ScreenCluster extends SbElement {
         meta: [peer.platform, asked].join(t("screens.cluster.words.join")),
         state: peer.reason
       },
-      actions: []
+      actions
     });
   }
 
