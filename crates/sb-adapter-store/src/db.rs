@@ -271,6 +271,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0037_ride_discard.sql"),
         backfill: None,
     },
+    Migration {
+        version: 38,
+        sql: include_str!("../migrations/0038_cluster_link_state.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -278,7 +283,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 37;
+pub const CURRENT_SCHEMA_VERSION: u32 = 38;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -429,6 +434,24 @@ impl SqliteStore {
     pub fn set_replication_clock(&self, clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync>) {
         if let Ok(mut stamp) = self.replication.lock() {
             stamp.clock = Some(clock);
+        }
+    }
+
+    /// The current instant of the installed replication clock (the wall clock
+    /// when none is installed) — for the queue instants the store sets itself
+    /// (the owner's upload queue loop of plan §10.7).
+    pub(crate) fn clock_now_ms(&self) -> i64 {
+        let clock = self
+            .replication
+            .lock()
+            .ok()
+            .and_then(|stamp| stamp.clock.as_ref().map(std::sync::Arc::clone));
+        match clock {
+            Some(clock) => clock(),
+            None => std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+                .unwrap_or(0),
         }
     }
 

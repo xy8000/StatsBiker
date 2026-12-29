@@ -55,6 +55,7 @@ mod export;
 mod gear_watts;
 mod history;
 mod import_audit;
+mod link_state;
 mod planned;
 mod remembered;
 mod restore;

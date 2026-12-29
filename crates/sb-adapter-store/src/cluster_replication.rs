@@ -36,14 +36,20 @@ use std::fs;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sb_ports::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
-    PortError, RepChange, ReplacedValue, ReplicatedRecord, ReplicationState, decide_apply,
-    decide_delete,
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
+    PeerCursor, PortError, RepChange, ReplacedValue, ReplicatedRecord, ReplicationState,
+    decide_apply, decide_delete,
 };
 use serde_json::Value;
 
 use crate::db::{SqliteStore, db_error};
 use crate::export::export_one_ride;
+use crate::link_state::{
+    apply_link_record_in, apply_upload_record_in, link_payload, link_record_in, link_records_in,
+    link_text, links_to_release_in, present_setting_keys, release_link_destination_in,
+    seed_link_records_in, setting_payload, setting_text, upload_parts, upload_payload, upload_text,
+    write_setting_payload,
+};
 use crate::restore::write_ride_payload;
 use crate::retention::{DELETE_RIDE_STATEMENTS, INSERT_DELETION};
 use crate::templates::{TemplateFolder, is_template_file};
@@ -81,13 +87,6 @@ fn parse_state(word: &str) -> Result<ReplicationState, PortError> {
     ReplicationState::parse(word).ok_or_else(|| corrupt("state", word))
 }
 
-fn validate_setting_column(column: &str) -> Result<&'static str, PortError> {
-    SETTING_COLUMNS
-        .into_iter()
-        .find(|known| *known == column)
-        .ok_or_else(|| corrupt("settings column", column))
-}
-
 fn next_seq(conn: &Connection) -> Result<u64, PortError> {
     let seq: i64 = conn
         .query_row(SELECT_NEXT_SEQ, [], |row| row.get(0))
@@ -101,7 +100,7 @@ fn setting_select(column: &'static str) -> String {
 
 /// The JSON value of one settings column (`290` for an int flag, `"esp"` for
 /// text, `null` for an unset max HR).
-fn read_setting_value(conn: &Connection, column: &'static str) -> Result<Option<Value>, PortError> {
+pub(crate) fn read_setting_value(conn: &Connection, column: &'static str) -> Result<Option<Value>, PortError> {
     let raw: Option<SqlValue> = conn
         .query_row(&setting_select(column), [], |row| row.get::<_, SqlValue>(0))
         .optional()
@@ -116,7 +115,7 @@ fn read_setting_value(conn: &Connection, column: &'static str) -> Result<Option<
 }
 
 /// Apply one JSON value to a settings column raw (never re-stamped).
-fn write_setting_value(
+pub(crate) fn write_setting_value(
     conn: &Connection,
     column: &'static str,
     value: &Value,
@@ -197,13 +196,9 @@ fn payload_of(
             .map(|ride| serde_json::to_vec(&ride))
             .transpose()
             .map_err(|error| corrupt("ride payload", error))?),
-        EntityKind::Setting => {
-            let column = validate_setting_column(entity_id)?;
-            Ok(read_setting_value(store.conn(), column)?
-                .map(|value| serde_json::to_vec(&value))
-                .transpose()
-                .map_err(|error| corrupt("setting payload", error))?)
-        }
+        EntityKind::Setting => setting_payload(store.conn(), entity_id),
+        EntityKind::Link => link_payload(store.conn(), entity_id),
+        EntityKind::Upload => upload_payload(store.conn(), entity_id),
         EntityKind::Template => {
             let Some(path) = template_path(store, entity_id) else {
                 return Ok(None);
@@ -251,16 +246,9 @@ fn local_text(
 ) -> Result<Option<String>, PortError> {
     match kind {
         EntityKind::Ride => Ok(None),
-        EntityKind::Setting => {
-            let column = validate_setting_column(entity_id)?;
-            let sql = format!("SELECT CAST({column} AS TEXT) FROM settings WHERE id = 1");
-            let raw: Option<Option<String>> = store
-                .conn()
-                .query_row(&sql, [], |row| row.get::<_, Option<String>>(0))
-                .optional()
-                .map_err(db_error)?;
-            Ok(raw.unwrap_or(None))
-        }
+        EntityKind::Setting => setting_text(store.conn(), entity_id),
+        EntityKind::Link => link_text(store.conn(), entity_id),
+        EntityKind::Upload => upload_text(store.conn(), entity_id),
         EntityKind::Template => match template_path(store, entity_id) {
             Some(path) => match fs::read_to_string(&path) {
                 Ok(text) => Ok(Some(text)),
@@ -405,6 +393,12 @@ pub(crate) fn record_local_change_in(
         return Err(PortError::Store(
             "cluster replication: entity id must not be empty".to_string(),
         ));
+    }
+    if op == ChangeOp::Delete && kind.upsert_only() {
+        return Err(PortError::Store(format!(
+            "cluster replication: the {} record has no delete (plan §10.3)",
+            kind.word()
+        )));
     }
     let seq = next_seq(conn)?;
     match op {
@@ -597,13 +591,17 @@ impl ClusterReplicationStorePort for SqliteStore {
             written += 1;
         }
 
-        // The ten settings columns (the settings row always exists).
-        for column in SETTING_COLUMNS {
+        // The replicated setting keys (plan §10.3, §10.4): the eleven scalar
+        // columns, the two whole-table keys and — per destination — the
+        // switches, the athlete-value direction and proposal and the field
+        // mapping columns that have a row right now. A key without a row
+        // seeds nothing: the absence stays the default.
+        for key in present_setting_keys(&tx)? {
             let existing: Option<i64> = tx
                 .query_row(
                     "SELECT 1 FROM cluster_replication_meta \
                      WHERE entity_kind = 'setting' AND entity_id = ?1",
-                    params![column],
+                    params![key],
                     |row| row.get(0),
                 )
                 .optional()
@@ -612,9 +610,14 @@ impl ClusterReplicationStorePort for SqliteStore {
                 continue;
             }
             let seq = next_seq(&tx)?;
-            write_meta_in(&tx, EntityKind::Setting, column, &origin, seq)?;
+            write_meta_in(&tx, EntityKind::Setting, &key, &origin, seq)?;
             written += 1;
         }
+
+        // One `link` record per destination this device holds a `saved`
+        // credential for (plan §10.4); `link` and `upload` records are never
+        // stamped generically.
+        written += seed_link_records_in(&tx, device_id)?;
 
         // Planned entries as the set `<workout_id>@<YYYY-MM-DD>`.
         let planned: Vec<(String, String)> = {
@@ -791,7 +794,20 @@ impl ClusterReplicationStorePort for SqliteStore {
     ) -> Result<ApplyOutcome, PortError> {
         let payload = record.payload.clone();
         let existing_meta = meta_hlc_in(self.conn(), record.kind, &record.entity_id)?;
-        let existing_tombstone = tombstone_hlc_in(self.conn(), record.kind, &record.entity_id)?;
+        // An `upload` record carries a ride's converged state: the tombstone
+        // that forbids it is the **ride's** (plan §10.3, §10.5).
+        let existing_tombstone = if record.kind == EntityKind::Upload {
+            match upload_parts(&record.entity_id) {
+                Some((ride_id, _destination)) => {
+                    tombstone_hlc_in(self.conn(), EntityKind::Ride, &ride_id)?
+                }
+                None => {
+                    return Err(corrupt("upload entity id", &record.entity_id));
+                }
+            }
+        } else {
+            tombstone_hlc_in(self.conn(), record.kind, &record.entity_id)?
+        };
         let outcome = decide_apply(
             record.kind,
             &record.hlc,
@@ -824,6 +840,10 @@ impl ClusterReplicationStorePort for SqliteStore {
             let seq = next_seq(&tx)?;
             write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
             tx.commit().map_err(db_error)?;
+            // A ride replicated from a peer enters the owner's queue (plan
+            // §10.7): the owner uploads it once, and the converged state
+            // travels back to the peer.
+            self.enqueue_owned_rides(Some(vec![record.entity_id.clone()]), now_ms.max(0))?;
             return Ok(ApplyOutcome::Applied);
         }
 
@@ -837,11 +857,8 @@ impl ClusterReplicationStorePort for SqliteStore {
 
         match record.kind {
             EntityKind::Setting => {
-                let column = validate_setting_column(&record.entity_id)?;
-                let value: Value = serde_json::from_slice(&payload)
-                    .map_err(|error| corrupt("setting payload", error))?;
                 let tx = self.write_tx().map_err(db_error)?;
-                write_setting_value(&tx, column, &value)?;
+                write_setting_payload(&tx, &record.entity_id, &payload)?;
                 if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
                     insert_replaced(
                         &tx,
@@ -858,6 +875,35 @@ impl ClusterReplicationStorePort for SqliteStore {
                     params![record.kind.word(), record.entity_id],
                 )
                 .map_err(db_error)?;
+                tx.commit().map_err(db_error)?;
+            }
+            EntityKind::Link => {
+                // The link record replaces `cluster_link_state` raw; a record
+                // naming another device releases the credential and queue rows
+                // in the same transaction (plan §10.6 point 1). No replaced
+                // row: the link is a state, not an athlete input.
+                let tx = self.write_tx().map_err(db_error)?;
+                apply_link_record_in(&tx, &record.entity_id, &payload, own_device_id)?;
+                let seq = next_seq(&tx)?;
+                write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
+                tx.commit().map_err(db_error)?;
+                // A takeover that names **this** device runs the owner's
+                // queue loop over the rides already stored here (plan §10.7).
+                let owned_here = link_record_in(self.conn(), &record.entity_id)?
+                    .map(|link| link.owned_by(own_device_id))
+                    .unwrap_or(false);
+                if owned_here {
+                    self.enqueue_owned_rides(None, now_ms.max(0))?;
+                }
+            }
+            EntityKind::Upload => {
+                // The converged upload state writes the four converging
+                // columns of `ride_sync_state`; the local attempt columns
+                // stay (plan §10.5). No replaced row.
+                let tx = self.write_tx().map_err(db_error)?;
+                apply_upload_record_in(&tx, &record.entity_id, &payload, now_ms)?;
+                let seq = next_seq(&tx)?;
+                write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                 tx.commit().map_err(db_error)?;
             }
             EntityKind::Template => {
@@ -949,7 +995,10 @@ impl ClusterReplicationStorePort for SqliteStore {
         now_ms: i64,
     ) -> Result<ApplyOutcome, PortError> {
         // Settings are never deleted (plan §4.3): only LWW overwrites them.
-        if change.kind == EntityKind::Setting {
+        // The link record and the upload state know no delete either
+        // (plan §10.3): "unowned" is a payload and a deleted ride's tombstone
+        // carries the rest.
+        if change.kind == EntityKind::Setting || change.kind.upsert_only() {
             return Ok(ApplyOutcome::RejectedStale);
         }
         let existing_meta = meta_hlc_in(self.conn(), change.kind, &change.entity_id)?;
@@ -1064,7 +1113,9 @@ impl ClusterReplicationStorePort for SqliteStore {
                 )?;
                 tx.commit().map_err(db_error)?;
             }
-            EntityKind::Setting => unreachable!("guarded above"),
+            EntityKind::Setting | EntityKind::Link | EntityKind::Upload => {
+                unreachable!("guarded above")
+            }
         }
         Ok(ApplyOutcome::Applied)
     }
@@ -1280,6 +1331,25 @@ impl ClusterReplicationStorePort for SqliteStore {
         )
         .transpose()
     }
+
+    fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        link_record_in(self.conn(), destination)
+    }
+
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        link_records_in(self.conn())
+    }
+
+    fn links_to_release(&self, own_device_id: &str) -> Result<Vec<String>, PortError> {
+        links_to_release_in(self.conn(), own_device_id)
+    }
+
+    fn release_link_destination(&mut self, destination: &str) -> Result<(), PortError> {
+        let tx = self.write_tx().map_err(db_error)?;
+        release_link_destination_in(&tx, destination)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
 }
 
 fn insert_replaced(
@@ -1317,5 +1387,60 @@ impl SqliteStore {
         let ride = sb_domain::RideId::new(ride_id.to_string())
             .map_err(|error| corrupt("ride_id", error))?;
         sb_ports::RideLogPort::read_record(self, &ride)
+    }
+
+    /// The owner's upload queue rule (plan §10.7): a ride in the owner's store
+    /// enters that destination's queue once — while `ride_upload` is on and no
+    /// converged `synced` record exists. `ride_ids` names the rides to look at,
+    /// `None` is the whole store (the loop a takeover and a switched-on
+    /// `ride_upload` run). A non-owner queues nothing.
+    pub(crate) fn enqueue_owned_rides(
+        &mut self,
+        ride_ids: Option<Vec<String>>,
+        queued_at_ms: i64,
+    ) -> Result<(), PortError> {
+        let destinations = crate::link_state::owned_upload_destinations(self.conn())?;
+        if destinations.is_empty() {
+            return Ok(());
+        }
+        let rides = match ride_ids {
+            Some(rides) => rides,
+            None => {
+                let mut stmt = self
+                    .conn()
+                    .prepare(
+                        "SELECT ride_id FROM ride_headers \
+                         ORDER BY started_at_ms ASC, ride_id ASC",
+                    )
+                    .map_err(db_error)?;
+                let rows = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(db_error)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row.map_err(db_error)?);
+                }
+                out
+            }
+        };
+        for ride_id in rides {
+            let Ok(ride) = sb_domain::RideId::new(ride_id.clone()) else {
+                continue;
+            };
+            let Some(record) = self.read_record_for_payload(&ride_id)? else {
+                continue;
+            };
+            let hash = sb_domain::content_hash(&record);
+            for destination in &destinations {
+                <SqliteStore as sb_ports::SyncQueuePort>::enqueue(
+                    self,
+                    &ride,
+                    *destination,
+                    queued_at_ms,
+                    &hash,
+                )?;
+            }
+        }
+        Ok(())
     }
 }

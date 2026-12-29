@@ -117,6 +117,7 @@ impl SyncQueuePort for SqliteStore {
         queued_at_ms: i64,
         content_hash: &str,
     ) -> Result<(), PortError> {
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let existing_state = tx
             .query_row(
@@ -159,6 +160,7 @@ impl SyncQueuePort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -194,6 +196,7 @@ impl SyncQueuePort for SqliteStore {
         attempt: u32,
         at_ms: i64,
     ) -> Result<(), PortError> {
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
@@ -213,6 +216,7 @@ impl SyncQueuePort for SqliteStore {
             params![ride_id.as_str(), destination.word(), at_ms],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -224,6 +228,7 @@ impl SyncQueuePort for SqliteStore {
         remote_id: &str,
         at_ms: i64,
     ) -> Result<(), PortError> {
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let existing = tx
             .query_row(
@@ -288,6 +293,7 @@ impl SyncQueuePort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -299,6 +305,7 @@ impl SyncQueuePort for SqliteStore {
         failure: &SyncFailure<'_>,
     ) -> Result<(), PortError> {
         let scrubbed = failure.error_text.map(redact_credentials);
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let changed = tx
             .execute(
@@ -332,6 +339,7 @@ impl SyncQueuePort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -346,6 +354,7 @@ impl SyncQueuePort for SqliteStore {
         at_ms: i64,
     ) -> Result<(), PortError> {
         let scrubbed = error_text.map(redact_credentials);
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         // The queue row stays queued with no next attempt: the destination's
         // `rejected` credential stops the attempts, and replacing the key
@@ -378,6 +387,7 @@ impl SyncQueuePort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -391,6 +401,7 @@ impl SyncQueuePort for SqliteStore {
         at_ms: i64,
     ) -> Result<(), PortError> {
         let remote_missing = i64::from(reason == SyncConflictReason::RemoteMissing);
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let existing: Option<Option<i64>> = tx
             .query_row(
@@ -451,6 +462,7 @@ impl SyncQueuePort for SqliteStore {
             params![ride_id.as_str(), destination.word(), remote_missing, at_ms],
         )
         .map_err(db_error)?;
+        stamp_upload(&tx, ride_id, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1014,6 +1026,21 @@ fn http_status(raw: Option<i64>) -> Result<Option<u16>, PortError> {
             .ok_or_else(|| corrupt("http_status", code))
     })
     .transpose()
+}
+
+/// Stamp the converged upload state of one `(ride, destination)` inside the
+/// open transaction — only when this device owns the destination (plan §10.7:
+/// a non-owner never stamps an `upload` record).
+fn stamp_upload(
+    tx: &rusqlite::Transaction<'_>,
+    ride_id: &RideId,
+    destination: SyncDestination,
+    hlc: Option<&sb_ports::Hlc>,
+) -> Result<(), PortError> {
+    if let Some(hlc) = hlc {
+        crate::link_state::stamp_upload_in(tx, ride_id.as_str(), destination.word(), hlc)?;
+    }
+    Ok(())
 }
 
 /// The loud refusal of a write that needs a queue row which does not exist.
