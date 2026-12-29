@@ -104,7 +104,14 @@ def resolved_view(sets: dict[str, dict], themes: list[dict]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for theme in themes:
         vals: dict[str, str] = {}
-        for set_name in theme["sets"]:
+        # Shared sets first, the theme's own set last: a token the theme set
+        # names again (the light `zone.h1`…`zone.h5` ramp against the dark echo
+        # in the shared `zone` set) resolves to the theme's value.
+        order = sorted(
+            theme["sets"],
+            key=lambda name: SET_ORDER.index(name) if name in SET_ORDER else len(SET_ORDER),
+        )
+        for set_name in order:
             for name, tok in sets.get(set_name, {}).items():
                 vals[name] = tok["value"]
         out[theme["name"]] = dict(sorted(vals.items()))

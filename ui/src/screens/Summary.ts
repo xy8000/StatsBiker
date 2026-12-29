@@ -36,6 +36,17 @@
 //     SHARE / AVG W / AVG HR) and the Sweet Spot "of which" line under the
 //     table (`of which SS · mm:ss · nn %`, style-guide §13 rule 9) — never
 //     an eighth segment; the line is not attached when `sweetSpot` is null;
+//   - the heart-rate zone distribution (issue 548, 2026-12-29): the SAME
+//     block anatomy as the power-zone block — its own overline, a static
+//     `ZoneProgressBar` on the band words `h1` … `h5`, the `ZoneLegendItem`
+//     key and the `ZoneRow` band variant (two-line label `Z1 50–60 %` /
+//     `93–111 bpm`, share track and share text from `sharePermille`) / the
+//     wide four-column table (BAND / BPM / TIME / SHARE, no AVG W / AVG HR);
+//     the band colours are the five-colour heart-rate ramp `zone.h1` …
+//     `zone.h5` (style-guide §13 "Heart-rate zones"), never the power
+//     `zone.z*` tokens. Directly after the power `zones` block on the page;
+//     `HR max not set` when a stored ride carries no bands, no block at all
+//     on a live `ride_summary` with an empty list;
 //   - the interval table (WKT-23): exactly six columns — Block, Duration,
 //     Target W, Avg W, Avg cadence, Avg HR — and NO deviation column; the
 //     block is not attached on a free ride (no intervals); the last block of
@@ -57,14 +68,12 @@
 //     ride's own word `local only` / `pending` / `synced` / `conflict` /
 //     `failed` from the DTO (V17-5, 2026-12-25);
 //   - the ride-details block (L11, UI-27) in both layouts: the merged ride's
-//     sources line (Q36 = b, only when the row named duplicates) and the
-//     five-band HR-zone time block (Q35 = b: one row per `hrZoneTimes` entry —
-//     neutral chip, band `<low>–<high> %`, `<low>–<high> bpm` range, stored
-//     time as `mm:ss` — in neutral tokens only, never a power-zone colour
-//     token; `HR max not set` when the list is empty). The snapshot line and
-//     its ANA-10 rule sentence are gone from the user view (operator finding 4,
-//     v0.1.25, 2026-12-29); the values stay in the ride record (DATA-13 /
-//     ANA-10 are data rules). The screen no longer draws
+//     sources line (Q36 = b, only when the row named duplicates). The snapshot
+//     line and its ANA-10 rule sentence are gone from the user view (operator
+//     finding 4, v0.1.25, 2026-12-29); the values stay in the ride record
+//     (DATA-13 / ANA-10 are data rules); the heart-rate zone block moved out
+//     of this block into its own section after `zones` (issue 548,
+//     2026-12-29). The screen no longer draws
 //     the L11 one-line facts row: its seven figures are the six statistics
 //     plus the Sweet Spot "of which" line, which this screen keeps rendering
 //     (recorded in the PR body — rendering both would print every figure
@@ -89,9 +98,9 @@
 // Wide (>= 1200 px) is the L04 Summary block inside the LaptopShell: the
 // stats column (368 px: six L04 stat tiles, devices, sync rows) beside the
 // content column (760 px: the 1152 x 520 ride graph in its ChartPanel, the
-// ride-details block, the zone distribution and the interval table) — the
-// same blocks as the compact composition, moved not copied. There is no
-// load / NP / TSS / gap figure (Q18 = a, DATA-14).
+// zone distribution, the heart-rate zone distribution, the ride-details block
+// and the interval table) — the same blocks as the compact composition, moved
+// not copied. There is no load / NP / TSS / gap figure (Q18 = a, DATA-14).
 //
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
 // from `rideSummary()` (live) or `rideDetail(rideId)` (historical) and keeps
@@ -110,7 +119,7 @@ import { DeviceChip } from "../components/DeviceChip";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
-import { hrBandBpmRange, hrBandPercentRange } from "../components/HrZoneRow";
+import { hrBandBpmRange, hrBandPercentRange, hrBandTag } from "../components/HrZoneRow";
 import { MenuButton } from "../components/MenuButton";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
@@ -352,6 +361,81 @@ export function wideZoneCells(zone: ZoneShareDto): Record<WideZoneColumnKey, str
     share: formatSharePercent(zone.sharePermille),
     avgW: formatMetricValue(zone.avgPowerW),
     avgHr: formatMetricValue(zone.avgHeartRateBpm)
+  };
+}
+
+/**
+ * The heart-rate band block's palette key: `h1` … `h5` derived from the DTO's
+ * `index` (the DTO carries no band word; issue 548 design comment).
+ */
+export function hrZoneKey(zone: Pick<HrZoneTimeDto, "index">): string {
+  return `h${zone.index}`;
+}
+
+/** The band's label in the key and the tables: tag + percent range (`Z1 50–60 %`). */
+export function hrZoneBandTitle(zone: HrZoneTimeDto): string {
+  return `${hrBandTag(zone.index)} ${hrZoneBandLabel(zone)}`;
+}
+
+/** The heart-rate distribution bar's segments: one per band, zone `h1` … `h5`. */
+export function hrZoneBarSegments(bands: readonly HrZoneTimeDto[]): ZoneSegmentInput[] {
+  return bands.map((band) => ({ zone: hrZoneKey(band), durationS: band.durationMs / 1000 }));
+}
+
+/** One ZoneRow's props for a heart-rate band (the band variant of the row). */
+export type HrZoneRowView = {
+  readonly zone: string;
+  readonly name: string;
+  readonly range: string;
+  readonly time: string;
+  readonly pct: string;
+  readonly sharePermille: number;
+};
+
+/** The `band · bpm range · time · share` row of one heart-rate band (issue 548). */
+export function hrZoneRowView(zone: HrZoneTimeDto): HrZoneRowView {
+  return {
+    zone: hrZoneKey(zone),
+    name: hrZoneBandTitle(zone),
+    range: hrZoneBpmRange(zone),
+    time: formatDuration(zone.durationMs),
+    pct: formatSharePercent(zone.sharePermille),
+    sharePermille: zone.sharePermille
+  };
+}
+
+/**
+ * The laptop wide heart-rate zone table's four columns (issue 548 design
+ * comment): BAND 380 / BPM 240 / TIME 200 / SHARE 180 — no AVG W / AVG HR,
+ * the DTO carries no per-band averages.
+ */
+export const WIDE_HR_ZONE_COLUMNS = [
+  { key: "band", labelKey: "screens.summary.hrZoneColumn.band", plan: 380 },
+  { key: "bpm", labelKey: "screens.summary.hrZoneColumn.bpm", plan: 240 },
+  { key: "time", labelKey: "screens.summary.hrZoneColumn.time", plan: 200 },
+  { key: "share", labelKey: "screens.summary.hrZoneColumn.share", plan: 180 }
+] as const;
+
+export type WideHrZoneColumnKey = (typeof WIDE_HR_ZONE_COLUMNS)[number]["key"];
+
+/** The wide heart-rate table's plan total: 380 + 240 + 200 + 180 = 1000. */
+export const WIDE_HR_ZONE_PLAN_TOTAL = WIDE_HR_ZONE_COLUMNS.reduce(
+  (total, column) => total + column.plan,
+  0
+);
+
+/** A plan weight as the HR colgroup's percentage of the inner table width. */
+export function wideHrZoneColumnWidth(plan: number): string {
+  return `${((plan / WIDE_HR_ZONE_PLAN_TOTAL) * 100).toFixed(4)}%`;
+}
+
+/** One row of the wide heart-rate table: band, bpm range, time and share. */
+export function wideHrZoneCells(zone: HrZoneTimeDto): Record<WideHrZoneColumnKey, string> {
+  return {
+    band: hrZoneBandTitle(zone),
+    bpm: hrZoneBpmRange(zone),
+    time: formatDuration(zone.durationMs),
+    share: formatSharePercent(zone.sharePermille)
   };
 }
 
@@ -785,12 +869,14 @@ function summaryFooterChildren(
 function summaryBodyBlocks(
   parts: SummaryParts,
   freeRide: boolean,
+  hrAttached: boolean,
   intervalCount: number,
   graphAvailable: boolean,
   counts: SourceCounts
 ): HTMLElement[] {
   const bodyBlocks: HTMLElement[] = [parts.stats];
   if (!freeRide) bodyBlocks.push(parts.zones);
+  if (hrAttached) bodyBlocks.push(parts.hrZones);
   if (graphAvailable) bodyBlocks.push(parts.graph);
   bodyBlocks.push(parts.details);
   if (counts.devices > 0) bodyBlocks.push(parts.devices);
@@ -820,12 +906,15 @@ interface SummaryParts {
   intervalBody: HTMLTableSectionElement;
   graph: HTMLElement;
   plot: HTMLDivElement;
-  /** The ride-details block (L11): the merged sources line and HR-zone times. */
+  /** The ride-details block (L11): the merged sources line. */
   details: HTMLDivElement;
   sources: HTMLParagraphElement;
+  /** The heart-rate zone block (issue 548): its own section after `zones`. */
   hrZones: HTMLElement;
   hrLabel: SectionLabel;
-  hrList: HTMLUListElement;
+  hrBar: ZoneProgressBar;
+  hrLegend: HTMLUListElement;
+  hrZoneTable: HTMLUListElement;
   hrEmpty: HTMLParagraphElement;
   devices: HTMLElement;
   devicesList: HTMLUListElement;
@@ -1106,9 +1195,15 @@ export class ScreenSummary extends SbElement {
     //    block is attached.
     const intervalCount = this.renderIntervalRows(parts, dto);
 
-    // 4. The ride-details block (L11, UI-27): the merged sources line and the
-    //    five-band HR-zone times.
-    this.renderDetailsBlock(parts, dto, historical);
+    // 4. The heart-rate zone block (issue 548): attached directly after the
+    //    power `zones` block when the read carries bands, and always on a
+    //    stored ride (overline + `HR max not set` when the list is empty).
+    const hrAttached = this.renderHrZones(parts, dto, historical);
+
+    // 5. The ride-details block (L11, UI-27): the merged sources line (the
+    //    snapshot line and the ANA-10 rule sentence were removed from the
+    //    user view on 2026-12-29).
+    this.renderDetailsBlock(parts, dto);
 
     // 5. The ride graph (UI-16): attached only when it carries a trace, and
     //    mounted after the block is in the DOM so it can measure its width.
@@ -1126,7 +1221,7 @@ export class ScreenSummary extends SbElement {
     //    `Export`, the phone's footer holds the one `Back` control (UI-28).
     this.renderFooterActions(parts, finalised);
 
-    this.renderBody(parts, dto, freeRide, intervalCount, graph, graphAvailable, counts);
+    this.renderBody(parts, dto, freeRide, hrAttached, intervalCount, graph, graphAvailable, counts);
 
     this.disposePlot();
     if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
@@ -1199,39 +1294,52 @@ export class ScreenSummary extends SbElement {
   }
 
   /**
-   * The ride-details block (L11, UI-27): the merged sources line and the
-   * five-band HR-zone times (the snapshot line and the ANA-10 rule sentence
-   * were removed from the user view on 2026-12-29). The live `ride_summary`
-   * read carries no bands (BE-40 fills them for `ride_detail` only), so the
-   * HR-zone block is attached there only when the read actually carries them;
-   * the stored ride always shows it — rows, or `HR max not set` when the list
-   * is empty (Q35 = b).
+   * The ride-details block (L11, UI-27): the merged sources line (the
+   * snapshot line and the ANA-10 rule sentence were removed from the user
+   * view on 2026-12-29; the HR-zone block moved into its own section after
+   * `zones`, issue 548).
    */
-  private renderDetailsBlock(parts: SummaryParts, dto: SummaryDto, historical: boolean): void {
+  private renderDetailsBlock(parts: SummaryParts, dto: SummaryDto): void {
     const sourcesText = formatRideDetailSources(dto.rideId ?? "", this.#mergedFrom);
     parts.sources.textContent = sourcesText;
     parts.sources.hidden = sourcesText === "";
-    const hrBandCount = this.renderHrZoneRows(parts, dto);
-    const detailBlocks: HTMLElement[] = [parts.sources];
-    if (hrBandCount > 0 || historical) detailBlocks.push(parts.hrZones);
-    ensureChildren(parts.details, detailBlocks);
+    ensureChildren(parts.details, [parts.sources]);
   }
 
-  /** The five-band HR-zone rows, or the `HR max not set` block; returns the band count. */
-  private renderHrZoneRows(parts: SummaryParts, dto: SummaryDto): number {
+  /**
+   * The heart-rate zone block (issue 548, design comment 2026-12-29): the
+   * power-zone block's anatomy on the five ANA-12 bands — overline, static
+   * `ZoneProgressBar` on `h1` … `h5`, `ZoneLegendItem` key and the `ZoneRow`
+   * band variant (phone) / the four-column table (laptop). Values come from
+   * the DTO only (`durationMs`, `sharePermille`, the band bounds). A stored
+   * ride with no bands keeps the overline and the `HR max not set` line and
+   * attaches no bar, key or table; a live read with no bands attaches no
+   * block at all. Returns whether the block is attached.
+   */
+  private renderHrZones(parts: SummaryParts, dto: SummaryDto, historical: boolean): boolean {
     const hrBands = Array.isArray(dto.hrZoneTimes) ? dto.hrZoneTimes : [];
     if (hrBands.length === 0) {
-      parts.hrList.replaceChildren();
-      parts.hrList.hidden = true;
+      parts.hrLegend.replaceChildren();
+      parts.hrZoneTable.replaceChildren();
+      parts.hrZones.replaceChildren(parts.hrLabel, parts.hrEmpty);
       parts.hrEmpty.textContent = t("screens.rideDetail.hrZones.empty");
       parts.hrEmpty.hidden = false;
-      return 0;
+      return historical;
     }
-    parts.hrList.replaceChildren(...hrBands.map((zone) => this.createHrZoneRow(zone)));
-    parts.hrList.hidden = false;
-    parts.hrEmpty.hidden = true;
+    parts.hrBar.applyProps({
+      segments: hrZoneBarSegments(hrBands),
+      progressPermille: 0,
+      static: true
+    });
+    parts.hrLegend.replaceChildren(...hrBands.map((zone) => this.createHrLegendItem(zone)));
+    parts.hrZoneTable.replaceChildren(...hrBands.map((zone) => this.createHrZoneRow(zone)));
+    const hrTableEl: HTMLElement = this.#wide
+      ? this.buildWideHrZoneTable(hrBands)
+      : parts.hrZoneTable;
+    parts.hrZones.replaceChildren(parts.hrLabel, parts.hrBar, parts.hrLegend, hrTableEl);
     parts.hrEmpty.textContent = "";
-    return hrBands.length;
+    parts.hrEmpty.hidden = true;
+    return true;
   }
 
   /** The device, sync and upload rows; returns their counts for the body blocks. */
@@ -1294,30 +1402,41 @@ export class ScreenSummary extends SbElement {
     parts: SummaryParts,
     dto: SummaryDto,
     freeRide: boolean,
+    hrAttached: boolean,
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
     counts: SourceCounts
   ): void {
     if (this.#wide) {
-      this.renderWideBody(parts, dto, freeRide, intervalCount, graph, graphAvailable, counts);
+      this.renderWideBody(
+        parts,
+        dto,
+        freeRide,
+        hrAttached,
+        intervalCount,
+        graph,
+        graphAvailable,
+        counts
+      );
       return;
     }
     parts.body.replaceChildren(
-      ...summaryBodyBlocks(parts, freeRide, intervalCount, graphAvailable, counts)
+      ...summaryBodyBlocks(parts, freeRide, hrAttached, intervalCount, graphAvailable, counts)
     );
   }
 
   /**
    * Wide L04 Summary (UI-21): the same blocks in two columns — the stats
-   * column (six tiles, devices, sync) and the content column (graph, the
-   * ride-details block, zones, intervals). The compact graph card is never
-   * mounted.
+   * column (six tiles, devices, sync) and the content column (graph, the zone
+   * distributions, the ride-details block, intervals — page order per the
+   * issue 548 design comment). The compact graph card is never mounted.
    */
   private renderWideBody(
     parts: SummaryParts,
     dto: SummaryDto,
     freeRide: boolean,
+    hrAttached: boolean,
     intervalCount: number,
     graph: RideGraphDto | null,
     graphAvailable: boolean,
@@ -1342,8 +1461,9 @@ export class ScreenSummary extends SbElement {
       });
       mainBlocks.push(wide.chart);
     }
-    mainBlocks.push(parts.details);
     if (!freeRide) mainBlocks.push(parts.zones);
+    if (hrAttached) mainBlocks.push(parts.hrZones);
+    mainBlocks.push(parts.details);
     if (intervalCount > 0) mainBlocks.push(parts.intervals);
     ensureChildren(wide.main, mainBlocks);
   }
@@ -1534,29 +1654,77 @@ export class ScreenSummary extends SbElement {
     return row;
   }
 
-  /** One HR-zone time row: neutral chip, band, bpm range, stored time (Q35 = b). */
+  private createHrLegendItem(zone: HrZoneTimeDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-summary__legend-item";
+
+    const legend = document.createElement("sb-zone-legend-item") as ZoneLegendItem;
+    legend.applyProps({ zone: hrZoneKey(zone), label: hrZoneBandTitle(zone) });
+    item.append(legend);
+    return item;
+  }
+
+  /**
+   * The wide laptop heart-rate zone table (issue 548, design comment
+   * 2026-12-29): the four columns BAND / BPM / TIME / SHARE with the plan's
+   * 380 / 240 / 200 / 180 ratio on the colgroup — the same wide-table
+   * classes as the zone table above it, no AVG W / AVG HR column.
+   */
+  private buildWideHrZoneTable(bands: readonly HrZoneTimeDto[]): HTMLTableElement {
+    const table = document.createElement("table");
+    table.className = "sb-screen-summary__wide-zone-table sb-screen-summary__wide-hr-zone-table";
+
+    const colgroup = document.createElement("colgroup");
+    for (const column of WIDE_HR_ZONE_COLUMNS) {
+      const col = document.createElement("col");
+      col.className = `sb-screen-summary__wide-hr-zone-col-${column.key}`;
+      col.style.setProperty("width", wideHrZoneColumnWidth(column.plan));
+      colgroup.append(col);
+    }
+
+    const head = document.createElement("thead");
+    head.className = "sb-table-band";
+    const headRow = document.createElement("tr");
+    for (const column of WIDE_HR_ZONE_COLUMNS) {
+      const th = document.createElement("th");
+      th.setAttribute("scope", "col");
+      th.setAttribute("data-column", column.key);
+      th.textContent = t(column.labelKey);
+      headRow.append(th);
+    }
+    head.append(headRow);
+
+    const body = document.createElement("tbody");
+    for (const band of bands) {
+      const row = document.createElement("tr");
+      row.className = "sb-screen-summary__wide-zone-row";
+      row.setAttribute("data-zone", hrZoneKey(band));
+      const cells = wideHrZoneCells(band);
+      for (const column of WIDE_HR_ZONE_COLUMNS) {
+        const cell: HTMLTableCellElement = document.createElement(
+          column.key === "band" ? "th" : "td"
+        );
+        cell.setAttribute("data-column", column.key);
+        if (column.key === "band") cell.setAttribute("scope", "row");
+        cell.textContent = cells[column.key];
+        row.append(cell);
+      }
+      body.append(row);
+    }
+
+    table.append(colgroup, head, body);
+    return table;
+  }
+
+  /** One HR band row of the phone table — the same contract ZoneRow as a power zone. */
   private createHrZoneRow(zone: HrZoneTimeDto): HTMLLIElement {
     const item = document.createElement("li");
-    item.className = "sb-screen-summary__hr-zone";
+    item.className = "sb-screen-summary__zone-item";
     item.setAttribute("data-zone-index", String(zone.index));
 
-    const chip = document.createElement("span");
-    chip.className = "sb-screen-summary__hr-chip";
-    chip.setAttribute("aria-hidden", "true");
-
-    const name = document.createElement("span");
-    name.className = "sb-screen-summary__hr-name";
-    name.textContent = hrZoneBandLabel(zone);
-
-    const range = document.createElement("span");
-    range.className = "sb-screen-summary__hr-range";
-    range.textContent = hrZoneBpmRange(zone);
-
-    const time = document.createElement("span");
-    time.className = "sb-screen-summary__hr-time";
-    time.textContent = hrZoneTime(zone);
-
-    item.append(chip, name, range, time);
+    const row = document.createElement("sb-zone-row") as ZoneRow;
+    row.applyProps({ ...hrZoneRowView(zone) });
+    item.append(row);
     return item;
   }
 
@@ -1709,7 +1877,7 @@ export class ScreenSummary extends SbElement {
 
     // The zone distribution block.
     const zones = document.createElement("section");
-    zones.className = "sb-screen-summary__zones";
+    zones.className = "sb-screen-summary__zones sb-screen-summary__zone-block";
 
     const zonesLabel = document.createElement("sb-section-label") as SectionLabel;
     zonesLabel.applyProps({ label: t("screens.summary.zonesLabel") });
@@ -1798,20 +1966,26 @@ export class ScreenSummary extends SbElement {
     sources.hidden = true;
 
     const hrZones = document.createElement("section");
-    hrZones.className = "sb-screen-summary__hr-zones";
+    hrZones.className = "sb-screen-summary__hr-zones sb-screen-summary__zone-block";
 
     const hrLabel = document.createElement("sb-section-label") as SectionLabel;
     hrLabel.applyProps({ label: t("screens.rideDetail.hrZones.label") });
 
-    const hrList = document.createElement("ul");
-    hrList.className = "sb-screen-summary__hr-list";
+    const hrBar = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
+    hrBar.classList.add("sb-screen-summary__zone-bar");
+
+    const hrLegend = document.createElement("ul");
+    hrLegend.className = "sb-screen-summary__legend";
+
+    const hrZoneTable = document.createElement("ul");
+    hrZoneTable.className = "sb-screen-summary__zone-table";
 
     const hrEmpty = document.createElement("p");
     hrEmpty.className = "sb-screen-summary__hr-empty";
     hrEmpty.hidden = true;
 
-    hrZones.append(hrLabel, hrList, hrEmpty);
-    details.append(sources, hrZones);
+    hrZones.append(hrLabel, hrEmpty);
+    details.append(sources);
 
     // The devices used line (UI-16): one DeviceChip per device.
     const devices = document.createElement("section");
@@ -1917,7 +2091,9 @@ export class ScreenSummary extends SbElement {
       sources,
       hrZones,
       hrLabel,
-      hrList,
+      hrBar,
+      hrLegend,
+      hrZoneTable,
       hrEmpty,
       devices,
       devicesList,

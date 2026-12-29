@@ -668,6 +668,43 @@ Rules:
    which takes precedence for the six series.
 
 
+### Heart-rate zones (ANA-12)
+
+Heart-rate zones are their **own five-band ramp** `zone.h1` … `zone.h5` (amber
+→ crimson, light → dark), never the `zone.z*` tokens; the two palettes never
+share a surface — a block states which model it draws (ANA-12).
+
+| Band | % max HR | Token | Dark (`theme.dark`) | Light (`theme.light`) | Lightness rank |
+|---|---|---|---|---|---|
+| H1 | 50–60 % | `zone.h1` | `#EBDDAB` | `#967E1C` | 1 (lightest) |
+| H2 | 60–70 % | `zone.h2` | `#E2BD78` | `#A26A15` | 2 |
+| H3 | 70–80 % | `zone.h3` | `#D8965C` | `#9E481C` | 3 |
+| H4 | 80–90 % | `zone.h4` | `#CA7A5C` | `#923122` | 4 |
+| H5 | 90–100 % | `zone.h5` | `#BE5F57` | `#7E2129` | 5 (darkest, crimson) |
+
+The two colour columns are the `zone.h1` … `zone.h5` values of
+[`design-system/tokens.json`](design-system/tokens.json) (`theme.dark` and
+`theme.light`); the core set repeats the dark hex under `zone.h1` … `zone.h5`.
+The ramp is its own hue family (amber → orange → crimson) — no value equals a
+`zone.z1` … `zone.z7` / `zone.zss` value in its theme — and it holds the power
+ramp's contrast floor against `color.bg.subtle` and `color.bg.canvas`. There
+is **no `zone.h*.fill` token**: no heart-rate fill exists on any chart.
+
+Rules:
+
+1. **One token, four surfaces.** The same `zone.hN` token drives the bar
+   segment, the legend swatch, the row chip and the share track of the
+   heart-rate zone block on the finished ride page (issue #548); on Settings
+   the `sb-hr-zone-row` chip takes it by `data-zone-index` — one palette means
+   the same thing on every surface (rule 5 above).
+2. **Never the power palette.** No `zone.z*` token — and no value of the power
+   ramp — appears in a heart-rate block; an unknown band keeps the neutral
+   `color.text.secondary` chip.
+3. Rules 2, 4 and 5 of this section hold unchanged: colour is never the only
+   cue (every band carries its tag and percent range, its bpm range, its time
+   and its share), a zero-duration band keeps the bar's 2 px floor, and the
+   same token drives every surface of a band.
+
 ### The live plot: two axes, never three
 
 During a workout the graph carries **exactly two y-axes** (LIVE-02, LIVE-03):

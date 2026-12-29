@@ -18,8 +18,12 @@
 //     one row `Export ride · FIT`; a 13 History row opens the same screen as
 //     the past ride — titled `Ride details` — at compact and medium width:
 //     Back as the one control, no Quit / Done, the same blocks plus the
-//     ride-details block (the five HR-zone rows; the snapshot line and the
-//     ANA-10 rule were removed 2026-12-29).
+//     heart-rate zone block (bar, key, 44 px rows; the snapshot line and the
+//     ANA-10 rule were removed 2026-12-29);
+//   - the heart-rate zone block mirrors the power-zone block (issue 548,
+//     2026-12-29): overline + static h1..h5 bar + legend + 44 px ZoneRow
+//     rows on the phone, the BAND / BPM / TIME / SHARE table on the laptop,
+//     on the own five-colour HR ramp (never a power-zone token).
 //
 // The six-width NFR-63 layout gate for this route runs in e2e/smoke.spec.ts;
 // this spec adds the measurements the DOM runner cannot make. The harness
@@ -378,7 +382,8 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     // The same summary blocks, read-only, plus the ride-details block.
     await expect(screen.locator(".sb-screen-summary__stat")).toHaveCount(6);
     await expect(screen.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
-    await expect(screen.locator("sb-zone-row")).toHaveCount(7);
+    await expect(screen.locator(".sb-screen-summary__zones sb-zone-row")).toHaveCount(7);
+    await expect(screen.locator(".sb-screen-summary__hr-zones sb-zone-row")).toHaveCount(5);
     await expect(screen.locator(".sb-screen-summary__interval-row")).toHaveCount(7);
     await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
     await expect(screen.locator("sb-device-chip")).toHaveCount(2);
@@ -386,13 +391,19 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     // The snapshot line and the ANA-10 rule sentence are gone (2026-12-29).
     await expect(screen.locator(".sb-screen-summary__snapshot")).toHaveCount(0);
     await expect(screen.locator(".sb-screen-summary__rule")).toHaveCount(0);
-    await expect(screen.locator(".sb-screen-summary__hr-zone")).toHaveCount(5);
-    await expect(screen.locator(".sb-screen-summary__hr-name")).toHaveText([
-      "50–60 %",
-      "60–70 %",
-      "70–80 %",
-      "80–90 %",
-      "90–100 %"
+    await expect(screen.locator(".sb-screen-summary__hr-zones .sb-zone-row__name")).toHaveText([
+      "Z1 50–60 %",
+      "Z2 60–70 %",
+      "Z3 70–80 %",
+      "Z4 80–90 %",
+      "Z5 90–100 %"
+    ]);
+    await expect(screen.locator(".sb-screen-summary__hr-zones .sb-zone-row__range")).toHaveText([
+      "93–111 bpm",
+      "111–130 bpm",
+      "130–148 bpm",
+      "148–167 bpm",
+      "167–185 bpm"
     ]);
 
     // No Quit / Done: Back is the one control and the header action is hidden.
@@ -600,5 +611,166 @@ test("the tables keep an inline inset and the wide table headers use the accent 
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("summary ISSUE-259/260/347", violations)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the heart-rate zone block mirrors the power zones — bar, key, 44 px rows, wide table (issue 548)", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  // Compact past ride at 390: the HR block sits directly after the power zones.
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=default");
+  const historyRow = page.locator("sb-screen-history .sb-screen-history__row").first();
+  await historyRow.waitFor({ state: "visible" });
+  await historyRow.click();
+  const screen = page.locator(SCREEN);
+  await expect(screen).toHaveAttribute("data-mode", "historical");
+
+  const order = await screen
+    .locator(".sb-screen-summary__body")
+    .evaluate((node) => [...node.children].map((child) => child.className.split(/\s+/)[0] ?? ""));
+  expect(order.indexOf("sb-screen-summary__hr-zones")).toBe(
+    order.indexOf("sb-screen-summary__zones") + 1
+  );
+
+  const block = screen.locator(".sb-screen-summary__hr-zones");
+  await expect(block).toHaveClass(/sb-screen-summary__zone-block/);
+  await expect(block.locator("sb-section-label")).toHaveText("Time in heart-rate zones");
+
+  // Static stacked bar: five h1 … h5 segments, 2 px gaps, none under 2 px,
+  // the widest segment the 07:00 band (h3).
+  const bar = block.locator("sb-zone-progress-bar");
+  await expect(bar).toHaveAttribute("data-state", "static");
+  const boxes = await bar.locator(".sb-zone-progress-bar__segment").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { zone: node.getAttribute("data-zone") ?? "", x: rect.x, width: rect.width };
+    })
+  );
+  expect(boxes.map((box) => box.zone)).toEqual(["h1", "h2", "h3", "h4", "h5"]);
+  for (const box of boxes) {
+    expect(box.width, `${box.zone} width`).toBeGreaterThanOrEqual(2 - 0.05);
+  }
+  for (let i = 1; i < boxes.length; i += 1) {
+    const previous = boxes[i - 1];
+    const current = boxes[i];
+    if (previous === undefined || current === undefined) continue;
+    const gap = current.x - (previous.x + previous.width);
+    expect(Math.abs(gap - 2), `gap before ${current.zone}`).toBeLessThanOrEqual(0.1);
+  }
+  expect(boxes[2]?.width ?? 0).toBe(Math.max(...boxes.map((box) => box.width)));
+
+  // Legend key: band tag + percent range, swatches on the own HR ramp.
+  await expect(block.locator("sb-zone-legend-item")).toHaveCount(5);
+  await expect(block.locator("sb-zone-legend-item .sb-zone-legend-item__label")).toHaveText([
+    "Z1 50–60 %",
+    "Z2 60–70 %",
+    "Z3 70–80 %",
+    "Z4 80–90 %",
+    "Z5 90–100 %"
+  ]);
+  const hrColors = await block
+    .locator("sb-zone-legend-item .sb-zone-legend-item__swatch")
+    .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+  const expectedHr = await Promise.all(
+    ["--zone-h1", "--zone-h2", "--zone-h3", "--zone-h4", "--zone-h5"].map((token) =>
+      tokenColor(page, token)
+    )
+  );
+  expect(hrColors).toEqual(expectedHr);
+  // Never the power-zone palette.
+  expect(hrColors).not.toContain(await tokenColor(page, "--zone-z3"));
+
+  // Phone table: the same 44 px ZoneRow, two-line band label, time, share.
+  const rows = block.locator("sb-zone-row");
+  await expect(rows).toHaveCount(5);
+  await expect(block.locator("sb-zone-row .sb-zone-row__name")).toHaveText([
+    "Z1 50–60 %",
+    "Z2 60–70 %",
+    "Z3 70–80 %",
+    "Z4 80–90 %",
+    "Z5 90–100 %"
+  ]);
+  await expect(block.locator("sb-zone-row .sb-zone-row__range")).toHaveText([
+    "93–111 bpm",
+    "111–130 bpm",
+    "130–148 bpm",
+    "148–167 bpm",
+    "167–185 bpm"
+  ]);
+  await expect(block.locator("sb-zone-row .sb-zone-row__time")).toHaveText([
+    "02:00",
+    "05:00",
+    "07:00",
+    "04:00",
+    "01:00"
+  ]);
+  await expect(block.locator("sb-zone-row .sb-zone-row__pct")).toHaveText([
+    "11 %",
+    "26 %",
+    "37 %",
+    "21 %",
+    "5 %"
+  ]);
+  const heights = await rows.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect().height)
+  );
+  for (const height of heights) {
+    expect(height).toBeGreaterThanOrEqual(43.5);
+  }
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("hr-zones compact", violations)).toEqual([]);
+
+  // Laptop at 1440: the four-column BAND / BPM / TIME / SHARE table, 40 px
+  // header band, 36 px rows, 16 px edges on BAND and SHARE.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=history&fixture=default");
+  const wideRow = page.locator("sb-screen-history .sb-screen-history__wide-row").first();
+  await wideRow.waitFor({ state: "visible" });
+  await wideRow.click();
+  await expect(screen).toHaveAttribute("data-mode", "historical");
+  const table = screen.locator(".sb-screen-summary__wide-hr-zone-table");
+  await expect(table).toBeVisible();
+  await expect(table.locator("thead th")).toHaveText(["Band", "Bpm", "Time", "Share"]);
+  expect(
+    await table.locator("thead th").first().evaluate((node) => getComputedStyle(node).textTransform)
+  ).toBe("uppercase");
+  await expect(table.locator("tbody tr")).toHaveCount(5);
+  await expect(table.locator("tbody tr").first().locator("th, td")).toHaveText([
+    "Z1 50–60 %",
+    "93–111 bpm",
+    "02:00",
+    "11 %"
+  ]);
+  const edges = await measureTableEdges(page, {
+    table: ".sb-screen-summary__wide-hr-zone-table",
+    headerCell: "thead th",
+    row: "tbody tr",
+    cell: "th, td"
+  });
+  expect(edges.headerFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.rowFirstTextLeft ?? 0).toBeGreaterThanOrEqual(edges.tableLeft + 12);
+  expect(edges.rowLastTextRight ?? 0).toBeLessThanOrEqual(edges.tableRight - 12);
+  const header = await table
+    .locator("thead th")
+    .first()
+    .evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      fill: getComputedStyle(element).backgroundColor
+    }));
+  expect(header.height).toBeGreaterThanOrEqual(39.5);
+  expect(header.height).toBeLessThanOrEqual(40.5);
+  expect(header.fill).toBe(await tokenColor(page, "--color-accent-brand"));
+  const rowHeight = await table
+    .locator("tbody tr")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height);
+  expect(rowHeight).toBeGreaterThanOrEqual(35.5);
+  expect(rowHeight).toBeLessThanOrEqual(36.5);
+  const wideViolations = await collectLayoutViolations(page);
+  expect(wideViolations, formatViolations("hr-zones wide", wideViolations)).toEqual([]);
   expect(errors).toEqual([]);
 });

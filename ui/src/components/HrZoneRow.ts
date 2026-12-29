@@ -3,11 +3,12 @@
 // range 13/400, pct 13/400; tokens color.text.primary,
 // color.text.secondary).
 //
-// One heart-rate band row (ANA-12, Q35 = b, DSN-08): the neutral 4 x 14 chip,
+// One heart-rate band row (ANA-12, Q35 = b, DSN-08): the 4 x 14 band chip,
 // the band tag (`Z1` … `Z5`), the bpm range (`93–111 bpm`) and the percent
-// range (`50–60 %`, right-aligned). The chip is color.text.secondary on
-// purpose: the Z1–Z7 colours belong to the power palette and ANA-12 forbids
-// the two models sharing a palette meaning, so no zone colour appears here.
+// range (`50–60 %`, right-aligned). The band index drives the chip through
+// the five-colour heart-rate ramp `zone.h1` … `zone.h5` (style-guide §13
+// "Heart-rate zones") — its own palette, never the power `zone.z*` tokens;
+// an unknown index keeps the neutral color.text.secondary chip.
 //
 // The band definition is ONE place for the whole UI (Q35 = b): the DTO's
 // `index` / `lowPercent` / `highPercent` / `lowBpm` / `highBpm` become text

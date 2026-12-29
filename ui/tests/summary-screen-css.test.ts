@@ -330,19 +330,78 @@ describe("zone distribution bar — static mode class contract (UI-15)", () => {
   });
 });
 
+describe("heart-rate zone block stylesheet contract (issue 548, 2026-12-29)", () => {
+  const css = stripComments(readCss(SUMMARY_CSS));
+  const generated = stripComments(readCss("src/theme/tokens.generated.css"));
+  const semantic = stripComments(readCss("src/theme/semantic.css"));
+
+  it("shares the power-zone block anatomy instead of a bespoke neutral list", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary__zone-block,\s*\.sb-screen-summary__intervals\s*\{[^}]*display:\s*flex/
+    );
+    expect(css).toMatch(/\.sb-screen-summary__zone-block,\s*\.sb-screen-summary__intervals\s*\{[^}]*gap:\s*var\(--space-3\)/);
+    // The old 20 px neutral list (bespoke hr classes) is gone.
+    expect(css).not.toContain(".sb-screen-summary__hr-zone {");
+    expect(css).not.toContain(".sb-screen-summary__hr-chip {");
+    expect(css).not.toContain(".sb-screen-summary__hr-list {");
+    // The empty state line stays.
+    expect(css).toMatch(/\.sb-screen-summary__hr-empty\s*\{[^}]*color:\s*var\(--color-text-secondary\)/);
+    expect(css).toContain("color: var(--color-status-danger)");
+  });
+
+  it("draws the wide HR table BAND / BPM / TIME / SHARE with the 16 px edges on BAND and SHARE", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-hr-zone-table thead th\[data-column="band"\],\s*\.sb-screen-summary__wide-hr-zone-table thead th\[data-column="bpm"\],\s*\.sb-screen-summary__wide-hr-zone-table tbody td\[data-column="bpm"\]\s*\{[^}]*text-align:\s*start/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-hr-zone-table th\[data-column="band"\],\s*\.sb-screen-summary__wide-hr-zone-table td\[data-column="band"\]\s*\{[^}]*padding-inline-start:\s*var\(--space-4\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-hr-zone-table th\[data-column="share"\],\s*\.sb-screen-summary__wide-hr-zone-table td\[data-column="share"\]\s*\{[^}]*padding-inline-end:\s*var\(--space-4\)/
+    );
+  });
+
+  it("defines the five heart-rate band tokens zone.h1 … zone.h5 in both themes (style-guide §13)", () => {
+    const dark = {
+      h1: "#EBDDAB",
+      h2: "#E2BD78",
+      h3: "#D8965C",
+      h4: "#CA7A5C",
+      h5: "#BE5F57"
+    };
+    const light = {
+      h1: "#967E1C",
+      h2: "#A26A15",
+      h3: "#9E481C",
+      h4: "#923122",
+      h5: "#7E2129"
+    };
+    const darkBlock = generated.slice(generated.indexOf('[data-theme="dark"]'), generated.indexOf('[data-theme="light"]'));
+    const lightBlock = generated.slice(generated.indexOf('[data-theme="light"]'));
+    for (const band of ["h1", "h2", "h3", "h4", "h5"] as const) {
+      expect(darkBlock).toContain(`--zone-${band}: ${dark[band]};`);
+      expect(lightBlock).toContain(`--zone-${band}: ${light[band]};`);
+    }
+    // No zone.h*.fill token: no HR fill exists on any chart.
+    expect(generated).not.toMatch(/--zone-h\d-fill/);
+    expect(semantic).not.toMatch(/--zone-h\d-fill/);
+    // The HR band ramp is its own palette, never a value of the power ramp.
+    for (const band of ["h1", "h2", "h3", "h4", "h5"] as const) {
+      const value = new RegExp(`--zone-${band}:\\s*(#[0-9A-Fa-f]{6});`).exec(darkBlock)?.[1] ?? "";
+      expect(value).not.toBe("");
+      expect(darkBlock).not.toMatch(new RegExp(`--zone-z[0-9ss]+:\\s*${value};`));
+    }
+  });
+});
+
 describe("ride-details block and L11 actions on the one ride screen (UI-27, v0.1.3)", () => {
   const css = stripComments(readCss(SUMMARY_CSS));
 
-  it("draws the HR-zone block in neutral tokens only (no power-zone colour)", () => {
+  it("draws the ride-details block in neutral tokens only (no power-zone colour)", () => {
     const details = css.slice(css.indexOf(".sb-screen-summary__details {"));
     expect(details).toContain(".sb-screen-summary__details {");
     expect(details).not.toContain("--zone-");
     expect(details).not.toContain("--color-accent-brand");
-    const chip = /\.sb-screen-summary__hr-chip\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-    expect(chip).toContain("background-color: var(--color-text-secondary)");
-    expect(chip).toContain("inline-size: 4px");
-    expect(chip).toContain("block-size: 14px");
-    expect(css).toMatch(/\.sb-screen-summary__hr-time\s*\{[^}]*font-weight:\s*600/);
     expect(css).toContain("color: var(--color-status-danger)");
   });
 

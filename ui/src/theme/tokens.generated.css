@@ -65,6 +65,11 @@
   --zone-5: #C58A63;
   --zone-6: #B56764;
   --zone-7: #8C7BBD;
+  --zone-h1: #EBDDAB;
+  --zone-h2: #E2BD78;
+  --zone-h3: #D8965C;
+  --zone-h4: #CA7A5C;
+  --zone-h5: #BE5F57;
   --zone-ss: #B27A9E;
   --zone-z1: #6E7A8A;
   --zone-z1-fill: rgba(110, 122, 138, 0.35);
@@ -142,6 +147,11 @@
   --zone-5: #C58A63;
   --zone-6: #B56764;
   --zone-7: #8C7BBD;
+  --zone-h1: #967E1C;
+  --zone-h2: #A26A15;
+  --zone-h3: #9E481C;
+  --zone-h4: #923122;
+  --zone-h5: #7E2129;
   --zone-ss: #B27A9E;
   --zone-z1: #707D8D;
   --zone-z1-fill: rgba(112, 125, 141, 0.28);

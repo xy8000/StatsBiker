@@ -1,10 +1,11 @@
 /* cmp / hr-zone-row -> HrZoneRow (UI-30, ANA-12, Q35 = b, DSN-08)
  *
- * Master 358 x 44: the neutral 4 x 14 chip, the band tag (`Z1`), the bpm
- * range (`93–111 bpm`) and the percent range (`50–60 %`, right-aligned at the
- * row end), all 13/400. The chip is color.text.secondary: the Z1–Z7 colours
- * belong to the power palette and ANA-12 forbids the two models sharing a
- * palette meaning — so no zone colour appears in this file.
+ * Master 358 x 44: the 4 x 14 band chip, the band tag (`Z1`), the bpm range
+ * (`93–111 bpm`) and the percent range (`50–60 %`, right-aligned at the row
+ * end), all 13/400. The chip carries the five-colour heart-rate ramp
+ * `zone.h1` … `zone.h5` by `data-zone-index` (style-guide §13 "Heart-rate
+ * zones") — its own palette, never the power `zone.z*` tokens; an unknown
+ * index keeps the neutral color.text.secondary chip.
  *
  * Columns follow the master's boxes at 320 (chip 4, name box 98 … 150, range
  * box 72 … 104, pct box 84 right-aligned): the pct cell keeps its 84 px and
@@ -36,7 +37,31 @@
   inline-size: 4px;
   block-size: 14px;
   border-radius: var(--radius-sm);
+  /* Fallback for an unknown band index: the chip never turns invisible. */
   background-color: var(--color-text-secondary);
+}
+
+/* The five heart-rate band colours (ANA-12, style-guide §13 "Heart-rate
+ * zones"): the band index drives the chip, one explicit rule per band so one
+ * palette means the same thing on every surface. Never a power-zone token. */
+.sb-hr-zone-row[data-zone-index="1"] .sb-hr-zone-row__chip {
+  background-color: var(--zone-h1);
+}
+
+.sb-hr-zone-row[data-zone-index="2"] .sb-hr-zone-row__chip {
+  background-color: var(--zone-h2);
+}
+
+.sb-hr-zone-row[data-zone-index="3"] .sb-hr-zone-row__chip {
+  background-color: var(--zone-h3);
+}
+
+.sb-hr-zone-row[data-zone-index="4"] .sb-hr-zone-row__chip {
+  background-color: var(--zone-h4);
+}
+
+.sb-hr-zone-row[data-zone-index="5"] .sb-hr-zone-row__chip {
+  background-color: var(--zone-h5);
 }
 
 .sb-hr-zone-row__name,

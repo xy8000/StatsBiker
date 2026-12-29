@@ -1161,7 +1161,10 @@ describe("wide shell composition (UI-18)", () => {
     );
     // The summary blocks and the ride-details block live on the one screen.
     expect(shell.querySelector(".sb-screen-summary__hr-zones")).not.toBeNull();
-    expect(shell.querySelectorAll("sb-screen-summary .sb-screen-summary__wide-zone-row")).toHaveLength(7);
+    // Seven power rows plus the five heart-rate band rows of the wide HR table
+    // (issue 548) — the same table anatomy, its own zone.h1..h5 ramp.
+    expect(shell.querySelectorAll("sb-screen-summary .sb-screen-summary__wide-zone-row")).toHaveLength(12);
+    expect(shell.querySelectorAll("sb-screen-summary .sb-screen-summary__wide-hr-zone-table tbody tr")).toHaveLength(5);
     expect(
       shell.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
     ).toBe("page");

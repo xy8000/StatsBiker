@@ -250,6 +250,36 @@ describe("zone progress bar static mode (UI-15, WKT-23)", () => {
     ).toEqual(["360", "840", "1620", "120", "48", "0", "12"]);
   });
 
+  it("draws the five heart-rate bands as h1 … h5 segments, a zero-duration band included (issue 548)", async () => {
+    const element = create({
+      segments: [
+        { zone: "h1", durationS: 120 },
+        { zone: "h2", durationS: 300 },
+        { zone: "h3", durationS: 0 },
+        { zone: "h4", durationS: 240 },
+        { zone: "h5", durationS: 60 }
+      ],
+      static: true
+    });
+    await flush();
+
+    expect([...element.children].map((child) => child.getAttribute("data-zone"))).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    // The zero-duration band keeps its segment node (flex-grow 0); the
+    // stylesheet's 2 px floor keeps it visible in static mode.
+    expect(
+      [...element.children].map((child) =>
+        (child as HTMLElement).style.getPropertyValue("flex-grow")
+      )
+    ).toEqual(["120", "300", "0", "240", "60"]);
+    expect(element.querySelectorAll(".sb-zone-progress-bar__completed")).toHaveLength(0);
+  });
+
   it("reads the static attribute and clears it again", async () => {
     const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
     element.setAttribute("static", "");

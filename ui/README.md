@@ -1150,8 +1150,11 @@ the row's left edge, `name` 13/400 in `text.primary`, a 96 px share track
 (0 … 1000 → 0 … 100 %), `time` 13/400 in `text.secondary`, `pct` 13/600 in
 `text.primary` right-aligned, on `color.bg.subtle` with a 1 px
 `color.border.subtle` divider; props `zone` (`data-zone`, seven explicit colour
-rules for chip + fill, neutral fallback), `name`, `time`, `pct`,
-`share-permille`. `ZoneLegendItem` (`cmp / zone-legend-item`, 140 × 20): an
+rules for chip + fill in the power palette, neutral fallback, plus the five
+heart-rate band words `h1` … `h5` on `zone.h1` … `zone.h5` with the same
+fallback), `name`, `range` (the optional second label line of the heart-rate
+band variant, `93–111 bpm`; hidden when empty — the power row stays one line),
+`time`, `pct`, `share-permille`. `ZoneLegendItem` (`cmp / zone-legend-item`, 140 × 20): an
 8 × 8 swatch (master 0, 6) + `label` 11/400 (`--type-caption`) in
 `text.secondary`, one item per zone, the 140 + 8 px pitch laid out by the
 screen (wraps into rows on the phone); an emptied label hides swatch and label
@@ -2105,16 +2108,19 @@ newest ride of `ride_history`.
 | devices + sync line | one `role · name` per device, then one segment per destination with its state word (`Intervals.icu not configured`); `No devices recorded` when empty |
 | snapshot line | **removed from the user view 2026-12-29** (operator finding 4, v0.1.25: "should be removed because it is not needed for the user"); it read the RC-05 fields: `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185 (measured) · zones <zoneModel> · plan <checksum> · 2997 samples`; the values stay in the ride record (DATA-13/ANA-10) |
 | rule line | **removed from the user view 2026-12-29**; it read `Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.` |
-| HR-zone time | the five `hrZoneTimes` rows: neutral 4 x 14 chip (`color.text.secondary`), band `<low>–<high> %`, `<low>–<high> bpm`, time `mm:ss` 13/600; `HR max not set` when the list is empty; no power-zone colour token |
+| heart-rate zone block | **moved out of this block on 2026-12-29 (issue #548):** it is its own section directly after the power `zones` block, with the power block's anatomy (static bar over `h1` … `h5`, legend key, 44 px `ZoneRow` band variant / wide `BAND / BPM / TIME / SHARE` table) on the ramp `zone.h1` … `zone.h5`; `HR max not set` when the list is empty (see the section below) |
 | Export | contract `ButtonSecondary` 200 x 40 (stretched to the 44 px NFR-63 floor), bottom right, emits `sb-action { name: "export", rideId }` (the flow is UI-29) |
 | Delete… | Q29 = a: opens the contract `DialogDanger` in a `DialogShell` with the body `export in the ride detail first`; Cancel closes without a call, confirm calls `delete_ride { rideId, confirmed: true }` and routes back to History (`{ name: "deleted", route: "history" }`); failure shows the reason line |
 | L04 entry | the wide L04 Summary reports `Details ›` through the new `ScreenContext.setHeaderLink` (a second header text action on `ScreenHeader`, `link-label` / `link-name`); it routes `{ name: "details", route: "detail", rideId }` for a finalised ride only |
 
 **Recorded conflicts / decisions**
 
-- **No power-zone table, no interval table on L11.** The card fixes the
-  HR-zone time block as L11's only zone display; 05 Summary keeps the
-  power-zone model and renders no HR-zone time (asserted in `Summary.test.ts`).
+- **No power-zone table, no interval table on L11.** The card fixed the
+  HR-zone block as L11's only zone display. Since the v0.1.3 merge of L11 into
+  the one ride screen (and issue #548, 2026-12-29) the stored ride page shows
+  both distributions in reading order — the power zones and, directly after
+  them, the heart-rate zone block on its own ramp — and a live summary without
+  bands attaches no HR block (asserted in `Summary.test.ts`).
 - **Facts line has no `50:00 recorded` slot.** `SummaryDto` carries one
   `durationMs` (end − start); the frame's `1:04:12 · 50:00 recorded` split has
   no DTO field, so the line prints `durationMs` once.
@@ -2143,9 +2149,10 @@ graph axes/cursor/no cadence, N.A. and `HR max not set`, five HR rows and the
 empty block, merged sources, newest-ride fallback, Export / Delete… actions
 and confirmation, `delete_ride { confirmed: true }`, error + retry, wide
 layout), `tests/ride-detail-css.test.ts` (tokens only, 1152 column, 44 px
-actions, neutral HR block with no power-zone token, 520 px detail plot),
+actions, the HR block on the zone.h1 … zone.h5 ramp, 520 px detail plot),
 `src/components/ScreenHeader.test.ts` + `LaptopShell.test.ts` (link slot),
-`src/screens/Summary.test.ts` (L04 Details link + no HR-zone time),
+`src/screens/Summary.test.ts` (L04 Details link; the HR block lives in its own
+section since issue #548),
 `src/app-wide.test.ts` (History row → L11 with ride id and sources, Details ›
 → L11), and `e2e/ride-detail.spec.ts` (wide graph box, lines, HR rows,
 actions, delete dialog, L04/History entries, compact composition, NFR-63 at
@@ -2163,7 +2170,7 @@ summary path is unchanged: `ride_summary`, `Quit` (header text action) and
 | Piece | What it is |
 |---|---|
 | historical read | `ScreenContext.rideId` on the compact `summary` route (`data-mode="historical"`, `data-ride-id`): `mount` reads `ride_detail { rideId }` instead of `ride_summary`; a phone History row emits `{ name: "openRide", route: "summary", rideId }` (the wide L12 row still opens L11 `detail`) |
-| blocks | the same six statistics, power-zone distribution (bar, key, ZoneRow table, SS line), interval table, compact graph, devices and sync rows — read-only, no HR-zone time block (`hrZoneTimes` is never rendered on the summary) |
+| blocks | the same six statistics, power-zone distribution (bar, key, ZoneRow table, SS line), heart-rate zone block (its own section after the zones, issue #548 — the wide read carries the five bands), interval table, compact graph, devices and sync rows — read-only. A live summary (empty `hrZoneTimes`) attaches no HR block |
 | Back | `05 Summary — past ride`: `Quit` / `Done` are gone, the header action slot is empty and the footer band holds ONE `sb-button-secondary` `Back` (132 px, the frame's secondary slot) emitting `{ name: "back", route: "history" }`; the button's own action name is `summaryBack` so the routed re-emit is the only `back` the shell sees (a bare `back` would follow the summary's `home` edge) |
 | `⋯` menu | contract `MenuButton` (label `Ride menu`) in the compact header row + the new non-contract `<sb-menu>` surface in `src/lib/menu.ts` / `menu.css`: fixed scrim (`--color-overlay-scrim`) and the 190 px card right-aligned under the slot (`inset-block-start: 66px`, `inset-inline-end: var(--grid-margin)`), `bg.raised`, `radius.md`, `elevation.2`; one native `role="menuitem"` button `Export ride · FIT`, row height at `--density-target-min`; scrim tap or Escape closes it (`MENU_CLOSE_ACTION`) |
 | export action | the row emits `{ name: "export", rideId }` — the requested `rideId` in historical mode, `dto.rideId` on the live summary; UI-29 builds the flow (native save dialog through `ipc.ts`). There is no export action on any action band and none on a History row; the `⋯` and the menu exist only on the compact finalised summary (not on the wide L04) |
@@ -2192,7 +2199,8 @@ summary path is unchanged: `ride_summary`, `Quit` (header text action) and
 
 Tests: `src/screens/Summary.test.ts` (historical read with `ride_detail` and
 not `ride_summary`, same blocks, Back routing to History with no Quit / Done,
-export with the requested ride id, no HR-zone time block, error + retry; menu
+export with the requested ride id, no HR block on the live summary, the HR
+block with the power-block anatomy on the stored ride, error + retry; menu
 open / one row / export / scrim / Escape / unfinished ride / wide),
 `src/lib/menu.test.ts` (closed renders nothing, card and rows, row action and
 close action, label/rows updates), `src/screens/History.test.ts` (phone row →
@@ -2272,14 +2280,16 @@ read `athlete_settings` once on mount and render the returned
 |---|---|
 | FTP | `Athlete` SectionLabel, the FTP control (compact: read-only `PrefRow` with `FTP · defaults to 200 W` while `ftpIsDefault`; wide: the contract `Stepper`, 150…400 W in 5 W steps, each step one `save_settings { ftpW }` patch re-rendering the answer; a failed save falls back to the stored value), the inline boundary caption `Applies from the next segment boundary` under the control (DSN-08 decision 4), and the scale (`100 % · effective FTP 225 W`) / control-mode (`ERG` / `SIM`) read-outs |
 | Max heart rate | no default (ANA-12): `not set` while `maxHrBpm` is null and no band row exists; a typed value + `Save` (or Enter) calls `save_max_hr { bpm }`; `Age · 220 − age` + `Estimate from age` calls `estimate_max_hr { age }`; the answer re-renders `185 bpm · measured` or `186 bpm · estimated` with the `±10–12 bpm typical — an estimate is stored as an estimate` note; an invalid entry shows an inline message and sends no command |
-| Heart-rate zones | the `Heart-rate zones` SectionLabel and the five bands from `hrZones`: compact as the contract `HrZoneRow` rows (`cmp / hr-zone-row`, 358 × 44, neutral 4 × 14 chip, `Z1` … `Z5`, bpm range, `50–60 %` … `90–100 %`), wide as the L07 table (`Zone` / `% max HR` / `BPM`); an empty `hrZones` shows the `Set a max heart rate to see the five heart-rate zones.` caption instead |
+| Heart-rate zones | the `Heart-rate zones` SectionLabel and the five bands from `hrZones`: compact as the contract `HrZoneRow` rows (`cmp / hr-zone-row`, 358 × 44, 4 × 14 band chip on `zone.h1` … `zone.h5` by `data-zone-index`, `Z1` … `Z5`, bpm range, `50–60 %` … `90–100 %`), wide as the L07 table (`Zone` / `% max HR` / `BPM`); an empty `hrZones` shows the `Set a max heart rate to see the five heart-rate zones.` caption instead |
 
 **Recorded decisions**
 
 - **`HrZoneRow` is the contract `cmp / hr-zone-row`** (baseline entry removed).
-  Its palette is the neutral `color.text.primary` / `color.text.secondary` only —
-  no `zone-z*` token anywhere: ANA-12 forbids the power and HR models sharing a
-  palette meaning (Q35 = b).
+  Since 2026-12-29 (issue #548) its chip carries the heart-rate band ramp
+  `zone.h1` … `zone.h5` by `data-zone-index`, its own five-colour palette —
+  never a `zone.z*` token (ANA-12 forbids the power and HR models sharing a
+  palette meaning); an unknown index keeps the neutral `color.text.secondary`
+  chip. Text stays `color.text.primary` / `color.text.secondary`.
 - **One band definition (Q35 = b).** `hrBandTag`, `hrBandPercentRange` and
   `hrBandBpmRange` live in `src/components/HrZoneRow.ts`; L11's HR-zone time
   block (UI-27, `RideDetail.ts`) imports the same two range formatters instead
@@ -2302,7 +2312,7 @@ read `athlete_settings` once on mount and render the returned
   only edit surface besides the laptop FTP stepper.
 
 Tests: `src/components/HrZoneRow.test.ts` (master regions, catalogue defaults,
-attribute/property reflection, cleared cells, neutral-chip stylesheet
+attribute/property reflection, cleared cells, the five-band chip stylesheet
 contract), `src/screens/Settings.test.ts` (fresh store `not set` + empty zones
 + enabled estimate, `save_max_hr` and `estimate_max_hr` payloads and
 re-renders, invalid entry, refusal message, wide stepper through
@@ -2426,8 +2436,8 @@ loses it.
 |---|---|
 | modes | `live` (`data-mode="live"`, no ride id): read `ride_summary`, header `Ride complete`, `Quit` (header text action) + `Done` (one primary) only once the ride is finalised. `historical` (`data-mode="historical"`, `ScreenContext.rideId` from a History row, compact **and** wide now): read `ride_detail { rideId }`, header `Ride details`, `Quit` / `Done` gone, the screen returns to History |
 | History entry | a compact or L12 row emits `{ name: "openRide", route: "summary", rideId, mergedFrom? }` (the wide row's `route: "detail"` is gone); the shell keeps `#rideContext` for the `summary` route only, drops it when the route is left, draws the wide back chevron for the stored ride and `backTarget()` walks it to `history` |
-| summary blocks | kept in both layouts: six statistics (compact list / L04 368 px tiles), the power-zone distribution (static bar, `ZoneLegendItem` key, `ZoneRow` cards or the five-column L04 table, SS "of which" line), the six-column interval table, the compact uPlot graph / the wide RideGraph in its ChartPanel, the `DeviceChip` line and the `StatusChip` sync rows |
-| ride-details block | in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates) and the five-band HR-zone time block (Q35 = b, neutral tokens only); the RC-05 snapshot line (DATA-13) and the ANA-10 rule line were removed from the user view on 2026-12-29 (operator finding 4, v0.1.25) — the record values stay (DATA-13/ANA-10 are data rules) |
+| summary blocks | kept in both layouts: six statistics (compact list / L04 368 px tiles), the power-zone distribution (static bar, `ZoneLegendItem` key, `ZoneRow` cards or the five-column L04 table, SS "of which" line), the heart-rate zone block (its own section right after the zones, issue #548), the six-column interval table, the compact uPlot graph / the wide RideGraph in its ChartPanel, the `DeviceChip` line and the `StatusChip` sync rows |
+| ride-details block | in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates); the RC-05 snapshot line (DATA-13) and the ANA-10 rule line were removed from the user view on 2026-12-29 (operator finding 4, v0.1.25) — the record values stay (DATA-13/ANA-10 are data rules). The heart-rate zone block left this block on 2026-12-29 (issue #548) |
 | graph | compact: the phone uPlot card (164 px) unchanged; wide: `<sb-ride-graph variant="detail">` — 1152 x 520, hover cursor — inside the ChartPanel. The former `summary` variant (340 px, no cursor) is removed from `RideGraph` (two faces left: `live`, `detail`) |
 | laptop actions | `Delete…` (Q29 = a, the `DialogDanger` in a `DialogShell`, body `export in the ride detail first`, confirm calls `delete_ride { rideId, confirmed: true }` and routes `{ name: "deleted", route: "history" }`) and `Export` (`ButtonSecondary`, 200 x 44) sit in the wide action row beside `Done` on a live finalised ride, and alone on the stored ride. They replace the `Details ›` header link, which is gone (`SUMMARY_ACTIONS.details` removed) |
 | phone actions | unchanged: `Quit` / `⋯` menu (`Export ride · FIT` → the export flow sheet) / `Done`, and `Back` on the stored ride; deletion stays on the 13 History row sheet (DATA-09) |
@@ -2446,9 +2456,11 @@ loses it.
 - **The merge is additive: no summary block was dropped.** The six statistics,
   the power-zone distribution and the interval table were the 05 Summary /
   L04 master's blocks and stay; the ride-details block brings the L11
-  content. The screen now orders the wide content column as the chart → the
-  ride-details block → the zones → the intervals, with the stats, devices and
-  sync column beside it.
+  content. The wide content column runs chart → zones → heart-rate zones →
+  ride-details → intervals (page order of the issue #548 design comment,
+  2026-12-29), with the stats, devices and sync column beside it; the compact
+  body runs stats → zones → heart-rate zones → graph → details → devices →
+  sync → intervals.
 - **No facts line.** L11's one-line facts row printed the same seven figures
   as the six statistics plus the `of which SS` line; rendering both would show
   every figure twice. `formatRideDetailFacts` and the L11 devices/sync text
@@ -2456,10 +2468,14 @@ loses it.
   `RideDetail.ts` — the screen already draws devices as `DeviceChip` and sync
   as `StatusChip` rows in both layouts. Their strings were removed from the
   catalogue.
-- **The HR-zone block follows what the read carries.** `ride_summary` returns
-  an empty `hrZoneTimes` (BE-40 fills the five bands for `ride_detail` only),
-  so the live post-ride screen omits the block; the stored ride always shows
-  it — the five rows, or `HR max not set` when the list is empty (Q35 = b).
+- **The HR-zone block follows what the read carries, with the power block's
+  anatomy (issue #548, 2026-12-29).** `ride_summary` returns an empty
+  `hrZoneTimes` (BE-40 fills the five bands for `ride_detail` only), so the
+  live post-ride screen attaches no HR block; the stored ride always shows it —
+  overline + static bar (`h1` … `h5`) + legend key + `ZoneRow` band rows
+  (phone) / wide `BAND / BPM / TIME / SHARE` table, or the overline +
+  `HR max not set` when the list is empty (Q35 = b, neutral-chip wording
+  overturned by the operator answer of 2026-12-29).
 - **The phone header keeps its title alone.** Adding the ride meta subtitle
   beside `Quit` and the `⋯` button broke `Ride complete` mid-word at 390 px;
   the meta is the laptop shell header's subtitle in both modes.
@@ -2613,7 +2629,7 @@ Anpassung. Und Settings visualisiert erstmal nur."
 |---|---|
 | One card template | `src/screens/SettingsCard.ts` (`<sb-settings-card>`, a screen-level composite — not a contract master): `SectionLabel`, large value + unit, one caption, an optional `bodySlot` and one action button (contract `ButtonSecondary`, labels `Edit` / `Change…`). Read-only: no role, no tabindex, no click handler; the action button is the only control. |
 | Equal heights | `Settings.css`: one `.sb-settings-card` box (bg.surface, border.surface, radius.md, `var(--space-4)` padding, shared `min-block-size: calc(var(--space-5) * 7)`); the sections grid is `align-items: stretch`, the wide two-column grid (under the 1152 column) adds `grid-auto-rows: 1fr`, so every row — FTP beside Max HR, the full-width zones card, Privacy & data — has the same height. Compact is one column. |
-| Four cards | (1) FTP: `200` + `W`, caption `defaults to 200 W` while ftpIsDefault / `applies from the next segment boundary` otherwise, `Edit`. (2) Max heart rate: `184` + `bpm` or muted `Not set`, caption `measured` / `estimated ±10–12 bpm`, `Edit`. (3) Heart-rate zones: full width (`grid-column: 1 / -1`), five neutral bands — compact `HrZoneRow` rows, wide five band columns — display only, `Set max heart rate first` without max HR. (4) Privacy & data: `Retention · Keep raw forever` (12 / 6 months), caption `Nothing is deleted automatically.`, `Change…`. The Scale read-out and the control-mode row are removed. |
+| Four cards | (1) FTP: `200` + `W`, caption `defaults to 200 W` while ftpIsDefault / `applies from the next segment boundary` otherwise, `Edit`. (2) Max heart rate: `184` + `bpm` or muted `Not set`, caption `measured` / `estimated ±10–12 bpm`, `Edit`. (3) Heart-rate zones: full width (`grid-column: 1 / -1`), the five bands on their own heart-rate ramp `zone.h1` … `zone.h5` — compact `HrZoneRow` rows, wide five band columns — display only, `Set max heart rate first` without max HR. (4) Privacy & data: `Retention · Keep raw forever` (12 / 6 months), caption `Nothing is deleted automatically.`, `Change…`. The Scale read-out and the control-mode row are removed. |
 | FTP dialog | `DialogShell` + `DialogForm` (closable false): title `FTP`, number field + `−`/`+` stepper (5 W, clamped to the internal 150–400 W bounds), unit `W`, hint caption `applies from the next segment boundary` (no range figures, operator decision 2026-12-20), Cancel / Save. Inline error on an invalid entry (no command; the message names 150 to 400 W); Save calls `save_settings { patch: { ftpW } }` and the rebuilt PreRide answer re-renders the FTP card. |
 | Max-HR dialog | Title `Max heart rate`; `SegmentedControl` switches `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and `Estimate from age` (age field + `Estimate` -> `estimate_max_hr { request: { age } }`, the answer prints `186 bpm · estimated ±10–12 bpm` plus the typical-deviation note; Save persists and closes). A stored estimate opens in Estimate mode. |
 | Retention dialog | Title `Retention`: radiogroup Keep raw forever / 12 months / 6 months, consequence line from `retention_preview { policy }` (count only), rule line, `Delete old rides…` (disabled at 0 rides) and Cancel / `Apply` -> `save_retention_policy { policy }`. `Delete old rides…` opens the existing `DialogDanger` confirmation (`Delete N rides?`, `export in the ride detail first`, Cancel / `Delete N rides` -> `delete_expired_rides { policy, confirmed: true }`) above the retention dialog. |
@@ -6070,3 +6086,77 @@ during workout) is using other blue than the table highlight. align please".
   keeps ≥ 4.48:1 against `color.bg.surface`; light `series.target` `#2E8FC4`
   already measures 3.59:1 on `#FFFFFF` before this change (it keeps its 3:1
   graphical floor on canvas). Out of scope for #547.
+
+
+## Heart-rate zone block — the power-block anatomy on the HR ramp (issue #548, 2026-12-29)
+
+Operator finding 3 of v0.1.25: *„Also The HR-Zones are rendered compleatly
+different than the watt-zones. I would like to render the HR-Zones the same as
+the watt-zones (including Bar-Chart and table)"*. The design comment on #548
+(2026-12-29) is the written target; `HrZoneTimeDto.sharePermille` (PR #573)
+is the one new DTO field.
+
+| Piece | What it is |
+|---|---|
+| section | `sb-section-label` (`screens.rideDetail.hrZones.label`, `Time in heart-rate zones`) + the block classes `sb-screen-summary__hr-zones sb-screen-summary__zone-block` — the power `zones` block and the HR block share `__zone-block`, `__zone-bar`, `__legend`, `__zone-table`; the HR section is its own compact body block (`hr-zones`) and wide `mainBlocks` entry directly after `zones` |
+| bar | the contract `<sb-zone-progress-bar static>` on the band words `h1` … `h5` (`hrZoneBarSegments`: `durationMs / 1000`), time-proportional, 2 px surface gaps, the static 2 px floor for a zero-duration band |
+| legend | one `<sb-zone-legend-item>` per band, `zone="h{index}"`, label `Z1 50–60 %` … (`hrZoneBandTitle` = `hrBandTag` + `hrBandPercentRange`) |
+| phone table | one `<sb-zone-row>` per band — the same contract component as a power zone with the new optional `range` slot: two-line label (`Z1 50–60 %` 13/400 `text.primary` over `93–111 bpm` 11/400 `text.secondary`), share track and share text from `sharePermille` (`formatSharePercent`), time from `durationMs`; 44 px rows on `bg.subtle` |
+| laptop table | the wide table (`sb-screen-summary__wide-zone-table sb-screen-summary__wide-hr-zone-table`): four columns `BAND / BPM / TIME / SHARE` on the plan 380 / 240 / 200 / 180 (`WIDE_HR_ZONE_COLUMNS`, `wideHrZoneColumnWidth`), 40 px `.sb-table-band` header, 5 × 36 px rows, 16 px inset on BAND and SHARE, BAND/BPM start-aligned and only TIME/SHARE right-aligned tabular — **no AVG W / AVG HR** (the DTO carries no per-band averages) |
+| palette | `zone.h1` … `zone.h5` in `docs/design-system/tokens.json` (dark `#EBDDAB` → `#BE5F57`, light `#967E1C` → `#7E2129`), regenerated into `ui/src/theme/tokens.generated.css`; the rules live one explicit selector per word in `ZoneProgressBar.css`, `ZoneLegendItem.css`, `ZoneRow.css`; `HrZoneRow.css` takes the same five by `data-zone-index`. No `zone.z*` token and no `zone.h*.fill` token anywhere near the HR block |
+| states | five bands → overline + bar + key + table; stored ride with `hrZoneTimes: []` → overline + `HR max not set`, no bar / key / table; live summary (empty list) → no HR block attached; a live read that carries bands renders the block like the stored one |
+| values | DTO only (ADR-0006): `durationMs`, `sharePermille`, `lowPercent/highPercent`, `lowBpm/highBpm`; the palette key is `h{index}` (the DTO has no band word); the UI computes no zone arithmetic — `sharePermille` is never recomputed from `durationMs` |
+
+**Recorded conflicts / decisions**
+
+- **Record overturned.** ANA-12's palette sentence, the Q35 = b / UI-27
+  "neutral chips, no zone colour" wording (requirements design notes, v0.2
+  plan lines 218–225, `docs/planning/v0.2-implementation-questions.md` Q35),
+  the `HrZoneRow` comments and the neutral-chip CSS test were amended in the
+  same PR; `docs/requirements.md` gained an eighth-pass revision paragraph and
+  `docs/openproject/work-packages.csv` was regenerated.
+- **Wide main-column order moved.** The issue #548 design comment fixes the
+  wide page order as graph → power curve → zones → heart-rate zones → details →
+  laps, so the wide `mainBlocks` now push `details` after the two zone blocks
+  (it was chart → details → zones → intervals since issue #552). The interval
+  table still closes the column; the #552 assertions in `Summary.test.ts` and
+  `e2e/summary.spec.ts` were updated to the new order.
+- **`tokenCount` arithmetic.** The design comment names `countsBySet.zone`
+  8 → 13 and `tokenCount` 115 → 120, but also asks for the five tokens in
+  `sets["theme.dark"]` and `sets["theme.light"]` (they need the two ramps).
+  The file's own invariant `tokenCount = sum(countsBySet)` (see
+  `scripts/check-tokens.py`) therefore lands at 130 with `theme.dark` /
+  `theme.light` at 46 each. `resolved_view` in `check-tokens.py` now applies
+  the sets in `SET_ORDER` (shared sets first, the theme's own set last) so a
+  theme override — the light HR ramp over the dark echo in the shared `zone`
+  set — resolves to the theme's value when the Penpot catalogue comes back.
+- **Palette measured, not assumed.** The five values are the design comment's
+  table; `tests/summary-screen-css.test.ts` pins all ten (dark + light) in
+  `tokens.generated.css`, pins the absence of `zone.h*.fill` and asserts no
+  HR value equals a `zone.z*` value in its theme.
+- **`sb-hr-zone-row` stays the Settings contract row** (DSN-08) and gains the
+  same five chip colours by `data-zone-index` — one palette means the same
+  thing on every surface (style-guide §13 rule 5).
+- **No neue fachliche Core-Regel**: the share rule (`hr_zone_shares_permille`
+  + `sharePermille`) shipped with PR #573 and carries its `sb-domain` /
+  `sb-ipc` fachliche tests already; this card is UI only.
+
+**Tests**
+
+`src/components/ZoneRow.test.ts` (the `range` slot, the label wrapper, the
+five `h1` … `h5` chip / share-fill rules), `src/components/ZoneLegendItem.test.ts`
+(the five HR swatch rules), `src/ride/ZoneProgressBar.test.ts` (the five band
+segments, a zero-duration band kept with `flex-grow 0`),
+`src/components/HrZoneRow.test.ts` (the chip ramp by `data-zone-index`),
+`tests/summary-screen-css.test.ts` (shared `__zone-block`, the wide HR table
+rules, the `zone.h1` … `zone.h5` token pin in both themes, no fill token),
+`src/screens/Summary.test.ts` (block anatomy, legend labels, two-line rows,
+`sharePermille` from the DTO with a deliberately disagreeing duration ratio,
+the zero-duration band, the wide four-column table, the empty state without
+bar / key / table, no HR block on the live summary, the helper functions),
+`src/screens/SummaryDetails.test.ts` and `src/screens/Summary.test.ts`
+(body order), `src/app-wide.test.ts` (wide historical: 7 + 5 rows), and
+`ui/e2e/summary.spec.ts` (the HR block at 390 and 1440: 5 segments ≥ 2 px with
+2 px gaps, swatch colours equal the computed `--zone-h*` tokens and differ from
+the power ramp, 44 px rows, the wide table's 40 px band / 36 px rows / 16 px
+edges, layout gate at both widths).

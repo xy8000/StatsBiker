@@ -113,9 +113,11 @@
   overflow-wrap: anywhere;
 }
 
-/* The zone distribution and the interval table blocks: an overline, the bar
- * and its key, the table, the Sweet Spot line. */
-.sb-screen-summary__zones,
+/* The zone distribution blocks (power zones, heart-rate zones, issue #548)
+ * and the interval table: an overline, the bar and its key, the table (the
+ * Sweet Spot line under the power table). Both distribution blocks carry the
+ * one shared `sb-screen-summary__zone-block`. */
+.sb-screen-summary__zone-block,
 .sb-screen-summary__intervals {
   display: flex;
   flex-direction: column;
@@ -536,7 +538,7 @@
   min-block-size: var(--density-target-min);
 }
 
-/* ---- wide L04 zone table (RC follow-up after UI-21) -----------------------
+/* ---- wide L04 zone tables (RC follow-up after UI-21; HR table #548) -------
  * The laptop summary's zone table draws the five columns of laptop-screens.md
  * L04 — ZONE / TIME / SHARE / AVG W / AVG HR — with responsive.md's plan
  * 380 / 200 / 180 / 200 / 160 over the table's 1120 inner width: the
@@ -546,6 +548,12 @@
  * numeric columns (TIME / SHARE / AVG W / AVG HR) are right-aligned over
  * their headers; the two averages print bare numbers with `N.A.` when the
  * source or the zone was absent.
+ *
+ * The heart-rate table below the zone table reuses the same classes and adds
+ * `sb-screen-summary__wide-hr-zone-table` for its four columns BAND / BPM /
+ * TIME / SHARE (issue #548, design comment 2026-12-29): 380 / 240 / 200 / 180,
+ * the 16 px inset on the BAND and SHARE edges, BAND and BPM left-aligned and
+ * only TIME and SHARE right-aligned tabular; no AVG W / AVG HR column.
  */
 
 .sb-screen-summary__wide-zone-table {
@@ -598,14 +606,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The HR table (issue #548): BAND and BPM are text columns (start-aligned,
+ * no tabular figures); the 16 px inset sits on the BAND edge and the SHARE
+ * end instead of ZONE / AVG HR. */
+.sb-screen-summary__wide-hr-zone-table thead th[data-column="band"],
+.sb-screen-summary__wide-hr-zone-table thead th[data-column="bpm"],
+.sb-screen-summary__wide-hr-zone-table tbody td[data-column="bpm"] {
+  text-align: start;
+  font-variant-numeric: normal;
+}
+
+.sb-screen-summary__wide-hr-zone-table th[data-column="band"],
+.sb-screen-summary__wide-hr-zone-table td[data-column="band"] {
+  padding-inline-start: var(--space-4);
+}
+
+.sb-screen-summary__wide-hr-zone-table th[data-column="share"],
+.sb-screen-summary__wide-hr-zone-table td[data-column="share"] {
+  padding-inline-end: var(--space-4);
+}
+
 /* ---- the ride-details block (L11, UI-27) in both compositions ------------
  * The ride screen IS the ride details (operator report 2026-12-19, v0.1.3):
- * the merged sources line (Q36 = b) and the five-band HR-zone time block
- * (Q35 = b) travel with the summary blocks in both layouts; the RC-05
- * snapshot line and the ANA-10 rule line were removed from the user view on
- * 2026-12-29 (operator finding 4, v0.1.25). Geometry from `L11 Summary
- * details` (responsive.md L11: lines 13/12, hr-zone rows 900 wide at 20 px
- * pitch); every colour resolves from the token layer.
+ * the merged sources line (Q36 = b) travels with the summary blocks in both
+ * layouts; the RC-05 snapshot line and the ANA-10 rule line were removed from
+ * the user view on 2026-12-29 (operator finding 4, v0.1.25), and the
+ * heart-rate zone block became its own `sb-screen-summary__hr-zones` section
+ * right after the power zones (issue #548, 2026-12-29) — it reuses the zone
+ * block classes (`__zone-block`, `__zone-bar`, `__legend`, `__zone-table`),
+ * so only its empty state keeps a class of its own here.
  */
 
 .sb-screen-summary__details {
@@ -622,60 +651,6 @@
   line-height: 1.5;
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
-}
-
-.sb-screen-summary__hr-zones {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-inline-size: 0;
-}
-
-.sb-screen-summary__hr-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  max-inline-size: 900px;
-}
-
-/* One cmp / hr-zone-row: neutral 4 x 14 chip, band `50–60 %`, bpm range,
- * stored time 13/600 in color.text.primary (frame: chip #A7B1C0, range
- * #A7B1C0, name/time #F2F5F9). No power-zone colour token appears here. */
-.sb-screen-summary__hr-zone {
-  display: grid;
-  grid-template-columns: 4px minmax(82px, 112px) minmax(110px, 168px) minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-3);
-  min-inline-size: 0;
-  min-block-size: 20px;
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-primary);
-}
-
-.sb-screen-summary__hr-chip {
-  inline-size: 4px;
-  block-size: 14px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-text-secondary);
-}
-
-.sb-screen-summary__hr-name,
-.sb-screen-summary__hr-range,
-.sb-screen-summary__hr-time {
-  min-inline-size: 0;
-  white-space: nowrap;
-}
-
-.sb-screen-summary__hr-range {
-  color: var(--color-text-secondary);
-}
-
-.sb-screen-summary__hr-time {
-  font-weight: 600;
 }
 
 .sb-screen-summary__hr-empty {

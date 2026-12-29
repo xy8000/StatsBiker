@@ -39,10 +39,14 @@ describe("ZoneRow rendering", () => {
     expect(el.getAttribute("data-zone")).toBe("z4");
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-zone-row__chip",
-      "sb-zone-row__name",
+      "sb-zone-row__label",
       "sb-zone-row__share",
       "sb-zone-row__time",
       "sb-zone-row__pct"
+    ]);
+    expect([...(el.querySelector(".sb-zone-row__label")?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-zone-row__name",
+      "sb-zone-row__range"
     ]);
     expect(el.querySelector(".sb-zone-row__chip")?.getAttribute("aria-hidden")).toBe("true");
     expect(el.querySelector(".sb-zone-row__share")?.getAttribute("aria-hidden")).toBe("true");
@@ -135,6 +139,36 @@ describe("ZoneRow rendering", () => {
     expect(el.querySelector<HTMLElement>(".sb-zone-row__pct")?.hidden).toBe(true);
     expect(el.querySelector<HTMLElement>(".sb-zone-row__name")?.hidden).toBe(false);
   });
+
+  it("shows the optional range line of the heart-rate band variant and hides it when empty", async () => {
+    const el = create({
+      ...zoneRowFixture,
+      zone: "h3",
+      name: "Z3 70–80 %",
+      range: "130–148 bpm",
+      time: "07:00",
+      pct: "37 %",
+      sharePermille: 368
+    });
+    await flush();
+
+    expect(el.getAttribute("data-zone")).toBe("h3");
+    expect(el.getAttribute("range")).toBe("130–148 bpm");
+    const range = el.querySelector<HTMLElement>(".sb-zone-row__range");
+    expect(range?.hidden).toBe(false);
+    expect(range?.textContent).toBe("130–148 bpm");
+    expect(el.querySelector(".sb-zone-row__name")?.textContent).toBe("Z3 70–80 %");
+
+    // A bare row (the power-zone sample) carries no second line.
+    const plain = create(zoneRowFixture);
+    await flush();
+    expect(plain.querySelector<HTMLElement>(".sb-zone-row__range")?.hidden).toBe(true);
+    expect(plain.querySelector(".sb-zone-row__range")?.textContent).toBe("");
+
+    el.range = "";
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-zone-row__range")?.hidden).toBe(true);
+  });
 });
 
 describe("ZoneRow stylesheet", () => {
@@ -160,6 +194,16 @@ describe("ZoneRow stylesheet", () => {
       expect(css).toContain(token);
     }
     expect(css).not.toContain("@media");
+  });
+
+  it("draws the five heart-rate band chips and share fills on zone.h1 … zone.h5 (issue 548)", async () => {
+    for (const band of ["1", "2", "3", "4", "5"]) {
+      expect(css).toContain(`.sb-zone-row[data-zone="h${band}"] .sb-zone-row__chip`);
+      expect(css).toContain(`.sb-zone-row[data-zone="h${band}"] .sb-zone-row__share-fill`);
+      const hrToken = `--zone-h${band}`;
+      expect(css).toContain(`var(${hrToken})`);
+    }
+    expect(css).toMatch(/\.sb-zone-row__range\s*\{[^}]*font-size:\s*var\(--type-caption\)/);
   });
 
   it("draws the master's 4 x 14 chip, 44 px row, right-aligned pct and bottom rule", async () => {

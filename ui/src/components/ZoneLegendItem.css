@@ -78,3 +78,25 @@
 .sb-zone-legend-item[data-zone="z7"] .sb-zone-legend-item__swatch {
   background-color: var(--zone-z7);
 }
+
+/* The five heart-rate band colours (ANA-12, style-guide §13 "Heart-rate
+ * zones"): the HR block's own ramp h1 … h5, never the power zone tokens. */
+.sb-zone-legend-item[data-zone="h1"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-h1);
+}
+
+.sb-zone-legend-item[data-zone="h2"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-h2);
+}
+
+.sb-zone-legend-item[data-zone="h3"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-h3);
+}
+
+.sb-zone-legend-item[data-zone="h4"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-h4);
+}
+
+.sb-zone-legend-item[data-zone="h5"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-h5);
+}

@@ -15,9 +15,13 @@
 // always carries the zone word and name beside the colour.
 //
 // Props:
-//   zone            the ANA-11 zone word `z1` … `z7`; colours the chip and the
+//   zone            the ANA-11 power zone word `z1` … `z7` or the ANA-12
+//                   heart-rate band word `h1` … `h5`; colours the chip and the
 //                   share fill through `data-zone` (reflected).
 //   name            [name]  default the catalogue sample `Z1 Active recovery`.
+//   range           [range] the optional second line under the name (the
+//                   heart-rate band variant prints `93–111 bpm` here); "" —
+//                   the default — hides the line (the power row is one line).
 //   time            [time]  default the sample `05:00`; "" hides the cell.
 //   pct             [pct]   default the sample `10 %`; "" hides the cell.
 //   share-permille  the share of zoned time, per-mille 0 … 1000, drawn as the
@@ -48,7 +52,9 @@ function clampPermille(value: number): number {
 
 interface ZoneRowParts {
   chip: HTMLSpanElement;
+  label: HTMLSpanElement;
   name: HTMLSpanElement;
+  range: HTMLSpanElement;
   share: HTMLSpanElement;
   fill: HTMLSpanElement;
   time: HTMLSpanElement;
@@ -56,10 +62,11 @@ interface ZoneRowParts {
 }
 
 export class ZoneRow extends SbElement {
-  static observedAttributes = ["zone", "name", "time", "pct", "share-permille"];
+  static observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
 
   #zone = "z1";
   #name = t("components.zoneRow.name");
+  #range = "";
   #time = t("components.zoneRow.time");
   #pct = t("components.zoneRow.pct");
   #sharePermille = 100;
@@ -86,6 +93,18 @@ export class ZoneRow extends SbElement {
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
+    this.requestRender();
+  }
+
+  get range(): string {
+    return this.#range;
+  }
+
+  set range(value: string) {
+    const next = value ?? "";
+    if (next === this.#range) return;
+    this.#range = next;
+    this.reflectString("range", next);
     this.requestRender();
   }
 
@@ -135,6 +154,10 @@ export class ZoneRow extends SbElement {
     parts.name.hidden = this.#name === "";
     parts.name.textContent = this.#name;
 
+    const rangeHidden = this.#range === "";
+    parts.range.hidden = rangeHidden;
+    parts.range.textContent = rangeHidden ? "" : this.#range;
+
     const timeHidden = this.#time === "";
     parts.time.hidden = timeHidden;
     parts.time.textContent = timeHidden ? "" : this.#time;
@@ -157,6 +180,15 @@ export class ZoneRow extends SbElement {
     const name = document.createElement("span");
     name.className = "sb-zone-row__name";
 
+    // The optional second line of the label cell (the HR band's bpm range).
+    const range = document.createElement("span");
+    range.className = "sb-zone-row__range";
+    range.hidden = true;
+
+    const label = document.createElement("span");
+    label.className = "sb-zone-row__label";
+    label.append(name, range);
+
     // The 96-wide share track and its zone-coloured fill.
     const share = document.createElement("span");
     share.className = "sb-zone-row__share";
@@ -171,8 +203,8 @@ export class ZoneRow extends SbElement {
     const pct = document.createElement("span");
     pct.className = "sb-zone-row__pct";
 
-    this.replaceChildren(chip, name, share, time, pct);
-    this.#parts = { chip, name, share, fill, time, pct };
+    this.replaceChildren(chip, label, share, time, pct);
+    this.#parts = { chip, label, name, range, share, fill, time, pct };
     return this.#parts;
   }
 }

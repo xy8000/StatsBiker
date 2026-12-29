@@ -194,7 +194,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     );
   });
 
-  it(`${PATH} lays both zone lists out vertically, power zones with their palette and HR neutral`, () => {
+  it(`${PATH} lays both zone lists out vertically, power zones with their palette and HR on its own band ramp`, () => {
     expect(css).toMatch(/\.sb-screen-settings__power-list\s*\{[^}]*display:\s*grid/);
     expect(css).toMatch(/\.sb-screen-settings__power-row\s*\{[^}]*grid-template-columns:\s*subgrid/);
     expect(css).toMatch(/\.sb-screen-settings__zone-list\s*\{[^}]*flex-direction:\s*column/);
@@ -208,9 +208,15 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     }
     expect(css).toContain("color: var(--zone-ss)");
     expect(css).toContain("border: 1px dashed var(--zone-ss)");
-    // The HR list uses the neutral HrZoneRow component (Q35 = b): its own
-    // stylesheet never names a zone token.
-    expect(readCss("src/components/HrZoneRow.css")).not.toContain("--zone-");
+    // The HR list uses the HrZoneRow component (Q35 = b) on its own five-colour
+    // heart-rate ramp h1 … h5 by data-zone-index (issue 548, style-guide §13
+    // "Heart-rate zones"); never a power-zone token.
+    const hrRowCss = readCss("src/components/HrZoneRow.css");
+    for (const band of ["1", "2", "3", "4", "5"]) {
+      expect(hrRowCss).toContain(`background-color: var(--zone-h${band})`);
+    }
+    expect(hrRowCss).not.toMatch(/--zone-z[1-7]/);
+    expect(hrRowCss).not.toMatch(/--zone-ss/);
   });
 
   it(`${PATH} keeps both zone lists at a fixed 44 px row pitch — no row grows with the card`, () => {
