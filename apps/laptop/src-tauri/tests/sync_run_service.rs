@@ -28,6 +28,7 @@ use sb_ports::{
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{
     CapturedRequest, FakeAnswer, FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock,
+    test_budget,
 };
 
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -206,16 +207,25 @@ fn history_query() -> HistoryQueryDto {
     }
 }
 
-fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
-    let deadline = Instant::now() + Duration::from_secs(5);
+/// Poll the sync status until the runner's upload pass has settled: the queue
+/// is empty and the pass's audit row recorded (`lastSyncedAt`). The upload
+/// writes the queue state and the audit row in two store transactions, so a
+/// read between them shows an empty queue with the old `lastSyncedAt`; waiting
+/// for both facts keeps a status snapshot from catching the pass mid-write.
+/// The bound only stops a hang.
+fn wait_until_synced(shell: &Shell, expected_last_synced_ms: i64) -> sb_ipc::SyncStatusDto {
+    let deadline = Instant::now() + test_budget(Duration::from_secs(5));
     loop {
         let status = shell.sync_status().expect("sync_status answers");
-        if status.queue.is_empty() {
+        if status.queue.is_empty()
+            && status.last_synced_at_epoch_ms == Some(expected_last_synced_ms)
+        {
             return status;
         }
         assert!(
             Instant::now() < deadline,
-            "the sb-sync runner did not drain the queue in time: {status:?}"
+            "the sb-sync runner did not settle the upload pass in time \
+             (lastSyncedAtMs {expected_last_synced_ms}): {status:?}"
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -226,7 +236,7 @@ fn wait_until_queue_empty(shell: &Shell) -> sb_ipc::SyncStatusDto {
 /// (off the session lane, issue 518), so the queue can read empty before that
 /// GET arrives.
 fn wait_until_requests(server: &FakeIntervalsServer, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + test_budget(Duration::from_secs(5));
     while server.request_count() < count {
         assert!(
             Instant::now() < deadline,
@@ -649,7 +659,7 @@ fn the_runner_thread_drains_a_queued_ride_in_the_default_build() {
 
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
-    let status = wait_until_queue_empty(&shell);
+    let status = wait_until_synced(&shell, i64::try_from(EPOCH_MS).unwrap());
     wait_until_requests(&server, 2);
     assert_eq!(status.state, "synced");
     assert_eq!(
@@ -2143,7 +2153,7 @@ fn the_earlier_rides_prompt_counts_keeps_local_or_uploads_oldest_first() {
     shell
         .enqueue_earlier_rides("upload")
         .expect("upload answers");
-    let done = wait_until_queue_empty(&shell);
+    let done = wait_until_synced(&shell, i64::try_from(EPOCH_MS).unwrap());
     assert_eq!(done.state, "synced");
     assert_eq!(done.conflict_count, 0);
     assert_eq!(done.queued_count, 0);

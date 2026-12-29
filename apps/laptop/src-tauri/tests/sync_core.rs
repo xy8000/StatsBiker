@@ -45,7 +45,9 @@ use sb_ports::{
     SecretPort, SyncDestination, SyncQueuePort, SyncRemoteCheckPort,
 };
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::{CapturedRequest, FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock};
+use sb_testkit::{
+    CapturedRequest, FakeAnswer, FakeIntervalsServer, InMemorySecrets, ManualClock, test_budget,
+};
 
 /// The obvious dummy of §2.3 item 12 — never a real key.
 const DUMMY_KEY: &str = "test-key-not-real";
@@ -249,18 +251,25 @@ fn record_and_finish(shell: &Shell, clock: &ManualClock, samples: usize) -> Stri
     ride
 }
 
-/// Poll the sync status until the queue is empty (the runner thread works on
-/// the lane; the bound only stops a hang).
-fn wait_until_queue_empty(shell: &Shell) -> SyncStatusDto {
-    let deadline = Instant::now() + Duration::from_secs(5);
+/// Poll the sync status until the runner's upload pass has settled: the queue
+/// is empty and the pass's audit row recorded (`lastSyncedAt`). The upload
+/// writes the queue state and the audit row in two store transactions, so a
+/// read between them shows an empty queue with the old `lastSyncedAt`; waiting
+/// for both facts keeps a status snapshot from catching the pass mid-write.
+/// The bound only stops a hang.
+fn wait_until_synced(shell: &Shell, expected_last_synced_ms: i64) -> SyncStatusDto {
+    let deadline = Instant::now() + test_budget(Duration::from_secs(5));
     loop {
         let status = shell.sync_status().expect("sync_status answers");
-        if status.queue.is_empty() {
+        if status.queue.is_empty()
+            && status.last_synced_at_epoch_ms == Some(expected_last_synced_ms)
+        {
             return status;
         }
         assert!(
             Instant::now() < deadline,
-            "the sb-sync runner did not drain the queue in time: {status:?}"
+            "the sb-sync runner did not settle the upload pass in time \
+             (lastSyncedAtMs {expected_last_synced_ms}): {status:?}"
         );
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -271,7 +280,7 @@ fn wait_until_queue_empty(shell: &Shell) -> SyncStatusDto {
 /// (off the session lane, issue 518), so the queue can read empty before that
 /// GET arrives.
 fn wait_until_requests(server: &FakeIntervalsServer, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + test_budget(Duration::from_secs(5));
     while server.request_count() < count {
         assert!(
             Instant::now() < deadline,
@@ -498,7 +507,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     script_unchanged_stored(&server, "i55751801", &dir, &ride_a);
     shell.start_sync_runner();
     assert!(shell.sync_thread_running());
-    let synced_a = wait_until_queue_empty(&shell);
+    let synced_a = wait_until_synced(&shell, at(SHELL_1_MS));
     assert_eq!(synced_a.state, "synced");
     assert_eq!(synced_a.queued_count, 0);
     assert_eq!(synced_a.queue.len(), 0);
@@ -662,7 +671,7 @@ fn the_sync_core_rehearsal_walks_finish_queue_restart_ladder_auth_repair_duplica
     );
     assert_eq!(before_b.credential.state, "saved");
     shell3.start_sync_runner();
-    let synced_b = wait_until_queue_empty(&shell3);
+    let synced_b = wait_until_synced(&shell3, at(SHELL_3_MS));
     assert_eq!(synced_b.state, "synced");
     assert_eq!(synced_b.queue.len(), 0);
     assert_eq!(
