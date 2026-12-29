@@ -1,9 +1,9 @@
 # Cluster-Sync Replikation — offene Fragen (Q58–Q61)
 
-**Status:** **Q58, Q59, Q60 und Q61 beantwortet** — alle vier am 2026-12-29 (die `Answer (2026-12-29):`-Zeile unter jeder Frage); **nichts in dieser Datei ist offen**. Q58 = a und Q60 sind die bindenden Operator-Antworten vom 2026-12-29, festgehalten in `cluster-sync-plan.md` §10.10; jede künftige Frage trägt wieder `Status: offen`, die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
+**Status:** **alle vier Fragen beantwortet (2026-12-29)** — Q58 = a (§10.12), Q59 = a (DSN-10 freigegeben), Q60 = retention-based pruning (§10.12), Q61 = a (der konvergierte Upload-Zustand, §10.10); **nichts in dieser Datei ist offen**. Die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
 **Antworten:** answer by number in chat — z. B. `Q58 = a, Q59 = a, Q60 = a, Q61 = a`. Die Antwort wird unter der Frage als `Answer (Datum): …` festgehalten; die Empfehlung bleibt als Beleg stehen.
 **Companion:** [`cluster-sync-plan.md`](cluster-sync-plan.md) (Spec + Vertrag, Karten 2–4).
-**Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) bleiben offen und werden hier **nicht** berührt.
+**Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) sind am 2026-12-29 beantwortet und in [`cluster-session-questions.md`](cluster-session-questions.md) festgehalten; sie werden hier **nicht** neu entschieden.
 **What this file is not:** a plan, a card list or code; no kanban card is filed by this file. Jede Frage nennt in `Blocks:` was sie blockiert; keine Karte entscheidet eine dieser Fragen selbst.
 
 **Nicht noch einmal gefragt (eine Zeile je Punkt):**
@@ -22,7 +22,9 @@
 
 **Status: answered.**
 
-**Answer (2026-12-29):** **(a)** — the operator answered Q58 = a on 2026-12-29: store replication stays the CLU-21 delta exchange with HLC/LWW, append-only rides and tombstones in `sb-cluster::replication`; no CRDT library for the store (`loro` is session-only, Q62 = a). The recommendation (a) is the answer, `cluster-sync-plan.md` §3 stands as written.
+**Answer (2026-12-29, later answer):** **(a)** — store replication stays the CLU-21 delta exchange with
+HLC/LWW; no CRDT library for the store (`loro` stays session-only, Q62 = a). The operator confirmed the
+plan's reading after the first pass; nothing in Karte 2 changes.
 
 PLT-20 verlangt „replicated session state from a maintained CRDT/state-synchronisation library"; §13.2 ist mit „Local state synchronisation (CLU-08, CLU-09, §8.7.4)" überschrieben; die Bibliotheksklausel steht im Text von **CLU-08**. CLU-21 beschreibt die Speicher-Replikation dagegen selbst (append-only, LWW auf hybrid logischer Uhr, deterministischer Geräte-ID-Tie-Break, Tombstones) und nennt keine Bibliothek. Der §13.2-Einleitungssatz nennt als Beispiele aber genau „settings, athlete values, the adjusted plan" — daher die Rückfrage.
 
@@ -66,7 +68,14 @@ PLT-20 verlangt „replicated session state from a maintained CRDT/state-synchro
 
 **Status: answered.**
 
-**Answer (2026-12-29):** cluster tombstone pruning follows the athlete's retention policy in Settings (`settings.retention_policy`: `keepForever` = tombstones never pruned; `months12` / `months6` = tombstones older than the window are pruned) — the operator's answer of 2026-12-29, so none of (a)–(c) below is the answer. Because the policy now governs cluster behaviour it also replicates as an LWW setting, so every paired device prunes alike. Consequence to record: a peer returning from beyond the window may reintroduce a ride deleted longer ago than the window; the default `keepForever` keeps the strict guarantee.
+**Answer (2026-12-29):** **retention-based pruning** — cluster tombstones follow
+`settings.retention_policy`: `keepForever` never prunes; `months12` and `months6` prune tombstones older
+than the window. `settings.retention_policy` therefore replicates as an ordinary LWW setting (CLU-20),
+so every paired device prunes on the same window. Consequence, accepted and recorded: a peer offline
+beyond the window could reintroduce an older deleted ride (its copy is still there and the tombstone is
+gone); the `keepForever` default keeps the strict guarantee that a deleted ride never returns. The GC
+is part of the replication engine (a periodic pass over `cluster_replication_tombstones`), not a later
+card; §6 Punkt 5 and §7.2 of the plan are amended accordingly (`cluster-sync-plan.md` §10.12).
 
 CLU-21 verlangt, dass eine gelöschte Fahrt nicht zurückkehrt. Die Tombstone-Tafel (`cluster_replication_tombstones`, eine Zeile je gelöschtem Datensatz, ~100 Byte) wächst monoton; ein GC birgt das Risiko, dass ein lange abwesender Peer die Fahrt danach wieder „mitbringt".
 
