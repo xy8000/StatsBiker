@@ -752,6 +752,17 @@ export const strings = {
         stay: "Keep riding",
         end: "End ride"
       },
+      // The short-ride end dialog (SYNC-18, issue 588): raised after the paused
+      // card's `End workout` only when the core answers that the ride asks the
+      // decision (under five minutes on the wall clock — the core's rule, the
+      // UI holds no threshold). Two actions and no exit; the title names the
+      // short ride, the body says what each action does.
+      endDecision: {
+        title: "Ride under five minutes",
+        body: "Discard removes the ride — it is not saved and not synced. Save keeps the ride and syncs it as usual.",
+        discard: "Discard",
+        save: "Save"
+      },
       // The refused mid-workout mode switch (operator report 2026-12-20): the
       // switch falls back to the mode the DTO reports and names the cause in
       // the reserved notice box (phone status row / laptop rail) instead of

@@ -125,6 +125,7 @@ export const FIXTURE_SETS = [
   "hr-stale",
   "paused",
   "resuming",
+  "short",
   "sim",
   "sim-notice",
   "tones",
@@ -487,7 +488,12 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     // harness does not advance state).
     resume_unfinished_ride: session,
     start_fresh: summaryFixture,
-    finish_ride: summaryFixture
+    finish_ride: summaryFixture,
+    // SYNC-18: the explicit `End workout` answers the finished path unless a
+    // set models a short ride (`short`: `decisionRequired`), and the dialog's
+    // answer saves the ride like any other finish.
+    end_workout: { outcome: "finished", summary: summaryFixture },
+    resolve_end_decision: { outcome: "saved", summary: summaryFixture }
   };
 }
 
@@ -530,6 +536,14 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   sim: {
     ...fixtureSet(sessionStateSimFixture),
     set_gear: sessionStateSimFixture
+  },
+  // The short-ride end decision (SYNC-18, issue 588): the DSN-14 paused card
+  // of a ride under five minutes whose `end_workout` answers
+  // `{ outcome: "decisionRequired" }` — the Discard/Save dialog the layout
+  // gate runs from `?route=workout&fixture=short` (ui/e2e/short-ride.spec.ts).
+  short: {
+    ...fixtureSet(sessionStatePausedFixture),
+    end_workout: { outcome: "decisionRequired" }
   },
   // The interval tones fixture (UI-17, WKT-21): the same ride whose snapshot
   // carries one interval's `countdownStart` and its `intervalBoundary`, so the
@@ -1359,6 +1373,22 @@ export function createFixtureTransport(name: string): Transport {
     }
     if (command === "next_block") {
       return Promise.resolve(nextBlockAnswer(table.session_state));
+    }
+    if (command === "resolve_end_decision" && name === "short") {
+      // SYNC-18: the short-ride dialog's answer. `discard` drops the ride and
+      // answers the idle snapshot the core answers with (the harness cannot
+      // empty a store); `save` finalises the ride and answers the summary.
+      if (args?.decision === "discard") {
+        return Promise.resolve({
+          outcome: "discarded",
+          session: {
+            ...(structuredClone(table.session_state) as SessionStateDto),
+            state: "idle",
+            paused: false
+          }
+        });
+      }
+      return Promise.resolve({ outcome: "saved", summary: summaryFixture });
     }
     return undefined;
   };
