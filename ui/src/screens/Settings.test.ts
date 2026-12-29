@@ -61,6 +61,7 @@ import {
   maxHrValue,
   parseFtpW,
   retentionConsequence,
+  retentionDialogBody,
   retentionDialogPrimary,
   retentionDialogTitle,
   retentionPolicyCaption,
@@ -576,6 +577,23 @@ describe("Settings formatting helpers", () => {
     expect(retentionDialogTitle(30)).toBe("Delete 30 rides?");
     expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
     expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
+    // Issue 418: the confirmation's consequence line, composed from count,
+    // ride pair and policy window.
+    expect(retentionDialogBody("months12", 2)).toBe(
+      "Deletes the 2 rides older than 12 months on this device."
+    );
+    expect(retentionDialogBody("months12", 1)).toBe(
+      "Deletes the 1 ride older than 12 months on this device."
+    );
+    expect(retentionDialogBody("months6", 7)).toBe(
+      "Deletes the 7 rides older than 6 months on this device."
+    );
+    expect(retentionDialogBody("months6", -3)).toBe(
+      "Deletes the 0 rides older than 6 months on this device."
+    );
+    expect(retentionDialogBody("keepForever", Number.NaN)).toBe(
+      "Deletes the 0 rides older than 12 months on this device."
+    );
     expect(SETTINGS_ACTIONS.retry).toBe("retry");
 
     // Athlete name card/helper copy (operator request 2026-12-20).
@@ -2543,9 +2561,13 @@ describe("Retention dialog — delete old rides confirmation", () => {
     expect(shells(screen)).toHaveLength(2);
     const dialog = deleteDialogOf(screen);
     expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 2 rides?");
+    // Issue 418: the confirmation states the consequence on this device and
+    // asks no remote-delete question (Q48 = c is the single-ride delete only).
     expect(dialog.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
-      "export in the ride detail first"
+      "Deletes the 2 rides older than 12 months on this device."
     );
+    expect(dialog.querySelector(".sb-delete-remote-option")).toBeNull();
+    expect(dialog.querySelector(".sb-dialog-danger__slot")?.children.length).toBe(0);
     expect(dialog.querySelector("sb-button-secondary")?.getAttribute("label")).toBe("Cancel");
     expect(dialog.querySelector("sb-button-primary")?.getAttribute("label")).toBe("Delete 2 rides");
     const controls = [...dialog.querySelectorAll("sb-button-primary, sb-button-secondary, button")];

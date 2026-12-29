@@ -10,8 +10,11 @@
 //   - the template chip opens its listbox, narrows the chip and brings up
 //     `Clear filters`, which clears both controls;
 //   - the row's context action opens the action sheet, `Delete…` asks for the
-//     explicit confirmation with `export in the ride detail first`, Cancel
-//     deletes nothing and the confirmation removes the row;
+//     explicit confirmation stating the consequence (`Deletes this ride and
+//     its samples on this device.`, issue 418), offers `Also delete in
+//     Intervals.icu` only on a ride synced at Intervals.icu (`fixture=synced`,
+//     Q48 = c, issue 417), Cancel deletes nothing and the confirmation removes
+//     the row;
 //   - the wide L12 History table (UI-26) at 1440 px: the six columns, the
 //     merged row marker naming both sources, the sort chip toggle, the
 //     hidden-until-narrowed `Clear filters`, the selected row, `↑/↓` + Enter
@@ -149,14 +152,17 @@ test("the row action sheet and the delete confirmation", async ({ page }) => {
   await expect(sheet.locator(".sb-screen-history__sheet-row-label")).toHaveText("Delete…");
   await expect(sheet.locator(".sb-screen-history__sheet-row-label")).toHaveCount(1);
 
-  // Delete… asks first — the requirement wording is on the dialog.
+  // Delete… asks first — the consequence is on the dialog (issue 418). The
+  // default rides are `localOnly`: no `Also delete in Intervals.icu` row.
   await sheet.locator(".sb-screen-history__sheet-row").click();
   const dialog = page.locator("sb-dialog-danger");
   await expect(dialog).toBeVisible();
   await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete this ride?");
   await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText(
-    "export in the ride detail first"
+    "Deletes this ride and its samples on this device."
   );
+  await expect(dialog.locator(".sb-delete-remote-option")).toHaveCount(0);
+  expect(await collectLayoutViolations(page)).toEqual([]);
 
   // Cancel deletes nothing.
   await dialog.locator("sb-button-secondary").click();
@@ -172,6 +178,43 @@ test("the row action sheet and the delete confirmation", async ({ page }) => {
 
   const violations = await collectLayoutViolations(page);
   expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// Q48 = c (issue 417): a ride synced at Intervals.icu asks the one question
+// `Also delete in Intervals.icu`, off by default, inside the same destructive
+// confirmation; the `synced` fixture carries one ride per sync word.
+test("the delete confirmation offers `Also delete in Intervals.icu` on a synced ride", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=synced");
+  const screen = page.locator("sb-screen-history");
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(5);
+
+  const row = screen.locator(".sb-screen-history__row[data-ride-id='ride-synced']");
+  await expect(row).toHaveCount(1);
+  await row.click({ button: "right" });
+  await screen.locator(".sb-screen-history__sheet-row").click();
+
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText(
+    "Deletes this ride and its samples on this device."
+  );
+  const option = dialog.locator(".sb-dialog-danger__slot .sb-delete-remote-option");
+  await expect(option).toBeVisible();
+  await expect(option).toContainText("Also delete in Intervals.icu");
+  const box = option.locator("input[type='checkbox']");
+  await expect(box).not.toBeChecked();
+  // Off by default and cancellable: ticking then Cancel deletes nothing.
+  await box.check();
+  await expect(box).toBeChecked();
+  expect(await collectLayoutViolations(page)).toEqual([]);
+  await dialog.locator("sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(5);
   expect(errors).toEqual([]);
 });
 

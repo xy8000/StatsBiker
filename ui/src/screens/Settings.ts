@@ -240,6 +240,27 @@ export function retentionDialogPrimary(rideCount: number): string {
   return `${t("screens.settings.retentionDialog.delete.primary.manyPrefix")}${count}${t("screens.settings.retentionDialog.delete.primary.manySuffix")}`;
 }
 
+/**
+ * `Deletes the 2 rides older than 12 months on this device.` — the consequence
+ * the confirmation states (issue 418: no instruction to export first, DATA-09
+ * offers no export on the delete path). Composed from the count, the ride
+ * pair and the policy window like `retentionConsequence`; the retention
+ * confirmation asks no remote-delete question (Q48 = c is the single-ride
+ * delete only, SYNC-13).
+ */
+export function retentionDialogBody(policy: RetentionPolicyDto, rideCount: number): string {
+  const count = Number.isFinite(rideCount) ? Math.max(0, Math.trunc(rideCount)) : 0;
+  const ride =
+    count === 1
+      ? t("screens.settings.retentionDialog.ride.one")
+      : t("screens.settings.retentionDialog.ride.other");
+  const window =
+    policy === "months6"
+      ? t("screens.settings.retentionDialog.olderThan6")
+      : t("screens.settings.retentionDialog.olderThan12");
+  return `${t("screens.settings.retentionDialog.delete.body.prefix")}${count} ${ride} ${window}${t("screens.settings.retentionDialog.delete.body.suffix")}`;
+}
+
 // ---- UI-35: Devices card and Connection log card ---------------------------
 
 /**
@@ -1231,7 +1252,7 @@ export class ScreenSettings extends SbElement {
     }
     parts.deleteDialog.applyProps({
       title: retentionDialogTitle(this.#deleteCount),
-      body: t("screens.settings.retentionDialog.delete.body"),
+      body: retentionDialogBody(this.#selectedPolicy, this.#deleteCount),
       primaryLabel: retentionDialogPrimary(this.#deleteCount),
       primaryName: SETTINGS_ACTIONS.deleteConfirm,
       secondaryLabel: t("screens.settings.retentionDialog.delete.secondary"),

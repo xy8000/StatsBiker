@@ -88,10 +88,13 @@
 //   - the actions: live and finalised — `Done` (the one primary, compact
 //     footer / wide bottom right), `Quit` (header text action) and, on the
 //     laptop, the L11 `Delete…` (Q29 = a: the contract destructive
-//     `DialogDanger` in a `DialogShell` whose body is the requirement wording
-//     `export in the ride detail first`; confirming calls `delete_ride
-//     { rideId, confirmed: true }` and routes back to History with the
-//     tombstone's answer) and `Export` (contract `ButtonSecondary` 200 x 44
+//     `DialogDanger` in a `DialogShell` whose body states the consequence,
+//     `Deletes this ride and its samples on this device.` — issue 418 — and
+//     which asks `Also delete in Intervals.icu` while the ride is synced
+//     there with a remote id, Q48 = c, issue 417; confirming calls
+//     `delete_ride { rideId, confirmed: true, remote? }` and routes back to
+//     History with the tombstone's answer) and `Export` (contract
+//     `ButtonSecondary` 200 x 44
 //     emitting `sb-action { name: "export", rideId }`; the flow is UI-29).
 //     Historical: the laptop offers `Delete…` and `Export`, the phone keeps
 //     the `⋯` overflow menu (UI-28: `MenuButton` + `ui/src/lib/menu.ts`
@@ -151,6 +154,11 @@ import {
   type SyncStateDto,
   type ZoneShareDto
 } from "../ipc";
+import {
+  DELETE_REMOTE_DESTINATION,
+  createDeleteRemoteOption,
+  type DeleteRemoteOption
+} from "../lib/deleteRemoteOption";
 import { SbElement } from "../lib/element";
 import {
   formatCadence,
@@ -580,6 +588,30 @@ export function summaryRideLogRows(dto: SummaryDto): SummaryRideLogRow[] {
     rows.push({ destination, state: rideLogState(null, upload), upload });
   }
   return rows;
+}
+
+/**
+ * Whether the delete confirmation offers the opt-in row `Also delete in
+ * Intervals.icu` (Q48 = c, DATA-09, issue 417): the ride is synced at
+ * Intervals.icu **with a remote id** in the read's own facts — the ride log's
+ * row for the destination reads `synced` and its upload carries the remote
+ * id. Strava and Garmin are never remote-delete targets (SYNC-13), so the one
+ * destination this read knows is the one asked about.
+ */
+export function remoteDeleteAvailable(dto: Pick<SummaryDto, "sync" | "uploads">): boolean {
+  const intervals = rideLogDestination(DELETE_REMOTE_DESTINATION);
+  const sync = Array.isArray(dto.sync) ? dto.sync : [];
+  const uploads = Array.isArray(dto.uploads) ? dto.uploads : [];
+  const entry = sync.find(
+    (row) => rideLogDestination(String(row.destination ?? "")) === intervals
+  );
+  if (entry === undefined || entry.state !== "synced") return false;
+  const upload = uploads.find(
+    (row) => rideLogDestination(String(row.destination ?? "")) === intervals
+  );
+  const remoteId =
+    upload !== undefined && typeof upload.remoteId === "string" ? upload.remoteId.trim() : "";
+  return remoteId !== "";
 }
 
 /**
@@ -1040,6 +1072,9 @@ interface SummaryParts {
   deleteShell: DialogShell;
   deleteDialog: DialogDanger;
   deleteError: HTMLParagraphElement;
+  /** The opt-in row `Also delete in Intervals.icu` (Q48 = c): attached to the
+   * dialog's question slot only while the ride is synced there. */
+  deleteRemoteOption: DeleteRemoteOption;
 }
 
 /** The wide L04 Summary elements (UI-21): the two-column block inside the LaptopShell. */
@@ -1095,6 +1130,9 @@ export class ScreenSummary extends SbElement {
   #deleteOpen = false;
   #deleteBusy = false;
   #deleteError: string | null = null;
+  /** The opt-in `Also delete in Intervals.icu` box (Q48 = c): off by default,
+   * reset to off on every dialog open. */
+  #deleteRemoteChecked = false;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -2296,6 +2334,16 @@ export class ScreenSummary extends SbElement {
     deleteError.setAttribute("role", "alert");
     deleteError.hidden = true;
 
+    // The opt-in row `Also delete in Intervals.icu` (Q48 = c, DATA-09): built
+    // once, attached to the dialog's question slot only while the ride is
+    // synced at Intervals.icu with a remote id.
+    const deleteRemoteOption = createDeleteRemoteOption(
+      t("screens.rideDetail.delete.remoteOption")
+    );
+    deleteRemoteOption.input.addEventListener("change", () => {
+      this.#deleteRemoteChecked = deleteRemoteOption.input.checked;
+    });
+
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
     this.replaceChildren(headerRow, body, footer, errorView);
@@ -2339,7 +2387,8 @@ export class ScreenSummary extends SbElement {
       errorView,
       deleteShell,
       deleteDialog,
-      deleteError
+      deleteError,
+      deleteRemoteOption
     };
     return this.#parts;
   }
@@ -2348,6 +2397,19 @@ export class ScreenSummary extends SbElement {
     if (!this.#deleteOpen || this.#dto === null) {
       parts.deleteShell.remove();
       return;
+    }
+    // The opt-in row exists only while the ride is synced at Intervals.icu
+    // with a remote id (Q48 = c, DATA-09): attached to the dialog's question
+    // slot, never merely hidden; without it the slot stays empty.
+    const slot = parts.deleteDialog.bodySlot;
+    if (remoteDeleteAvailable(this.#dto)) {
+      if (parts.deleteRemoteOption.row.parentElement !== slot) {
+        slot.replaceChildren(parts.deleteRemoteOption.row);
+      }
+      parts.deleteRemoteOption.input.checked = this.#deleteRemoteChecked;
+    } else {
+      parts.deleteRemoteOption.row.remove();
+      this.#deleteRemoteChecked = false;
     }
     parts.deleteError.hidden = this.#deleteError === null;
     parts.deleteError.textContent = this.#deleteError ?? "";
@@ -2360,6 +2422,7 @@ export class ScreenSummary extends SbElement {
     if (rideId === "") return;
     this.emit("sb-action", { name: SUMMARY_ACTIONS.delete, rideId });
     this.#deleteError = null;
+    this.#deleteRemoteChecked = false;
     this.#deleteOpen = true;
     this.requestRender();
   }
@@ -2368,19 +2431,28 @@ export class ScreenSummary extends SbElement {
     if (this.#deleteBusy || !this.#deleteOpen) return;
     this.#deleteOpen = false;
     this.#deleteError = null;
+    this.#deleteRemoteChecked = false;
     this.requestRender();
   }
 
-  /** Delete only on the confirmation: `delete_ride { rideId, confirmed: true }`. */
+  /**
+   * Delete only on the confirmation: `delete_ride { rideId, confirmed: true }`
+   * (plus `remote: ["intervals"]` when the athlete ticked `Also delete in
+   * Intervals.icu` — Q48 = c: the default path sends no `remote` list and
+   * makes zero remote calls; the row exists only while the ride is synced and
+   * renderDeleteDialog clears the tick otherwise).
+   */
   private confirmDelete(): void {
     const rideId = this.#dto?.rideId ?? "";
     if (rideId === "" || this.#deleteBusy || !this.#deleteOpen) return;
     this.#deleteBusy = true;
-    deleteRide(rideId, true).then(
+    const remote = this.#deleteRemoteChecked ? [DELETE_REMOTE_DESTINATION] : undefined;
+    deleteRide(rideId, true, remote).then(
       () => {
         this.#deleteBusy = false;
         if (!this.isConnected) return;
         this.#deleteOpen = false;
+        this.#deleteRemoteChecked = false;
         this.#deleteError = null;
         this.emit("sb-action", { name: SUMMARY_ACTIONS.deleted, route: "history" });
       },

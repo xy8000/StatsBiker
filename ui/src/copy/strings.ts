@@ -1028,11 +1028,15 @@ export const strings = {
         delete: "Delete…",
         chevron: "›"
       },
-      // The explicit destructive confirmation (Q29 = a, DATA-09): the body is
-      // the requirement wording of the 2026-12-12 revision verbatim.
+      // The explicit destructive confirmation (Q29 = a, DATA-09, issues 417 /
+      // 418): the body states the consequence on this device instead of an
+      // instruction to export first, and the opt-in row `Also delete in
+      // Intervals.icu` is drawn only while the ride is synced at that
+      // destination (Q48 = c — off by default, no remote call).
       delete: {
         title: "Delete this ride?",
-        body: "export in the ride detail first",
+        body: "Deletes this ride and its samples on this device.",
+        remoteOption: "Also delete in Intervals.icu",
         primary: "Delete",
         secondary: "Cancel"
       },
@@ -1084,9 +1088,13 @@ export const strings = {
       },
       export: "Export",
       deleteAction: "Delete…",
+      // The explicit destructive confirmation (Q29 = a, DATA-09, issues 417 /
+      // 418): the consequence on this device, plus the opt-in row `Also delete
+      // in Intervals.icu` while the ride is synced there (Q48 = c).
       delete: {
         title: "Delete this ride?",
-        body: "export in the ride detail first",
+        body: "Deletes this ride and its samples on this device.",
+        remoteOption: "Also delete in Intervals.icu",
         primary: "Delete",
         secondary: "Cancel"
       },
@@ -1456,7 +1464,13 @@ export const strings = {
             manyPrefix: "Delete ",
             manySuffix: " rides?"
           },
-          body: "export in the ride detail first",
+          // The consequence the confirmation states (issue 418): composed
+          // from the count, the ride pair and the policy window — no
+          // interpolated catalogue entry.
+          body: {
+            prefix: "Deletes the ",
+            suffix: " on this device."
+          },
           primary: {
             one: "Delete 1 ride",
             manyPrefix: "Delete ",

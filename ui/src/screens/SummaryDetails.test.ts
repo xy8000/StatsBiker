@@ -356,7 +356,7 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     });
     const dialog = screen.querySelector("sb-dialog-danger");
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("export in the ride detail first");
+    expect(dialog?.textContent).toContain("Deletes this ride and its samples on this device.");
 
     // Cancel closes the dialog and sends no command.
     click(dialog?.querySelector(".sb-button-secondary"));

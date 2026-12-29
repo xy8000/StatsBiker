@@ -578,6 +578,12 @@ test("the wide ride actions sit in the shared shell footer — Delete… · Expo
     // The footer controls reach the screen: dialog and export flow open.
     await del.click();
     await expect(page.locator("sb-dialog-danger")).toBeVisible();
+    // Issue 418: the confirmation states the consequence; the default fixture
+    // ride is not synced, so no `Also delete in Intervals.icu` row (Q48 = c).
+    await expect(page.locator("sb-dialog-danger .sb-dialog-danger__body")).toHaveText(
+      "Deletes this ride and its samples on this device."
+    );
+    await expect(page.locator("sb-dialog-danger .sb-delete-remote-option")).toHaveCount(0);
     await page.locator("sb-dialog-danger .sb-button-secondary").click();
     await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
 
@@ -626,6 +632,47 @@ test("the wide ride actions sit in the shared shell footer — Delete… · Expo
   expect(wideViolations, formatViolations("L11 ride details footer at 1440", wideViolations)).toEqual(
     []
   );
+  expect(errors).toEqual([]);
+});
+
+// Q48 = c (issue 417): a ride synced at Intervals.icu with a remote id asks
+// the one question `Also delete in Intervals.icu` inside the delete
+// confirmation, off by default (`?fixture=synced` carries the synced read).
+test("the delete confirmation asks `Also delete in Intervals.icu` on a synced ride", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=summary&fixture=synced");
+  const screen = page.locator(SCREEN);
+  await screen.waitFor({ state: "visible" });
+  const del = page.locator(".sb-laptop-shell__footer .sb-screen-summary__delete");
+  await expect(del).toHaveText("Delete…");
+  await del.click();
+
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete this ride?");
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText(
+    "Deletes this ride and its samples on this device."
+  );
+  const option = dialog.locator(".sb-dialog-danger__slot .sb-delete-remote-option");
+  await expect(option).toBeVisible();
+  await expect(option).toContainText("Also delete in Intervals.icu");
+  const box = option.locator("input[type='checkbox']");
+  await expect(box).not.toBeChecked();
+  // One question, one row: the option sits between the body line and the rule.
+  expect(await dialog.locator(".sb-dialog-danger__slot").count()).toBe(1);
+  expect(await collectLayoutViolations(page)).toEqual([]);
+  await box.check();
+  await expect(box).toBeChecked();
+  await dialog.locator("sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
