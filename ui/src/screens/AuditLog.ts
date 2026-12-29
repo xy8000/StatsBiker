@@ -743,7 +743,7 @@ export class ScreenAuditLog extends SbElement {
   private retryExport(): void {
     if (this.#actionError === null) return;
     this.#actionError = null;
-    this.startExport();
+    void this.startExport();
   }
 
   private readonly onAction = (event: Event): void => {
@@ -755,7 +755,7 @@ export class ScreenAuditLog extends SbElement {
         this.load();
         break;
       case AUDIT_LOG_ACTIONS.export:
-        this.startExport();
+        void this.startExport();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.

@@ -597,7 +597,7 @@ export class ScreenDiagnostics extends SbElement {
   /** `Retry` on a failed report write: the save dialog and the write again. */
   private retryReportExport(): void {
     if (this.#reportError === null || this.#reportBusy) return;
-    this.runReportExport(this.#reportFormat);
+    void this.runReportExport(this.#reportFormat);
   }
 
   // ---- connection-log export (UI-35's existing export) -----------------------
@@ -666,7 +666,7 @@ export class ScreenDiagnostics extends SbElement {
 
   private retryLogExport(): void {
     if (this.#logState !== "failed") return;
-    this.runLogExport(this.#logFormat);
+    void this.runLogExport(this.#logFormat);
   }
 
   // ---- rendering -------------------------------------------------------------
@@ -1083,11 +1083,11 @@ export class ScreenDiagnostics extends SbElement {
     const sheetText = this.exportOption("text", t("screens.diagnostics.export.text"), t("screens.diagnostics.export.textCaption"));
     sheetJson.addEventListener("click", () => {
       this.closeReportSheet();
-      this.runReportExport("json");
+      void this.runReportExport("json");
     });
     sheetText.addEventListener("click", () => {
       this.closeReportSheet();
-      this.runReportExport("text");
+      void this.runReportExport("text");
     });
     const sheetOptions = document.createElement("div");
     sheetOptions.className = "sb-screen-diagnostics__export-options";
@@ -1212,10 +1212,10 @@ export class ScreenDiagnostics extends SbElement {
         this.openReportSheet();
         break;
       case DIAGNOSTICS_ACTIONS.reportJson:
-        this.runReportExport("json");
+        void this.runReportExport("json");
         break;
       case DIAGNOSTICS_ACTIONS.reportText:
-        this.runReportExport("text");
+        void this.runReportExport("text");
         break;
       case DIAGNOSTICS_ACTIONS.dismissReport:
         this.closeReportSheet();

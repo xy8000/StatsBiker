@@ -683,11 +683,11 @@ export class ScreenErrorReports extends SbElement {
         break;
       case ERROR_REPORTS_ACTIONS.exportSelected: {
         const report = this.selectedReport();
-        if (report !== null) this.runExport(report.fileName);
+        if (report !== null) void this.runExport(report.fileName);
         break;
       }
       case ERROR_REPORTS_ACTIONS.exportAll:
-        this.runExport(null);
+        void this.runExport(null);
         break;
       case ERROR_REPORTS_ACTIONS.deleteAll:
         this.openDeleteDialog();

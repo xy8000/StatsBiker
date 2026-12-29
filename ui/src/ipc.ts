@@ -282,7 +282,9 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
   const call = transport ?? defaultTransport;
   return call(command, args)
     .then((value) => value as T)
-    .catch((error: unknown) => Promise.reject(errorFromDto(toErrorDto(error))));
+    .catch((error: unknown) => {
+      throw errorFromDto(toErrorDto(error));
+    });
 }
 
 export const capabilities = () => invoke<CapabilitiesDto>("capabilities");

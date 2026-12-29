@@ -1038,7 +1038,7 @@ export class ScreenSync extends SbElement {
     this.#actionError = null;
     this.clearProbe();
     if (!next) {
-      this.writeSwitch(false, null);
+      void this.writeSwitch(false, null);
       return;
     }
     const generation = this.#generation;
@@ -1056,7 +1056,7 @@ export class ScreenSync extends SbElement {
           this.requestRender();
           return;
         }
-        this.writeSwitch(true, null);
+        void this.writeSwitch(true, null);
       },
       (error: unknown) => {
         if (generation !== this.#generation || token !== this.#toggleToken || !this.isConnected) {
@@ -1109,7 +1109,7 @@ export class ScreenSync extends SbElement {
   private answerPrompt(answer: EarlierRidesAnswer): void {
     if (this.#promptCount === null) return;
     this.#promptCount = null;
-    this.writeSwitch(true, answer);
+    void this.writeSwitch(true, answer);
   }
 
   /** Close the switch-on prompt without an answer (scrim / Escape). */
@@ -1251,7 +1251,7 @@ export class ScreenSync extends SbElement {
   private turnSyncOff(): void {
     if (this.#dto === null || this.#busy) return;
     this.closeCredential();
-    this.writeSwitch(false, null);
+    void this.writeSwitch(false, null);
   }
 
   // ---- the conflict sheet and the upload-failed sheet (UI-40, SYNC-05/06/08) --
@@ -2450,7 +2450,7 @@ export class ScreenSync extends SbElement {
         break;
       case SYNC_ACTIONS.athleteDirection: {
         const index = (detail as { index?: unknown }).index;
-        this.requestDirection(athleteDirectionWord(index));
+        void this.requestDirection(athleteDirectionWord(index));
         break;
       }
       case SYNC_ACTIONS.proposal:

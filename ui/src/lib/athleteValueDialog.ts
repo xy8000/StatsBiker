@@ -77,9 +77,8 @@ export function proposalMetaText(proposal: AthleteValuesDto["proposal"]): string
   if (proposal === null) return "";
   const dot = t("screens.sync.line.separator");
   const dialog = "screens.sync.athleteValues.dialog";
-  const parts: string[] = [
-    `${t(`${dialog}.source`)} ${athleteValueSourceLabel(proposal.source)}`
-  ];
+  const sourceLabel = t(`${dialog}.source`);
+  const parts: string[] = [`${sourceLabel} ${athleteValueSourceLabel(proposal.source)}`];
   const fetched = formatClockTime(proposal.fetchedAtEpochMs);
   if (fetched !== "") parts.push(`${t(`${dialog}.fetched`)} ${fetched}`);
   const updated = formatClockTime(proposal.remoteUpdatedAtEpochMs ?? null);
