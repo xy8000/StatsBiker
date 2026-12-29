@@ -176,7 +176,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
           # Full history: the tags of every earlier release are the range
@@ -296,14 +296,14 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
           fetch-depth: 0
 
       # ubuntu-22.04 ships python 3.10; scripts/release-version.py needs
       # tomllib (3.11+).
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -341,7 +341,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev libdbus-1-dev pkg-config patchelf libgirepository1.0-dev
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -467,13 +467,13 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-assets
           path: dist/*
           retention-days: 7
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-notes
           path: release-notes.md
@@ -504,14 +504,14 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
           fetch-depth: 0
 
       # scripts/release-version.py needs tomllib (3.11+); pinned the way
       # `build` pins it.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -535,13 +535,13 @@ jobs:
           echo "android build: tag ${TAG} agrees with Cargo.toml (version ${TAG#v})"
 
       - name: Set up JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up the Android SDK command-line tools (licenses accepted)
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
 
@@ -585,7 +585,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -799,7 +799,7 @@ jobs:
       # so the Android asset set travels as `release-assets-android`; the
       # `release` job downloads it into dist/ beside the laptop's
       # `release-assets`.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: release-assets-android
           path: dist/*
@@ -822,20 +822,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-assets
           path: dist
 
       # BE-98: the Android APK and its .sha256 land in dist/ beside the
-      # tarball and the AppImage (upload-artifact@v4 keeps artifact names
+      # tarball and the AppImage (upload-artifact@v6 keeps artifact names
       # unique per run, so the android job's set has its own name).
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-assets-android
           path: dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-notes
           path: notes
@@ -854,7 +854,7 @@ jobs:
           ls -l dist
 
       - name: Publish vX.Y.Z with the tarball, AppImage, APK, their checksums and the notes
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.build.outputs.tag }}
           name: ${{ needs.build.outputs.tag }}
