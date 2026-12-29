@@ -86,7 +86,19 @@
   padding-inline: var(--grid-margin);
 }
 
-/* issue 286: the honest contention note under one device line. */
+/* issue 553: the contention suspicion is one page-level hint under the
+ * devices label, never repeated under every device line. */
+.sb-screen-home__contention-note {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* DEV-14 (F4): the core's connection limit sentence on the refused device's
+ * own line. */
 .sb-screen-home__device-note {
   margin: 0;
   padding-inline: var(--space-4);
