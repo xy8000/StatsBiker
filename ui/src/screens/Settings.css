@@ -524,10 +524,12 @@
 }
 
 /* The three retention rows: the card's `opt` rows drawn as a radiogroup —
- * label 15/600, the keepForever caption 13/400 in color.text.secondary, the
- * 1 px border.subtle outline and the brand outline while selected. The
- * Connection log dialog's two export choices (UI-35) reuse the same option-row
- * box: label + one caption line, the 44 px floor, no selected state. */
+ * a 16 px radio (border.strong ring, brand ring + 8 px dot while selected) and
+ * a text column with label 15/600 over the 13/400 caption in
+ * color.text.secondary, the 1 px border.subtle outline and the brand outline
+ * while selected. The Connection log dialog's two export choices (UI-35) reuse
+ * the same option-row box: label + one caption line, the 44 px floor, no
+ * selected state and no radio. */
 .sb-screen-settings__policy-group {
   display: flex;
   flex-direction: column;
@@ -555,7 +557,7 @@
   box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   background-color: transparent;
-  border: 1px solid var(--color-border-surface);
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font-family: inherit;
@@ -563,9 +565,54 @@
   cursor: pointer;
 }
 
+/* The policy row lays the radio beside the text column; the export option
+ * keeps the stacked label-over-caption column of the shared rule. Both share
+ * `justify-content: center` from the base — a column centres vertically, a
+ * row would centre horizontally, so the row pins its content to the start. */
+.sb-screen-settings__policy-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+}
+
 .sb-screen-settings__policy-row[data-selected="true"] {
   border-color: var(--color-accent-brand);
   background-color: var(--color-bg-raised);
+}
+
+.sb-screen-settings__policy-radio {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 16px;
+  block-size: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+
+.sb-screen-settings__policy-row[data-selected="true"] .sb-screen-settings__policy-radio {
+  border: 1.5px solid var(--color-accent-brand);
+}
+
+.sb-screen-settings__policy-row[data-selected="true"] .sb-screen-settings__policy-radio::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 8px;
+  block-size: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-full);
+  background-color: var(--color-accent-brand);
+}
+
+.sb-screen-settings__policy-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
 }
 
 .sb-screen-settings__policy-row:disabled,
@@ -638,9 +685,16 @@
 }
 
 /* Both the dialog actions and the destructive `Delete old rides…` reach the
- * NFR-63 floor at analysis density too. */
+ * NFR-63 floor at analysis density too; the destructive row spans the whole
+ * field column (its right edge meets Apply's) and carries the danger label
+ * only while enabled, so a disabled row resolves from --action-disabled-label
+ * (style guide §8 `action.disabled`). */
 .sb-screen-settings__retention-actions > .sb-screen-settings__delete-old {
+  inline-size: 100%;
   min-block-size: var(--density-target-min);
+}
+
+.sb-screen-settings__retention-actions > .sb-screen-settings__delete-old:not([disabled]) {
   color: var(--color-status-danger);
 }
 

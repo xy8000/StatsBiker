@@ -656,8 +656,8 @@ describe("Settings formatting helpers", () => {
     expect(retentionPolicyLabel("months12")).toBe("12 months");
     expect(retentionPolicyLabel("months6")).toBe("6 months");
     expect(retentionPolicyCaption("keepForever")).toBe("The default. Nothing is ever deleted.");
-    expect(retentionPolicyCaption("months12")).toBe("");
-    expect(retentionPolicyCaption("months6")).toBe("");
+    expect(retentionPolicyCaption("months12")).toBe("Keeps the last 12 months of raw rides.");
+    expect(retentionPolicyCaption("months6")).toBe("Keeps the last 6 months of raw rides.");
     expect(retentionConsequence("keepForever", 0)).toBe("0 rides · nothing to delete");
     expect(retentionConsequence("months12", 2)).toBe("2 rides older than 12 months");
     expect(retentionConsequence("months12", 1)).toBe("1 ride older than 12 months");
@@ -2375,15 +2375,46 @@ describe("Retention dialog", () => {
     ];
     expect(captions.map((caption) => caption.textContent)).toEqual([
       "The default. Nothing is ever deleted.",
-      "",
-      ""
+      "Keeps the last 12 months of raw rides.",
+      "Keeps the last 6 months of raw rides."
     ]);
-    expect(captions.map((caption) => caption.hidden)).toEqual([false, true, true]);
+    expect(captions.map((caption) => caption.hidden)).toEqual([false, false, false]);
+
+    // F4: every option row carries the 16 px radio column ahead of its
+    // label-over-caption text column, so the three rows share one geometry.
+    expect(
+      rows.map((row) => row.firstElementChild?.className ?? "")
+    ).toEqual([
+      "sb-screen-settings__policy-radio",
+      "sb-screen-settings__policy-radio",
+      "sb-screen-settings__policy-radio"
+    ]);
+    expect(
+      rows.map((row) =>
+        row
+          .querySelector(".sb-screen-settings__policy-radio")
+          ?.getAttribute("aria-hidden")
+      )
+    ).toEqual(["true", "true", "true"]);
+    expect(
+      rows.map(
+        (row) =>
+          row.querySelector(".sb-screen-settings__policy-text")?.children.length ?? 0
+      )
+    ).toEqual([2, 2, 2]);
+
+    // The action row stays at two buttons (Cancel left, Apply right).
+    expect(
+      dialog.querySelectorAll(
+        ".sb-dialog-form__actions sb-button-secondary, .sb-dialog-form__actions sb-button-primary"
+      ).length
+    ).toBe(2);
 
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
     expect(text(screen, ".sb-screen-settings__hint")).toBe("Nothing is deleted automatically.");
     const del = dialog.querySelector<HTMLElement>(".sb-screen-settings__delete-old");
     expect(del?.getAttribute("label")).toBe("Delete old rides…");
+    expect(del?.hasAttribute("disabled")).toBe(true);
     expect(del?.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(policyRow("keepForever"));
   });
@@ -2405,13 +2436,20 @@ describe("Retention dialog", () => {
       mounted.calls.filter((call) => call.command === "retention_preview").map((call) => call.args)
     ).toEqual([{ policy: "months12" }]);
     expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
+    expect(policyRow("months12").getAttribute("data-selected")).toBe("true");
     expect(policyRow("keepForever").getAttribute("aria-checked")).toBe("false");
+    expect(policyRow("keepForever").getAttribute("data-selected")).toBe("false");
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
     expect(
       screen
         .querySelector<HTMLElement>(".sb-screen-settings__delete-old")
         ?.getAttribute("aria-disabled")
     ).not.toBe("true");
+    expect(
+      screen
+        .querySelector<HTMLElement>(".sb-screen-settings__delete-old")
+        ?.hasAttribute("disabled")
+    ).toBe(false);
 
     click(policyRow("months6"));
     await flush();
