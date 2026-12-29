@@ -59,7 +59,7 @@ separate set tuned so that the chart stays readable on a dim room at 6 a.m.
 | `color.text.secondary` | `#5A6472` | `#A7B1C0` | units, captions, axis labels |
 | `color.text.disabled` | `#9AA3B0` | `#6B7686` | disabled control label |
 | `color.text.inverse` | `#FFFFFF` | `#0E1116` | label on a filled action |
-| `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state, wide table header band |
+| `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state, wide table header band, ride-graph power trace and its playhead markers (operator decision 2026-12-29, issue #547) |
 | `color.accent.on-brand` | `#FFFFFF` | `#0B1020` | label on the primary fill |
 | `color.status.success` | `#1A7B4E` | `#3DD68C` | synced, passed |
 | `color.status.warning` | `#9C5E00` | `#F5A524` | notice severity, stale source, last 10 s |
@@ -448,7 +448,7 @@ is not the only channel.
 
 | Token | Light | Dark | Dash | Width | Series |
 |---|---|---|---|---|---|
-| `series.power` | `#0C6FBF` | `#3FB0FF` | solid | 2 | actual power |
+| `series.power` | `#1F5EFF` | `#5B8CFF` | solid | 2 | actual power (the accent blue, §14) |
 | `series.hr` | `#D14A00` | `#FF7A45` | solid | 2 | heart rate |
 | `series.cadence` | `#00845F` | `#1ED6A6` | solid | 2 | cadence |
 | `series.target` | `#2E8FC4` | `#8FD3F2` | 6-4 dash | 2 | target power |
@@ -463,6 +463,15 @@ The power/heart-rate pair the live chart draws together stays far apart under
 protanopia/deuteranopia/tritanopia (ΔE ≥ 88); the two remaining close pairs are
 exactly the ones with a dash pattern (`aux` 8-3, `target` 6-4), so hue is never
 the only channel (§2 rule 3, §10 rule 2).
+
+`series.power` carries the `color.accent.brand` value since 2026-12-29 (operator
+finding #547): the ride-graph power trace (live ride and finished ride), its
+playhead markers and the wide table header band (§19) are one blue in both themes.
+The value keeps the 4.48:1 floor — 5.47:1 dark / 5.12:1 light on `color.bg.surface`,
+5.98:1 dark / 4.82:1 light on `color.bg.canvas` — and separates further from the
+dashed `series.target` (CIEDE2000 21.6 dark / 18.7 light, from 13.1 / 12.6).
+`ui/tests/power-blue-contract.test.ts` pins the equality; the power curve reuses
+`series.power` by construction.
 
 In the design file the series colours are used as literal hex values: the Penpot document
 carries no library colours, so there is nothing to bind to yet. The hex values **are** the
@@ -739,7 +748,7 @@ palette of many. Everything else is a neutral ramp.
 |---|---|---|
 | **Neutral** | `color.bg.*`, `color.border.*` | every surface, divider, outline |
 | **Text** | `color.text.primary`, `color.text.secondary` | every string, every number |
-| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot, wide table header band (operator decision 2026-12-21, ISSUE-260, #347) |
+| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot, wide table header band (operator decision 2026-12-21, ISSUE-260, #347), the ride-graph power trace and its playhead markers (operator decision 2026-12-29, issue #547) |
 
 **Status colours are semantic, not decorative** (`status.success/warning/danger/info`):
 they may only appear where the meaning *is* the status — a sync state, a gauge zone, a
@@ -908,7 +917,8 @@ window, one nav rail, one content area.
   36-high rows, zebra every other row at `color.bg.subtle` at 40 %, and one
   1 px horizontal grid line. The header of every **wide** table — History,
   Devices, the Summary zone table and the Summary interval table — is a
-  40-high band on `color.accent.brand` with its caption on
+  40-high band on `color.accent.brand` — the same blue as the ride-graph power
+  trace (§10) — with its caption on
   `color.accent.on-brand` (`type.caption` 11/600 uppercase); the compact
   (phone) table keeps the neutral `color.text.secondary` caption header
   without a fill (operator decision 2026-12-21, ISSUE-260, #347).
@@ -1091,7 +1101,8 @@ information, so it obeys arithmetic rather than taste.
   slot. No odometer, no colour flash per sample.
 - **Series colours are identity, zones are context.** Power `series.power`, target
   `series.target` dashed, HR `series.hr`; zone colour appears only as a chip, a row edge
-  or the band fill — never as the colour of a trace.
+  or the band fill — never as the colour of a trace. The power trace draws the accent
+  blue of the wide table header band (§10, §14): one blue for both.
 - **No legend.** Lanes are labelled in place (`POWER`, `HEART RATE`), the target band is
   labelled once at its right end, and hover names every series and value at that x.
 
