@@ -148,8 +148,14 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     );
     expect(css).toContain('.sb-screen-settings__policy-row[data-selected="true"]');
     expect(css).toContain("border-color: var(--color-accent-brand)");
+    // F4 (#545): the destructive row spans the field column and carries the
+    // danger label only while enabled, so the disabled state resolves from
+    // --action-disabled-label through the shared button variant.
     expect(css).toMatch(
-      /\.sb-screen-settings__retention-actions > \.sb-screen-settings__delete-old\s*\{[^}]*color:\s*var\(--color-status-danger\)/
+      /\.sb-screen-settings__retention-actions > \.sb-screen-settings__delete-old\s*\{[^}]*inline-size:\s*100%/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__retention-actions > \.sb-screen-settings__delete-old:not\(\[disabled\]\)\s*\{[^}]*color:\s*var\(--color-status-danger\)/
     );
     expect(css).toMatch(
       /\.sb-screen-settings__dialog-form sb-button-primary,\s*\.sb-screen-settings__dialog-form sb-button-secondary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
@@ -159,7 +165,23 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     // option-row box at the 44 px floor; the written state has its own file
     // name and full-path styles (the path wraps anywhere, never clipped).
     expect(css).toMatch(
-      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*border:\s*1px solid var\(--color-border-surface\)/
+      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
+    );
+    // F4 (#545): the policy row lays a 16 px radio column beside the
+    // label-over-caption text column; the selected row paints the brand ring
+    // and the 8 px brand dot.
+    expect(css).toMatch(
+      /\.sb-screen-settings__policy-row\s*\{[^}]*flex-direction:\s*row[^}]*justify-content:\s*flex-start/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__policy-radio\s*\{[^}]*border:\s*1px solid var\(--color-border-strong\)/
+    );
+    expect(css).toContain(".sb-screen-settings__policy-text");
+    expect(css).toMatch(
+      /\.sb-screen-settings__policy-row\[data-selected="true"\] \.sb-screen-settings__policy-radio\s*\{[^}]*border:\s*1\.5px solid var\(--color-accent-brand\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__policy-row\[data-selected="true"\] \.sb-screen-settings__policy-radio::after\s*\{[^}]*background-color:\s*var\(--color-accent-brand\)/
     );
     expect(css).toContain(".sb-screen-settings__export-options");
     expect(css).toContain(".sb-screen-settings__export-option-label");
