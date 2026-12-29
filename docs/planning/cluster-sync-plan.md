@@ -1,8 +1,8 @@
 # Cluster-Sync Replikation — Daten zwischen gepaarten Geräten (CLU-20 · CLU-21 · CLU-22 · CLU-23, PLT-06)
 
-**Status:** Plan v1, 2026-12-27 — Quelle für die Karten 2–4 (Kern headless, UI Replikationsstatus, Release).
+**Status:** Plan v1, 2026-12-27 — Quelle für die Karten 2–4 (Kern headless, UI Replikationsstatus, Release). DSN-10 ist seit 2026-12-29 freigegeben (Q59 = a, Operator-Direktive „DSN-10 freigeben“) — die DSN-10-Sperre für Karte 3 ist gefallen.
 **Abhängigkeiten:** `main` at `1f86d26` (Cluster-Sync-MVP / **v0.1.22** ist draußen; letzte Migration `0035_cluster_devices.sql`; `gh pr list --state open` am 2026-12-27: **keine offenen PRs**, `0036` ist frei).
-**Designquelle:** `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame mit der Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `proposal`-/`claim conflict`-Frames) und `docs/penpot/dsn-13-pairing.md` — geschriebene, read-only Quelle (Penpot ist seit 2026-12-20 aus). **DSN-10 hat keine Operator-Freigabe** (Status `New`, §4 der Requirements verlangt Sign-off vor Umsetzung) — der UI-Teil hängt deshalb hinter der Freigabe (Q59).
+**Designquelle:** `docs/penpot/dsn-10-cluster.md` (REPLICATION-Tabelle, `reconverged`-Frame mit der Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`, `proposal`-/`claim conflict`-Frames) und `docs/penpot/dsn-13-pairing.md` — geschriebene, read-only Quelle (Penpot ist seit 2026-12-20 aus). **DSN-10 ist seit 2026-12-29 freigegeben** (Q59 = a, Operator-Direktive „DSN-10 freigeben“; §4 DSN-10 Status `New` → `Specified`) — der UI-Teil (Karte 3) ist damit frei; die Session-Frames bleiben bis CLU-03…CLU-19 ungebaut.
 **Offene Fragen:** [`cluster-sync-questions.md`](cluster-sync-questions.md) — Q58–Q61 (Nummerierung nach Q57).
 **Nicht in diesem Plan:** Code, Kanban-Karten, Penpot-Aufrufe, Änderungen an `docs/requirements.md`, `docs/style-guide.md` oder der Roadmap. Wo Plan und Requirement abweichen, gilt das Requirement; die Abweichung steht hier als Plan-Cut (§6) und nicht als Requirement-Änderung.
 
@@ -353,7 +353,7 @@ CREATE TABLE cluster_replication_replaced (
 3. **`CLUSTER_PROTOCOL_VERSION` 1 → 2:** v0.1.22-Geräte werden mit `protocol version` abgelehnt (PLT-13 verlangt genau das). Heißt: nach dem Update ist ein gemischter Betrieb nicht möglich — beide Geräte brauchen die neue Version.
 4. **Geräte-lokale Settings bleiben lokal:** `remembered_devices`, `source_priority`, `trainer_gear_watts`, `last_ridden`, `library_seed` beschreiben die Radios/Geräte **dieses** Geräts und werden nicht repliziert; CLU-20's „settings" sind die zehn Spalten der `settings`-Zeile (FTP/Zonen-Grundlage, Max HR, Start-Skala, Modus, Audio, Athletenname).
 5. **Kein Tombstone-GC in diesem Schnitt** (Q60): Tombstones bleiben; die Tafel wächst langsam (eine Zeile je gelöschter Datensatz, ~100 Byte).
-6. **CLU-23-UI hinter DSN-10-Freigabe** (Q59): Karte 3 startet erst nach Freigabe; die UI zeigt nur den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (es gibt keine Session).
+6. **CLU-23-UI hinter DSN-10-Freigabe** (Q59): Freigabe am 2026-12-29 erteilt (Q59 = a) — Karte 3 ist frei; die UI zeigt nur den REPLICATION-Teil der DSN-10-Frames, nicht MEMBERS/QUORUM/LEASES (es gibt keine Session).
 7. **Kein neuer Command:** Replikationsstatus reist in `cluster_state`; der Abgleich startet automatisch mit dem `Accepted`-Kanal. Kein „Sync now", kein manueller Cursor-Reset.
 8. **Kein neues Crate, keine neue Dependency:** Wiederverwendung von `serde_json` (sb-cluster), `sha2` (sb-cluster), `rusqlite`/`serde_json` (Store). Hex statt base64 für die Chunks, weil `base64` keine Dependency von `sb-cluster` ist und `REP_CHUNK_RAW_BYTES = 1900` auch hexkodiert unter 4096 Byte bleibt.
 9. **`format_version` 2 → 3:** die zwei neuen Backup-Sektionen sind ein echter Formatwechsel (§4.7); der Reader nimmt 1/2/3.
