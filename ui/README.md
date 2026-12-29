@@ -551,7 +551,7 @@ What it renders, in order:
 | `ButtonPrimary` | `Start workout` — tap 1 of the three-tap path | `{ name: "startWorkout", route: "choose" }` |
 | `ButtonSecondary` | `Free ride` (rendered only when `canFreeRide` is true) | `{ name: "freeRide", route: "workout", freeRide: true }` |
 | `SectionLabel` + `ListTile` | `PLANNED`: the first `plannedToday` entry, name + `Today · mm:ss`, marked `Preselected` when its `workoutId` is `preselectedId`; the block is rendered only when something is planned today | `{ name: "openPlanned", route: "choose", workoutId }` |
-| `SectionLabel` + `ListTile` rows + the §8.6 line | `DEVICES`: one inert `ListTile` per remembered device (name · role · state word) and, for every metric no `ready` line supplies (control, power, cadence, heartRate — RC-02's `missing_metrics` rule and order), `<metric> not connected — 1 more step` | none |
+| `SectionLabel` + `ListTile` rows | `DEVICES`: one inert `ListTile` per remembered device (name · role · state word) — the one device-state statement on Home (issue 555; the §8.6 `<metric> not connected — 1 more step` lines were removed from Home and stay on the pre-ride check only) | none |
 | banner | the unfinished-ride banner (`DATA-01`): two `ButtonSecondary` actions, rendered only when `unfinishedRideId` is set | `Resume` → `{ name: "resume", route: "workout", rideId }`; `Start fresh` → `{ name: "startFresh", route: "choose" }` |
 
 The screen emits route-carrying `sb-action`s from the `<sb-screen-home>` host,
@@ -563,8 +563,10 @@ default-FTP label) and `PlannedEntryDto.profile` waits for the UI-08 renderer.
 The default fixture set gains `ui/tests/fixtures/home-state.json` (trainer +
 HR strap ready, one planned entry dated today, no unfinished ride), which the
 `default` fixture transport answers for `home_state`. `ui/src/screens/
-Home.test.ts` covers the read, the three entry actions, the preselect marker,
-the §8.6 wording, the unfinished banner, the settings slot and the error /
+`Home.test.ts` covers the read, the three entry actions, the preselect marker,
+the device lines (a reconnecting device keeps its name · role · state line and
+Home renders no `<metric> not connected — 1 more step` line, issue 555), the
+unfinished banner, the settings slot and the error /
 retry path; `ui/tests/home-css.test.ts` holds `Home.css` to the stylesheet
 contract (no colour literal, every `var()` resolves, no width media query, no
 fixed page width, token font sizes and an explicit `[hidden]` rule).
