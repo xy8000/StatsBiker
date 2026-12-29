@@ -2101,7 +2101,7 @@ export class ScreenSync extends SbElement {
 
   /**
    * The phone composition is the header over the body; the Disconnect action
-   * lives in each provider's own section (#455), so the screen carries no
+   * lives in each provider's own section (issue 455), so the screen carries no
    * global footer bar any more. The wide L10 composition attaches only the
    * body — the LaptopShell owns the header.
    */
