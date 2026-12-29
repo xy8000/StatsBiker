@@ -546,15 +546,6 @@ export const strings = {
       // library stays listed and is marked unavailable — it is not choosable.
       unavailable: "Unavailable",
       devicesLabel: "Devices",
-      // §8.6 "3 + 1": a missing device is named, never silently dropped. The
-      // heart-rate sentence is the one §8.6 quotes verbatim; the other three
-      // follow the same wording.
-      missing: {
-        control: "Trainer not connected — 1 more step",
-        power: "Power not connected — 1 more step",
-        cadence: "Cadence not connected — 1 more step",
-        heartRate: "Heart rate not connected — 1 more step"
-      },
     },
     // 02 Choose workout (UI-09): the library grouped by the time the athlete
     // has (WKT-27), the in-place detail (WKT-06/WKT-07/WKT-09), the repeat

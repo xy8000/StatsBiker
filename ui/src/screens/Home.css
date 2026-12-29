@@ -78,33 +78,6 @@
   background-color: var(--color-status-warning);
 }
 
-.sb-screen-home__missing {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.sb-screen-home__missing-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-}
-
-/* 6 px dot beside the §8.6 sentence: a status is a dot plus a word, never
- * colour alone (style-guide §20 rule 3). The warning colour is the missing
- * state; the word carries the meaning. */
-.sb-screen-home__missing-dot {
-  flex: 0 0 auto;
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-status-warning);
-}
-
 /* The unfinished-ride offer's own box lives in lib/unfinishedRideOffer.css
  * (issue 462 finding 11): the shared block every start path mounts. */
 

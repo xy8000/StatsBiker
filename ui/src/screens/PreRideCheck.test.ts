@@ -397,6 +397,9 @@ describe("pre-ride check 3 + 1 rule", () => {
     ]);
   });
 
+  // Requirement §8.6 (3 + 1): the pre-ride check is where the missing-metric
+  // sentence is stated — Home dropped its copy in issue 555, the check keeps it
+  // and names every missing metric.
   it("names every missing metric in the DTO's order and keeps an unknown word as-is", async () => {
     const screen = await renderDto(
       withDto({ devices: [], missingMetrics: ["control", "power", "cadence", "heartRate"] })

@@ -12,10 +12,9 @@
 //     `choose`), marked `Preselected` when it is the DTO's `preselectedId`
 //     (§8.6: the chooser opens with it highlighted);
 //   - the remembered-devices status line (DEV-11): one ListTile per device
-//     line (name, role, state) plus, for every metric no ready line supplies,
-//     the §8.6 "not connected — 1 more step" sentence — the same rule RC-02's
-//     `missing_metrics` applies on the pre-ride check (control, power, cadence,
-//     heartRate, in that order);
+//     line (name, role, state) — the one device-state statement on Home. The
+//     §8.6 "not connected — 1 more step" sentences live on the pre-ride check
+//     only (issue 555: Home must not repeat the state the device lines show);
 //   - the unfinished-ride offer (`<sb-unfinished-ride-offer>`, DATA-01) only
 //     when `unfinishedRideId` is set: the FIRST block of the content, above
 //     Start workout / planned / devices (issue 462 finding 11) — `Resume` (route
@@ -40,7 +39,7 @@ import { EmptyState } from "../components/EmptyState";
 import { ListTile } from "../components/ListTile";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
-import { t, type StringKey } from "../copy/strings";
+import { t } from "../copy/strings";
 import {
   homeState,
   toErrorDto,
@@ -68,37 +67,6 @@ export const HOME_ACTIONS = {
 
 const SETTINGS_ACTION = "settings";
 
-/** The metrics a ready device line supplies, in the fixed §8.6 order. */
-export type RequiredMetric = "control" | "power" | "cadence" | "heartRate";
-
-const REQUIRED_METRICS: readonly {
-  readonly metric: RequiredMetric;
-  readonly supplies: (line: DeviceLineDto) => boolean;
-  readonly key: StringKey;
-}[] = [
-  { metric: "control", supplies: (line) => line.control, key: "screens.home.missing.control" },
-  { metric: "power", supplies: (line) => line.power, key: "screens.home.missing.power" },
-  { metric: "cadence", supplies: (line) => line.cadence, key: "screens.home.missing.cadence" },
-  {
-    metric: "heartRate",
-    supplies: (line) => line.heartRate,
-    key: "screens.home.missing.heartRate"
-  }
-];
-
-/**
- * The metrics no ready device line supplies (§8.6 "3 + 1"), mirroring
- * RC-02's `missing_metrics`: only a `ready` line counts as supplying a
- * capability, and the order is control, power, cadence, heartRate.
- */
-export function missingMetrics(devices: readonly DeviceLineDto[]): RequiredMetric[] {
-  const supplied = (supplies: (line: DeviceLineDto) => boolean): boolean =>
-    devices.some((line) => line.ready && supplies(line));
-  return REQUIRED_METRICS.filter((entry) => !supplied(entry.supplies)).map(
-    (entry) => entry.metric
-  );
-}
-
 interface HomeParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
@@ -110,7 +78,6 @@ interface HomeParts {
   devices: HTMLElement;
   contention: HTMLParagraphElement;
   deviceList: HTMLUListElement;
-  missing: HTMLDivElement;
   offer: SbUnfinishedRideOffer;
   errorView: EmptyState;
 }
@@ -202,9 +169,6 @@ export class ScreenHome extends SbElement {
       ...dto.devices.map((device) => this.createDeviceLine(device))
     );
 
-    const missing = missingMetrics(dto.devices);
-    parts.missing.replaceChildren(...missing.map((metric) => this.createMissingLine(metric)));
-
     this.composeBlocks(parts, dto, entry);
   }
 
@@ -291,24 +255,6 @@ export class ScreenHome extends SbElement {
     return item;
   }
 
-  private createMissingLine(metric: RequiredMetric): HTMLParagraphElement {
-    const entry = REQUIRED_METRICS.find((candidate) => candidate.metric === metric);
-    const line = document.createElement("p");
-    line.className = "sb-screen-home__missing-line";
-    line.setAttribute("data-metric", metric);
-
-    const dot = document.createElement("span");
-    dot.className = "sb-screen-home__missing-dot";
-    dot.setAttribute("aria-hidden", "true");
-
-    const text = document.createElement("span");
-    text.className = "sb-screen-home__missing-text";
-    text.textContent = entry === undefined ? metric : t(entry.key);
-
-    line.append(dot, text);
-    return line;
-  }
-
   private ensureParts(): HomeParts {
     if (this.#parts !== null) return this.#parts;
 
@@ -360,10 +306,7 @@ export class ScreenHome extends SbElement {
     contention.className = "sb-screen-home__contention-note";
     contention.hidden = true;
 
-    const missing = document.createElement("div");
-    missing.className = "sb-screen-home__missing";
-
-    devices.append(devicesLabel, contention, deviceList, missing);
+    devices.append(devicesLabel, contention, deviceList);
 
     // The shared unfinished-ride offer (issue 462 finding 11): one block for every
     // start path, mounted here only while `dto.unfinishedRideId !== null`.
@@ -392,7 +335,6 @@ export class ScreenHome extends SbElement {
       devices,
       contention,
       deviceList,
-      missing,
       offer,
       errorView
     };

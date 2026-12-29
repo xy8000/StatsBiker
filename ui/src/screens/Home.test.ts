@@ -1,9 +1,10 @@
 // <sb-screen-home> DOM tests (UI-07): the home read from the fixture
 // transport, the planned-today entry and its preselect marker, the device
-// status lines and the §8.6 missing-device sentence, the unfinished-ride
-// banner, the three entry actions (Start workout → choose, Free ride → the
-// free-ride start step, planned entry → choose), the settings gear (→ settings,
-// UI-24), the phone tab bar (UI-24) and the read's error / retry path.
+// status lines (and the absence of the §8.6 missing-metric sentence on Home,
+// issue 555), the unfinished-ride banner, the three entry actions (Start
+// workout → choose, Free ride → the free-ride start step, planned entry →
+// choose), the settings gear (→ settings, UI-24), the phone tab bar (UI-24)
+// and the read's error / retry path.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -13,7 +14,7 @@ import homeStateFixture from "../../tests/fixtures/home-state.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type HomeDto, type Transport } from "../ipc";
-import { ScreenHome, HOME_ACTIONS, missingMetrics } from "./Home";
+import { ScreenHome, HOME_ACTIONS } from "./Home";
 import { deviceRoleLabel, deviceStateLabel } from "../lib/deviceStatus";
 import * as Home from "./Home";
 import type { ScreenContext } from "./screen";
@@ -155,8 +156,11 @@ describe("home screen read", () => {
       t("screens.preRideCheck.deviceState.ready")
     ]);
 
-    // Every metric is supplied by a ready line: no §8.6 sentence.
+    // Issue 555: Home states the device state once (the remembered-device
+    // lines); the §8.6 "… not connected — 1 more step" sentences live on the
+    // pre-ride check only.
     expect(root.querySelectorAll(".sb-screen-home__missing-line")).toHaveLength(0);
+    expect(root.querySelector(".sb-screen-home__missing")).toBeNull();
 
     // No unfinished ride: the offer is not rendered at all.
     expect(root.querySelector("sb-unfinished-ride-offer")).toBeNull();
@@ -364,23 +368,24 @@ describe("home screen optional blocks", () => {
     expect(routed).toEqual([]);
   });
 
-  it("renders the §8.6 wording for a missing device and keeps its state line", async () => {
+  it("shows each reconnecting remembered device once with role and state and no missing-metric lines (issue 555)", async () => {
     const dto = withDto({
       devices: [
         device({
           id: "ble:trainer",
-          name: "Wahoo Kickr",
-          role: "control",
-          state: "ready",
+          name: "KICKR CORE 87A9",
+          role: "power",
+          state: "reconnecting",
           control: true,
           power: true,
-          cadence: true
+          cadence: true,
+          ready: false
         }),
         device({
           id: "ble:hrm",
-          name: "Garmin HRM",
+          name: "fenix 7X",
           role: "heartRate",
-          state: "lost",
+          state: "reconnecting",
           heartRate: true,
           ready: false
         })
@@ -389,36 +394,38 @@ describe("home screen optional blocks", () => {
     const screen = await renderDto(dto);
 
     const lines = [...screen.querySelectorAll(".sb-screen-home__device")];
-    expect(lines[1]?.getAttribute("data-state")).toBe("lost");
-    expect(lines[1]?.getAttribute("data-ready")).toBe("false");
-    expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe(
-      t("screens.preRideCheck.deviceState.lost")
-    );
-    // ISSUE-234: the rest word of a remembered, switched-off device is
-    // `Not connected` (the DTO state word stays `lost`).
-    expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe("Not connected");
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => line.querySelector(".sb-list-tile__title")?.textContent)).toEqual([
+      "KICKR CORE 87A9",
+      "fenix 7X"
+    ]);
+    expect(lines.map((line) => line.querySelector(".sb-list-tile__meta")?.textContent)).toEqual([
+      deviceRoleLabel("power"),
+      deviceRoleLabel("heartRate")
+    ]);
+    for (const line of lines) {
+      expect(line.getAttribute("data-state")).toBe("reconnecting");
+      expect(line.getAttribute("data-ready")).toBe("false");
+      expect(line.querySelector(".sb-list-tile__status")?.textContent).toBe(
+        t("screens.preRideCheck.deviceState.reconnecting")
+      );
+    }
 
-    const missing = [...screen.querySelectorAll(".sb-screen-home__missing-line")];
-    expect(missing.map((line) => line.getAttribute("data-metric"))).toEqual(["heartRate"]);
-    expect(missing[0]?.textContent).toBe("Heart rate not connected — 1 more step");
-    expect(missing[0]?.textContent).toBe(t("screens.home.missing.heartRate"));
+    // Issue 555: the operator-removed "… not connected — 1 more step" lines
+    // are gone from Home (the device lines above are the one device-state
+    // statement); the §8.6 sentence stays on the pre-ride check.
+    expect(screen.querySelectorAll(".sb-screen-home__missing-line")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-home__missing")).toBeNull();
+    expect(screen.textContent).not.toContain("1 more step");
+    expect(screen.textContent).not.toContain("not connected —");
   });
 
-  it("names every metric no ready line supplies, in the §8.6 order", async () => {
+  it("names no missing metric on Home when no remembered device is ready (issue 555)", async () => {
     const screen = await renderDto(withDto({ devices: [] }));
-    const missing = [...screen.querySelectorAll(".sb-screen-home__missing-line")];
-    expect(missing.map((line) => line.getAttribute("data-metric"))).toEqual([
-      "control",
-      "power",
-      "cadence",
-      "heartRate"
-    ]);
-    expect(missing.map((line) => line.textContent)).toEqual([
-      t("screens.home.missing.control"),
-      t("screens.home.missing.power"),
-      t("screens.home.missing.cadence"),
-      t("screens.home.missing.heartRate")
-    ]);
+    expect(screen.querySelectorAll(".sb-screen-home__missing-line")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-home__missing")).toBeNull();
+    expect(screen.textContent).not.toContain("1 more step");
+    expect(screen.querySelectorAll(".sb-screen-home__device")).toHaveLength(0);
   });
 
   it("renders Resume and Start fresh only when unfinishedRideId is set", async () => {
@@ -521,38 +528,12 @@ describe("home screen optional blocks", () => {
   });
 });
 
-describe("home screen device labels and missing metrics", () => {
+describe("home screen device labels", () => {
   it("maps role and state words through the catalogue and keeps unknown words", () => {
     expect(deviceRoleLabel("power")).toBe(t("screens.preRideCheck.deviceRole.power"));
     expect(deviceStateLabel("scanning")).toBe(t("screens.preRideCheck.deviceState.scanning"));
     expect(deviceRoleLabel("somethingNew")).toBe("somethingNew");
     expect(deviceStateLabel("somethingNew")).toBe("somethingNew");
-  });
-
-  it("mirrors RC-02's missing_metrics rule and order", () => {
-    expect(missingMetrics([])).toEqual(["control", "power", "cadence", "heartRate"]);
-
-    const trainer = device({
-      role: "control",
-      state: "ready",
-      control: true,
-      power: true,
-      cadence: true
-    });
-    expect(missingMetrics([trainer])).toEqual(["heartRate"]);
-
-    const notReady = device({
-      role: "control",
-      state: "reconnecting",
-      control: true,
-      power: true,
-      cadence: true,
-      ready: false
-    });
-    expect(missingMetrics([notReady])).toEqual(["control", "power", "cadence", "heartRate"]);
-
-    const hrm = device({ role: "heartRate", heartRate: true });
-    expect(missingMetrics([trainer, hrm])).toEqual([]);
   });
 });
 
