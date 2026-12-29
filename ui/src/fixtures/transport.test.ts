@@ -48,6 +48,7 @@ describe("fixture transport", () => {
       "paused",
       "resuming",
       "sim",
+      "sim-notice",
       "tones",
       "free",
       "dense",

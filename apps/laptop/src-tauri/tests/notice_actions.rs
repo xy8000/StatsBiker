@@ -69,7 +69,7 @@ fn with_ports<T>(
 
 /// Pair the simulator, start the ride (GO writes 200 W) and drop the link on
 /// the first pumped sample. That opens a `link_lost` fault with C2 false, so
-/// the next snapshot raises an actionable notice with the two fixed slots.
+/// the next snapshot raises an actionable notice with ERG's two fixed slots.
 fn ride_with_actionable_notice() -> (SessionHost, SimTrainer, InMemoryLog, ManualClock, String) {
     let mut trainer = SimTrainer::new().with_faults([Fault::Drop]);
     let mut log = InMemoryLog::default();
@@ -95,11 +95,8 @@ fn ride_with_actionable_notice() -> (SessionHost, SimTrainer, InMemoryLog, Manua
 
     let notice = host.notices()[0].clone();
     assert_eq!(notice.actionability, NoticeActionability::Actionable);
-    assert_eq!(
-        notice.action_slots(),
-        Some([NoticeAction::Pause, NoticeAction::Sim])
-    );
-    assert_eq!(notice.action_slots().unwrap()[0], NoticeAction::Pause);
+    assert_eq!(notice.action_slots(), Some(erg_slots()));
+    assert_eq!(notice.action_slots().unwrap().primary, NoticeAction::Pause);
     assert_eq!(notice.raised_at, Millis::from_millis(1_000));
 
     // The simulator dropped its link; pair again (the DEV-07 reconnect shape)
@@ -213,4 +210,11 @@ fn an_action_before_any_notice_is_not_found() {
     });
     assert!(matches!(refused, Err(sb_app::AppError::NoticeNotFound(_))));
     assert_eq!(trainer.writes(), &[watts(200)]);
+}
+
+fn erg_slots() -> sb_domain::NoticeActionSlots {
+    sb_domain::NoticeActionSlots {
+        primary: sb_domain::NoticeAction::Pause,
+        secondary: Some(sb_domain::NoticeAction::Sim),
+    }
 }

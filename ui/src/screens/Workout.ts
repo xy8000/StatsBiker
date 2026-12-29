@@ -1171,6 +1171,16 @@ function noticeActionability(announcement: NoticeDto): "recoverable" | "actionab
   return announcement.actionability === "recoverable" ? "recoverable" : "actionable";
 }
 
+/**
+ * The action slots the notice DTO carries (NTC-04, NFR-30): `["pause", "sim"]`
+ * in ERG, `["pause"]` in SIM, empty while the notice is recoverable. The
+ * screen renders exactly these slots — the core owns the rule, the screen
+ * derives no slot from the control mode.
+ */
+function noticeActionSlots(announcement: NoticeDto | null | undefined): string[] {
+  return Array.isArray(announcement?.actions) ? announcement.actions : [];
+}
+
 /** The free ride's ELAPSED row text: the ride time, or the not-available word. */
 function freeRideElapsedText(dto: SessionStateDto | null): string {
   if (dto === null) return t("common.notAvailable");
@@ -1786,6 +1796,7 @@ export class ScreenWorkout extends SbElement {
       title: announcement.title ?? "",
       body: announcement.body ?? "",
       actionability: noticeActionability(announcement),
+      actions: noticeActionSlots(announcement),
       pauseName: WORKOUT_ACTIONS.pause,
       simName: WORKOUT_ACTIONS.sim,
       countdownMs: noticeRemainingMs(announcement, elapsedMs),
@@ -2310,7 +2321,12 @@ export class ScreenWorkout extends SbElement {
 
   private showRailNotices(wide: WideParts, active: ReadonlyArray<NoticeDto>): RailState {
     const primary = orderPrimary(active);
-    const actionable = primary?.actionability === "actionable";
+    // NTC-04, NFR-30: the rail draws the slots the notice carries — Pause only
+    // while the ride is in SIM, Pause then Sim in ERG, none while recoverable.
+    const slots = noticeActionSlots(primary);
+    const pause = slots.includes(WORKOUT_ACTIONS.pause);
+    const sim = slots.includes(WORKOUT_ACTIONS.sim);
+    const actionable = pause || sim;
     const state = railActiveState(active.length, actionable);
     wide.railNotice.applyProps({
       tone: noticeTone(primary?.severity),
@@ -2322,8 +2338,8 @@ export class ScreenWorkout extends SbElement {
     setHiddenIfChanged(wide.railCount, active.length <= 1);
     wide.railCount.textContent =
       active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
-    setHiddenIfChanged(wide.railPause, !actionable);
-    setHiddenIfChanged(wide.railSim, !actionable);
+    setHiddenIfChanged(wide.railPause, !pause);
+    setHiddenIfChanged(wide.railSim, !sim);
     this.#railActionNoticeId = actionable && primary !== null ? primary.id : null;
     return state;
   }

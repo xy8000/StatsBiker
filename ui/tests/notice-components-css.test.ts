@@ -75,6 +75,9 @@ describe("notice component stylesheets", () => {
   it("NoticeDialog draws the two equal slots and the 2 px cooldown track", () => {
     const css = stripComments(readCss(NOTICE_DIALOG));
     expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+    // NTC-04: one slot (SIM, Pause alone) takes the full width of the same row.
+    expect(css).toContain('.sb-notice-dialog__actions[data-count="1"]');
+    expect(css).toContain("grid-template-columns: minmax(0, 1fr)");
     expect(css).toContain("gap: var(--space-2)");
     expect(css).toContain("min-block-size: 44px");
     expect(css).toContain("border-radius: var(--radius-md)");

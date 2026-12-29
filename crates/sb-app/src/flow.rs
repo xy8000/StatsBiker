@@ -914,6 +914,7 @@ impl RunningWorkout {
             phase: self.notice_phase_now(),
             audio_enabled: self.audio_notice,
             recoverable: true,
+            mode: self.ride.mode(),
             announce: false,
             target_w: Watt::saturating(0),
             measured_w: None,
@@ -1109,7 +1110,7 @@ impl RunningWorkout {
     /// 3. The open notice's attempt count follows the setpoint ladder.
     /// 4. C2 is re-evaluated on every call: a recoverable notice escalates in
     ///    place when the fault stops being recoverable (same id, phase, tone
-    ///    and deadline; the fixed Pause/Sim slots appear, §9.7).
+    ///    and deadline; the slots the control mode offers appear, §9.7).
     /// 5. The 8 s cooldown runs on the ride clock and ends every announcement
     ///    at its deadline, logging `cleared automatically` while the record
     ///    stays open as the standing state. No tap, dialog or poll moves the
@@ -1216,6 +1217,7 @@ impl RunningWorkout {
             phase: notice_phase,
             audio_enabled: audio_notice,
             recoverable,
+            mode: self.ride.mode(),
             announce: true,
             target_w: target,
             measured_w,
@@ -1244,16 +1246,19 @@ impl RunningWorkout {
 
     /// C2 is re-evaluated on every call: a recoverable notice escalates in
     /// place when the fault stops being recoverable (same id, phase, tone and
-    /// deadline; the fixed Pause/Sim slots appear, §9.7). The 8 s cooldown runs
-    /// on the ride clock and ends every announcement at its deadline, logging
-    /// `cleared automatically` while the record stays open as the standing
-    /// state. No tap, dialog or poll moves the deadline.
+    /// deadline; the slots the control mode offers appear — Pause then Sim in
+    /// ERG, Pause only in SIM, NTC-04) and an actionable notice follows the
+    /// mode as it changes. The 8 s cooldown runs on the ride clock and ends
+    /// every announcement at its deadline, logging `cleared automatically`
+    /// while the record stays open as the standing state. No tap, dialog or
+    /// poll moves the deadline.
     fn update_notice_actionability(&mut self, now: Millis) {
         let recoverable = match self.ride.open_fault() {
             Some(fault) => self.ride.control_ready() && fault.class() == FaultClass::Transient,
             None => true,
         };
-        self.notice_book.evaluate_actionability(now, recoverable);
+        self.notice_book
+            .evaluate_actionability(now, self.ride.mode(), recoverable);
         self.notice_book.expire(now);
     }
 
@@ -1296,6 +1301,7 @@ impl RunningWorkout {
                 phase: notice_phase,
                 audio_enabled: audio_notice,
                 recoverable: true,
+                mode: self.ride.mode(),
                 announce: false,
                 target_w: Watt::saturating(0),
                 measured_w: None,
@@ -5612,9 +5618,11 @@ impl SessionHost {
             .notice_book
             .open_notice_by_id(notice_id)
             .ok_or_else(|| AppError::NoticeNotFound(notice_id.to_owned()))?;
+        // NTC-04: only the slots the notice offers in the ride's control mode
+        // count — in SIM `Sim` is not one of them and is refused here.
         let actionable = offered
             .action_slots()
-            .is_some_and(|slots| slots.contains(&action));
+            .is_some_and(|slots| slots.contains(action));
         if !actionable {
             return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
         }
@@ -6149,8 +6157,9 @@ impl<'a> WorkoutFlow<'a> {
         self.host.reopen_notice(&mut self.ports, notice_id)
     }
 
-    /// See [`SessionHost::notice_action`]: the fixed Pause/Sim action slots of
-    /// an actionable notice (ACT-02, NTC-04).
+    /// See [`SessionHost::notice_action`]: the action slots an actionable
+    /// notice offers in the control mode — Pause then Sim in ERG, Pause alone in
+    /// SIM (ACT-02, NTC-04, NFR-30).
     pub fn notice_action(
         &mut self,
         notice_id: &str,

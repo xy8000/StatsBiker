@@ -416,11 +416,14 @@ tone: boolean,
  */
 phase: string, title: string, body: string, 
 /**
- * `recoverable` (no actions) or `actionable` (NTC-04).
+ * `recoverable` (no actions) or `actionable` (NTC-04, NFR-30).
  */
 actionability: string, 
 /**
- * The two fixed slots `pause` then `sim` while actionable, else `null`.
+ * The action slots the notice offers, in their fixed order, while it is
+ * actionable — `["pause", "sim"]` in ERG, `["pause"]` in SIM (NTC-04: a
+ * notice offers only actions that do something in the control mode; Sim
+ * in SIM would be the no-op) — else `null`.
  */
 actions: Array<string> | null, 
 /**

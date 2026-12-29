@@ -69,6 +69,7 @@ import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused
 import sessionStateRampFixture from "../../tests/fixtures/session-state-ramp.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
 import sessionStateSimFixture from "../../tests/fixtures/session-state-sim.json";
+import sessionStateSimNoticeFixture from "../../tests/fixtures/session-state-sim-notice.json";
 import sessionStateStandingFixture from "../../tests/fixtures/session-state-standing.json";
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
@@ -124,6 +125,7 @@ export const FIXTURE_SETS = [
   "paused",
   "resuming",
   "sim",
+  "sim-notice",
   "tones",
   "free",
   "dense",
@@ -514,6 +516,12 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // (`TARGET · NOT ENFORCED`, `enforcing` false, `setpoint` idle) — the
   // `?route=workout&fixture=sim` dev harness and the screenshots of the gear
   // stepper. The gear setter answers the SIM session.
+  // The SIM notice set (NTC-04, NFR-30, issue 413): the planned ride in SIM
+  // with one actionable LinkLost notice that carries the Pause slot alone —
+  // `actions: ["pause"]` and the body `Choose Pause.` — so the dialog and the
+  // rail offer no Sim while the ride is already in SIM. Used by the
+  // `?route=workout&fixture=sim-notice` e2e proof.
+  "sim-notice": fixtureSet(sessionStateSimNoticeFixture),
   sim: {
     ...fixtureSet(sessionStateSimFixture),
     set_gear: sessionStateSimFixture

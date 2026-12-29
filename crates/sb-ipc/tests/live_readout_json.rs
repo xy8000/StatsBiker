@@ -27,6 +27,7 @@ const OVERVIEW_BLOCK_GOLDEN: &str = include_str!("golden/overview_block_dto.json
 const LIVE_SAMPLE_GOLDEN: &str = include_str!("golden/live_sample_dto.json");
 const LIVE_GRAPH_GOLDEN: &str = include_str!("golden/live_graph_dto.json");
 const NOTICE_GOLDEN: &str = include_str!("golden/notice_dto.json");
+const NOTICE_SIM_GOLDEN: &str = include_str!("golden/notice_dto_sim.json");
 const SIGNAL_GOLDEN: &str = include_str!("golden/signal_dto.json");
 const LIVE_READOUT_GOLDEN: &str = include_str!("golden/live_readout_dto.json");
 const PRE_RIDE_GOLDEN: &str = include_str!("golden/pre_ride_dto.json");
@@ -1192,13 +1193,14 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
         phase: NoticePhase::Warmup,
         audio_enabled: true,
         recoverable: true,
+        mode: ControlMode::Erg,
         announce: true,
         target_w: Watt::new(200).unwrap(),
         measured_w: Some(Watt::new(185).unwrap()),
         attempts: 2,
         block_index: 0,
     });
-    book.evaluate_actionability(Millis::from_millis(7_000), false);
+    book.evaluate_actionability(Millis::from_millis(7_000), ControlMode::Erg, false);
     let view = NoticeView::from_notice(book.get(&id).unwrap());
 
     let mut live = app_live_readout();
@@ -1231,6 +1233,7 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
         phase: NoticePhase::Work,
         audio_enabled: true,
         recoverable: true,
+        mode: ControlMode::Erg,
         announce: true,
         target_w: Watt::new(200).unwrap(),
         measured_w: Some(Watt::new(150).unwrap()),
@@ -1243,6 +1246,40 @@ fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
     assert!(!recoverable.tone);
     assert_eq!(recoverable.phase, "work");
     assert!(recoverable.body.contains("still retrying"));
+}
+
+/// NTC-04, NFR-30 — a notice raised while the ride is in SIM maps to the DTO
+/// with the Pause slot alone (`["pause"]`, no `sim`) and the body sentence
+/// `Choose Pause.`; the DTO is the golden the UI renders its slots from.
+#[test]
+fn ntc_04_a_notice_raised_in_sim_maps_to_the_pause_only_dto() {
+    let mut book = NoticeBook::new();
+    let id = book.raise(NoticeSpec {
+        at: Millis::from_millis(420_000),
+        cause: NoticeCause::Fault(Fault::Deviation),
+        severity: NoticeSeverity::Warning,
+        phase: NoticePhase::Warmup,
+        audio_enabled: true,
+        recoverable: false,
+        mode: ControlMode::Sim,
+        announce: true,
+        target_w: Watt::new(180).unwrap(),
+        measured_w: Some(Watt::new(96).unwrap()),
+        attempts: 2,
+        block_index: 0,
+    });
+    let view = NoticeView::from_notice(book.get(&id).unwrap());
+    assert_eq!(view.notice.actionability.word(), "actionable");
+    assert!(view.body.ends_with("Choose Pause."), "{}", view.body);
+    assert!(
+        !view.body.contains("Sim"),
+        "SIM offers no Sim slot: {}",
+        view.body
+    );
+    let dto = sb_ipc::notice_view_dto(&view);
+    assert_eq!(dto.actionability, "actionable");
+    assert_eq!(dto.actions, Some(vec!["pause"]));
+    assert_golden(serde_json::to_value(&dto).unwrap(), NOTICE_SIM_GOLDEN);
 }
 
 #[test]
@@ -1262,6 +1299,7 @@ fn a_standing_only_source_notice_maps_with_clears_equal_to_raised_and_no_actions
         phase: NoticePhase::Work,
         audio_enabled: true,
         recoverable: true,
+        mode: ControlMode::Erg,
         announce: false,
         target_w: Watt::saturating(0),
         measured_w: None,
@@ -1294,6 +1332,7 @@ fn a_standing_only_source_notice_maps_with_clears_equal_to_raised_and_no_actions
         phase: NoticePhase::Work,
         audio_enabled: true,
         recoverable: false,
+        mode: ControlMode::Erg,
         announce: true,
         target_w: Watt::new(200).unwrap(),
         measured_w: Some(Watt::new(150).unwrap()),
