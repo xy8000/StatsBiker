@@ -95,9 +95,11 @@ impl InMemorySecrets {
 impl fmt::Debug for InMemorySecrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = self.lock();
+        let mut references: Vec<&String> = state.entries.keys().collect();
+        references.sort();
         f.debug_struct("InMemorySecrets")
             .field("available", &state.available)
-            .field("references", &self.references())
+            .field("references", &references)
             .finish()
     }
 }

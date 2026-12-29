@@ -754,3 +754,59 @@ fn the_secret_reference_is_the_one_statsbiker_sync_reference() {
     );
     assert!(secrets.read("statsbiker.sync.intervals").unwrap().is_none());
 }
+
+/// The replication clock belongs to the device, not to one connection: a
+/// reopened handle (the shell's sync store, the engine's log, the cluster's
+/// replication store) stamps with the same clock, and a store that never got
+/// a clock stamps nothing on any handle.
+#[test]
+fn a_reopened_handle_stamps_with_the_same_clock_and_a_clockless_one_stamps_nothing() {
+    let dir = TempDir::new("reopen");
+    let mut store = store(&dir, "data");
+    seed_identity(&mut store, OWN, "Laptop");
+
+    // No clock installed: neither the handle nor a reopened one stamps the
+    // credential write (no link record, no meta row).
+    let mut plain = store.reopen().expect("reopens");
+    plain
+        .save_credential_record(
+            SyncDestination::Intervals,
+            "statsbiker.sync.intervals",
+            "7f2a",
+            8_000,
+        )
+        .unwrap();
+    assert_eq!(
+        plain.link_record("intervals").unwrap(),
+        None,
+        "a handle without a clock writes no link record"
+    );
+
+    // With the clock installed, a reopened handle stamps the same way.
+    let now = Arc::new(AtomicI64::new(8_000));
+    install_clock(&store, &now);
+    let mut stamped = store.reopen().expect("reopens");
+    stamped
+        .save_credential_record(
+            SyncDestination::Intervals,
+            "statsbiker.sync.intervals",
+            "7f2a",
+            8_500,
+        )
+        .unwrap();
+    let record = stamped
+        .link_record("intervals")
+        .unwrap()
+        .expect("the reopened handle wrote the link record");
+    assert_eq!(record.owner_device_id.as_deref(), Some(OWN));
+    assert_eq!(record.owner_device_name.as_deref(), Some("Laptop"));
+    let meta = stamped
+        .record_for(EntityKind::Link, "intervals")
+        .unwrap()
+        .expect("the reopened handle stamped the meta row");
+    assert_eq!(meta.hlc.device_id, OWN);
+    assert_eq!(
+        meta.hlc.phys_ms, 8_000,
+        "the reopened handle's clock ticked"
+    );
+}
