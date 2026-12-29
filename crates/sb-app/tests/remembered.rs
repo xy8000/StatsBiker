@@ -121,6 +121,59 @@ fn a_remembered_device_reconnects_without_a_scan_and_keeps_its_role() {
     );
 }
 
+/// DEV-11, DEV-04 (#554): a trainer remembered with the `control` role
+/// reconnects as the control holder — the promoted role survives the start
+/// reconnect, the port's control link is requested again and the remembered
+/// row keeps `control` (the reconnect never demotes it).
+#[test]
+fn dev_11_a_remembered_control_trainer_reconnects_as_control() {
+    let mut trainer = FakeTrainer::new(controllable()).with_sensor(
+        "fake-kickr-2",
+        "Second Kickr",
+        controllable(),
+    );
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut host = host();
+
+    let stored = RememberedDevice::new(
+        DeviceId::new("fake-kickr-2"),
+        "Second Kickr",
+        DeviceRole::Control,
+    );
+    let entry = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.reconnect_remembered(ports, &stored)
+    })
+    .expect("the remembered trainer answers");
+    assert_eq!(
+        entry.role,
+        DeviceRole::Control,
+        "the remembered control role comes back"
+    );
+    assert_eq!(
+        host.devices()
+            .control_entry()
+            .map(|entry| entry.id.as_str()),
+        Some("fake-kickr-2"),
+        "the promoted trainer is the one control holder"
+    );
+    assert_eq!(
+        trainer.control_requests, 1,
+        "the control trainer re-requests FTMS control"
+    );
+    assert!(host.trainer_control(), "the promoted trainer is writable");
+    let remembered = log.load_remembered_devices().expect("remembered loads");
+    assert_eq!(
+        remembered
+            .iter()
+            .find(|row| row.id.as_str() == "fake-kickr-2")
+            .expect("the trainer is remembered")
+            .role,
+        DeviceRole::Control,
+        "the remembered row keeps the control role"
+    );
+}
+
 /// DEV-11 + DEV-07: a remembered device that does not answer stays listed and
 /// named in the registry in the retried state (`reconnecting`, DEV-07 keeps
 /// retrying it until it answers or is forgotten — never a terminal `lost`),
