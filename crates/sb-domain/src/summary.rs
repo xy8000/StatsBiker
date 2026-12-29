@@ -555,14 +555,17 @@ fn ratio_permille(part: u64, whole: u64) -> u32 {
         .min(1_000)
 }
 
-/// Per-mille shares of the zones in Z1→Z7 order, using the largest-remainder
-/// method so a non-empty distribution always adds up to exactly 1 000.
-fn shares_permille(weights: &[u64; 7], total: u64) -> [u32; 7] {
-    let mut shares = [0u32; 7];
+/// Per-mille shares of a distribution over `N` slots, using the
+/// largest-remainder method so a non-empty distribution always adds up to
+/// exactly 1 000 and an empty total gives `N` zeros (never a division by
+/// zero). Shared by the seven power zones (Z1→Z7) and the five heart-rate
+/// bands of the ride detail's HR-zone block (Q35 = b, `crate::hr_zone`).
+pub(crate) fn shares_permille<const N: usize>(weights: &[u64; N], total: u64) -> [u32; N] {
+    let mut shares = [0u32; N];
     if total == 0 {
         return shares;
     }
-    let mut remainders = [0u64; 7];
+    let mut remainders = [0u64; N];
     let mut assigned: u32 = 0;
     for (index, &weight) in weights.iter().enumerate() {
         let numerator = weight * 1_000;
@@ -570,7 +573,7 @@ fn shares_permille(weights: &[u64; 7], total: u64) -> [u32; 7] {
         remainders[index] = numerator % total;
         assigned += shares[index];
     }
-    let mut order: Vec<usize> = (0..7).collect();
+    let mut order: Vec<usize> = (0..N).collect();
     order.sort_by(|&a, &b| remainders[b].cmp(&remainders[a]).then_with(|| a.cmp(&b)));
     let mut left = 1_000u32.saturating_sub(assigned);
     for index in order {

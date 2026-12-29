@@ -287,6 +287,27 @@ pub fn hr_zone_times(
     times
 }
 
+/// The per-mille share of each of the five HR bands (Q35 = b, issue 548):
+/// the band's stored time as its share of the ride's **total** HR-zone time,
+/// in band order (index 1 … 5). The ride detail's HR-zone block prints this
+/// share and fills its share track from it, so the screen computes no share
+/// itself (ADR-0006).
+///
+/// The shares use the same largest-remainder rule as the power zones
+/// (`crate::summary::shares_permille`), so a non-empty distribution always
+/// adds up to exactly **1 000** per-mille over the five bands and an empty
+/// total (the ride spent no time in any band) gives five zeros — never a
+/// division by zero or NaN. A negative stored duration counts as zero. Pure:
+/// deterministic, no clock, no I/O.
+pub fn hr_zone_shares_permille(
+    durations_ms: &[i64; HR_ZONE_BAND_COUNT],
+) -> [u32; HR_ZONE_BAND_COUNT] {
+    let weights: [u64; HR_ZONE_BAND_COUNT] =
+        std::array::from_fn(|i| u64::try_from(durations_ms[i].max(0)).unwrap_or(0));
+    let total = weights.iter().copied().fold(0u64, u64::saturating_add);
+    crate::summary::shares_permille(&weights, total)
+}
+
 /// The five band times for a ride's max HR, or an **empty** list when max HR
 /// is unset (or outside `1…=255`) — a ride with no max HR has no HR-zone time
 /// and the store writes no rows (Q35 = b, BE-39).
@@ -829,5 +850,58 @@ mod tests {
             .map(|s| sample(s.at.as_millis() + 100_000, s.bpm))
             .collect();
         assert_eq!(first, hr_zone_times(&shifted, &zones));
+    }
+
+    /// Q35 = b (issue 548): the ride detail's five-band HR-zone block
+    /// carries a per-mille share per band so the screen computes no share
+    /// itself (ADR-0006). The five shares of one distribution add up to
+    /// exactly 1 000 — the same largest-remainder rule as the power zones.
+    #[test]
+    fn q35_b_the_hr_zone_shares_sum_to_1000() {
+        // 02:00 / 05:00 / 07:00 / 04:00 / 01:00 = 19:00 (1 140 000 ms):
+        // 105.26 / 263.16 / 368.42 / 210.53 / 52.63 → the two spare
+        // per-mille (largest remainders: band 5 then band 4) bring the sum
+        // to exactly 1 000.
+        let durations = [120_000i64, 300_000, 420_000, 240_000, 60_000];
+        let shares = hr_zone_shares_permille(&durations);
+        assert_eq!(shares, [105, 263, 368, 211, 53]);
+        assert_eq!(shares.iter().sum::<u32>(), 1_000);
+    }
+
+    /// Q35 = b: any non-empty distribution over the five bands adds up to
+    /// exactly 1 000 per-mille, whatever its split — and a band that owns
+    /// the whole time owns all 1 000.
+    #[test]
+    fn q35_b_every_non_empty_hr_distribution_sums_to_exactly_1000() {
+        for unit_ms in [1i64, 3, 7, 333, 1_000, 59_999] {
+            for split in 1..=HR_ZONE_BAND_COUNT {
+                let durations = std::array::from_fn(|i| if i < split { unit_ms } else { 0 });
+                let shares = hr_zone_shares_permille(&durations);
+                assert_eq!(
+                    shares.iter().sum::<u32>(),
+                    1_000,
+                    "{split} bands of {unit_ms} ms must still add up to 1 000"
+                );
+            }
+        }
+        let only_top = [0i64, 0, 0, 0, 42_000];
+        assert_eq!(hr_zone_shares_permille(&only_top), [0, 0, 0, 0, 1_000]);
+    }
+
+    /// Q35 = b: a ride whose heart rate spent no time in any band has an
+    /// empty total — five zero shares, never a division by zero or NaN; a
+    /// negative stored duration counts as zero, not as a huge share.
+    #[test]
+    fn q35_b_an_empty_hr_total_gives_five_zero_shares() {
+        let empty = [0i64; HR_ZONE_BAND_COUNT];
+        assert_eq!(hr_zone_shares_permille(&empty), [0, 0, 0, 0, 0]);
+        // The distribution of a ride whose HR series was empty is the same
+        // five zero bands, so its shares are five zeros too.
+        let zones = hr_zones(Some(185)).expect("185 bpm yields five bands");
+        let times = hr_zone_times(&[], &zones);
+        let durations: [i64; HR_ZONE_BAND_COUNT] = std::array::from_fn(|i| times[i].duration_ms);
+        assert_eq!(hr_zone_shares_permille(&durations), [0, 0, 0, 0, 0]);
+        let negative = [-5_000i64, 10_000, 0, 0, 0];
+        assert_eq!(hr_zone_shares_permille(&negative), [0, 1_000, 0, 0, 0]);
     }
 }

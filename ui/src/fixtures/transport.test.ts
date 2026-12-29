@@ -830,8 +830,10 @@ describe("fixture transport", () => {
       highPercent: 100,
       lowBpm: 167,
       highBpm: 185,
-      durationMs: 60000
+      durationMs: 60000,
+      sharePermille: 53
     });
+    expect(detail.hrZoneTimes.map((band) => band.sharePermille).reduce((sum, share) => sum + share, 0)).toBe(1000);
 
     const preview = (await transport("export_preview", { rideId: "ride-7f3a", format: "fit" })) as ExportPreviewDto;
     expect(preview.suggestedFileName).toBe("2026-12-16_1800_sweet-spot-60.fit");
