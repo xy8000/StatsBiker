@@ -35,6 +35,9 @@ import {
   pairedMeta,
   pairingOutcomeLine,
   refusalForOutcome,
+  refusalNoteFor,
+  refusalNoteText,
+  refusedOnlyPeers,
   shortIdText,
   transportWord
 } from "./Cluster";
@@ -237,10 +240,60 @@ describe("Cluster helpers", () => {
     expect(nearbyAction({ ...base, paired: true, connected: true })).toBe("");
     expect(nearbyStateWord({ ...base, paired: true, connected: false })).toBe("not reachable");
     expect(nearbyAction({ ...base, paired: true, connected: false })).toBe("connect");
+    // CLU-02 (issue 544): a refusal never demotes a pairing (the nearby row
+    // keeps the paired state) and a refused-only peer offers `Pair…` again.
+    expect(
+      nearbyStateWord({
+        ...base,
+        paired: true,
+        connected: true,
+        refusedReason: "not in the trust list"
+      })
+    ).toBe("connected");
+    expect(
+      nearbyAction({ ...base, paired: true, connected: true, refusedReason: "not in the trust list" })
+    ).toBe("");
+    expect(
+      nearbyStateWord({
+        ...base,
+        paired: true,
+        connected: false,
+        refusedReason: "not in the trust list"
+      })
+    ).toBe("not reachable");
     expect(nearbyStateWord({ ...base, refusedReason: "not in the trust list" })).toBe(
       "not in the trust list"
     );
-    expect(nearbyAction({ ...base, refusedReason: "not in the trust list" })).toBe("");
+    expect(nearbyAction({ ...base, refusedReason: "not in the trust list" })).toBe("pair");
+  });
+
+  it("separates refused-only rows from a refusal beside a pairing (CLU-02, issue 544)", () => {
+    const dto = defaultState();
+    const paired = dto.paired[0];
+    if (paired === undefined) throw new Error("fixture has no paired peer");
+    const refusedOnly = dto.refused[0];
+    if (refusedOnly === undefined) throw new Error("fixture has no refused peer");
+    const note = {
+      ...refusedOnly,
+      deviceId: paired.deviceId,
+      name: paired.name,
+      askedAtMs: refusedOnly.askedAtMs + 5000,
+      reason: "not in the trust list"
+    };
+    const older = { ...note, askedAtMs: refusedOnly.askedAtMs };
+    const oldest = { ...note, askedAtMs: refusedOnly.askedAtMs - 1 };
+    const mixed = { ...dto, refused: [refusedOnly, older, note, oldest] };
+
+    expect(refusedOnlyPeers(mixed).map((peer) => peer.deviceId)).toEqual([
+      refusedOnly.deviceId
+    ]);
+    expect(refusalNoteFor(mixed, paired.deviceId)?.askedAtMs).toBe(note.askedAtMs);
+    expect(refusalNoteFor(mixed, "unknown-device")).toBeNull();
+    expect(refusalNoteText(note)).toContain("refused — not in the trust list");
+    expect(refusalNoteText(note)).toContain("asked ");
+    expect(refusalNoteText({ ...note, reason: "" })).toBe(
+      `refused${t("screens.cluster.words.join")}asked ${refusalNoteText(note).split("asked ")[1]}`
+    );
   });
 
   it("builds the DSN-13 refusal dialog from a refused outcome and nothing else (issue 515)", () => {
@@ -430,7 +483,13 @@ describe("Cluster mounting and states", () => {
     expect(refusedEl?.getAttribute("name")).toBe("ThinkPad");
     expect(refusedEl?.getAttribute("meta")).toContain("asked ");
     expect(refusedEl?.getAttribute("state")).toBe("not in the trust list");
-    expect(refusedRow?.querySelector("sb-button-secondary")).toBeNull();
+    // CLU-02 (issue 544): the refused row offers its undo (`Forget`); this
+    // peer is not in NEARBY, so no `Pair…` here.
+    expect(
+      [...(refusedRow?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
+        b.textContent?.trim()
+      )
+    ).toEqual(["Forget"]);
 
     const trust = [...screen.querySelectorAll(".sb-screen-cluster__trust-line")].map(
       (entry) => entry.textContent
@@ -509,19 +568,26 @@ describe("Cluster mounting and states", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("renders every refused row with its asked time and reason word", async () => {
+  it("renders every refused row with its asked time, reason word and undo action (CLU-02)", async () => {
     const { screen } = await mountReady(clusterStateRefusedFixture);
-    const refused = screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]');
+    const refused = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]')];
     expect(refused).toHaveLength(2);
-    expect([...refused].map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
+    expect(refused.map((row) => row.querySelector("sb-cluster-row-phone")?.getAttribute("state"))).toEqual([
       "not in the trust list",
       "data version"
     ]);
+    // CLU-02 (issue 544): the peer that is nearby offers `Pair…` again beside
+    // its undo; the one that is not only offers `Forget`.
+    expect(
+      refused.map((row) =>
+        [...row.querySelectorAll("sb-button-secondary")].map((b) => b.textContent?.trim())
+      )
+    ).toEqual([["Pair…", "Forget"], ["Forget"]]);
     const nearby = screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"]');
     expect(nearby?.querySelector("sb-cluster-row-phone")?.getAttribute("state")).toBe(
       "not in the trust list"
     );
-    expect(nearby?.querySelector("sb-button-secondary")).toBeNull();
+    expect(nearby?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Pair…");
   });
 
   it("renders the paired list with one connected and one not reachable row (Connect offered)", async () => {
@@ -726,6 +792,13 @@ describe("Cluster mounting and states", () => {
     expect(wideRefused?.querySelector("sb-cluster-row-wide")?.getAttribute("state")).toBe(
       "not in the trust list"
     );
+    // CLU-02 (issue 544): the wide refused row carries its undo in the row's
+    // action slot too.
+    expect(
+      wideRefused
+        ?.querySelector(".sb-cluster-row-wide__action sb-button-secondary")
+        ?.textContent?.trim()
+    ).toBe("Forget");
 
     // The busy pairing session disables the footer primary.
     screen.applyState(pairingState());
@@ -1605,6 +1678,20 @@ describe("Cluster fixture session", () => {
     // A missing deviceId is a no-op rather than a crash.
     const noop = (await transport("cluster_unpair", {})) as ClusterStateDto;
     expect(noop.thisDevice.id).toBe(start.thisDevice.id);
+
+    // CLU-02 (issue 544): forgetting a refused peer drops its row and clears
+    // the refusal reason of its NEARBY row.
+    const refusedTransport = createFixtureTransport("cluster-refused");
+    const refusedStart = (await refusedTransport("cluster_state")) as ClusterStateDto;
+    const refusedPeer = refusedStart.refused[0];
+    if (refusedPeer === undefined) throw new Error("refused fixture has no refused peer");
+    const forgotten = (await refusedTransport("cluster_unpair", {
+      deviceId: refusedPeer.deviceId
+    })) as ClusterStateDto;
+    expect(forgotten.refused.map((peer) => peer.deviceId)).not.toContain(refusedPeer.deviceId);
+    expect(
+      forgotten.nearby.find((peer) => peer.deviceId === refusedPeer.deviceId)?.refusedReason
+    ).toBeNull();
   });
 });
 
@@ -1645,6 +1732,100 @@ describe("Cluster row actions", () => {
     expect(calls.find((call) => call.command === "cluster_unpair")?.args).toEqual({
       deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
     });
+  });
+
+  it("lets a refused row forget its peer and pair again when the peer is nearby (CLU-02, issue 544)", async () => {
+    const state = stateOf(clusterStateRefusedFixture);
+    const thinkpad = state.refused[0];
+    const oldPhone = state.refused[1];
+    if (thinkpad === undefined || oldPhone === undefined) {
+      throw new Error("fixture has no refused peers");
+    }
+    const { calls, transport } = recordingTransport((command, args) => {
+      if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
+      if (command === "cluster_unpair") {
+        const deviceId = String(args?.deviceId ?? "");
+        state.refused = state.refused.filter((peer) => peer.deviceId !== deviceId);
+        const nearby = state.nearby.find((peer) => peer.deviceId === deviceId);
+        if (nearby !== undefined) nearby.refusedReason = null;
+        return Promise.resolve(structuredClone(state));
+      }
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    // The refused peer that is nearby offers the path forward beside its undo.
+    click(rowAction(screen, "refused", thinkpad.deviceId, "Pair…"));
+    await flush();
+    expect(screen.enterPeer?.deviceId).toBe(thinkpad.deviceId);
+    expect(screen.querySelector(".sb-screen-cluster__code-shell")).not.toBeNull();
+    keydown(screen, "Escape");
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+
+    // Forget sends the existing `cluster_unpair` with the refused device id.
+    click(rowAction(screen, "refused", thinkpad.deviceId, "Forget"));
+    await flush();
+    expect(calls.find((call) => call.command === "cluster_unpair")?.args).toEqual({
+      deviceId: thinkpad.deviceId
+    });
+    expect(
+      screen.querySelector(`.sb-screen-cluster__row[data-kind="refused"][data-device-id="${thinkpad.deviceId}"]`)
+    ).toBeNull();
+    // The peer stays in NEARBY as a plain discoverable device, not a refusal.
+    const nearby = screen.querySelector(
+      `.sb-screen-cluster__row[data-kind="nearby"][data-device-id="${thinkpad.deviceId}"]`
+    );
+    expect(nearby?.querySelector("sb-cluster-row-phone")?.getAttribute("state")).toBe("nearby");
+    expect(nearby?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).not.toContain(
+      "not in the trust list"
+    );
+
+    // Forgetting the last refused-only peer removes the REFUSED section.
+    click(rowAction(screen, "refused", oldPhone.deviceId, "Forget"));
+    await flush();
+    expect(calls.filter((call) => call.command === "cluster_unpair")).toHaveLength(2);
+    expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]')).toHaveLength(0);
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
+  });
+
+  it("keeps a refusal beside a pairing as a note on the paired row, not a second device (CLU-02, issue 544)", async () => {
+    const state = defaultState();
+    const pixel = state.paired[0];
+    if (pixel === undefined) throw new Error("fixture has no paired peer");
+    state.refused = [
+      {
+        deviceId: pixel.deviceId,
+        name: pixel.name,
+        platform: pixel.platform,
+        askedAtMs: 1798340000000,
+        reason: "not in the trust list"
+      }
+    ];
+    const { screen } = await mountReady(state);
+
+    // The refusal is meta on the paired row: the pairing keeps its state and
+    // its `Unpair`, and no extra refused row is rendered.
+    const pairedRow = screen.querySelector('.sb-screen-cluster__row[data-kind="paired"]');
+    const rowEl = pairedRow?.querySelector("sb-cluster-row-phone");
+    expect(rowEl?.getAttribute("state")).toBe("connected");
+    expect(rowEl?.getAttribute("meta")).toContain("refused — not in the trust list");
+    expect(rowEl?.getAttribute("meta")).toContain("asked ");
+    expect(
+      [...(pairedRow?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
+        b.textContent?.trim()
+      )
+    ).toEqual(["Disconnect", "Unpair"]);
+    expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]')).toHaveLength(0);
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels).toEqual(["This device", "Nearby", "Paired devices", "What trust means"]);
   });
 
   it("renders the row action inside the row element, beside the state word (issue 513)", async () => {
@@ -1792,6 +1973,22 @@ describe("Cluster row actions", () => {
     await flush();
     expect(screen.rowError).toBeNull();
     expect(screen.querySelector(".sb-screen-cluster__action-error")).toBeNull();
+
+    // A failed Forget sits under its refused row too (CLU-02, issue 544).
+    click(rowAction(screen, "refused", "c5e2f7a1b3d4e5f60718293a4b5c6d7e", "Forget"));
+    await flush();
+    expect(screen.rowError).toEqual({
+      kind: "refused",
+      deviceId: "c5e2f7a1b3d4e5f60718293a4b5c6d7e",
+      message: "unpair refused"
+    });
+    const refusedError = screen.querySelector(
+      ".sb-screen-cluster__refused-list .sb-screen-cluster__action-error"
+    );
+    expect(refusedError?.textContent).toBe("unpair refused");
+    expect(refusedError?.previousElementSibling?.getAttribute("data-device-id")).toBe(
+      "c5e2f7a1b3d4e5f60718293a4b5c6d7e"
+    );
   });
 
   it("drops a late action answer after unmount (both outcomes)", async () => {

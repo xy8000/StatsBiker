@@ -5893,3 +5893,25 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   `Scan again` alone, pending past the 95 s deadline → failed dialog with `timeout` and
   a dropped late Ok, unmount clears the deadline, Ok with a non-ready row → not
   `paired`, no-motion / 44 px CSS contract).
+
+## Cluster rows: refused-row undo and the pairing refusal note (CLU-02, issue 544)
+
+- **`ui/src/screens/Cluster.ts`** — a refused-only row offers `Forget`
+  (`screens.cluster.actions.forget`, sent through the existing `cluster_unpair` with
+  its deviceId) and, when the peer is in NEARBY, `Pair…` beside it (the code dialog
+  opens for the same device); a refused row without a nearby peer offers `Forget`
+  alone. A refusal entry whose `deviceId` matches a paired row is a note in that
+  row's meta (`refused — <reason> · asked <time>`) — not a second device and never
+  a demotion of the paired state/pin; its `Unpair` stays. The REFUSED section and
+  list render only refused-only entries. A NEARBY row of an unpaired peer offers
+  `Pair…` even when it carries a refusal reason, and a paired peer's nearby row
+  keeps its paired state (`connected` / `not reachable`) — the refusal note lives
+  on the paired row. `asked <time>` is meta beside the reason word.
+- **`ui/src/fixtures/transport.ts`** — `cluster_unpair` also drops the refused row
+  and clears the nearby `refusedReason`, so `?route=cluster&fixture=cluster-refused`
+  forgets plausibly.
+- **Tests**: `src/screens/Cluster.test.ts` (refused-only vs. refusal-beside-pairing
+  helpers, refused row `Forget` and `Pair…` actions, forget flow up to removing the
+  REFUSED section, paired refusal note keeping state + `Unpair`, failed `Forget`
+  line under its refused row, fixture transport forget), `e2e/cluster.spec.ts`
+  (refused set actions at the layout gate).

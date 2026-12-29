@@ -1175,6 +1175,9 @@ export const strings = {
         nearby: "nearby",
         keyPinned: "key pinned",
         paired: "paired",
+        // CLU-02 (issue 544): the refusal note beside a paired row and the
+        // state word of a refusal; `asked <time>` stays meta beside it.
+        refused: "refused",
         asked: "asked",
         id: "id",
         join: " · "
@@ -1192,6 +1195,9 @@ export const strings = {
         connect: "Connect",
         disconnect: "Disconnect",
         unpair: "Unpair",
+        // CLU-02 (issue 544): undo for a refused-only row (same `cluster_unpair`
+        // command; the peer was never paired, so the word is Forget).
+        forget: "Forget",
         close: "Close",
         retry: "Retry"
       },
