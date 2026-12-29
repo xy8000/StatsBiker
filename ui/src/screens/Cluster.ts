@@ -94,6 +94,7 @@ import {
   type ErrorDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { ErrorDialog } from "../lib/errorDialog";
 import { formatClockTime } from "../lib/format";
 import { createSpinner } from "../lib/spinner";
 import { formatHistoryWideDate } from "./History";
@@ -129,6 +130,7 @@ export const CLUSTER_ACTIONS = {
   unpair: "clusterUnpair",
   closeRefusal: "clusterCloseRefusal",
   closePairing: "clusterClosePairing",
+  closeFailure: "clusterCloseFailure",
   openPermissions: "clusterOpenPermissions"
 } as const;
 
@@ -273,6 +275,77 @@ export const PAIRING_STATES = {
   failed: "failed"
 } as const;
 
+/**
+ * The copy key of one word of the core's pairing-failure vocabulary
+ * (`PairingFailure`, issue 542). Anything outside the catalogue — a missing
+ * word, a malformed one — is the explicit `unknown` bucket, never a bare
+ * `Pairing failed`.
+ */
+const PAIRING_FAILURE_KEYS: Readonly<Record<string, StringKey>> = {
+  "host not found": "screens.cluster.pairing.reason.hostNotFound",
+  "invalid code": "screens.cluster.pairing.reason.invalidCode",
+  unreachable: "screens.cluster.pairing.reason.unreachable",
+  "no answer": "screens.cluster.pairing.reason.noAnswer",
+  "bad reply": "screens.cluster.pairing.reason.badReply",
+  refused: "screens.cluster.pairing.reason.refused",
+  "link dropped": "screens.cluster.pairing.reason.linkDropped",
+  unknown: "screens.cluster.pairing.reason.unknown"
+};
+
+/** The reason sentence of one pairing-failure word; unknown otherwise. */
+export function pairingFailureReasonKey(reason: string | null | undefined): StringKey {
+  return PAIRING_FAILURE_KEYS[reason ?? ""] ?? "screens.cluster.pairing.reason.unknown";
+}
+
+/** The athlete-language reason sentence of a pairing failure (issue 542). */
+export function pairingFailureReasonText(reason: string | null | undefined): string {
+  return t(pairingFailureReasonKey(reason));
+}
+
+/** The copy key of one refusal reason word (`RefusalReason`, CLU-02). */
+const REFUSAL_REASON_KEYS: Readonly<Record<string, StringKey>> = {
+  "not in the trust list": "screens.cluster.refusal.reason.notInTrust",
+  "protocol version": "screens.cluster.refusal.reason.protocolVersion",
+  "data version": "screens.cluster.refusal.reason.dataVersion",
+  "code expired": "screens.cluster.refusal.reason.codeExpired",
+  "code cancelled": "screens.cluster.refusal.reason.codeCancelled"
+};
+
+/** The athlete-language sentence of a refusal reason; unknown otherwise. */
+export function refusalReasonText(reason: string | null | undefined): string {
+  const key = REFUSAL_REASON_KEYS[reason ?? ""];
+  return key === undefined ? t("screens.cluster.pairing.reason.unknown") : t(key);
+}
+
+/**
+ * The titled error dialog of a terminal pairing failure (issue 542): every
+ * `failed` outcome word and every joining-side `refused` reason that is not
+ * the incompatible-version dialog. Title `Pairing failed`, body the reason
+ * sentence — the `unknown` bucket states explicitly that the cause is unknown
+ * and what to do next. `null` for the code-mistake outcomes (`wrong code`,
+ * `expired`, `cancelled`), `paired` and the version-mismatch refusals.
+ */
+export function pairingFailureDialog(
+  outcome: ClusterPairingOutcomeDto | null
+): { title: string; body: string } | null {
+  if (outcome === null) return null;
+  if (outcome.state === PAIRING_STATES.failed) {
+    return {
+      title: t("screens.cluster.enterCode.failed"),
+      body: pairingFailureReasonText(outcome.reason)
+    };
+  }
+  if (outcome.state === PAIRING_STATES.refused) {
+    const reason = outcome.reason ?? "";
+    if (reason === "protocol version" || reason === "data version") return null;
+    return {
+      title: t("screens.cluster.enterCode.failed"),
+      body: refusalReasonText(reason)
+    };
+  }
+  return null;
+}
+
 /** Which device reads an outcome line: the one typing the code or the one showing it. */
 export type PairingSide = "joining" | "admitting";
 
@@ -314,9 +387,13 @@ export function pairingOutcomeLine(
           : "screens.cluster.pairing.endedCancelled"
       );
     case PAIRING_STATES.failed:
-      return t("screens.cluster.enterCode.failed");
+      return `${t("screens.cluster.enterCode.failed")} — ${pairingFailureReasonText(
+        outcome.reason
+      )}`;
     case PAIRING_STATES.refused:
-      if (side === "joining") return t("screens.cluster.enterCode.failed");
+      if (side === "joining") {
+        return `${t("screens.cluster.enterCode.failed")} — ${refusalReasonText(outcome.reason)}`;
+      }
       return outcome.reason === null || outcome.reason === ""
         ? `${t("screens.cluster.pairing.endedRefused")}.`
         : `${t("screens.cluster.pairing.endedRefused")} — ${outcome.reason}.`;
@@ -389,6 +466,7 @@ interface ClusterParts {
   refusalForm: DialogForm;
   refusalBody: HTMLDivElement;
   refusalFooter: HTMLParagraphElement;
+  failureDialog: ErrorDialog;
 }
 
 /**
@@ -435,6 +513,8 @@ export class ScreenCluster extends SbElement {
   #admittingOpen = false;
   /** The admitting side's outcome line once the code session ended (issue 515). */
   #admittingEnded = "";
+  /** The titled error dialog of a terminal pairing failure (issue 542). */
+  #pairingFailure: { title: string; body: string } | null = null;
   /** True while one `cluster_state()` poll request is in flight. */
   pollInFlight = false;
 
@@ -512,6 +592,11 @@ export class ScreenCluster extends SbElement {
     return this.#refusal !== null;
   }
 
+  /** The failed pairing's error dialog (title + reason sentence), or null. */
+  get pairingFailure(): { title: string; body: string } | null {
+    return this.#pairingFailure;
+  }
+
   /** Accept one `cluster_state()` answer (tests call it directly too). */
   applyState(dto: ClusterStateDto): void {
     this.applyDto(dto);
@@ -536,10 +621,24 @@ export class ScreenCluster extends SbElement {
     if (pairing !== null) {
       this.#admittingOpen = true;
       this.#admittingEnded = "";
+      this.#pairingFailure = null;
       return;
     }
     if (!this.#admittingOpen || this.#admittingEnded !== "") return;
-    const line = pairingOutcomeLine(dto.pairingOutcome ?? null, "admitting");
+    const outcome = dto.pairingOutcome ?? null;
+    // issue 542: a terminal failure opens the titled error dialog with its
+    // named reason instead of a bare line inside the code panel.
+    const failure =
+      outcome !== null && outcome.state === PAIRING_STATES.failed
+        ? pairingFailureDialog(outcome)
+        : null;
+    if (failure !== null) {
+      this.#admittingOpen = false;
+      this.#admittingEnded = "";
+      this.#pairingFailure = failure;
+      return;
+    }
+    const line = pairingOutcomeLine(outcome, "admitting");
     if (line === "") {
       this.#admittingOpen = false;
       return;
@@ -948,6 +1047,21 @@ export class ScreenCluster extends SbElement {
       parts.refusalFooter.textContent = refusal.footer;
     }
     this.toggleShell(parts.refusalShell, refusalOpen);
+
+    const failure = this.#pairingFailure;
+    if (failure !== null) {
+      parts.failureDialog.applyProps({
+        title: failure.title,
+        body: failure.body,
+        note: "",
+        primaryLabel: t("screens.cluster.actions.close"),
+        primaryName: CLUSTER_ACTIONS.closeFailure,
+        secondaryLabel: "",
+        secondaryName: "",
+        cancelName: CLUSTER_ACTIONS.closeFailure
+      });
+    }
+    this.toggleShell(parts.failureDialog, failure !== null);
   }
 
   /**
@@ -1037,7 +1151,7 @@ export class ScreenCluster extends SbElement {
     }
   }
 
-  private toggleShell(shell: DialogShell, open: boolean): void {
+  private toggleShell(shell: HTMLElement, open: boolean): void {
     if (open) {
       if (shell.parentElement !== this) this.append(shell);
     } else if (shell.parentElement === this) {
@@ -1087,6 +1201,11 @@ export class ScreenCluster extends SbElement {
       case CLUSTER_ACTIONS.closePairing:
         // The session already ended: the reason dialog's Close sends nothing.
         this.closeAdmitting();
+        break;
+      case CLUSTER_ACTIONS.closeFailure:
+        // issue 542: the failed pairing's error dialog Close/Escape sends nothing.
+        this.#pairingFailure = null;
+        this.requestRender();
         break;
       case CLUSTER_ACTIONS.openPair: {
         const target = rowTargetFrom(event);
@@ -1286,6 +1405,7 @@ export class ScreenCluster extends SbElement {
     if (peer === null || nearbyAction(peer) !== "pair") return;
     this.#enterCode = peer;
     this.#enterError = "";
+    this.#pairingFailure = null;
     this.#enterCancelled = false;
     this.#enterBusy = false;
     this.#enterToken += 1;
@@ -1321,11 +1441,18 @@ export class ScreenCluster extends SbElement {
         requestRefresh(this);
       },
       () => {
-        // issue 515: a command that could not run carries no `pairingOutcome` —
-        // DSN-13's word for a pairing that did not complete, never the raw text.
+        // issue 542: a command that could not run carries no `pairingOutcome` —
+        // the explicit unknown reason opens the titled error dialog, never the
+        // raw error text and never a bare `Pairing failed`.
         if (token !== this.#enterToken || !this.isConnected) return;
         this.#enterBusy = false;
-        this.#enterError = t("screens.cluster.enterCode.failed");
+        this.#enterCode = null;
+        this.#enterError = "";
+        this.#enterCancelled = false;
+        this.#pairingFailure = {
+          title: t("screens.cluster.enterCode.failed"),
+          body: pairingFailureReasonText("unknown")
+        };
         this.requestRender();
         requestRefresh(this);
       }
@@ -1333,11 +1460,13 @@ export class ScreenCluster extends SbElement {
   }
 
   /**
-   * Read the pairing result from `pairingOutcome` (issue 515) — DSN-13 copy,
-   * never message text: `paired` closes the dialog, an incompatible version
-   * opens the refusal dialog, every other outcome keeps the dialog with its
-   * line (`wrong code` with the remaining attempts, `expired`, `cancelled`
-   * with the code invalidated, `failed` / `refused`).
+   * Read the pairing result from `pairingOutcome` (issue 515, issue 542) —
+   * DSN-13 copy, never message text: `paired` closes the dialog, an
+   * incompatible version opens the refusal dialog, a terminal failure (every
+   * `failed` word, a joining-side refusal, and no outcome at all) opens the
+   * titled error dialog with its named reason, and the code-mistake outcomes
+   * (`wrong code` with the remaining attempts, `expired`, `cancelled`) stay
+   * inline in the enter-code dialog.
    */
   private applyPairOutcome(peer: ClusterPeerDto, dto: ClusterStateDto): void {
     const outcome = dto.pairingOutcome ?? null;
@@ -1347,17 +1476,27 @@ export class ScreenCluster extends SbElement {
       this.#enterCode = null;
       this.#enterError = "";
       this.#enterCancelled = false;
+      this.#pairingFailure = null;
       this.#refusal = { ...refusal, footer: t("screens.cluster.refusal.footer") };
     } else if (outcome !== null && outcome.state === PAIRING_STATES.paired) {
       this.#enterCode = null;
       this.#enterError = "";
       this.#enterCancelled = false;
+      this.#pairingFailure = null;
     } else {
-      this.#enterError =
-        outcome === null
-          ? t("screens.cluster.enterCode.failed")
-          : pairingOutcomeLine(outcome, "joining");
-      this.#enterCancelled = outcome?.state === PAIRING_STATES.cancelled;
+      const failure = pairingFailureDialog(outcome);
+      if (failure !== null || outcome === null) {
+        this.#enterCode = null;
+        this.#enterError = "";
+        this.#enterCancelled = false;
+        this.#pairingFailure = failure ?? {
+          title: t("screens.cluster.enterCode.failed"),
+          body: pairingFailureReasonText("unknown")
+        };
+      } else {
+        this.#enterError = pairingOutcomeLine(outcome, "joining");
+        this.#enterCancelled = outcome.state === PAIRING_STATES.cancelled;
+      }
     }
     this.requestRender();
   }
@@ -1567,6 +1706,9 @@ export class ScreenCluster extends SbElement {
     refusalBody.append(refusalFooter);
     refusalForm.bodySlot.append(refusalBody);
 
+    // ---- failed pairing: the shared titled error dialog (issue 542) -------
+    const failureDialog = document.createElement("sb-error-dialog") as ErrorDialog;
+
     this.#parts = {
       header,
       body,
@@ -1604,7 +1746,8 @@ export class ScreenCluster extends SbElement {
       refusalShell,
       refusalForm,
       refusalBody,
-      refusalFooter
+      refusalFooter,
+      failureDialog
     };
     return this.#parts;
   }
