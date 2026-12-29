@@ -10,11 +10,6 @@
 export const strings = {
   app: {
     name: "StatsBiker",
-    // issue 281: the quiet start hint — shown only when `boot()` takes longer
-    // than 300 ms (`data-boot="pending"` on the shell root), never an overlay.
-    boot: {
-      starting: "Starting…"
-    },
     // The shell's error state (UI-06): shown when the bridge does not answer
     // (no Tauri global and no fixture selected). `retry` is the label of the
     // EmptyState action that re-runs the boot probe.

@@ -29,7 +29,6 @@
 // which owns the flow, decides.
 
 import "./app.css";
-import startLogoUrl from "./assets/start-logo.png";
 import { EmptyState } from "./components/EmptyState";
 import { ButtonSecondary } from "./components/ButtonSecondary";
 import { LaptopShell } from "./components/LaptopShell";
@@ -75,7 +74,6 @@ import {
   type Transport
 } from "./ipc";
 import { SbElement } from "./lib/element";
-import { createSpinner } from "./lib/spinner";
 import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
@@ -375,12 +373,6 @@ function screenModuleFor(route: RouteName, wide: boolean): Screen {
 
 interface ShellParts {
   screenHost: HTMLElement;
-  /**
-   * issue 508 (F1.1): the start surface — the brand plate, the app name and
-   * the `Starting…` line with the shared ring. Visible only after 300 ms of
-   * opening, behind the same gate the quiet hint line of issue 281 used.
-   */
-  start: HTMLElement;
   errorView: EmptyState;
   /** The Details toggle + selectable error text block (ISSUE-261). */
   errorDetails: HTMLElement;
@@ -393,19 +385,14 @@ interface ShellParts {
 }
 
 /**
- * How long `boot()` may take before the start surface appears (issue 281 gate;
- * the surface itself is issue 508).
- */
-const BOOT_HINT_DELAY_MS = 300;
-
-/**
- * issue 543 (F2): how long ONE start read (`capabilities`, `athlete_settings`,
- * `setup_state`) may wait for its answer before the boot lands in the existing
- * error state with `Retry` and that read named. The budget is per read and
- * counted from the moment that read is sent — not one wall-clock window for
- * the whole boot (issue 507), so a slow first read cannot spend the budget of
- * the reads after it, and a user who waits on a slow start is never told that a
- * read "did not answer" while the shell is still working on it.
+ * issue 563: how long a start read (`capabilities`, `athlete_settings`,
+ * `setup_state`) may stay unanswered before the shell records the start as
+ * failed (PLT-25: one `start-error-<epoch>.txt` report with the boot phase
+ * trail). The budget is a report bound only — it no longer gates the screen:
+ * the route screen is painted on the first render and a read that never
+ * answers leaves it standing (issue 563 retired the blocking deadline dialog
+ * of issue 507/543, so a promise that never settles can never take the first
+ * screen away).
  *
  * Why 20 s — the core's own bound for one read plus the measured cold start:
  * - the shell answers one read on its own, within `STARTUP_WAIT` 2.5 s for a
@@ -413,15 +400,9 @@ const BOOT_HINT_DELAY_MS = 300;
  *   `LANE_CALL_TIMEOUT` 15 s for the session-lane call behind it
  *   (`crates/sb-shell-core/src/service.rs`) = 17.5 s until the core answers a
  *   named error of its own. The UI budget sits above that, so the core's answer
- *   (the value or its own named error) always arrives first: the UI deadline
- *   is left for an IPC answer that is not coming at all.
- * - measured on the phone (v0.1.25, Pixel 9 / Android 17, issue 543): a cold
- *   start after a force-stop entered `boot()` 1.31 s after `am start` and the
- *   first read `capabilities` was still unanswered when the old 8 000 ms
- *   window fired (dialog at 11:58:06.370 = 9.31 s after `am start`); the Retry
- *   right after ran all three reads in 1.6 s. So a cold first read costs more
- *   than 8 s and the read is not hung — 8 s was simply below both the
- *   measurement and the core's own bound.
+ *   (the value or its own named error) always arrives first: the budget is
+ *   left for an IPC answer that is not coming at all (a lost first invoke, an
+ *   unresponsive bridge) and only records it.
  * 20 s = 17.5 s core bound + 2.5 s transport margin.
  */
 const BOOT_READ_DEADLINE_MS = 20_000;
@@ -436,26 +417,18 @@ export class SbAppShell extends SbElement {
 
   #booted = false;
   #error: ErrorDto | null = null;
-  /** issue 281: the timer that reveals the start hint after 300 ms. */
-  #bootHintTimer: ReturnType<typeof setTimeout> | null = null;
-  /** issue 543: the budget timer of the start read boot() is waiting on now. */
+  /** issue 563: the report budget timer of the start read running now. */
   #bootReadTimer: ReturnType<typeof setTimeout> | null = null;
   /** issue 507/543: wakes a start read still pending when its boot ends. */
   #endBootDeadline: (() => void) | null = null;
-  /**
-   * issue 507: the start read the running boot is waiting on. Written to the root
-   * as `data-boot-step` while the hint is up and named in the deadline error,
-   * so a stuck boot says which read never answered.
-   */
-  #bootPendingCommand = "";
   /**
    * PLT-25, DSN-09: the boot phase trail of the start in flight — the phase
    * name and monotonic ms of the shared UI clock (`performance.now()`,
    * counted from the document's time origin, the earliest instant the shared
    * JS can observe; the process spawn before the WebView is not visible here).
-   * `js-boot-entry`, each start read asked → answered/failed, `core-ready` and
-   * `deadline-fired`. Carried in the failed-start report and the Details
-   * block; dropped when the boot finishes.
+   * `js-boot-entry`, `first-paint`, each start read asked → answered/failed,
+   * `core-ready` and `deadline-fired`. Carried in the failed-start report and
+   * the Details block; dropped when the boot finishes.
    */
   #bootPhases: BootPhaseDto[] = [];
   // ISSUE-261: what the error details block reports about the failure — the
@@ -745,7 +718,7 @@ export class SbAppShell extends SbElement {
 
   disconnectedCallback(): void {
     this.#connected = false;
-    this.#clearBootHint();
+    this.#endBootReads();
     this.#stopSystemBack?.();
     this.#stopSystemBack = null;
     window.removeEventListener("resize", this.onViewportChange);
@@ -773,35 +746,30 @@ export class SbAppShell extends SbElement {
   // ---- public API --------------------------------------------------------
 
   /**
-   * Probe the bridge and enter the start route. A non-empty `fixture`
-   * installs that fixture transport before the probe; the probe is
-   * `capabilities()`, the one wrapper the shell itself needs. Any failure (no
-   * bridge, unknown fixture, unknown route) becomes the error state — boot
-   * never throws. issue 507/543: each of the three start reads runs under its
-   * own budget (`BOOT_READ_DEADLINE_MS`), so a read that never answers also
-   * ends in that error state (with `Retry`, the read named) instead of leaving
-   * the start surface up.
+   * Paint the requested route and run the start reads behind it (issue 563).
+   *
+   * The shell never waits on the core to show its first screen: the route
+   * screen (Home on a cold start) mounts on the first render and
+   * `capabilities`, `athlete_settings` and `setup_state` are read alongside
+   * it, applying their answers when they land — no answer gates the painted
+   * screen. A non-empty `fixture` installs that fixture transport before the
+   * paint. Any failure that the core itself answers (no bridge, unknown
+   * fixture, unknown route, a refused `capabilities`) becomes the error state
+   * with `Retry` — boot never throws. A read that never answers never takes
+   * the screen away: at `BOOT_READ_DEADLINE_MS` the start is recorded as one
+   * failed-start report and the painted screen stays (issue 563 retired the
+   * blocking deadline dialog of issue 507/543 — a promise that never settles
+   * failed at every deadline, and the first screen must not depend on it).
    */
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
     this.#bootPhases = [];
     this.#markBoot("js-boot-entry");
-    this.#clearBootHint();
-    // issue 281: if `boot()` takes longer than 300 ms (a second instance holding
-    // the store, a cold disk), the shell root says `data-boot="pending"` and
-    // shows one quiet line — never an overlay. Under 300 ms nothing changes.
-    this.#bootHintTimer = setTimeout(() => {
-      this.#bootHintTimer = null;
-      if (token === this.#bootToken && !this.#booted && this.#error === null) {
-        this.setAttribute("data-boot", "pending");
-        this.setAttribute("data-boot-step", this.#bootPendingCommand);
-        this.requestRender();
-      }
-    }, BOOT_HINT_DELAY_MS);
+    this.#endBootReads();
     // issue 507/543: the reads of one boot share a single "this boot ended"
-    // signal — `deadline` settles with `null` when `#clearBootHint` ends the
+    // signal — `deadline` settles with `null` when `#endBootReads` ends the
     // boot (a failure, a newer boot, a disconnect), which wakes the read still
-    // pending so it stops without touching the shell. The budget itself is
+    // pending so it stops without touching the shell. The report budget is
     // armed per read in `step` below, so a slow read only spends its own.
     let endDeadline!: () => void;
     const deadline = new Promise<null>((resolve) => {
@@ -811,11 +779,11 @@ export class SbAppShell extends SbElement {
     /**
      * Wait for one start read under its own [`BOOT_READ_DEADLINE_MS`] budget,
      * counted from this call. The race answers `null` when the read delivered
-     * no value: its budget ran out (the timer below failed the boot into the
-     * error state naming this read), or the boot ended first (a newer boot took
+     * no value: its budget ran out (the timer below recorded the failed start
+     * — the painted screen stays), or the boot ended first (a newer boot took
      * over), so the caller stops there without touching the shell. A read that
      * fails itself rejects, as before. The previous read's budget is disarmed
-     * here and the last one by `#clearBootHint` when the boot ends, so no timer
+     * here and the last one by `#endBootReads` when the boot ends, so no timer
      * of one read can fire into a later step or a finished boot.
      */
     const step = <T>(command: string, read: () => Promise<T>): Promise<T | null> => {
@@ -823,22 +791,12 @@ export class SbAppShell extends SbElement {
         clearTimeout(this.#bootReadTimer);
         this.#bootReadTimer = null;
       }
-      this.#bootPendingCommand = command;
       this.#markBoot(`${command} asked`);
-      if (this.getAttribute("data-boot") === "pending") {
-        this.setAttribute("data-boot-step", command);
-      }
       const budget = new Promise<null>((resolve) => {
         this.#bootReadTimer = setTimeout(() => {
           this.#bootReadTimer = null;
           this.#markBoot("deadline-fired");
-          this.#failBoot(
-            {
-              message: `the start did not finish within ${BOOT_READ_DEADLINE_MS} ms — ${command} did not answer`,
-              retryable: true
-            },
-            command
-          );
+          this.#recordStuckStart(command);
           resolve(null);
         }, BOOT_READ_DEADLINE_MS);
       });
@@ -876,6 +834,17 @@ export class SbAppShell extends SbElement {
       }
     }
 
+    // issue 563: FIRST PAINT — the requested route mounts right here, on the
+    // first render, without waiting on any core read. On the phone the page
+    // runs ~100 ms after the process starts; the start screen is up with it.
+    this.#booted = true;
+    this.#markBoot("first-paint");
+    this.reflectString("route", this.#route);
+    this.requestRender();
+
+    // The three start reads, behind the painted screen. `step` answers null
+    // when the report budget ran out (the failed start is recorded, the screen
+    // stays) or a newer boot took over; a read that fails itself rejects.
     try {
       // The probe is a liveness check only — its answer is awaited and
       // discarded (capability-truth.test.ts pins that shape).
@@ -891,31 +860,33 @@ export class SbAppShell extends SbElement {
       this.#markBoot("core-ready");
     } catch (error: unknown) {
       this.#markBoot("capabilities failed");
+      if (token !== this.#bootToken || !this.#connected) return;
       this.#failBoot(toErrorDto(error), "capabilities");
       return;
     }
 
-    // `step` answers null when the deadline failed the boot or a newer boot (or
-    // a disconnect) took over while the read was in flight, so a boot that
-    // reaches this point still owns the shell and is connected.
-    // The athlete name for the wide rail foot: a parallel read that never
-    // fails the boot — a shell without the read simply shows no name line.
+    // The athlete name for the wide rail foot: a read that never fails the
+    // boot — a shell without the read simply shows no name line.
     try {
       const settings = await step("athlete_settings", athleteSettings);
       if (settings === null) return;
       this.#markBoot("athlete_settings answered");
       if (token === this.#bootToken && typeof settings.athleteName === "string") {
         this.#athleteName = settings.athleteName;
+        if (this.#laptopShell !== null) {
+          this.#laptopShell.applyProps({ athlete: this.#athleteName });
+        }
       }
     } catch {
       this.#markBoot("athlete_settings failed");
+      if (token !== this.#bootToken) return;
       this.#athleteName = "";
     }
     // The first-run step (UI-47, PLT-21, §8.11; Q47 = a): `setup_state`
     // answers the first-run flag once per boot. A fresh store (`firstRun:
     // true`) opens the `setup` route as the entry step on the way to Home; a
-    // completed store answers `firstRun: false` and the shell boots on the
-    // requested route. The read never fails the boot — a shell without the
+    // completed store answers `firstRun: false` and the shell keeps the
+    // painted route. The read never fails the boot — a shell without the
     // command keeps its route (like the athlete-name read above).
     try {
       const setup = await step("setup_state", setupState);
@@ -931,31 +902,24 @@ export class SbAppShell extends SbElement {
       }
     } catch {
       this.#markBoot("setup_state failed");
-      // A shell without `setup_state` boots on its requested route.
+      // A shell without `setup_state` keeps its requested route.
     }
+    if (token !== this.#bootToken) return;
     // A start that finished leaves no error report (PLT-25): the phase trail
     // belongs to a failed start only, so drop it — a later command error's
     // Details block then carries no stale boot lines.
     this.#bootPhases = [];
-    this.#booted = true;
-    this.#clearBootHint();
-    this.reflectString("route", this.#route);
-    this.requestRender();
+    this.#endBootReads();
   }
 
   /**
-   * Cancel the start-hint timer, the budget of the read in flight, and take the
-   * pending hint off the root. Every way out of `boot()` — finished, failed
-   * (issue 507/543 deadline included), taken over by a newer boot, disconnected
-   * — runs through here, so the quiet line can never be left standing on its
-   * own and no read timer survives its boot; the read still pending is woken
-   * through the boot-ended signal it was given.
+   * End the start reads of this boot: disarm the report budget of the read in
+   * flight, wake the read still pending through the boot-ended signal it was
+   * given, and drop the timer state. Every way out of `boot()` — finished,
+   * failed, taken over by a newer boot, disconnected — runs through here, so
+   * no read timer survives its boot.
    */
-  #clearBootHint(): void {
-    if (this.#bootHintTimer !== null) {
-      clearTimeout(this.#bootHintTimer);
-      this.#bootHintTimer = null;
-    }
+  #endBootReads(): void {
     if (this.#bootReadTimer !== null) {
       clearTimeout(this.#bootReadTimer);
       this.#bootReadTimer = null;
@@ -963,8 +927,6 @@ export class SbAppShell extends SbElement {
     const end = this.#endBootDeadline;
     this.#endBootDeadline = null;
     if (end !== null) end();
-    if (this.getAttribute("data-boot") === "pending") this.removeAttribute("data-boot");
-    this.removeAttribute("data-boot-step");
   }
 
   /** Show another route. Navigating to the current route is a no-op. */
@@ -1113,7 +1075,6 @@ export class SbAppShell extends SbElement {
     const errorReportsOpen = this.#error !== null && this.#route === "errorReports";
     if (this.#error !== null && !errorReportsOpen) {
       parts.screenHost.hidden = true;
-      parts.start.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
       parts.errorCloseButton.hidden = false;
@@ -1134,7 +1095,6 @@ export class SbAppShell extends SbElement {
     parts.errorReportsButton.hidden = true;
     parts.errorDetailsText.hidden = true;
     parts.screenHost.hidden = false;
-    parts.start.hidden = this.getAttribute("data-boot") !== "pending" || this.#booted;
     if (this.#booted || errorReportsOpen) this.#syncScreen(wide);
   }
 
@@ -1157,14 +1117,14 @@ export class SbAppShell extends SbElement {
   /** The wide composition: the full-bleed host or the LaptopShell content slot. */
   #applyWideLayout(parts: ShellParts): void {
     const route: RouteName = isRoute(this.#route) ? this.#route : "home";
-    // issue 508: before the boot answers the wide composition stays off — the
-    // start surface (and the failed-start view) is the same composition on both
-    // widths, so no LaptopShell, no rail and no route title is mounted while
-    // the boot is pending or has failed. Past `#booted` the shell mounts the
-    // laptop composition as before (`workout` stays full bleed always).
+    // The failed-start view is the same composition on both widths (no
+    // LaptopShell, no rail, no route title) — `#fail` clears `#booted`, so the
+    // error state stays a plain standalone view. `workout` stays full bleed
+    // always (L03, UI-20); every other wide route mounts the laptop
+    // composition (nav rail, header, content).
     if (!this.#booted || WIDE_FULL_BLEED_ROUTES.includes(route)) {
       if (this.firstElementChild !== parts.screenHost) {
-        this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
+        this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
       }
       return;
     }
@@ -1177,7 +1137,7 @@ export class SbAppShell extends SbElement {
   /** The screen host and error parts as the shell's own children (compact). */
   #mountStandaloneParts(parts: ShellParts): void {
     if (parts.screenHost.parentElement !== this) {
-      this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
+      this.replaceChildren(parts.screenHost, parts.errorView, parts.errorDetails);
     }
   }
 
@@ -1204,7 +1164,6 @@ export class SbAppShell extends SbElement {
   /** Move the screen host and error parts into the LaptopShell content slot. */
   #appendScreenParts(slot: HTMLElement, parts: ShellParts): void {
     if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
-    if (parts.start.parentElement !== slot) slot.append(parts.start);
     if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
     if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
   }
@@ -1226,30 +1185,6 @@ export class SbAppShell extends SbElement {
     if (this.#parts !== null) return this.#parts;
     const screenHost = document.createElement("div");
     screenHost.className = "sb-app-shell__screen";
-    // issue 508 (F1.1): the start surface replaces the silent hint line — the
-    // brand plate (`ui/src/assets/start-logo.png`, byte-identical to the app
-    // icon master), the app name and the `Starting…` line with the shared ring.
-    // It sits in the shell's flow beside the error view (no position, no
-    // z-index), so the #507 error can never be covered; hidden until the
-    // 300 ms gate sets `data-boot="pending"`.
-    const start = document.createElement("div");
-    start.className = "sb-app-shell__start";
-    start.hidden = true;
-    const startLogo = document.createElement("img");
-    startLogo.className = "sb-app-shell__start-logo";
-    startLogo.src = startLogoUrl;
-    startLogo.alt = "";
-    const startName = document.createElement("p");
-    startName.className = "sb-app-shell__start-name";
-    startName.textContent = t("app.name");
-    const startStatus = document.createElement("p");
-    startStatus.className = "sb-app-shell__start-status";
-    startStatus.setAttribute("role", "status");
-    const startWord = document.createElement("span");
-    startWord.className = "sb-app-shell__start-word";
-    startWord.textContent = t("app.boot.starting");
-    startStatus.append(createSpinner("sb-app-shell__start-ring"), startWord);
-    start.append(startLogo, startName, startStatus);
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
@@ -1299,10 +1234,9 @@ export class SbAppShell extends SbElement {
       errorReportsButton,
       errorDetailsText
     );
-    this.replaceChildren(screenHost, start, errorView, errorDetails);
+    this.replaceChildren(screenHost, errorView, errorDetails);
     this.#parts = {
       screenHost,
-      start,
       errorView,
       errorDetails,
       errorDetailsToggle,
@@ -2042,33 +1976,54 @@ export class SbAppShell extends SbElement {
   /**
    * Fail the boot into the existing error state and record that failed start
    * as one error report (PLT-25, DSN-09): `record_boot_failure` writes
-   * `start-error-<epoch>.txt` with the message, the action (the pending
-   * read), the route, the version, the failure time and the boot phase trail,
-   * so the Error reports screen and the diagnostics export list it. The
-   * record is fire-and-forget: a broken report directory never changes the
-   * error state the athlete sees, and a start that finished calls nothing.
+   * `start-error-<epoch>.txt` with the message, the action (the read that
+   * failed), the route, the version, the failure time and the boot phase trail,
+   * so the Error reports screen and the diagnostics export list it. The record
+   * is fire-and-forget: a broken report directory never changes the error
+   * state the athlete sees, and a start that finished calls nothing.
    */
   #failBoot(error: ErrorDto, action: string): void {
     this.#fail(error, action);
+    this.#recordBootFailure(error.message, this.#errorAction, this.#errorRoute, this.#errorTime);
+  }
+
+  /**
+   * issue 563: the non-blocking half of the old boot deadline — a start read
+   * that has not answered within [`BOOT_READ_DEADLINE_MS`] is recorded as one
+   * failed start (the Error reports screen and the diagnostics export carry
+   * it, with the phase trail ending in `deadline-fired`), and the shell stays
+   * on the screen it already painted: no error state, no dialog, no unmount.
+   * A read that answers after the budget is still applied when it lands.
+   */
+  #recordStuckStart(command: string): void {
+    this.#recordBootFailure(
+      `the start did not finish within ${BOOT_READ_DEADLINE_MS} ms — ${command} did not answer`,
+      command,
+      this.#route,
+      new Date().toISOString()
+    );
+  }
+
+  /** Send one failed-start report (PLT-25, DSN-09); fire-and-forget. */
+  #recordBootFailure(message: string, action: string, route: string, time: string): void {
     void recordBootFailure({
-      message: error.message,
-      action: this.#errorAction,
-      route: this.#errorRoute,
+      message,
+      action,
+      route,
       version: APP_VERSION,
-      time: this.#errorTime,
+      time,
       phases: this.#bootPhases.map((phase) => ({ ...phase }))
     }).catch(() => undefined);
   }
 
   /**
-   * Enter the error state (issue 507: the boot deadline lands here too). The callers
-   * own the token check — `#failStartCommand`, the command paths and boot
-   * itself all verify `#bootToken` first, and a boot a newer one took over
-   * leaves through `step` instead of failing — so a stale boot never fails the
-   * shell.
+   * Enter the error state. The callers own the token check —
+   * `#failStartCommand`, the command paths and `boot` itself all verify
+   * `#bootToken` first, and a boot a newer one took over leaves through
+   * `step` instead of failing — so a stale boot never fails the shell.
    */
   #fail(error: ErrorDto, action: string): void {
-    this.#clearBootHint();
+    this.#endBootReads();
     this.#error = error;
     this.#errorAction = action;
     this.#errorRoute = this.#route;
