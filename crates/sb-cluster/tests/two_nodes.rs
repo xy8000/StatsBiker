@@ -17,8 +17,8 @@ use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
     ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, PairingOutcome, PeerAdvert, RefusalReason,
-    TrustedPeer,
+    ClusterTransportKind, ClusterTrustStorePort, PairingFailure, PairingOutcome, PeerAdvert,
+    RefusalReason, TrustedPeer,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -1008,18 +1008,17 @@ fn a_pairing_answer_that_is_not_a_usable_offer_fails_without_trust_or_refusal() 
             })
             .unwrap();
             let _ = conn.read_frame();
-            conn.write_frame(&Frame::PairConfirm {
+            // The joiner may already have answered `bad reply` and closed.
+            let _ = conn.write_frame(&Frame::PairConfirm {
                 confirm: "00".repeat(32),
-            })
-            .unwrap();
+            });
         }),
         Box::new(|conn, _hello| {
             conn.write_frame(&Frame::PairOffer { msgs: Vec::new() })
                 .unwrap();
             let _ = conn.read_frame();
-            conn.write_frame(&Frame::WrongCode { attempts_left: 0 })
-                .unwrap();
-            conn.write_frame(&Frame::Ping).unwrap();
+            let _ = conn.write_frame(&Frame::WrongCode { attempts_left: 0 });
+            let _ = conn.write_frame(&Frame::Ping);
         }),
         Box::new(|conn, _hello| {
             conn.write_frame(&Frame::PairOffer { msgs: Vec::new() })
@@ -1946,7 +1945,20 @@ fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
         joined.paired.is_empty(),
         "the joiner could not write its trust row"
     );
-    assert_eq!(joined.pairing_outcome, Some(PairingOutcome::Failed));
+    assert_eq!(
+        joined.pairing_outcome,
+        Some(PairingOutcome::Failed {
+            reason: PairingFailure::Unknown
+        }),
+        "a trust write that fits no word answers `unknown`, never a silent snapshot"
+    );
+    assert!(
+        joiner
+            .pairing_failure_detail()
+            .is_some_and(|detail| detail.contains("trust store")),
+        "the honest detail stays in the diagnostics: {:?}",
+        joiner.pairing_failure_detail()
+    );
     assert!(
         joined.refused.is_empty(),
         "a failed trust write is no refusal: {:?}",
@@ -1954,7 +1966,11 @@ fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
     );
     assert!(wait_until(2_000, || {
         let snapshot = host.snapshot();
-        snapshot.paired.is_empty() && snapshot.pairing_outcome == Some(PairingOutcome::Failed)
+        snapshot.paired.is_empty()
+            && snapshot.pairing_outcome
+                == Some(PairingOutcome::Failed {
+                    reason: PairingFailure::LinkDropped,
+                })
     }));
     let host_after = host.snapshot();
     assert!(
@@ -2089,9 +2105,14 @@ fn clu02_a_confirmation_that_is_never_accepted_leaves_neither_side_paired() {
                 "case {mode}"
             );
         } else {
+            let expected = if mode == "drop" {
+                PairingFailure::LinkDropped
+            } else {
+                PairingFailure::BadReply
+            };
             assert_eq!(
                 state.pairing_outcome,
-                Some(PairingOutcome::Failed),
+                Some(PairingOutcome::Failed { reason: expected }),
                 "case {mode}"
             );
             assert!(
@@ -2142,10 +2163,25 @@ fn clu02_when_the_admitting_device_cannot_write_its_trust_neither_side_stays_pai
         "the joiner kept no trust row: {:?}",
         joined.paired
     );
-    assert_eq!(joined.pairing_outcome, Some(PairingOutcome::Failed));
+    assert_eq!(
+        joined.pairing_outcome,
+        Some(PairingOutcome::Failed {
+            reason: PairingFailure::LinkDropped
+        }),
+        "the admitting device went away before the confirmation"
+    );
     assert!(wait_until(2_000, || {
-        host.snapshot().pairing_outcome == Some(PairingOutcome::Failed)
+        host.snapshot().pairing_outcome
+            == Some(PairingOutcome::Failed {
+                reason: PairingFailure::Unknown,
+            })
     }));
+    assert!(
+        host.pairing_failure_detail()
+            .is_some_and(|detail| detail.contains("trust store")),
+        "the admitting side keeps the honest detail for the diagnostics: {:?}",
+        host.pairing_failure_detail()
+    );
     assert!(host.snapshot().paired.is_empty());
     assert!(host.snapshot().refused.is_empty());
     assert!(host_trust.peers().unwrap().is_empty());
@@ -2230,7 +2266,13 @@ fn clu02_a_failed_re_pairing_keeps_the_previous_pairing() {
 
     let state = joiner.service.pair_with_code(&host_id, code);
     handle.join().unwrap();
-    assert_eq!(state.pairing_outcome, Some(PairingOutcome::Failed));
+    assert_eq!(
+        state.pairing_outcome,
+        Some(PairingOutcome::Failed {
+            reason: PairingFailure::LinkDropped
+        }),
+        "the host dropped the link instead of answering accepted"
+    );
     assert_eq!(
         state.paired.len(),
         1,

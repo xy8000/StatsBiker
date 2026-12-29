@@ -236,11 +236,82 @@ impl RefusalReason {
     }
 }
 
-/// How the last pairing attempt ended (CLU-02, issue 515): the result the
-/// contract carries so a client reads what happened instead of matching error
-/// message text. The words are `paired`, `wrong code`, `expired`, `cancelled`,
-/// `refused` and `failed`; a `wrong code` outcome carries the remaining
-/// attempts, a `refused` outcome the [`RefusalReason`].
+/// Why a pairing attempt failed without a named refusal (CLU-02, issue 542):
+/// one contract word per real fail path of the pairing handshake. The word is
+/// what the contract carries in `ClusterPairingOutcomeDto.reason` for a
+/// `failed` outcome, so a client reads what happened instead of matching
+/// message text. A cause that fits none of the words is [`Unknown`]: the
+/// honest detail (e.g. the OS error) lives in the diagnostics only and never
+/// enters the contract.
+///
+/// [`Unknown`]: PairingFailure::Unknown
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PairingFailure {
+    /// The host device is not among the devices found on this network, so
+    /// there was nothing to dial.
+    HostNotFound,
+    /// The entered code is not a six-digit code; nothing was dialed.
+    InvalidCode,
+    /// No connection to the host could be opened: no address, or the dial
+    /// failed or timed out before TLS was up.
+    Unreachable,
+    /// The host took the connection but did not answer inside the handshake
+    /// window.
+    NoAnswer,
+    /// The other device answered something that does not belong to the
+    /// pairing handshake: a stray frame, an unreadable offer or message, or
+    /// a confirmation that does not match the code.
+    BadReply,
+    /// The other device refused the attempt without one of the
+    /// [`RefusalReason`] words.
+    Refused,
+    /// The connection broke (or the other device went away) while the
+    /// handshake was running, before the answer.
+    LinkDropped,
+    /// A cause that fits none of the words above; the honest detail stays in
+    /// the diagnostics and never enters the contract.
+    Unknown,
+}
+
+impl PairingFailure {
+    /// Every failure reason, in contract order; `unknown` is the last word.
+    pub const ALL: [PairingFailure; 8] = [
+        PairingFailure::HostNotFound,
+        PairingFailure::InvalidCode,
+        PairingFailure::Unreachable,
+        PairingFailure::NoAnswer,
+        PairingFailure::BadReply,
+        PairingFailure::Refused,
+        PairingFailure::LinkDropped,
+        PairingFailure::Unknown,
+    ];
+
+    /// The contract word (`host not found`, `unreachable`, …, `unknown`).
+    pub fn word(self) -> &'static str {
+        match self {
+            PairingFailure::HostNotFound => "host not found",
+            PairingFailure::InvalidCode => "invalid code",
+            PairingFailure::Unreachable => "unreachable",
+            PairingFailure::NoAnswer => "no answer",
+            PairingFailure::BadReply => "bad reply",
+            PairingFailure::Refused => "refused",
+            PairingFailure::LinkDropped => "link dropped",
+            PairingFailure::Unknown => "unknown",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.word() == word)
+    }
+}
+
+/// How the last pairing attempt ended (CLU-02, issue 515 and issue 542): the
+/// result the contract carries so a client reads what happened instead of
+/// matching error message text. The words are `paired`, `wrong code`,
+/// `expired`, `cancelled`, `refused` and `failed`; a `wrong code` outcome
+/// carries the remaining attempts, a `refused` outcome the [`RefusalReason`],
+/// a `failed` outcome its [`PairingFailure`] reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PairingOutcome {
     /// The code matched and both devices are paired.
@@ -256,9 +327,8 @@ pub enum PairingOutcome {
     /// The peer refused the attempt for a reason that is not the code itself
     /// (`not in the trust list`, `protocol version`, `data version`).
     Refused { reason: RefusalReason },
-    /// The attempt could not complete: the peer was unreachable or the link
-    /// dropped before an answer.
-    Failed,
+    /// The attempt could not complete; `reason` names why (CLU-02, issue 542).
+    Failed { reason: PairingFailure },
 }
 
 impl PairingOutcome {
@@ -270,7 +340,7 @@ impl PairingOutcome {
             PairingOutcome::Expired => "expired",
             PairingOutcome::Cancelled => "cancelled",
             PairingOutcome::Refused { .. } => "refused",
-            PairingOutcome::Failed => "failed",
+            PairingOutcome::Failed { .. } => "failed",
         }
     }
 
@@ -286,6 +356,14 @@ impl PairingOutcome {
     pub fn refusal_reason(self) -> Option<RefusalReason> {
         match self {
             PairingOutcome::Refused { reason } => Some(reason),
+            _ => None,
+        }
+    }
+
+    /// The failure reason of a `failed` outcome; `None` otherwise.
+    pub fn failure_reason(self) -> Option<PairingFailure> {
+        match self {
+            PairingOutcome::Failed { reason } => Some(reason),
             _ => None,
         }
     }
@@ -779,7 +857,12 @@ mod tests {
                 },
                 "refused",
             ),
-            (PairingOutcome::Failed, "failed"),
+            (
+                PairingOutcome::Failed {
+                    reason: PairingFailure::Unknown,
+                },
+                "failed",
+            ),
         ];
         for (outcome, word) in outcomes {
             assert_eq!(outcome.word(), word);
@@ -791,7 +874,13 @@ mod tests {
         assert_eq!(PairingOutcome::Paired.attempts_left(), None);
         assert_eq!(PairingOutcome::Expired.attempts_left(), None);
         assert_eq!(PairingOutcome::Cancelled.attempts_left(), None);
-        assert_eq!(PairingOutcome::Failed.attempts_left(), None);
+        assert_eq!(
+            PairingOutcome::Failed {
+                reason: PairingFailure::Unknown
+            }
+            .attempts_left(),
+            None
+        );
         assert_eq!(
             PairingOutcome::Refused {
                 reason: RefusalReason::DataVersion
@@ -825,6 +914,37 @@ mod tests {
             PairingOutcome::wrong_code(4),
             PairingOutcome::WrongCode { attempts_left: 4 }
         );
+    }
+
+    #[test]
+    fn the_pairing_failure_words_round_trip_and_name_every_fail_path() {
+        // CLU-02 (issue 542): one contract word per fail path of the pairing
+        // handshake plus the explicit `unknown` bucket; every failed outcome
+        // answers its reason word and no other detail.
+        let words: Vec<&str> = PairingFailure::ALL
+            .iter()
+            .map(|reason| reason.word())
+            .collect();
+        assert_eq!(words.len(), 8);
+        let mut unique = words.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            words.len(),
+            "every failure word is distinct: {words:?}"
+        );
+        assert_eq!(words[7], "unknown", "unknown is the last word");
+        for reason in PairingFailure::ALL {
+            assert_eq!(PairingFailure::parse(reason.word()), Some(reason));
+            let outcome = PairingOutcome::Failed { reason };
+            assert_eq!(outcome.word(), "failed");
+            assert_eq!(outcome.failure_reason(), Some(reason));
+            assert_eq!(outcome.refusal_reason(), None);
+            assert_eq!(outcome.attempts_left(), None);
+        }
+        assert_eq!(PairingFailure::parse("something else"), None);
+        assert_eq!(PairingOutcome::Paired.failure_reason(), None);
     }
 
     #[test]

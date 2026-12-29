@@ -2365,7 +2365,11 @@ export type ClusterPairingOutcomeDto = { state: string, attemptsLeft: number | n
 
 export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, 
 /**
- * How the last pairing attempt ended (issue 515); `null` before the
- * first attempt and after a new session starts.
+ * How the last pairing attempt ended (issue 515, issue 542); `null`
+ * before the first attempt and after a new session starts. `reason`
+ * carries the refusal reason word for `refused` and the failure reason
+ * word for `failed`: `host not found`, `invalid code`, `unreachable`,
+ * `no answer`, `bad reply`, `refused`, `link dropped`, `unknown` (see
+ * `ClusterPairingOutcomeDto`).
  */
 pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVersion: number, discovery: string, };
