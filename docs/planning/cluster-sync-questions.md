@@ -1,6 +1,6 @@
 # Cluster-Sync Replikation — offene Fragen (Q58–Q61)
 
-**Status:** **alle vier Fragen beantwortet (2026-12-29)** — Q58 = a (zweitrangig zur Link-Zustand-Antwort), Q59 = a (DSN-10 freigegeben), Q60 = retention-based pruning, Q61 = a (der konvergierte Upload-Zustand, `cluster-sync-plan.md` §10). Die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
+**Status:** **alle vier Fragen beantwortet (2026-12-29)** — Q58 = a (§10.12), Q59 = a (DSN-10 freigegeben), Q60 = retention-based pruning (§10.12), Q61 = a (der konvergierte Upload-Zustand, §10.10); **nichts in dieser Datei ist offen**. Die Antworten gibt der Operator by number in chat (`Q58 = a`, …).
 **Antworten:** answer by number in chat — z. B. `Q58 = a, Q59 = a, Q60 = a, Q61 = a`. Die Antwort wird unter der Frage als `Answer (Datum): …` festgehalten; die Empfehlung bleibt als Beleg stehen.
 **Companion:** [`cluster-sync-plan.md`](cluster-sync-plan.md) (Spec + Vertrag, Karten 2–4).
 **Numbering:** beginnt bei **Q58** — Q57 ist die letzte Nummer im Repo (`docs/planning/android-apk-questions.md`, beantwortet 2026-12-25). Q15–Q23 in `docs/requirements.md` §11 (Session-Rollen, Quorum, Pairing) sind am 2026-12-29 beantwortet und in [`cluster-session-questions.md`](cluster-session-questions.md) festgehalten; sie werden hier **nicht** neu entschieden.
@@ -46,7 +46,7 @@ PLT-20 verlangt „replicated session state from a maintained CRDT/state-synchro
 
 **Status: answered.**
 
-**Answer (2026-12-29):** (a) — the operator approved DSN-10 ("DSN-10 freigeben"). Full approval of the design record as delivered; the recommendation (c) is superseded. Q58, Q60 and Q61 stay open.
+**Answer (2026-12-29):** (a) — the operator approved DSN-10 ("DSN-10 freigeben"). Full approval of the design record as delivered; the recommendation (c) is superseded. Q58, Q60 and Q61 were still open at that point and are all answered 2026-12-29 as well (their entries below and `cluster-sync-plan.md` §10.10).
 
 `docs/penpot/dsn-10-cluster.md` zeichnet die REPLICATION-Tabelle, den `reconverged`-Frame (`reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, Zeile `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`) und den leeren Zustand. DSN-10 steht in §4 der Requirements aber noch auf `New`; „Approval: operator sign-off required before implementation. Status moves New to Specified only after approval." Der geschriebene Record ist da, die Freigabe fehlt.
 
@@ -97,7 +97,7 @@ CLU-21 verlangt, dass eine gelöschte Fahrt nicht zurückkehrt. Die Tombstone-Ta
 
 **Status: answered.**
 
-**Answer (2026-12-29):** the operator's decisions of 2026-12-29 on the Intervals.icu link in the cluster (`cluster-sync-plan.md` §10) settle Q61 as a **converged upload state**: the per-ride upload state and the remote ID replicate across the paired devices and the history reads **one cluster-wide state** — the same word and the same remote ID on every paired device. A ride no destination holds reads `local only`; where a link record exists with `ride upload` on and the upload has not happened yet, the ride reads `pending`, also on a device that does not hold the key (only the key holder uploads). No new word is added to the PLT-05 vocabulary. Q58 and Q60 stay open.
+**Answer (2026-12-29):** the operator's decisions of 2026-12-29 on the Intervals.icu link in the cluster (`cluster-sync-plan.md` §10) settle Q61 as a **converged upload state**: the per-ride upload state and the remote ID replicate across the paired devices and the history reads **one cluster-wide state** — the same word and the same remote ID on every paired device. A ride no destination holds reads `local only`; where a link record exists with `ride upload` on and the upload has not happened yet, the ride reads `pending`, also on a device that does not hold the key (only the key holder uploads). No new word is added to the PLT-05 vocabulary. Q58 (= a) and Q60 are answered 2026-12-29 as well (their entries above).
 
 PLT-05 sagt: „a ride never needs a connection … the history states `local only` for a ride no peer holds, the cluster screens state `pending` for changes that have not converged". Heute trägt eine Fahrt mit leerem Upload-Zustand in der History das Wort `local only` (`ui/src/copy/strings.ts`: `local only`, `pending`, `synced`, `not synced`). Nach diesem Schnitt hält ein Peer die Fahrt — streng genommen ist `local only` dann nicht mehr wahr, und ein Upload-Zustand entsteht auf dem Empfänger nicht (die `sync_*`-Tabellen bleiben geräte-lokal, der Upload ist Sache des aufnehmenden Geräts).
 

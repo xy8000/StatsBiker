@@ -57,7 +57,7 @@ Beide Zustandswelten tragen das Wort `pending`, meinen aber Verschiedenes (Peer 
 - TV-Client (CAP-09), Windows/TV-Ziele.
 - QR-Kamera-Pairing (die PLT-07-Abweichung des MVP bleibt).
 - Jede Änderung am Intervals.icu-/Strava-/Garmin-Sync-Verhalten und an den `sync_*`-Tabellen.
-- Konfliktlösungs-Oberflächen, manuelles „Sync now", Tombstone-GC, Peer-Cursor-Reset-Werkzeug (Risiken §7.2).
+- Konfliktlösungs-Oberflächen, manuelles „Sync now", Tombstone-GC, Peer-Cursor-Reset-Werkzeug (Risiken §7.2). **Q60 ist am 2026-12-29 beantwortet (§10.12):** die Tombstone-Prüfung folgt der Retention-Richtlinie aus Settings — kein eigenes GC-Werkzeug.
 - Die übrigen DSN-10-Frames (MEMBERS/QUORUM/LEASES, Read-only, Take-over, Failover, Proposal, Claim conflict) — sie gehören zu CLU-03…CLU-19 und werden hier nicht gebaut.
 
 ---
@@ -118,7 +118,7 @@ Das Requirement bleibt Autorität. Jede Abweichung steht unter „Plan-Cut" und 
 | `loro` | 1.20.0, MIT | dito; sehr aktiv, aber dieselbe Semantik-Abweichung und ein Backup-Format-Bruch |
 | `yrs` / Yjs | 0.28.2 / 13.6.33, MIT | dito |
 
-**Kein handgeschriebenes Log-Protokoll:** der Abgleich ist ein **Delta-Austausch über die vorhandene, bereits spezifizierte Trust-Verbindung** mit den von CLU-21 vorgegebenen Regeln und einer dokumentierten Uhr (Kulkarni et al., HLC); es wird keine Krypto und kein Konsens erfunden, und `sha2` (schon `sb-cluster`-Dependency) liefert die Digests. NFR-60 bleibt grün: kein Raft, kein CRDT, kein mDNS im Baum. **Q58** stellt die Lesart zur Bestätigung, weil der §13.2-Beispielsatz mehrdeutig ist; der Plan ist gegen (a) geschrieben.
+**Kein handgeschriebenes Log-Protokoll:** der Abgleich ist ein **Delta-Austausch über die vorhandene, bereits spezifizierte Trust-Verbindung** mit den von CLU-21 vorgegebenen Regeln und einer dokumentierten Uhr (Kulkarni et al., HLC); es wird keine Krypto und kein Konsens erfunden, und `sha2` (schon `sb-cluster`-Dependency) liefert die Digests. NFR-60 bleibt grün: kein Raft, kein CRDT, kein mDNS im Baum. **Q58** stellt die Lesart zur Bestätigung, weil der §13.2-Beispielsatz mehrdeutig ist; der Plan ist gegen (a) geschrieben. **Q58 ist am 2026-12-29 mit (a) beantwortet** (§10.12) — dieser Abschnitt gilt wie geschrieben.
 
 ### CLU-23 — Replikationsstatus (should) — **DSN-10-gated**
 
@@ -424,7 +424,7 @@ Die Kanten sind echte Abhängigkeiten: Karte 3 braucht das DTO/`ipc.generated.ts
 ## 10. Cluster-Link-Zustand — Link-Owner, replizierte Konfiguration, konvergenter Upload-Zustand (CLU-20 · CLU-21, SYNC-15/16, PLT-05)
 
 **Status:** Plan-Nachtrag v1, 2026-12-29 — die bindenden Operator-Entscheidungen vom 2026-12-29 (§10.1). Gilt ab `origin/main` `00f6ce36` (höchste Migration `0037_ride_discard.sql`, `CURRENT_SCHEMA_VERSION = 37`; **`0038` ist frei**).
-**Bezug:** ergänzt den Vertrag aus §4 und **überholt** die Plan-Cuts §6 Punkt 4 (zwei Settings) und Punkt 10 (History-Wortwelt) sowie die Abgrenzung in §1.1/§2 („keine Änderung am Sync-Verhalten") für den Link-Zustand. **Q61 ist mit diesen Entscheidungen beantwortet (§10.10)**; Q58 und Q60 bleiben offen.
+**Bezug:** ergänzt den Vertrag aus §4 und **überholt** die Plan-Cuts §6 Punkt 4 (zwei Settings) und Punkt 10 (History-Wortwelt) sowie die Abgrenzung in §1.1/§2 („keine Änderung am Sync-Verhalten") für den Link-Zustand. **Q61 ist mit diesen Entscheidungen beantwortet (§10.10)**; **Q58 = a und Q60 sind am 2026-12-29 ebenfalls beantwortet (§10.12)** — nichts mehr offen.
 **Designquelle:** `docs/requirements.md` (SYNC-07 · SYNC-09 · SYNC-15 · SYNC-16 · PLT-05 · CLU-20 · CLU-21) und `docs/style-guide.md`. Penpot ist aus; `docs/penpot/*` bleibt unberührt.
 
 ### 10.1 Operator-Entscheidungen (2026-12-29, bindend, Wortlaut)
@@ -595,6 +595,15 @@ Ein Gerät wurde übernommen, während es offline war; es erfährt es beim Rejoi
 
 Die Entscheidungen 4 und 5 beantworten **Q61** (in [`cluster-sync-questions.md`](cluster-sync-questions.md) als `Answer (2026-12-29)` festgehalten): der Upload-Zustand ist **ein clusterweiter Zustand**. Die History liest die konvergierte Zeile aus `ride_sync_state` (vom Besitzer geschrieben, auf jedes Gerät angewendet) — Zustandswort und Remote-ID sind auf allen gepaarten Geräten gleich; **eine Fahrt, die kein Ziel hält, liest `local only`**; besteht ein Link-Record mit `ride_upload` an und ist der Upload noch nicht geschehen, liest sie `pending` — auch auf einem Gerät ohne Schlüssel. Die Wortwelt der History bleibt damit die aus PLT-05 (`local only`, `pending`, `synced`, `not synced`); es kommt kein neues Wort dazu und §6 Punkt 10 ist für die Link-Fälle überholt. Q58 und Q60 sind am 2026-12-29 ebenfalls beantwortet (§10.12).
 
+### 10.11 Plan-Cuts dieses Schnitts und Karten
+
+1. **Kein neues Crate, keine neue Dependency, kein neuer Command** — `sb-ports`/`sb-app`/`sb-adapter-store`/`sb-cluster` behalten ihre externen Listen (`SecretPort` und `SyncDestination` sind vorhanden), `set_credential` und `disconnect` werden erweitert.
+2. **`source_priority` und `trainer_gear_watts` als ganze Tabelle je Schlüssel** (ein LWW-Record pro Tabelle): eine gleichzeitige Änderung auf zwei Geräten konvergiert auf die Tabelle des höheren HLC; kein Zeilen-Merge, kein Dialog, **keine Ersetzungsmeldung** (§10.12).
+3. **`link` und `upload` kennen kein `delete`** — „unowned" und „gelöschte Fahrt" sind Nutzlast bzw. `ride`-Tombstone.
+4. **Format bleibt 3**; `cluster_link_state` ist eine §9.2-Ausschlusszeile, keine neue Export-Sektion (§10.8).
+5. **Garmin (pull-only) wird nicht Uploader** — der Link-Record wird geführt und angezeigt, aber nur `intervals`/`strava` haben `sync_queue`/`ride_sync_state`.
+6. **Diese Karte ist docs-only.** Die Umsetzung ist die BE-Karte (`crates/sb-cluster/src/{replication.rs,service.rs}`, `crates/sb-ports/src/cluster_replication.rs`, `crates/sb-adapter-store/src/cluster_replication.rs` + Migration 0038, `crates/sb-app/src/{sync_credential,sync_settings,sync_run,sync_upload,cluster_replication}.rs`, `crates/sb-ipc/src/sync_core.rs` + `ui/src/ipc.generated.ts`, `docs/architecture/{README.md,migrations.md}`, `docs/architecture/full-store-export.md` §9.2); die **UI** (Zielzeile `Connected through cluster · <Device name>` mit `Connect on this device`, `SyncLinkDto`, Strings, Fixtures, DOM-Tests) ist eine eigene Karte und liest §10.3 und §10.10. `docs/penpot/*` bleibt unberührt.
+
 ## 10.12 Operator-Entscheidungen 2026-12-29, zweiter Teil — Q58, Q60, keine Ersetzungsmeldung
 
 Die Antworten des Operators vom 2026-12-29 nach dem ersten Nachtrag (§10.1), bindend:
@@ -604,12 +613,3 @@ Die Antworten des Operators vom 2026-12-29 nach dem ersten Nachtrag (§10.1), bi
 3. **Keine Ersetzungsmeldung** — der Operator will den Satz `FTP 292 W replaced 285 W from Pixel 8` nicht; ein Skalar-Update wird still angewendet. Damit werden die ausgelieferten Teile **unnötig**: das DTO-Feld `lastReplaced` (`ClusterReplacedValueDto` in `crates/sb-ipc/src/cluster.rs` / `ui/src/ipc.generated.ts`), die Tabelle `cluster_replication_replaced` (Migration 0036), die Use-Case-Wortlogik `lastReplaced` und der Ersetzungssatz im `reconverged`-Kopf (`reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`). **Ihre Entfernung ist eine eigene Implementierungskarte** (DTO neu generieren, Golden-JSON, Tabelle per Migration entfernen oder stilllegen laut `docs/architecture/full-store-export.md` §9.2, Strings und Fixtures der UI); bis dahin bleiben die Teile ungenutzt stehen. Ob ein nackter `reconverged … ago`-Kopf bleibt oder verschwindet, ist ein UI-Detail dieser Aufräum-Karte. §2 Punkt 3/5, §3 CLU-21, §4.1/§4.2/§4.3/§4.6, §5, §6 Punkt 5, §7.2 und §10.5 sind überholt; die bestehenden DTO-/Store-Namen in §4 bleiben als Vertrag stehen, wo sie nicht `lastReplaced`/`replaced` betreffen.
 4. **Replizierte Settings unverändert zu §10.1 Punkt 7 und 8:** `trainer_gear_watts`, `source_priority` und jetzt `retention_policy` replizieren als gewöhnliche LWW-Settings; `remembered_devices`, `last_ridden` und `library_seed` bleiben geräte-lokal. SYNC-15-Proposals (und ihr `declined`-Zustand) konvergieren über die Cluster-Geräte; Annehmen schreibt den replizierten FTP-Skalar.
 5. **Frozen record (siehe Session-Plan §9):** `docs/penpot/dsn-10-cluster.md` bleibt unberührt; die Superseded-Liste führt der Session-Plan (`cluster-session-plan.md` §9) für die Session-Frames und §10.12 für die Ersetzungszeile im `reconverged`-Frame.
-
-### 10.12.1 Plan-Cuts dieses Schnitts und Karten
-
-1. **Kein neues Crate, keine neue Dependency, kein neuer Command** — `sb-ports`/`sb-app`/`sb-adapter-store`/`sb-cluster` behalten ihre externen Listen (`SecretPort` und `SyncDestination` sind vorhanden), `set_credential` und `disconnect` werden erweitert.
-2. **`source_priority` und `trainer_gear_watts` als ganze Tabelle je Schlüssel** (ein LWW-Record pro Tabelle): eine gleichzeitige Änderung auf zwei Geräten konvergiert auf die Tabelle des höheren HLC; kein Zeilen-Merge, kein Dialog, **keine Ersetzungsmeldung** (§10.12).
-3. **`link` und `upload` kennen kein `delete`** — „unowned" und „gelöschte Fahrt" sind Nutzlast bzw. `ride`-Tombstone.
-4. **Format bleibt 3**; `cluster_link_state` ist eine §9.2-Ausschlusszeile, keine neue Export-Sektion (§10.8).
-5. **Garmin (pull-only) wird nicht Uploader** — der Link-Record wird geführt und angezeigt, aber nur `intervals`/`strava` haben `sync_queue`/`ride_sync_state`.
-6. **Diese Karte ist docs-only.** Die Umsetzung ist die BE-Karte (`crates/sb-cluster/src/{replication.rs,service.rs}`, `crates/sb-ports/src/cluster_replication.rs`, `crates/sb-adapter-store/src/cluster_replication.rs` + Migration 0038, `crates/sb-app/src/{sync_credential,sync_settings,sync_run,sync_upload,cluster_replication}.rs`, `crates/sb-ipc/src/sync_core.rs` + `ui/src/ipc.generated.ts`, `docs/architecture/{README.md,migrations.md}`, `docs/architecture/full-store-export.md` §9.2); die **UI** (Zielzeile `Connected through cluster · <Device name>` mit `Connect on this device`, `SyncLinkDto`, Strings, Fixtures, DOM-Tests) ist eine eigene Karte und liest §10.3 und §10.10. `docs/penpot/*` bleibt unberührt.

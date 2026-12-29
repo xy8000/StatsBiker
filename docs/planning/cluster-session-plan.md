@@ -3,6 +3,7 @@
 **Status:** Plan v1, 2026-12-29 — source for the cards **CS-01 … CS-18**. Target **v0.1.28** (the release
 after next; v0.1.27 is the next one); **Q67 = a**: the split point is the release gate — v0.1.28 ships the
 session core and the surfaces (orders 1–14), failover, owner-loss/claim and the NFR trial loops land in
+v0.1.29. The v0.1.28 release card (CS-18) therefore depends on **CS-14 only**; CS-15…CS-17 belong to
 v0.1.29. The orchestrator creates the cards after this plan lands and chains
 order 1 behind the v0.1.27 release card.
 **Base:** `main` at `240c437` (2026-12-29): app version `0.1.26`, protocol `3`, schema `36`, highest
@@ -55,14 +56,16 @@ Operator wording (verbatim, binding):
 `Record only`, `proposal`, `claim conflict`, the 56 px notice band with 8 kinds, the capability word
 `control` / `read`, the per-peripheral three bars, the `STORE —` line).
 
-**Open questions that touch this slice** (re-surfaced in the companion file): Q15–Q23 in
-`docs/requirements.md` §11 (roles, quorum, pairing, the Mirrored device, owner suspension, lossy links,
-TV Main, score-1 peripherals) and **Q60** (tombstone GC — untouched) are still open. **Q58 is answered
-(a)** (2026-12-29, the cluster-link decisions): store replication stays the CLU-21 delta exchange with
-HLC/LWW and no CRDT library is added for the store — the session slice is not affected. **Q61 is
-answered** (2026-12-29): the History reads one cluster-wide upload state; a session ride is recorded
-locally on every member under one ride id. **Q62 = a, Q63 = a, Q64 = a, Q66 = b, Q67 = a** are answered
-2026-12-29 in the companion file; **Q65 is still open** and blocks CS-10 and CS-13.
+**Questions that touch this slice — all answered (2026-12-29):** §11's **Q15–Q23** (Q15 = a, Q16 = c,
+Q17 = a with ten wrong attempts per code, Q18 = c, Q19 = a with the drop rule, Q20 like Q19, Q21 floor
+dropped, Q22 = b, Q23 = a) and Q58 = a, Q60 = retention-based pruning and Q61 are recorded in the
+companion file and in `docs/requirements.md` §11; **Q62 = a, Q63 = a, Q64 = a, Q65 = a, Q66 = b,
+Q67 = a**. Nothing in this slice is blocked by an open question; the plan is written against these
+answers. **Q58 = a**: store replication stays the CLU-21 delta exchange with HLC/LWW and no CRDT
+library is added for the store — the session slice is not affected. **Q60** (tombstone pruning under
+`settings.retention_policy`) touches the store replication only, not this session slice. **Q61**: the
+History reads one cluster-wide upload state; a session ride is recorded locally on every member under
+one ride id.
 
 ---
 
@@ -862,7 +865,8 @@ dependency; both merge in any order.
 **18 · CS-18 — Release v0.1.28 — Release-PR, signed tag, assets, operator checklist**
 - Scope: the release card of the slice: version bump, changelog, Linux assets + `.sha256`, signed APK
   (StatsBiker release key, never changes), the 3-device checklist of §5 in the body.
-- Depends on: CS-14, CS-16, CS-17 · Serves: the release · Size: 40–60 calls.
+- Depends on: **CS-14 only** (Q67 = a: the stop point after order 14 is the v0.1.28 release gate;
+  CS-15…CS-17 land in **v0.1.29**, not in this release) · Serves: the release · Size: 40–60 calls.
 
 ---
 
