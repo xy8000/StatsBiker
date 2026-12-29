@@ -21,7 +21,11 @@
 // still carries no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
-import { assertBoxesStable, assertRouteAtSixWidths } from "./layout";
+import {
+  assertBoxesStable,
+  assertRouteAtSixWidths,
+  collectLayoutViolations
+} from "./layout";
 
 const ROUTE = "workout";
 const NOTICE_FIXTURE = "notice";
@@ -111,4 +115,11 @@ test("the workout route with a notice holds the NFR-63 layout at the six widths"
     fixture: NOTICE_FIXTURE,
     readySelector: SCREEN
   });
+  // The last width of the gate (1920 px) is the wide composition: the notice
+  // sits in the reserved rail (not the compact dialog) and the layout reports
+  // no violation.
+  const railNotice = page.locator(".sb-screen-workout__rail-notice");
+  await expect(railNotice).toBeVisible();
+  await expect(railNotice).toContainText("ERG target not taken");
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });

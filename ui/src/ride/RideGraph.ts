@@ -1156,54 +1156,8 @@ export class RideGraph extends SbElement {
     setAttributeIfChanged(this, "data-variant", this.#variant);
     const parts = this.ensureParts();
 
-    if (detail) {
-      removeAttributeIfPresent(this, "data-rail");
-      removeAttributeIfPresent(this, "data-mode");
-      removeAttributeIfPresent(this, "data-window");
-    } else {
-      // The selector's two windows are the rolling 10 minutes and the full
-      // workout (`Full workout`, never a duration — operator report
-      // 2026-12-20); a workout inside the rolling window has no switch at all.
-      // A free ride has no plan length: its graph is always the rolling
-      // 10-minute window ending at the ride time, with no switch (WKT-26).
-      const windows = liveGraphWindowOptions(this.#totalMs);
-      const canWindow = !free && windows.canWindow;
-      const mode: GraphWindowMode = canWindow ? this.#mode : "whole";
-      setAttributeIfChanged(this, "data-rail", this.#railState);
-      setAttributeIfChanged(this, "data-mode", free ? "free" : mode);
-      setAttributeIfChanged(this, "data-window", canWindow ? "on" : "off");
-
-      // Write-on-change: the ride screen polls at 10 Hz, and rewriting the
-      // switch buttons' textContent/attributes on every poll replaced their
-      // text nodes ten times a second — a click whose press and release fell
-      // on two sides of a poll lost its target (operator report 2026-12-20:
-      // the switch answered only about every tenth press). A render pass now
-      // touches the DOM only when a value actually changed.
-      setTextIfChanged(parts.btn10, windows.rollingLabel);
-      setTextIfChanged(parts.btnWhole, windows.wholeLabel);
-      setHiddenIfChanged(parts.btn10, !canWindow);
-      setHiddenIfChanged(parts.btnWhole, !canWindow);
-      setHiddenIfChanged(parts.switchHost, !canWindow);
-
-      const tenActive = mode === "10min";
-      setAttributeIfChanged(parts.btn10, "aria-pressed", tenActive ? "true" : "false");
-      setAttributeIfChanged(parts.btnWhole, "aria-pressed", tenActive ? "false" : "true");
-      setClassIfChanged(parts.btn10, "sb-ride-graph__window-button-active", tenActive);
-      setClassIfChanged(parts.btnWhole, "sb-ride-graph__window-button-active", !tenActive);
-
-      setAttributeIfChanged(parts.switchHost, "aria-label", t("screens.workout.wide.window"));
-      setAttributeIfChanged(parts.rail, "aria-label", t("screens.workout.wide.railLabel"));
-    }
-
-    // The ride-details graph has no reserved notice rail and no window switch:
-    // the plot is the only region of the element (the rail band is for the
-    // laptop ride, NTC-02).
-    if (this.#appliedVariant !== this.#variant) {
-      this.#appliedVariant = this.#variant;
-      this.disposePlot();
-      if (detail) this.replaceChildren(parts.plot);
-      else this.replaceChildren(parts.band, parts.plot);
-    }
+    this.#applyVariantChrome(detail, free, parts);
+    this.#applyVariantChildren(detail, parts);
 
     setAttributeIfChanged(
       parts.plot,
@@ -1211,6 +1165,89 @@ export class RideGraph extends SbElement {
       detail ? t("screens.summary.graph.label") : t("screens.workout.wide.chartLabel")
     );
 
+    const size = this.#measurePlot(parts, detail);
+    const scene = this.#buildScene(detail, free, size.width, size.height);
+    // The visible x-range and both y-ranges move with every poll (the window
+    // slides with now, the power ceiling follows the visible peak), so every
+    // scale reads the element's current range on each redraw instead of
+    // freezing the range of the creation call (ISSUE-466). uPlot normalises a
+    // plain [min, max] array into a constant function once, at plot creation,
+    // so the arrays a scene carries are never what the running plot sees.
+    this.#range = scene.range;
+    this.#axisRanges = scene.axisRanges;
+    this.#bindPlotRanges(scene.options);
+    const signature = this.#graphSignature(detail, free);
+    this.#updatePlot(parts, scene, signature, size.width, detail);
+  }
+
+  /** The variant's chrome attributes and the window switch (or their absence). */
+  #applyVariantChrome(detail: boolean, free: boolean, parts: RideGraphParts): void {
+    if (detail) {
+      removeAttributeIfPresent(this, "data-rail");
+      removeAttributeIfPresent(this, "data-mode");
+      removeAttributeIfPresent(this, "data-window");
+      return;
+    }
+    // The selector's two windows are the rolling 10 minutes and the full
+    // workout (`Full workout`, never a duration — operator report
+    // 2026-12-20); a workout inside the rolling window has no switch at all.
+    // A free ride has no plan length: its graph is always the rolling
+    // 10-minute window ending at the ride time, with no switch (WKT-26).
+    const windows = liveGraphWindowOptions(this.#totalMs);
+    const canWindow = !free && windows.canWindow;
+    const mode: GraphWindowMode = canWindow ? this.#mode : "whole";
+    setAttributeIfChanged(this, "data-rail", this.#railState);
+    setAttributeIfChanged(this, "data-mode", free ? "free" : mode);
+    setAttributeIfChanged(this, "data-window", canWindow ? "on" : "off");
+    this.#writeWindowSwitch(parts, windows, canWindow, mode);
+  }
+
+  /** Push the window switch's labels, visibility and pressed state. */
+  #writeWindowSwitch(
+    parts: RideGraphParts,
+    windows: LiveWindowOptions,
+    canWindow: boolean,
+    mode: GraphWindowMode
+  ): void {
+    // Write-on-change: the ride screen polls at 10 Hz, and rewriting the
+    // switch buttons' textContent/attributes on every poll replaced their
+    // text nodes ten times a second — a click whose press and release fell
+    // on two sides of a poll lost its target (operator report 2026-12-20:
+    // the switch answered only about every tenth press). A render pass now
+    // touches the DOM only when a value actually changed.
+    setTextIfChanged(parts.btn10, windows.rollingLabel);
+    setTextIfChanged(parts.btnWhole, windows.wholeLabel);
+    setHiddenIfChanged(parts.btn10, !canWindow);
+    setHiddenIfChanged(parts.btnWhole, !canWindow);
+    setHiddenIfChanged(parts.switchHost, !canWindow);
+
+    const tenActive = mode === "10min";
+    setAttributeIfChanged(parts.btn10, "aria-pressed", tenActive ? "true" : "false");
+    setAttributeIfChanged(parts.btnWhole, "aria-pressed", tenActive ? "false" : "true");
+    setClassIfChanged(parts.btn10, "sb-ride-graph__window-button-active", tenActive);
+    setClassIfChanged(parts.btnWhole, "sb-ride-graph__window-button-active", !tenActive);
+
+    setAttributeIfChanged(parts.switchHost, "aria-label", t("screens.workout.wide.window"));
+    setAttributeIfChanged(parts.rail, "aria-label", t("screens.workout.wide.railLabel"));
+  }
+
+  /** Swap the element's children when the variant changed. */
+  #applyVariantChildren(detail: boolean, parts: RideGraphParts): void {
+    // The ride-details graph has no reserved notice rail and no window switch:
+    // the plot is the only region of the element (the rail band is for the
+    // laptop ride, NTC-02).
+    if (this.#appliedVariant === this.#variant) return;
+    this.#appliedVariant = this.#variant;
+    this.disposePlot();
+    if (detail) this.replaceChildren(parts.plot);
+    else this.replaceChildren(parts.band, parts.plot);
+  }
+
+  /** Measure the plot box and remember the height and observed size. */
+  #measurePlot(
+    parts: RideGraphParts,
+    detail: boolean
+  ): { readonly width: number; readonly height: number } {
     const width =
       parts.plot.clientWidth > 0 ? Math.floor(parts.plot.clientWidth) : RIDE_GRAPH_FALLBACK_WIDTH;
     // The live variant fills the height of its box (the wide L03 screen fills
@@ -1222,46 +1259,59 @@ export class RideGraph extends SbElement {
       : Math.max(RIDE_GRAPH_HEIGHT, measuredHeight > 0 ? measuredHeight : RIDE_GRAPH_HEIGHT);
     this.#plotHeight = height;
     this.#observedSize = `${width}x${parts.plot.clientHeight}`;
+    return { width, height };
+  }
+
+  /** Build the scene the current variant and measured box ask for. */
+  #buildScene(
+    detail: boolean,
+    free: boolean,
+    width: number,
+    height: number
+  ): LiveGraphScene {
+    if (detail) return detailGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width);
     const windows = liveGraphWindowOptions(this.#totalMs);
     const canWindow = !free && windows.canWindow;
-    const mode: GraphWindowMode = detail || !canWindow ? "whole" : this.#mode;
-    const scene = detail
-      ? detailGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
-      : liveGraphScene(
-          {
-            mode,
-            freeRide: free,
-            samples: this.#samples,
-            plan: free ? [] : this.#plan,
-            elapsedMs: this.#elapsedMs,
-            totalMs: this.#totalMs
-          },
-          width,
-          height
-        );
+    const mode: GraphWindowMode = canWindow ? this.#mode : "whole";
+    return liveGraphScene(
+      {
+        mode,
+        freeRide: free,
+        samples: this.#samples,
+        plan: free ? [] : this.#plan,
+        elapsedMs: this.#elapsedMs,
+        totalMs: this.#totalMs
+      },
+      width,
+      height
+    );
+  }
 
-    // The visible x-range and both y-ranges move with every poll (the window
-    // slides with now, the power ceiling follows the visible peak), so every
-    // scale reads the element's current range on each redraw instead of
-    // freezing the range of the creation call (ISSUE-466). uPlot normalises a
-    // plain [min, max] array into a constant function once, at plot creation,
-    // so the arrays a scene carries are never what the running plot sees.
-    this.#range = scene.range;
-    this.#axisRanges = scene.axisRanges;
-    const options = scene.options;
-    if (options.scales !== undefined) {
-      if (options.scales.x !== undefined) {
-        options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
-      }
-      this.bindAxisRange(options.scales.power, "power");
-      this.bindAxisRange(options.scales.hr, "hr");
+  /** Point the x and both y scales at the element's live ranges. */
+  #bindPlotRanges(options: PlotOptions): void {
+    if (options.scales === undefined) return;
+    if (options.scales.x !== undefined) {
+      options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
     }
+    this.bindAxisRange(options.scales.power, "power");
+    this.bindAxisRange(options.scales.hr, "hr");
+  }
 
-    const signature = detail
-      ? `detail:${summarySeriesSignature(this.#samples)}`
-      : free
-        ? "free"
-        : seriesSignature(this.#plan);
+  /** The data signature the plot was last built for. */
+  #graphSignature(detail: boolean, free: boolean): string {
+    if (detail) return `detail:${summarySeriesSignature(this.#samples)}`;
+    if (free) return "free";
+    return seriesSignature(this.#plan);
+  }
+
+  /** Create, resize or update the uPlot plot for the freshly built scene. */
+  #updatePlot(
+    parts: RideGraphParts,
+    scene: LiveGraphScene,
+    signature: string,
+    width: number,
+    detail: boolean
+  ): void {
     // A whole-ride graph with no trace yet has nothing to draw: no plot exists
     // until the first sample arrives (the screen attaches the chart only when
     // the graph carries a trace at all).
@@ -1269,16 +1319,10 @@ export class RideGraph extends SbElement {
       this.disposePlot();
       return;
     }
-    const plotWidth = options.width ?? width;
+    const plotWidth = scene.options.width ?? width;
     const sizeKey = `${plotWidth}x${this.#plotHeight}`;
     if (this.#plot === null || signature !== this.#signature) {
-      this.disposePlot();
-      this.#plot = createPlot(parts.plot, options, scene.data);
-      this.#signature = signature;
-      this.#plotSize = sizeKey;
-      this.#plotData = scene.data as unknown as PlottedColumns;
-      this.observeResize(parts.plot);
-      this.syncPlayhead(scene.range);
+      this.#createPlotFor(parts, scene, signature, sizeKey);
       return;
     }
     // An unchanged poll tick writes nothing: setSize would reallocate the
@@ -1291,6 +1335,22 @@ export class RideGraph extends SbElement {
       this.#plot.setData(scene.data);
       this.#plotData = scene.data as unknown as PlottedColumns;
     }
+    this.syncPlayhead(scene.range);
+  }
+
+  /** Replace the plot with a new one for the given scene and signature. */
+  #createPlotFor(
+    parts: RideGraphParts,
+    scene: LiveGraphScene,
+    signature: string,
+    sizeKey: string
+  ): void {
+    this.disposePlot();
+    this.#plot = createPlot(parts.plot, scene.options, scene.data);
+    this.#signature = signature;
+    this.#plotSize = sizeKey;
+    this.#plotData = scene.data as unknown as PlottedColumns;
+    this.observeResize(parts.plot);
     this.syncPlayhead(scene.range);
   }
 

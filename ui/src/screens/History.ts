@@ -1282,53 +1282,63 @@ export class ScreenHistory extends SbElement {
       return;
     }
 
+    if (this.handleFilterClick(target)) return;
+    if (this.handleRowClick(target)) return;
+    this.handleSheetClick(target);
+  };
+
+  private handleFilterClick(target: Element): boolean {
     const chip = target.closest(".sb-screen-history__chip");
     if (chip !== null) {
       this.#menuOpen = !this.#menuOpen;
       this.requestRender();
-      return;
+      return true;
     }
 
     const option = target.closest<HTMLElement>(".sb-screen-history__template-option");
     if (option !== null) {
       const id = option.getAttribute("data-workout-id") ?? "";
       this.setTemplate(id === "" ? null : id);
-      return;
+      return true;
     }
 
     if (target.closest(".sb-screen-history__sort-chip") !== null) {
       this.toggleSort();
-      return;
+      return true;
     }
 
     if (target.closest(".sb-screen-history__clear") !== null) {
       this.clearFilters();
-      return;
+      return true;
     }
+    return false;
+  }
 
+  private handleRowClick(target: Element): boolean {
     const wideRow = target.closest(".sb-screen-history__wide-row");
     if (wideRow !== null) {
       const rideId = wideRow.getAttribute("data-ride-id");
       if (rideId !== null && rideId !== "") this.openWideRide(rideId);
-      return;
+      return true;
     }
 
     const row = this.rowOf(target);
-    if (row !== null) {
-      const rideId = row.getAttribute("data-ride-id");
-      const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
-      const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
-      // A row opens the ride on the summary screen as `Ride details`
-      // (UI-27/UI-28 — the same screen the laptop row opens).
-      this.emit("sb-action", {
-        name: HISTORY_ACTIONS.openRide,
-        route: "summary",
-        rideId,
-        ...(mergedFrom.length === 0 ? {} : { mergedFrom })
-      });
-      return;
-    }
+    if (row === null) return false;
+    const rideId = row.getAttribute("data-ride-id");
+    const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
+    const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
+    // A row opens the ride on the summary screen as `Ride details`
+    // (UI-27/UI-28 — the same screen the laptop row opens).
+    this.emit("sb-action", {
+      name: HISTORY_ACTIONS.openRide,
+      route: "summary",
+      rideId,
+      ...(mergedFrom.length === 0 ? {} : { mergedFrom })
+    });
+    return true;
+  }
 
+  private handleSheetClick(target: Element): void {
     if (target.closest(".sb-screen-history__sheet-close") !== null) {
       this.closeSheet();
       return;
@@ -1343,7 +1353,7 @@ export class ScreenHistory extends SbElement {
     if (sheetRow !== null) {
       this.requestDelete(this.#sheetRideId);
     }
-  };
+  }
 
   private readonly onContextMenu = (event: Event): void => {
     const row = this.rowOf(event.target);

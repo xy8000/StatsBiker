@@ -359,6 +359,18 @@ export function backRouteOf(route: string): RouteName | null {
   return ROUTE_TABLE.find((spec) => spec.name === route)?.back ?? null;
 }
 
+/**
+ * The screen module one route mounts: the laptop has no Home, its entry is L01
+ * Workouts, the choose screen's wide block (Q15 = a). Below the wide breakpoint
+ * the `devices` route mounts the compact Pair surface — the same screen Settings
+ * routes to on compact (ISSUE-234; there is no compact Devices design).
+ */
+function screenModuleFor(route: RouteName, wide: boolean): Screen {
+  if (wide && route === "home") return SCREENS.choose;
+  if (!wide && route === "devices") return SCREENS.pair;
+  return SCREENS[route];
+}
+
 interface ShellParts {
   screenHost: HTMLElement;
   /**
@@ -570,43 +582,76 @@ export class SbAppShell extends SbElement {
     // A booted shell refuses an unknown route (navigate() only takes
     // RouteName); before boot the value is kept so boot can report it.
     if (this.#booted && !isRoute(next)) return;
-    // The free-ride start step remembers where it was opened from (rideStart
-    // or Home) so its back chevron returns there.
-    if (next === "freeRideStart" && isRoute(this.#route)) this.#freeRideOrigin = this.#route;
-    // The Pair device surface remembers where it was opened from (Settings,
-    // Devices, the pre-ride check) so its back returns there (UI-32).
-    if (next === "pair" && isRoute(this.#route)) this.#pairOrigin = this.#route;
-    // The sync surface remembers where it was opened from (Settings) so its
-    // back returns there (UI-36, the settings rule).
-    if (next === "sync" && isRoute(this.#route)) this.#syncOrigin = this.#route;
-    // The audit log view remembers where it was opened from (the Sync
-    // surface, or a ride's summary for its own rows; UI-39).
-    if (next === "audit" && isRoute(this.#route)) this.#auditOrigin = this.#route;
-    // The diagnostics screen remembers where it was opened from (Settings;
-    // UI-45, the settings rule).
-    if (next === "diagnostics" && isRoute(this.#route)) this.#diagnosticsOrigin = this.#route;
-    // The Error reports screen remembers where it was opened from (Diagnostics,
-    // Settings, or the startup-failure state; PLT-25).
-    if (next === "errorReports" && isRoute(this.#route)) {
-      this.#errorReportsOrigin = this.#route;
-    }
-    // The setup screen remembers where it was opened from (Settings through
-    // its card; the first-run entry has Home as its origin — UI-47).
-    if (next === "setup" && isRoute(this.#route)) this.#setupOrigin = this.#route;
-    // The cluster screen remembers where it was opened from (Settings through
-    // its card; Cluster-Sync-MVP UI card). Returning from `setup` is not a new
-    // origin (issue 493): the error state's permission jump opens the Setup
-    // permission rows and their Back returns here, so the cluster screen keeps
-    // the origin it was entered from (the settings rule).
-    if (next === "cluster" && isRoute(this.#route) && this.#route !== "setup") {
-      this.#clusterOrigin = this.#route;
-    }
+    if (isRoute(this.#route)) this.#rememberRouteOrigin(next, this.#route);
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
       this.#rideContext = null;
     }
     this.#route = next;
+    this.#clearWideChrome();
+    this.reflectString("route", next);
+    if (this.#connected) this.#applyDocumentTheme();
+    this.requestRender();
+  }
+
+  /**
+   * Remember where a flow-step route was opened from, so its back chevron
+   * returns there (UI-32, UI-36, UI-39, UI-45, PLT-25, UI-47 and the
+   * Cluster-Sync-MVP card). Only the route named by `next` records its origin.
+   */
+  #rememberRouteOrigin(next: string, origin: RouteName): void {
+    switch (next) {
+      case "freeRideStart":
+        // The free-ride start step remembers where it was opened from (rideStart
+        // or Home) so its back chevron returns there.
+        this.#freeRideOrigin = origin;
+        return;
+      case "pair":
+        // The Pair device surface remembers where it was opened from (Settings,
+        // Devices, the pre-ride check) so its back returns there (UI-32).
+        this.#pairOrigin = origin;
+        return;
+      case "sync":
+        // The sync surface remembers where it was opened from (Settings) so its
+        // back returns there (UI-36, the settings rule).
+        this.#syncOrigin = origin;
+        return;
+      case "audit":
+        // The audit log view remembers where it was opened from (the Sync
+        // surface, or a ride's summary for its own rows; UI-39).
+        this.#auditOrigin = origin;
+        return;
+      case "diagnostics":
+        // The diagnostics screen remembers where it was opened from (Settings;
+        // UI-45, the settings rule).
+        this.#diagnosticsOrigin = origin;
+        return;
+      case "errorReports":
+        // The Error reports screen remembers where it was opened from (Diagnostics,
+        // Settings, or the startup-failure state; PLT-25).
+        this.#errorReportsOrigin = origin;
+        return;
+      case "setup":
+        // The setup screen remembers where it was opened from (Settings through
+        // its card; the first-run entry has Home as its origin — UI-47).
+        this.#setupOrigin = origin;
+        return;
+      case "cluster":
+        // The cluster screen remembers where it was opened from (Settings through
+        // its card; Cluster-Sync-MVP UI card). Returning from `setup` is not a new
+        // origin (issue 493): the error state's permission jump opens the Setup
+        // permission rows and their Back returns here, so the cluster screen keeps
+        // the origin it was entered from (the settings rule).
+        if (origin !== "setup") this.#clusterOrigin = origin;
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Clear the wide chrome values the mounted screen wrote through ScreenContext. */
+  #clearWideChrome(): void {
     this.#wideSubtitle = "";
     this.#wideLinkLabel = "";
     this.#wideLinkName = "";
@@ -615,9 +660,6 @@ export class SbAppShell extends SbElement {
     this.#wideFooterLabel = "";
     this.#wideFooterAction = "";
     this.#wideFooterDisabled = false;
-    this.reflectString("route", next);
-    if (this.#connected) this.#applyDocumentTheme();
-    this.requestRender();
   }
 
   /** The fixture set to answer ipc from; "" means the real bridge. */
@@ -1068,46 +1110,65 @@ export class SbAppShell extends SbElement {
    */
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
-      const route: RouteName = isRoute(this.#route) ? this.#route : "home";
-      // issue 508: before the boot answers the wide composition stays off — the
-      // start surface (and the failed-start view) is the same composition on both
-      // widths, so no LaptopShell, no rail and no route title is mounted while
-      // the boot is pending or has failed. Past `#booted` the shell mounts the
-      // laptop composition as before (`workout` stays full bleed always).
-      if (!this.#booted || WIDE_FULL_BLEED_ROUTES.includes(route)) {
-        if (this.firstElementChild !== parts.screenHost) {
-          this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
-        }
-        return;
-      }
-      const laptop = this.ensureLaptopShell();
-      const openedRide = this.#rideContext?.route === "summary";
-      laptop.applyProps({
-        title: t(WIDE_TITLE_KEYS[route]),
-        subtitle: this.#wideSubtitle,
-        activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
-        back: WIDE_BACK_ROUTES.includes(route) || (route === "summary" && openedRide),
-        athlete: this.#athleteName,
-        devices: this.#railDevices,
-        linkLabel: this.#wideLinkLabel,
-        linkName: this.#wideLinkName || undefined,
-        actionLabel: this.#wideActionLabel,
-        actionName: this.#wideActionName,
-        footerLabel: this.#wideFooterLabel,
-        footerAction: this.#wideFooterAction,
-        footerDisabled: this.#wideFooterDisabled
-      });
-      if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
-      const slot = laptop.contentSlot;
-      if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
-      if (parts.start.parentElement !== slot) slot.append(parts.start);
-      if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
-      if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
+      this.#applyWideLayout(parts);
       return;
     }
+    this.#mountStandaloneParts(parts);
+  }
+
+  /** The wide composition: the full-bleed host or the LaptopShell content slot. */
+  #applyWideLayout(parts: ShellParts): void {
+    const route: RouteName = isRoute(this.#route) ? this.#route : "home";
+    // issue 508: before the boot answers the wide composition stays off — the
+    // start surface (and the failed-start view) is the same composition on both
+    // widths, so no LaptopShell, no rail and no route title is mounted while
+    // the boot is pending or has failed. Past `#booted` the shell mounts the
+    // laptop composition as before (`workout` stays full bleed always).
+    if (!this.#booted || WIDE_FULL_BLEED_ROUTES.includes(route)) {
+      if (this.firstElementChild !== parts.screenHost) {
+        this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
+      }
+      return;
+    }
+    const laptop = this.ensureLaptopShell();
+    laptop.applyProps(this.#wideProps(route));
+    if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
+    this.#appendScreenParts(laptop.contentSlot, parts);
+  }
+
+  /** The screen host and error parts as the shell's own children (compact). */
+  #mountStandaloneParts(parts: ShellParts): void {
     if (parts.screenHost.parentElement !== this) {
       this.replaceChildren(parts.screenHost, parts.start, parts.errorView, parts.errorDetails);
     }
+  }
+
+  /** The LaptopShell props of the current route and wide chrome values. */
+  #wideProps(route: RouteName): Record<string, unknown> {
+    const openedRide = this.#rideContext?.route === "summary";
+    return {
+      title: t(WIDE_TITLE_KEYS[route]),
+      subtitle: this.#wideSubtitle,
+      activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
+      back: WIDE_BACK_ROUTES.includes(route) || (route === "summary" && openedRide),
+      athlete: this.#athleteName,
+      devices: this.#railDevices,
+      linkLabel: this.#wideLinkLabel,
+      linkName: this.#wideLinkName || undefined,
+      actionLabel: this.#wideActionLabel,
+      actionName: this.#wideActionName,
+      footerLabel: this.#wideFooterLabel,
+      footerAction: this.#wideFooterAction,
+      footerDisabled: this.#wideFooterDisabled
+    };
+  }
+
+  /** Move the screen host and error parts into the LaptopShell content slot. */
+  #appendScreenParts(slot: HTMLElement, parts: ShellParts): void {
+    if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
+    if (parts.start.parentElement !== slot) slot.append(parts.start);
+    if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
+    if (parts.errorDetails.parentElement !== slot) slot.append(parts.errorDetails);
   }
 
   private ensureLaptopShell(): LaptopShell {
@@ -1255,54 +1316,10 @@ export class SbAppShell extends SbElement {
 
     if (this.#mounted === route && this.#mountedWide === wide) return;
 
-    if (this.#mounted !== null) {
-      this.#stopPoll();
-      this.#mountedScreen?.unmount();
-      this.#mounted = null;
-      this.#mountedScreen = null;
-    }
+    this.#unmountMountedScreen();
 
-    // The laptop has no Home: its entry is L01 Workouts, the choose screen's
-    // wide block (Q15 = a). Below the wide breakpoint the `devices` route
-    // mounts the compact Pair surface — the same screen Settings routes to on
-    // compact (ISSUE-234; there is no compact Devices design).
-    const module =
-      wide && route === "home"
-        ? SCREENS.choose
-        : !wide && route === "devices"
-          ? SCREENS.pair
-          : SCREENS[route];
-    // The pair surface's origin (UI-33): the shell remembers where `pair` was
-    // entered from, and the screen returns there after a successful pair when
-    // it came from the pre-ride check (the §8.6 3 + 1 entry).
-    const pairOrigin =
-      route === "pair" && this.#pairOrigin !== null ? { origin: this.#pairOrigin } : {};
-    const ctx: ScreenContext = wide
-      ? {
-          route,
-          navigate: (next) => this.navigate(next),
-          wide: true,
-          setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle),
-          setHeaderAction: (label, actionName) =>
-            this.#setWideHeaderAction(label, actionName),
-          setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
-          setFooterAction: (label, actionName, disabled) =>
-            this.#setWideFooterAction(label, actionName, disabled),
-          ...pairOrigin,
-          ...(this.#rideContext === null
-            ? {}
-            : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })
-        }
-      : {
-          route,
-          navigate: (next) => this.navigate(next),
-          wide: false,
-          ...pairOrigin,
-          ...(this.#rideContext === null
-            ? {}
-            : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })
-        };
-    module.mount(host, ctx);
+    const module = screenModuleFor(route, wide);
+    module.mount(host, this.#screenContext(route, wide));
     this.#mounted = route;
     this.#mountedWide = wide;
     this.#mountedScreen = module;
@@ -1312,6 +1329,59 @@ export class SbAppShell extends SbElement {
     if (wide) this.refreshRailDevices();
     this.#syncRailPoll(wide && !WIDE_FULL_BLEED_ROUTES.includes(route));
     this.#syncPoll();
+  }
+
+  /** Stop the poll and unmount the screen the shell currently mounted. */
+  #unmountMountedScreen(): void {
+    if (this.#mounted === null) return;
+    this.#stopPoll();
+    this.#mountedScreen?.unmount();
+    this.#mounted = null;
+    this.#mountedScreen = null;
+  }
+
+  /** The ScreenContext of the route and width (wide chrome writers included). */
+  #screenContext(route: RouteName, wide: boolean): ScreenContext {
+    // The pair surface's origin (UI-33): the shell remembers where `pair` was
+    // entered from, and the screen returns there after a successful pair when
+    // it came from the pre-ride check (the §8.6 3 + 1 entry).
+    const pairOrigin =
+      route === "pair" && this.#pairOrigin !== null ? { origin: this.#pairOrigin } : {};
+    const ride =
+      this.#rideContext === null
+        ? {}
+        : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom };
+    if (!wide) {
+      return {
+        route,
+        navigate: (next) => this.navigate(next),
+        wide: false,
+        ...pairOrigin,
+        ...ride
+      };
+    }
+    return {
+      route,
+      navigate: (next) => this.navigate(next),
+      wide: true,
+      ...this.#wideChromeWriters(),
+      ...pairOrigin,
+      ...ride
+    };
+  }
+
+  /** The wide shell chrome writers a screen reaches through ScreenContext. */
+  #wideChromeWriters(): Pick<
+    ScreenContext,
+    "setHeader" | "setHeaderAction" | "setHeaderLink" | "setFooterAction"
+  > {
+    return {
+      setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle),
+      setHeaderAction: (label, actionName) => this.#setWideHeaderAction(label, actionName),
+      setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
+      setFooterAction: (label, actionName, disabled) =>
+        this.#setWideFooterAction(label, actionName, disabled)
+    };
   }
 
   /**
@@ -1898,104 +1968,10 @@ export class SbAppShell extends SbElement {
   /** The wrapper behind one workout-screen action name, or null if none. */
   private rideCommandFor(
     name: unknown,
-    detail: {
-      delta?: unknown;
-      mode?: unknown;
-      controlMode?: unknown;
-      noticeId?: unknown;
-      targetW?: unknown;
-      gear?: unknown;
-    }
-  ): {
-    run: () => Promise<SessionStateDto>;
-    mode: GoControlMode | null;
-    action: string;
-    scaleDelta: number;
-  } | null {
+    detail: RideCommandDetail
+  ): RideCommand | null {
     if (this.#mounted !== "workout") return null;
-    const actions = Workout.WORKOUT_ACTIONS;
-    const noticeId = noticeIdOf(detail);
-    const command = (run: () => Promise<SessionStateDto>, action: string, scaleDelta = 0) => ({
-      run,
-      mode: null,
-      action,
-      scaleDelta
-    });
-    switch (name) {
-      case actions.pause: {
-        // The plain Pause control keeps calling `pause`; a Pause tapped on a
-        // notice slot (the dialog or the wide rail) acts on that notice and
-        // goes through `notice_action`, which acknowledges the notice as the
-        // athlete's and records the `Pause` intervention (ACT-02, §9.7).
-        if (noticeId === null) return command(pause, "pause");
-        return command(() => noticeAction(noticeId, "pause"), "notice_action");
-      }
-      case actions.resume:
-        return command(resume, "resume");
-      case actions.next:
-        // Never send `next_block` when the ride stands on its last block: the
-        // core would refuse with `NoNextBlock` and the shell would drop into
-        // its error state (operator report 2026-12-20).
-        return Workout.nextAvailable() ? command(nextBlock, "next_block") : null;
-      case actions.scaleUp: {
-        const delta = scaleDelta(detail.delta, 1);
-        return command(() => stepScale(delta), "step_scale", delta);
-      }
-      case actions.scaleDown: {
-        const delta = scaleDelta(detail.delta, -1);
-        return command(() => stepScale(delta), "step_scale", delta);
-      }
-      case actions.freeTargetDown:
-      case actions.freeTargetUp: {
-        // The free ride's manual ERG watt target (WKT-26, operator decision
-        // 2026-12-20): the screen already added the stepper's step to the
-        // DTO's current target and carried the absolute value in the detail;
-        // the core validates it against its own 25…1500 W bounds.
-        const targetW = wholeNumber(detail.targetW);
-        return targetW === null ? null : command(() => setFreeTarget(targetW), "set_free_target");
-      }
-      case actions.resistanceDown:
-      case actions.resistanceUp: {
-        // The free ride's SIM gear (WKT-26, operator decision 2026-12-23): the
-        // absolute gear step the screen derived from the DTO's `gearLevel`;
-        // the core validates 0…=9 and writes the trainer's gear command.
-        const gear = wholeNumber(detail.gear);
-        return gear === null ? null : command(() => setGear(gear), "set_gear");
-      }
-      case actions.reopen: {
-        // The standing-row tap (NTC-01): the screen re-emits `{ name:
-        // "reopen", noticeId }`; the core reopens the announcement as a new
-        // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
-        if (noticeId === null) return null;
-        return command(() => reopenNotice(noticeId), "reopen_notice");
-      }
-      case actions.mode: {
-        // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
-        // `mode` action carries the requested mode. A mode stays a desired
-        // state (latest wins), never a FIFO intent.
-        const mode = controlModeOf(detail);
-        return mode === null
-          ? null
-          : { run: () => setControlMode(mode), mode, action: "set_control_mode", scaleDelta: 0 };
-      }
-      case actions.sim: {
-        // The notice `Sim` slot (ACT-02): with the notice id from the screen
-        // it is a notice action (acknowledges the notice, one release, one
-        // `ModeSwitch` row); a bare `sim` without an id stays on the generic
-        // ERG → SIM switch.
-        if (noticeId === null) {
-          return {
-            run: () => setControlMode("sim"),
-            mode: "sim",
-            action: "set_control_mode",
-            scaleDelta: 0
-          };
-        }
-        return command(() => noticeAction(noticeId, "sim"), "notice_action");
-      }
-      default:
-        return null;
-    }
+    return workoutRideCommand(name, detail);
   }
 
   // ---- error state -------------------------------------------------------
@@ -2036,167 +2012,146 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const {
-      name,
-      route,
-      item,
-      controlMode,
-      mode,
-      delta,
-      noticeId,
-      targetW,
-      gear,
-      rideId,
-      mergedFrom,
-      athleteName
-    } = detail as {
-      name?: unknown;
-      route?: unknown;
-      item?: unknown;
-      controlMode?: unknown;
-      mode?: unknown;
-      delta?: unknown;
-      noticeId?: unknown;
-      targetW?: unknown;
-      gear?: unknown;
-      rideId?: unknown;
-      mergedFrom?: unknown;
-      athleteName?: unknown;
-    };
+    this.#handleAction(event, detail as ActionDetail);
+  };
+
+  /** Dispatch one `sb-action` detail the shell received. */
+  #handleAction(event: Event, detail: ActionDetail): void {
     // The home banner's unfinished ride (DATA-01, BE-27): `Resume` carries
     // the ride id it offers; the pause-resume action of the ride screen
     // carries none, so this interception never swallows it.
-    const unfinishedRideId = typeof rideId === "string" ? rideId : null;
+    const unfinishedRideId = typeof detail.rideId === "string" ? detail.rideId : null;
 
+    if (this.#handleShellAction(detail)) return;
+    if (this.#handleCommandAction(detail, unfinishedRideId)) return;
+    this.#handleNavigationAction(event, detail, unfinishedRideId);
+  }
+
+  /** The shell-owned actions: error reports, close, athlete name and devices. */
+  #handleShellAction(detail: ActionDetail): boolean {
+    const name = detail.name;
     // PLT-25: the failed-start state's `Error reports` button (a contract
     // secondary button) opens the Error reports screen even while the shell
     // stays in its error state — its commands do not wait for the store.
     if (name === "openErrorReports") {
       this.navigate("errorReports");
-      return;
+      return true;
     }
-
     // issue 463 (findings 12-13): the error state's Close control — the same
     // path as the Android back press while the error is showing: clear the
     // error and go to Home with a fresh boot. Inert while the shell is healthy.
     if (name === CLOSE_ERROR_ACTION) {
       this.#closeError();
-      return;
+      return true;
     }
-
     // The Settings screen saved the athlete's own display name: refresh the
     // wide rail foot at once (empty = no name line).
     if (name === Settings.SETTINGS_ACTIONS.athleteNameChanged) {
-      this.#athleteName = typeof athleteName === "string" ? athleteName : "";
+      this.#athleteName = typeof detail.athleteName === "string" ? detail.athleteName : "";
       this.#laptopShell?.applyProps({ athlete: this.#athleteName });
-      return;
+      return true;
     }
-
     // A device command succeeded (pair / change role / source priority /
     // forget — ISSUE-234): one `devices_state()` re-read refreshes the rail
     // foot in place. The screens keep their own re-read for their surface.
     if (name === Pair.DEVICES_CHANGED_ACTION) {
       this.refreshRailDevices();
-      return;
+      return true;
     }
+    return false;
+  }
 
+  /** The BE-06 command surface (UI-22) and the workout-screen actions. */
+  #handleCommandAction(detail: ActionDetail, unfinishedRideId: string | null): boolean {
     // ---- the BE-06 command surface (UI-22) --------------------------------
     // The screens are pure presenters: they emit `sb-action` and the shell,
     // which owns the route and the poll, calls the live wrapper and hands the
     // Core's answer back. Nothing here runs while the shell is in its error
     // state (the screen is unmounted then anyway).
-    if (this.#error === null && name === PreRideCheck.PRE_RIDE_ACTIONS.go) {
+    if (this.#error !== null) return false;
+    const name = detail.name;
+    if (name === PreRideCheck.PRE_RIDE_ACTIONS.go) {
       // Tap 3 (PLT-15): `go` first, then the workout route with its snapshot.
       // The GO detail's pre-ride control-mode override (WKT-17) travels into
       // `invoke("go", { controlMode })` instead of being dropped.
-      const mode: GoControlMode | undefined =
-        controlMode === "erg" || controlMode === "sim" ? controlMode : undefined;
-      void this.runGo(mode);
-      return;
+      void this.runGo(goControlModeOf(detail.controlMode));
+      return true;
     }
-    if (this.#error === null && name === Home.HOME_ACTIONS.freeRide) {
+    if (this.#handleHomeAction(detail, unfinishedRideId)) return true;
+    if (this.#mounted !== "workout") return false;
+    return this.#handleWorkoutAction(name, detail);
+  }
+
+  /** The Home, free-ride and unfinished-ride actions (BE-22, BE-27, WKT-26). */
+  #handleHomeAction(detail: ActionDetail, unfinishedRideId: string | null): boolean {
+    const name = detail.name;
+    if (name === Home.HOME_ACTIONS.freeRide) {
       // Free ride (WKT-26, BE-22; v0.1.6 operator report 2026-12-20): the tap
       // opens the free-ride start step instead of starting at once — its
       // `Start` and the visible 5 s countdown run before `start_free_ride`.
       this.navigate("freeRideStart");
-      return;
+      return true;
     }
-    if (
-      this.#error === null &&
-      name === FreeRideStart.FREE_RIDE_START_ACTIONS.launch
-    ) {
+    if (name === FreeRideStart.FREE_RIDE_START_ACTIONS.launch) {
       // The free-ride start step's countdown has fully elapsed (5 000 ms):
       // `start_free_ride` opens the SIM session with no plan and the workout
       // route renders its snapshot.
       void this.runStartFreeRide();
-      return;
+      return true;
     }
-    if (
-      this.#error === null &&
-      name === Home.HOME_ACTIONS.resume &&
-      unfinishedRideId !== null
-    ) {
+    if (name === Home.HOME_ACTIONS.resume && unfinishedRideId !== null) {
       // Resume on the unfinished-ride banner (DATA-01, BE-27): `resume_
       // unfinished_ride` continues the same ride id; the workout route
       // renders the running snapshot it answers.
       void this.runResumeUnfinishedRide(unfinishedRideId);
-      return;
+      return true;
     }
-    if (this.#error === null && name === Home.HOME_ACTIONS.startFresh) {
+    if (name === Home.HOME_ACTIONS.startFresh) {
       // Start fresh on the unfinished-ride banner (DATA-01, BE-27):
       // `start_fresh` finalises the recovered ride first, then the chooser
       // opens — a new ride can only be minted after that.
       void this.runStartFresh();
-      return;
+      return true;
     }
-    if (this.#error === null && this.#mounted === "workout") {
-      const actions = Workout.WORKOUT_ACTIONS;
-      if (name === actions.end || name === actions.leave) {
-        // `End workout` (LIVE-12, one tap) and the guarded leave confirm
-        // (PLT-16): `finish_ride` finalises the ride, never discards it, and
-        // the summary opens as soon as its DTO is available.
-        void this.runFinish();
-        return;
-      }
-      const command = this.rideCommandFor(name, {
-        delta,
-        mode,
-        controlMode,
-        noticeId,
-        targetW,
-        gear
-      });
-      if (command !== null) {
-        if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
-        else this.runRideCommand(command.run, command.action, command.scaleDelta);
-        return;
-      }
-    }
+    return false;
+  }
 
-    if (typeof route === "string" && isRoute(route)) {
-      // The `summary` route opened from a History row (Ride details, UI-27 /
-      // UI-28) opens one ride: the action carries its ride id (a merged row
-      // also the duplicate ids). There is no separate detail route.
-      if (route === "summary" && unfinishedRideId !== null) {
-        const duplicates = Array.isArray(mergedFrom)
-          ? mergedFrom.filter((value): value is string => typeof value === "string")
-          : [];
-        this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: duplicates };
-      }
-      // The audit log opened for one ride (UI-39: the ride detail's upload
-      // facts link) filters `sync_audit { rideId }`; the Sync screen's own
-      // link carries no ride id and reads the whole log.
-      if (route === "audit" && unfinishedRideId !== null) {
-        this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: [] };
-      }
-      this.navigate(route);
-      return;
+  /** The mounted workout screen's actions: end, leave and the ride commands. */
+  #handleWorkoutAction(name: unknown, detail: ActionDetail): boolean {
+    const actions = Workout.WORKOUT_ACTIONS;
+    if (name === actions.end || name === actions.leave) {
+      // `End workout` (LIVE-12, one tap) and the guarded leave confirm
+      // (PLT-16): `finish_ride` finalises the ride, never discards it, and
+      // the summary opens as soon as its DTO is available.
+      void this.runFinish();
+      return true;
     }
-    if (name === BACK_ACTION) {
+    const command = this.rideCommandFor(name, {
+      delta: detail.delta,
+      mode: detail.mode,
+      controlMode: detail.controlMode,
+      noticeId: detail.noticeId,
+      targetW: detail.targetW,
+      gear: detail.gear
+    });
+    if (command === null) return false;
+    if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
+    else this.runRideCommand(command.run, command.action, command.scaleDelta);
+    return true;
+  }
+
+  /** Route navigation, back, retry, rail/tab nav and wide-chrome actions. */
+  #handleNavigationAction(
+    event: Event,
+    detail: ActionDetail,
+    unfinishedRideId: string | null
+  ): void {
+    if (this.#navigateToRoute(detail, unfinishedRideId)) return;
+    if (detail.name === BACK_ACTION) {
       this.handleBack();
       return;
     }
-    if (name === RETRY_ACTION && this.#error !== null) {
+    if (detail.name === RETRY_ACTION && this.#error !== null) {
       void this.boot();
       return;
     }
@@ -2204,29 +2159,57 @@ export class SbAppShell extends SbElement {
     // UI-24 routes every item that has a surface (workouts → choose,
     // history → history, devices → devices (UI-32), settings → settings,
     // ride → the active ride or the ride-start screen, home → home).
-    if (name === NAV_RAIL_ACTION && typeof item === "string") {
-      this.handleNavItem(item);
+    if (detail.name === NAV_RAIL_ACTION && typeof detail.item === "string") {
+      this.handleNavItem(detail.item);
       return;
     }
-    // A wide chrome action (the LaptopShell's ScreenHeader action —
-    // L04 Summary's `Quit` — or its footer primary — ISSUE-249's `Add
-    // device` / `Scan again` / `Stop scan`) sits outside the mounted screen:
-    // hand the event to the screen element's own listener, so the screen
-    // still owns what it means.
+    this.#forwardChromeAction(event, detail);
+  }
+
+  /** Navigate when the detail carries a known route (a History row included). */
+  #navigateToRoute(detail: ActionDetail, unfinishedRideId: string | null): boolean {
+    if (typeof detail.route !== "string" || !isRoute(detail.route)) return false;
+    const route = detail.route;
+    // The `summary` route opened from a History row (Ride details, UI-27 /
+    // UI-28) opens one ride: the action carries its ride id (a merged row
+    // also the duplicate ids). There is no separate detail route.
+    if (route === "summary" && unfinishedRideId !== null) {
+      this.#rememberRideContext("summary", unfinishedRideId, detail.mergedFrom);
+    }
+    // The audit log opened for one ride (UI-39: the ride detail's upload
+    // facts link) filters `sync_audit { rideId }`; the Sync screen's own
+    // link carries no ride id and reads the whole log.
+    if (route === "audit" && unfinishedRideId !== null) {
+      this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: [] };
+    }
+    this.navigate(route);
+    return true;
+  }
+
+  /** Remember the stored ride a `summary` route shows (its duplicate ids too). */
+  #rememberRideContext(route: RouteName, rideId: string, mergedFrom: unknown): void {
+    const duplicates = Array.isArray(mergedFrom)
+      ? mergedFrom.filter((value): value is string => typeof value === "string")
+      : [];
+    this.#rideContext = { route, rideId, mergedFrom: duplicates };
+  }
+
+  /**
+   * A wide chrome action (the LaptopShell's ScreenHeader action — L04
+   * Summary's `Quit` — or its footer primary — ISSUE-249's `Add device` /
+   * `Scan again` / `Stop scan`) sits outside the mounted screen: hand the
+   * event to the screen element's own listener, so the screen still owns
+   * what it means.
+   */
+  #forwardChromeAction(event: Event, detail: ActionDetail): void {
     const node = event.target as Node | null;
     const header = this.#laptopShell?.querySelector("sb-screen-header") ?? null;
     const footer = this.#laptopShell?.querySelector(".sb-laptop-shell__footer") ?? null;
-    const fromChrome =
-      node !== null &&
-      ((header !== null && header.contains(node)) ||
-        (footer !== null && footer.contains(node)));
-    if (fromChrome) {
-      const screenEl = this.#parts?.screenHost?.firstElementChild ?? null;
-      if (screenEl !== null) {
-        screenEl.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
-      }
-    }
-  };
+    if (!chromeContains(node, header, footer)) return;
+    const screenEl = this.#parts?.screenHost?.firstElementChild ?? null;
+    if (screenEl === null) return;
+    screenEl.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+  }
 
   private readonly onViewportChange = (): void => {
     if (!this.#connected) return;
@@ -2316,6 +2299,180 @@ function controlModeOf(detail: { mode?: unknown; controlMode?: unknown }): GoCon
  */
 function noticeIdOf(detail: { noticeId?: unknown }): string | null {
   return typeof detail.noticeId === "string" && detail.noticeId !== "" ? detail.noticeId : null;
+}
+
+/** The `sb-action` detail fields the shell reads (all optional and unknown). */
+interface ActionDetail {
+  readonly name?: unknown;
+  readonly route?: unknown;
+  readonly item?: unknown;
+  readonly controlMode?: unknown;
+  readonly mode?: unknown;
+  readonly delta?: unknown;
+  readonly noticeId?: unknown;
+  readonly targetW?: unknown;
+  readonly gear?: unknown;
+  readonly rideId?: unknown;
+  readonly mergedFrom?: unknown;
+  readonly athleteName?: unknown;
+}
+
+/** The GO detail's pre-ride control-mode override (WKT-17), or undefined. */
+function goControlModeOf(value: unknown): GoControlMode | undefined {
+  return value === "erg" || value === "sim" ? value : undefined;
+}
+
+/** True when `node` sits inside the LaptopShell header or footer chrome. */
+function chromeContains(
+  node: Node | null,
+  header: Element | null,
+  footer: Element | null
+): boolean {
+  if (node === null) return false;
+  return (header !== null && header.contains(node)) || (footer !== null && footer.contains(node));
+}
+
+/** The ride-command detail fields a workout-screen action may carry. */
+interface RideCommandDetail {
+  readonly delta?: unknown;
+  readonly mode?: unknown;
+  readonly controlMode?: unknown;
+  readonly noticeId?: unknown;
+  readonly targetW?: unknown;
+  readonly gear?: unknown;
+}
+
+/** One ride command wrapper: what to run, its mode, its action name and delta. */
+interface RideCommand {
+  readonly run: () => Promise<SessionStateDto>;
+  readonly mode: GoControlMode | null;
+  readonly action: string;
+  readonly scaleDelta: number;
+}
+
+/** A plain ride command without a mode switch. */
+function plainRideCommand(
+  run: () => Promise<SessionStateDto>,
+  action: string,
+  scaleDelta = 0
+): RideCommand {
+  return { run, mode: null, action, scaleDelta };
+}
+
+/**
+ * The wrapper behind one workout-screen action name, or null if none (UI-22).
+ * The caller owns the `workout` mounted check and the "no command while in
+ * the error state" guard.
+ */
+function workoutRideCommand(name: unknown, detail: RideCommandDetail): RideCommand | null {
+  const actions = Workout.WORKOUT_ACTIONS;
+  const noticeId = noticeIdOf(detail);
+  switch (name) {
+    case actions.pause:
+      return pauseRideCommand(noticeId);
+    case actions.resume:
+      return plainRideCommand(resume, "resume");
+    case actions.next:
+      return nextBlockRideCommand();
+    case actions.scaleUp:
+      return scaleRideCommand(detail.delta, 1);
+    case actions.scaleDown:
+      return scaleRideCommand(detail.delta, -1);
+    case actions.freeTargetDown:
+    case actions.freeTargetUp:
+      return freeTargetRideCommand(detail.targetW);
+    case actions.resistanceDown:
+    case actions.resistanceUp:
+      return gearRideCommand(detail.gear);
+    case actions.reopen:
+      return reopenRideCommand(noticeId);
+    case actions.mode:
+      return modeRideCommand(controlModeOf(detail));
+    case actions.sim:
+      return simRideCommand(noticeId);
+    default:
+      return null;
+  }
+}
+
+/** Pause: the plain control calls `pause`, a notice slot acts on its notice. */
+function pauseRideCommand(noticeId: string | null): RideCommand {
+  // The plain Pause control keeps calling `pause`; a Pause tapped on a
+  // notice slot (the dialog or the wide rail) acts on that notice and
+  // goes through `notice_action`, which acknowledges the notice as the
+  // athlete's and records the `Pause` intervention (ACT-02, §9.7).
+  if (noticeId === null) return plainRideCommand(pause, "pause");
+  return plainRideCommand(() => noticeAction(noticeId, "pause"), "notice_action");
+}
+
+/** Next block, refused (null) when the ride stands on its last block. */
+function nextBlockRideCommand(): RideCommand | null {
+  // Never send `next_block` when the ride stands on its last block: the
+  // core would refuse with `NoNextBlock` and the shell would drop into
+  // its error state (operator report 2026-12-20).
+  return Workout.nextAvailable() ? plainRideCommand(nextBlock, "next_block") : null;
+}
+
+/** One scale-stepper press (`step_scale`) with the detail's delta or fallback. */
+function scaleRideCommand(rawDelta: unknown, fallback: number): RideCommand {
+  const delta = scaleDelta(rawDelta, fallback);
+  return plainRideCommand(() => stepScale(delta), "step_scale", delta);
+}
+
+/** The free ride's manual ERG watt target (WKT-26), or null without a figure. */
+function freeTargetRideCommand(rawTarget: unknown): RideCommand | null {
+  // The free ride's manual ERG watt target (WKT-26, operator decision
+  // 2026-12-20): the screen already added the stepper's step to the
+  // DTO's current target and carried the absolute value in the detail;
+  // the core validates it against its own 25…1500 W bounds.
+  const targetW = wholeNumber(rawTarget);
+  return targetW === null
+    ? null
+    : plainRideCommand(() => setFreeTarget(targetW), "set_free_target");
+}
+
+/** The free ride's SIM gear step (WKT-26), or null without a figure. */
+function gearRideCommand(rawGear: unknown): RideCommand | null {
+  // The free ride's SIM gear (WKT-26, operator decision 2026-12-23): the
+  // absolute gear step the screen derived from the DTO's `gearLevel`;
+  // the core validates 0…=9 and writes the trainer's gear command.
+  const gear = wholeNumber(rawGear);
+  return gear === null ? null : plainRideCommand(() => setGear(gear), "set_gear");
+}
+
+/** Reopen one notice as a new occurrence (NTC-01), or null without an id. */
+function reopenRideCommand(noticeId: string | null): RideCommand | null {
+  // The standing-row tap (NTC-01): the screen re-emits `{ name:
+  // "reopen", noticeId }`; the core reopens the announcement as a new
+  // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
+  if (noticeId === null) return null;
+  return plainRideCommand(() => reopenNotice(noticeId), "reopen_notice");
+}
+
+/** The in-ride ERG↔SIM switch (WKT-18, §8.8), or null without a mode. */
+function modeRideCommand(mode: GoControlMode | null): RideCommand | null {
+  // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
+  // `mode` action carries the requested mode. A mode stays a desired
+  // state (latest wins), never a FIFO intent.
+  if (mode === null) return null;
+  return { run: () => setControlMode(mode), mode, action: "set_control_mode", scaleDelta: 0 };
+}
+
+/** The notice `Sim` slot (ACT-02), or the bare ERG → SIM switch without an id. */
+function simRideCommand(noticeId: string | null): RideCommand {
+  // The notice `Sim` slot (ACT-02): with the notice id from the screen
+  // it is a notice action (acknowledges the notice, one release, one
+  // `ModeSwitch` row); a bare `sim` without an id stays on the generic
+  // ERG → SIM switch.
+  if (noticeId === null) {
+    return {
+      run: () => setControlMode("sim"),
+      mode: "sim",
+      action: "set_control_mode",
+      scaleDelta: 0
+    };
+  }
+  return plainRideCommand(() => noticeAction(noticeId, "sim"), "notice_action");
 }
 
 if (!customElements.get("sb-app-shell")) {

@@ -766,6 +766,23 @@ fn parse_document(document: &str) -> Result<Document, PortError> {
 }
 
 fn validate_document(document: &Document) -> Result<(), PortError> {
+    validate_document_head(document)?;
+
+    let mut ride_ids: BTreeSet<&str> = BTreeSet::new();
+    for ride in &document.rides {
+        validate_ride(ride, &mut ride_ids)?;
+    }
+
+    validate_templates(document)?;
+    // A format-2 document must carry all eight sync sections; a format-1
+    // document carries none (its sync rows are empty).
+    let _ = sync_sections(document)?;
+    Ok(())
+}
+
+/// The head of the document: the one-row tables and the cluster replication
+/// section.
+fn validate_document_head(document: &Document) -> Result<(), PortError> {
     check_one_row_id(document.settings.id, "settings")?;
     validate_cluster_replication(document)?;
     if let Some(seed) = &document.library_seed
@@ -778,57 +795,66 @@ fn validate_document(document: &Document) -> Result<(), PortError> {
     {
         check_one_row_id(last.id, "last_ridden")?;
     }
+    Ok(())
+}
 
-    let mut ride_ids: BTreeSet<&str> = BTreeSet::new();
-    for ride in &document.rides {
-        let ride_id = ride.header.ride_id.as_str();
-        RideId::new(ride_id)
-            .map_err(|error| restore_error(format!("corrupt ride id {ride_id:?}: {error}")))?;
-        if !ride_ids.insert(ride_id) {
-            return Err(restore_error(format!(
-                "ride {ride_id:?} appears twice in the document"
-            )));
-        }
-        let nested = |row_ride_id: &str, section: &str| -> Result<(), PortError> {
-            if row_ride_id != ride_id {
-                return Err(restore_error(format!(
-                    "{section} row names ride {row_ride_id:?} inside ride {ride_id:?}"
-                )));
-            }
-            Ok(())
-        };
-        for row in &ride.devices {
-            nested(&row.ride_id, "devices")?;
-        }
-        for row in &ride.device_roles {
-            nested(&row.ride_id, "device_roles")?;
-        }
-        for row in &ride.interventions {
-            nested(&row.ride_id, "interventions")?;
-        }
-        for row in &ride.samples {
-            nested(&row.ride_id, "samples")?;
-        }
-        for row in &ride.gaps {
-            nested(&row.ride_id, "gaps")?;
-        }
-        for row in &ride.connection_log {
-            nested(&row.ride_id, "connection_log")?;
-        }
-        for row in &ride.hr_zone_times {
-            nested(&row.ride_id, "hr_zone_times")?;
-        }
-        if let Some(plan) = &ride.plan {
-            nested(&plan.ride_id, "plan")?;
-            for block in &plan.blocks {
-                nested(&block.ride_id, "plan.blocks")?;
-            }
-        }
-        if let Some(finalisation) = &ride.finalisation {
-            nested(&finalisation.ride_id, "finalisation")?;
+/// One ride: its id is valid and unique in the document, and every nested
+/// row names the ride it was read inside.
+fn validate_ride<'a>(ride: &'a RideRow, ride_ids: &mut BTreeSet<&'a str>) -> Result<(), PortError> {
+    let ride_id = ride.header.ride_id.as_str();
+    RideId::new(ride_id)
+        .map_err(|error| restore_error(format!("corrupt ride id {ride_id:?}: {error}")))?;
+    if !ride_ids.insert(ride_id) {
+        return Err(restore_error(format!(
+            "ride {ride_id:?} appears twice in the document"
+        )));
+    }
+    for row in &ride.devices {
+        check_row_ride_id(&row.ride_id, ride_id, "devices")?;
+    }
+    for row in &ride.device_roles {
+        check_row_ride_id(&row.ride_id, ride_id, "device_roles")?;
+    }
+    for row in &ride.interventions {
+        check_row_ride_id(&row.ride_id, ride_id, "interventions")?;
+    }
+    for row in &ride.samples {
+        check_row_ride_id(&row.ride_id, ride_id, "samples")?;
+    }
+    for row in &ride.gaps {
+        check_row_ride_id(&row.ride_id, ride_id, "gaps")?;
+    }
+    for row in &ride.connection_log {
+        check_row_ride_id(&row.ride_id, ride_id, "connection_log")?;
+    }
+    for row in &ride.hr_zone_times {
+        check_row_ride_id(&row.ride_id, ride_id, "hr_zone_times")?;
+    }
+    if let Some(plan) = &ride.plan {
+        check_row_ride_id(&plan.ride_id, ride_id, "plan")?;
+        for block in &plan.blocks {
+            check_row_ride_id(&block.ride_id, ride_id, "plan.blocks")?;
         }
     }
+    if let Some(finalisation) = &ride.finalisation {
+        check_row_ride_id(&finalisation.ride_id, ride_id, "finalisation")?;
+    }
+    Ok(())
+}
 
+/// A nested row must name the ride it was read inside.
+fn check_row_ride_id(row_ride_id: &str, ride_id: &str, section: &str) -> Result<(), PortError> {
+    if row_ride_id != ride_id {
+        return Err(restore_error(format!(
+            "{section} row names ride {row_ride_id:?} inside ride {ride_id:?}"
+        )));
+    }
+    Ok(())
+}
+
+/// Every template file name is a valid plain file name and unique in the
+/// document.
+fn validate_templates(document: &Document) -> Result<(), PortError> {
     let mut file_names: BTreeSet<&str> = BTreeSet::new();
     for template in &document.templates {
         validate_template_name(&template.file_name)?;
@@ -839,9 +865,6 @@ fn validate_document(document: &Document) -> Result<(), PortError> {
             )));
         }
     }
-    // A format-2 document must carry all eight sync sections; a format-1
-    // document carries none (its sync rows are empty).
-    let _ = sync_sections(document)?;
     Ok(())
 }
 

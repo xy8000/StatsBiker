@@ -587,11 +587,47 @@ pub fn reconcile_workout_import(
     incoming: &[ImportedWorkout],
 ) -> WorkoutImportOutcome {
     let total = incoming.len();
-    let mut refused = 0usize;
+    let (converted, mut refused) = convert_workout_batch(source, incoming);
 
-    // The batch, converted and keyed by the source workout id: a refused
-    // workout counts once and contributes nothing else; a later valid entry
-    // for the same source id replaces the earlier one.
+    let mut decisions = Vec::new();
+    let mut matched = vec![false; converted.len()];
+    let mut owned: Vec<(&WorkoutImportSource, &str)> = Vec::new();
+
+    for entry in existing {
+        decide_existing_entry(
+            entry,
+            source,
+            &converted,
+            &mut matched,
+            &mut owned,
+            &mut decisions,
+        );
+    }
+
+    add_unmatched_workouts(
+        source,
+        existing,
+        &converted,
+        &matched,
+        &mut refused,
+        &mut decisions,
+    );
+
+    WorkoutImportOutcome {
+        decisions,
+        refused,
+        total,
+    }
+}
+
+/// The batch, converted and keyed by the source workout id: a refused workout
+/// counts once and contributes nothing else; a later valid entry for the same
+/// source id replaces the earlier one.
+fn convert_workout_batch(
+    source: WorkoutImportSource,
+    incoming: &[ImportedWorkout],
+) -> (Vec<(String, WorkoutTemplate)>, usize) {
+    let mut refused = 0usize;
     let mut converted: Vec<(String, WorkoutTemplate)> = Vec::new();
     for workout in incoming {
         if workout.source != source {
@@ -610,95 +646,145 @@ pub fn reconcile_workout_import(
             None => converted.push((workout.source_workout_id.clone(), template)),
         }
     }
+    (converted, refused)
+}
 
-    let mut decisions = Vec::new();
-    let mut matched = vec![false; converted.len()];
-    let mut owned: Vec<(&WorkoutImportSource, &str)> = Vec::new();
-
-    for entry in existing {
-        let Some(provenance) = &entry.provenance else {
-            continue;
-        };
-        if provenance.source != source {
-            continue;
-        }
-        let id = entry.template.id.clone();
-        if owned
-            .iter()
-            .any(|(owned_source, owned_id)| provenance.names(**owned_source, owned_id))
-        {
-            decisions.push(TemplateDecision::Unchanged(id));
-            continue;
-        }
-        owned.push((&provenance.source, provenance.source_workout_id.as_str()));
-
-        let found = converted
-            .iter()
-            .position(|(source_workout_id, _)| *source_workout_id == provenance.source_workout_id);
-        match found {
-            Some(index) => {
-                matched[index] = true;
-                let incoming_template = &converted[index].1;
-                if provenance.is_edited(&entry.template) {
-                    if provenance.source_removed {
-                        let mut restored = provenance.clone();
-                        restored.source_removed = false;
-                        decisions.push(TemplateDecision::SourceRestored(ImportedTemplate {
-                            template: entry.template.clone(),
-                            provenance: restored,
-                        }));
-                    } else {
-                        decisions.push(TemplateDecision::KeptEdited {
-                            id,
-                            proposal: incoming_template.clone(),
-                        });
-                    }
-                } else if template_fingerprint(incoming_template) == provenance.imported_fingerprint
-                {
-                    if provenance.source_removed {
-                        let mut restored = provenance.clone();
-                        restored.source_removed = false;
-                        decisions.push(TemplateDecision::SourceRestored(ImportedTemplate {
-                            template: entry.template.clone(),
-                            provenance: restored,
-                        }));
-                    } else {
-                        decisions.push(TemplateDecision::Unchanged(id));
-                    }
-                } else {
-                    // Unedited and changed at the source: replace the segments
-                    // in place, bump the revision, keep the athlete's id.
-                    let mut template = incoming_template.clone();
-                    template.id = id;
-                    let revision = provenance.revision.saturating_add(1);
-                    let provenance_next = TemplateProvenance {
-                        source,
-                        source_workout_id: provenance.source_workout_id.clone(),
-                        revision,
-                        source_removed: false,
-                        imported_fingerprint: template_fingerprint(&template),
-                    };
-                    decisions.push(TemplateDecision::Updated(ImportedTemplate {
-                        template,
-                        provenance: provenance_next,
-                    }));
-                }
-            }
-            None => {
-                if provenance.source_removed {
-                    decisions.push(TemplateDecision::Unchanged(id));
-                } else {
-                    let mut removed = provenance.clone();
-                    removed.source_removed = true;
-                    decisions.push(TemplateDecision::SourceRemoved(ImportedTemplate {
-                        template: entry.template.clone(),
-                        provenance: removed,
-                    }));
-                }
-            }
-        }
+/// Decide one existing library entry: another source's or a provenance-less
+/// template is untouched, a second entry claiming the same provenance stays
+/// `Unchanged`, otherwise the entry is matched against the batch.
+fn decide_existing_entry<'a>(
+    entry: &'a LibraryTemplate,
+    source: WorkoutImportSource,
+    converted: &[(String, WorkoutTemplate)],
+    matched: &mut [bool],
+    owned: &mut Vec<(&'a WorkoutImportSource, &'a str)>,
+    decisions: &mut Vec<TemplateDecision>,
+) {
+    let Some(provenance) = &entry.provenance else {
+        return;
+    };
+    if provenance.source != source {
+        return;
     }
+    let id = entry.template.id.clone();
+    if owned
+        .iter()
+        .any(|(owned_source, owned_id)| provenance.names(**owned_source, owned_id))
+    {
+        decisions.push(TemplateDecision::Unchanged(id));
+        return;
+    }
+    owned.push((&provenance.source, provenance.source_workout_id.as_str()));
 
+    let found = converted
+        .iter()
+        .position(|(source_workout_id, _)| *source_workout_id == provenance.source_workout_id);
+    match found {
+        Some(index) => {
+            matched[index] = true;
+            let incoming_template = &converted[index].1;
+            decide_matched_entry(entry, provenance, source, incoming_template, id, decisions);
+        }
+        None => decide_missing_entry(entry, provenance, id, decisions),
+    }
+}
+
+/// A template this source already imported whose workout is in the batch.
+fn decide_matched_entry(
+    entry: &LibraryTemplate,
+    provenance: &TemplateProvenance,
+    source: WorkoutImportSource,
+    incoming_template: &WorkoutTemplate,
+    id: WorkoutId,
+    decisions: &mut Vec<TemplateDecision>,
+) {
+    if provenance.is_edited(&entry.template) {
+        if provenance.source_removed {
+            decisions.push(restored_decision(entry, provenance));
+        } else {
+            decisions.push(TemplateDecision::KeptEdited {
+                id,
+                proposal: incoming_template.clone(),
+            });
+        }
+    } else if template_fingerprint(incoming_template) == provenance.imported_fingerprint {
+        if provenance.source_removed {
+            decisions.push(restored_decision(entry, provenance));
+        } else {
+            decisions.push(TemplateDecision::Unchanged(id));
+        }
+    } else {
+        // Unedited and changed at the source: replace the segments
+        // in place, bump the revision, keep the athlete's id.
+        decisions.push(updated_decision(source, incoming_template, id, provenance));
+    }
+}
+
+/// A marked template whose workout is back at the source, with the mark
+/// cleared.
+fn restored_decision(entry: &LibraryTemplate, provenance: &TemplateProvenance) -> TemplateDecision {
+    let mut restored = provenance.clone();
+    restored.source_removed = false;
+    TemplateDecision::SourceRestored(ImportedTemplate {
+        template: entry.template.clone(),
+        provenance: restored,
+    })
+}
+
+/// An unedited template whose structure changed at the source: the incoming
+/// structure replaces the segments in place, the revision is bumped and the
+/// athlete's id kept.
+fn updated_decision(
+    source: WorkoutImportSource,
+    incoming_template: &WorkoutTemplate,
+    id: WorkoutId,
+    provenance: &TemplateProvenance,
+) -> TemplateDecision {
+    let mut template = incoming_template.clone();
+    template.id = id;
+    let revision = provenance.revision.saturating_add(1);
+    let provenance_next = TemplateProvenance {
+        source,
+        source_workout_id: provenance.source_workout_id.clone(),
+        revision,
+        source_removed: false,
+        imported_fingerprint: template_fingerprint(&template),
+    };
+    TemplateDecision::Updated(ImportedTemplate {
+        template,
+        provenance: provenance_next,
+    })
+}
+
+/// A template this source imported whose workout is gone from the batch.
+fn decide_missing_entry(
+    entry: &LibraryTemplate,
+    provenance: &TemplateProvenance,
+    id: WorkoutId,
+    decisions: &mut Vec<TemplateDecision>,
+) {
+    if provenance.source_removed {
+        decisions.push(TemplateDecision::Unchanged(id));
+    } else {
+        let mut removed = provenance.clone();
+        removed.source_removed = true;
+        decisions.push(TemplateDecision::SourceRemoved(ImportedTemplate {
+            template: entry.template.clone(),
+            provenance: removed,
+        }));
+    }
+}
+
+/// Add the batch workouts no existing template matched; a workout whose
+/// derived id belongs to a template already in the library is refused whole.
+fn add_unmatched_workouts(
+    source: WorkoutImportSource,
+    existing: &[LibraryTemplate],
+    converted: &[(String, WorkoutTemplate)],
+    matched: &[bool],
+    refused: &mut usize,
+    decisions: &mut Vec<TemplateDecision>,
+) {
     for (index, (source_workout_id, template)) in converted.iter().enumerate() {
         if matched[index] {
             continue;
@@ -709,25 +795,19 @@ pub fn reconcile_workout_import(
             .iter()
             .any(|entry| entry.template.id == template.id)
         {
-            refused += 1;
+            *refused += 1;
             continue;
         }
         let Ok(provenance) =
             TemplateProvenance::first_import(source, source_workout_id.clone(), template)
         else {
-            refused += 1;
+            *refused += 1;
             continue;
         };
         decisions.push(TemplateDecision::Added(ImportedTemplate {
             template: template.clone(),
             provenance,
         }));
-    }
-
-    WorkoutImportOutcome {
-        decisions,
-        refused,
-        total,
     }
 }
 

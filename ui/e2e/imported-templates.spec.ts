@@ -166,4 +166,10 @@ test("the imported library keeps the NFR-63 layout gate clean at all six widths"
     fixture: "imported",
     readySelector: `sb-screen-choose-workout .sb-screen-choose-workout__row[data-workout-id='${LIVE_ROW}']`
   });
+  // The last width of the gate (1920 px) still draws the imported row with its
+  // source and reports no layout violation.
+  const live = page.locator(`.sb-screen-choose-workout__row[data-workout-id='${LIVE_ROW}']`);
+  await expect(live).toBeVisible();
+  await expect(live.locator(".sb-screen-choose-workout__source")).toHaveText("Intervals.icu");
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });

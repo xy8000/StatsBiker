@@ -180,14 +180,7 @@ export class ScreenHome extends SbElement {
     // until it is resolved (the core refuses `go`/`start_free_ride` anyway).
     const blocked = dto.unfinishedRideId !== null;
     parts.start.disabled = blocked;
-
-    // Free ride is offered only when the DTO says so (WKT-26).
-    if (dto.canFreeRide) {
-      if (!parts.actions.contains(parts.freeRide)) parts.actions.append(parts.freeRide);
-    } else {
-      parts.freeRide.remove();
-    }
-    parts.freeRide.disabled = blocked;
+    this.applyFreeRide(parts, dto, blocked);
 
     // The planned-today entry (WKT-20): the first entry, marked when it is the
     // DTO's preselectedId (§8.6). An entry whose template is gone from the
@@ -195,22 +188,7 @@ export class ScreenHome extends SbElement {
     // shown, never choosable (BE-24). While an unfinished ride waits, tapping
     // the entry opens nothing either (it leads into the chooser).
     const entry = dto.plannedToday[0] ?? null;
-    if (entry !== null) {
-      const preselected =
-        entry.available && dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
-      parts.plannedTile.action = entry.available && !blocked ? HOME_ACTIONS.openPlanned : "";
-      parts.plannedTile.applyProps({
-        title: entry.name,
-        meta: entry.available
-          ? `${t("screens.home.today")} · ${formatDuration(entry.durationS * 1000)}`
-          : t("screens.home.today"),
-        status: !entry.available
-          ? t("screens.home.unavailable")
-          : preselected
-            ? t("screens.home.preselected")
-            : ""
-      });
-    }
+    if (entry !== null) this.applyPlannedEntry(parts, dto, entry, blocked);
 
     parts.deviceList.replaceChildren(
       ...dto.devices.map((device) => this.createDeviceLine(device))
@@ -219,6 +197,52 @@ export class ScreenHome extends SbElement {
     const missing = missingMetrics(dto.devices);
     parts.missing.replaceChildren(...missing.map((metric) => this.createMissingLine(metric)));
 
+    this.composeBlocks(parts, dto, entry);
+  }
+
+  private applyFreeRide(parts: HomeParts, dto: HomeDto, blocked: boolean): void {
+    // Free ride is offered only when the DTO says so (WKT-26).
+    if (dto.canFreeRide) {
+      if (!parts.actions.contains(parts.freeRide)) parts.actions.append(parts.freeRide);
+    } else {
+      parts.freeRide.remove();
+    }
+    parts.freeRide.disabled = blocked;
+  }
+
+  private applyPlannedEntry(
+    parts: HomeParts,
+    dto: HomeDto,
+    entry: NonNullable<HomeDto["plannedToday"][number]>,
+    blocked: boolean
+  ): void {
+    const preselected =
+      entry.available && dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
+    parts.plannedTile.action = entry.available && !blocked ? HOME_ACTIONS.openPlanned : "";
+    parts.plannedTile.applyProps({
+      title: entry.name,
+      meta: this.plannedMeta(entry),
+      status: this.plannedStatus(entry, preselected)
+    });
+  }
+
+  private plannedMeta(entry: HomeDto["plannedToday"][number]): string {
+    return entry.available
+      ? `${t("screens.home.today")} · ${formatDuration(entry.durationS * 1000)}`
+      : t("screens.home.today");
+  }
+
+  private plannedStatus(entry: HomeDto["plannedToday"][number], preselected: boolean): string {
+    if (!entry.available) return t("screens.home.unavailable");
+    if (preselected) return t("screens.home.preselected");
+    return "";
+  }
+
+  private composeBlocks(
+    parts: HomeParts,
+    dto: HomeDto,
+    entry: HomeDto["plannedToday"][number] | null
+  ): void {
     // Fixed block order; an optional block is attached only when its data is
     // present, so a hidden stale entry never lingers in the DOM. The
     // unfinished-ride offer is the FIRST block (issue 462 finding 11): the waiting
