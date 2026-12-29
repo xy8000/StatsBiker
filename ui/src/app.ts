@@ -406,7 +406,7 @@ interface ShellParts {
  * - the shell answers one read on its own, within `STARTUP_WAIT` 2.5 s for a
  *   shell that is still opening (`crates/sb-shell-core/src/startup.rs`) plus
  *   `LANE_CALL_TIMEOUT` 15 s for the session-lane call behind it
- *   (`crates/sb-shell-core/src/service.rs`) = 17.5 s until the core answers a
+ *   (`crates/sb-shell-core/src/lane_runtime.rs`) = 17.5 s until the core answers a
  *   named error of its own. The UI budget sits above that, so the core's answer
  *   (the value or its own named error) always arrives first: the budget is
  *   left for an IPC answer that is not coming at all (a lost first invoke, an
