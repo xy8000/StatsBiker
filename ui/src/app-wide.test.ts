@@ -1281,7 +1281,7 @@ describe("wide shell composition (UI-18)", () => {
     click(deleteEl ?? null);
     await flush();
     expect(shell.querySelector("sb-dialog-danger")?.textContent).toContain(
-      "export in the ride detail first"
+      "Deletes this ride and its samples on this device."
     );
     click(shell.querySelector("sb-dialog-danger .sb-button-secondary"));
     await flush();

@@ -10,8 +10,9 @@
 // screen behind a dialog is the real screen, never a placeholder
 // (style-guide §18).
 //
-// Regions in fixed order (NFR-30): head (title), body line, the tone rule,
-// the action row. No close control: the master's `Cancel` is the only exit
+// Regions in fixed order (NFR-30): head (title), body line, the question slot
+// (`bodySlot`, empty unless the calling screen fills it — Q48 = c, issue 417),
+// the tone rule, the action row. No close control: the master's `Cancel` is the only exit
 // (component-inventory "cmp / dialog — rebuilt 2026-12-13"). The actions
 // reuse the contract action buttons, so hit-target floor and focus ring come
 // from their own stylesheets; this component lays them out side by side
@@ -25,6 +26,13 @@
 //   secondary-label  label of the secondary action; default the catalogue
 //                    sample `Cancel`; "" hides it (single-action row).
 //   secondary-name   sb-action name of the secondary action (default `secondary`).
+//
+// Slot:
+//   bodySlot         the question region under the body line: the calling
+//                    screen appends its own row (the opt-in `Also delete in
+//                    Intervals.icu` of a delete confirmation, Q48 = c). The
+//                    master's body area grows with it; an empty slot renders
+//                    nothing (`:empty`) and render() never clears the slot.
 //
 // The action buttons are contract components that emit their own bubbling
 // `sb-action { name }`.
@@ -46,6 +54,7 @@ interface DialogDangerParts {
   head: HTMLDivElement;
   title: HTMLHeadingElement;
   body: HTMLParagraphElement;
+  slot: HTMLDivElement;
   rule: HTMLDivElement;
   actions: HTMLDivElement;
   secondary: ButtonSecondary;
@@ -150,6 +159,16 @@ export class DialogDanger extends SbElement {
     return this.#secondaryLabel !== "";
   }
 
+  /**
+   * The question slot under the body line (Q48 = c, issue 417): the calling
+   * screen appends its own opt-in row (`Also delete in Intervals.icu`). An
+   * empty slot renders nothing (`:empty` in DialogDanger.css) and render()
+   * never clears it.
+   */
+  get bodySlot(): HTMLDivElement {
+    return this.ensureParts().slot;
+  }
+
   protected render(): void {
     this.classList.add("sb-dialog-danger");
     this.setAttribute("role", "dialog");
@@ -188,6 +207,9 @@ export class DialogDanger extends SbElement {
     const body = document.createElement("p");
     body.className = "sb-dialog-danger__body";
 
+    const slot = document.createElement("div");
+    slot.className = "sb-dialog-danger__slot";
+
     const rule = document.createElement("div");
     rule.className = "sb-dialog-danger__rule";
 
@@ -201,8 +223,8 @@ export class DialogDanger extends SbElement {
 
     actions.append(secondary, primary);
 
-    this.replaceChildren(head, body, rule, actions);
-    this.#parts = { head, title, body, rule, actions, secondary, primary };
+    this.replaceChildren(head, body, slot, rule, actions);
+    this.#parts = { head, title, body, slot, rule, actions, secondary, primary };
     return this.#parts;
   }
 }

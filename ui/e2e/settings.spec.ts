@@ -974,8 +974,9 @@ test("the Retention dialog: policy preview, nested delete confirmation and Apply
   await expect(danger).toBeVisible();
   await expect(danger.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
   await expect(danger.locator(".sb-dialog-danger__body")).toHaveText(
-    "export in the ride detail first"
+    "Deletes the 2 rides older than 12 months on this device."
   );
+  await expect(danger.locator(".sb-delete-remote-option")).toHaveCount(0);
   await expect(danger.locator("sb-button-secondary")).toHaveAttribute("label", "Cancel");
   await expect(danger.locator("sb-button-primary")).toHaveAttribute("label", "Delete 2 rides");
   // Cancel changes nothing; the retention dialog is still there.

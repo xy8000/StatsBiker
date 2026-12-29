@@ -104,4 +104,21 @@ describe("string catalogue", () => {
     expect(body).toContain("failed start");
     expect(body).not.toContain("died");
   });
+
+  // Issue 418: the delete confirmations state the consequence, they never send
+  // the athlete off to export first — no key of the catalogue carries that
+  // instruction any more, and the three delete bodies say what is deleted.
+  it("carries no delete confirmation that tells the athlete to export first", () => {
+    for (const key of catalogueKeys()) {
+      expect(t(key).toLowerCase(), key).not.toContain("export in the ride detail first");
+      expect(t(key).toLowerCase(), key).not.toContain("export first");
+    }
+    expect(t("screens.history.delete.body")).toBe("Deletes this ride and its samples on this device.");
+    expect(t("screens.rideDetail.delete.body")).toBe(
+      "Deletes this ride and its samples on this device."
+    );
+    // Q48 = c: the one opt-in wording both single-ride dialogs ask with.
+    expect(t("screens.history.delete.remoteOption")).toBe("Also delete in Intervals.icu");
+    expect(t("screens.rideDetail.delete.remoteOption")).toBe("Also delete in Intervals.icu");
+  });
 });

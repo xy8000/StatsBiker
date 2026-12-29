@@ -61,6 +61,7 @@ describe("DialogDanger rendering", () => {
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-dialog-danger__head",
       "sb-dialog-danger__body",
+      "sb-dialog-danger__slot",
       "sb-dialog-danger__rule",
       "sb-dialog-danger__actions"
     ]);
@@ -142,6 +143,36 @@ describe("DialogDanger actions", () => {
       { name: dialogDangerFixture.primaryName }
     ]);
   });
+
+  // Q48 = c (issue 417): the question slot under the body line — the calling
+  // screen appends its opt-in row there, render() never clears it, and the
+  // empty slot collapses (:empty in the stylesheet).
+  it("keeps the screen's question row in the body slot across renders", async () => {
+    const el = create(dialogDangerFixture);
+    await flush();
+    const row = document.createElement("label");
+    row.className = "sb-screen-question";
+    el.bodySlot.append(row);
+    await flush();
+
+    expect([...el.children].map((child) => child.className)).toEqual([
+      "sb-dialog-danger__head",
+      "sb-dialog-danger__body",
+      "sb-dialog-danger__slot",
+      "sb-dialog-danger__rule",
+      "sb-dialog-danger__actions"
+    ]);
+    // The row sits between the body line and the tone rule, and a re-render
+    // (a prop change) leaves it in place.
+    const slot = el.querySelector(".sb-dialog-danger__slot");
+    expect(slot?.children).toHaveLength(1);
+    expect(slot?.firstElementChild === row).toBe(true);
+    expect(el.children[1]?.className).toBe("sb-dialog-danger__body");
+    el.body = "Another consequence.";
+    await flush();
+    expect(el.querySelector(".sb-dialog-danger__body")?.textContent).toBe("Another consequence.");
+    expect(el.querySelector(".sb-dialog-danger__slot")?.firstElementChild === row).toBe(true);
+  });
 });
 
 describe("DialogDanger stylesheet", () => {
@@ -167,5 +198,7 @@ describe("DialogDanger stylesheet", () => {
     expect(css).toContain("--action-primary-fill: var(--color-status-danger)");
     // The master's 48 px action box (NFR-63 floor at analysis density).
     expect(css).toContain("min-block-size: 48px");
+    // The question slot collapses while nothing asks (Q48 = c, issue 417).
+    expect(css).toContain(".sb-dialog-danger__slot:empty");
   });
 });

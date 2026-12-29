@@ -19,8 +19,8 @@
 //!   store writes the tombstone and deletes the ride's rows in one transaction
 //!   at the instant read from [`ClockPort`].
 //! * The delete path offers **no export, zip or file**: the export lives in
-//!   the ride detail only and the dialog says `export in the ride detail
-//!   first` (Q29 = a; the wording is UI-25/UI-27/UI-31).
+//!   the ride detail only and the confirmation states the consequence on this
+//!   device instead (issue 418; the wording is UI-25/UI-27/UI-31).
 
 use sb_domain::{RideId, months_before_epoch_ms};
 use sb_ports::{

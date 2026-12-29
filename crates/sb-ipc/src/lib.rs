@@ -3370,7 +3370,8 @@ pub struct RetentionStateDto {
 ///
 /// The answer **never carries an export file** (Q29 = a): the delete path
 /// offers no export, zip or file — the export lives in the ride detail only
-/// and the dialog says `export in the ride detail first`.
+/// and the confirmation states the consequence on this device instead (issue
+/// 418).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]

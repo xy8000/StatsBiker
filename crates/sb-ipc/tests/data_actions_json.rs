@@ -342,7 +342,8 @@ fn delete_ride_result_carries_the_tombstone_and_never_an_export_file() {
     assert_eq!(json["deletedAtEpochMs"], 1_797_445_200_000_i64);
 
     // Q29 = a: the delete path offers no export, zip or file — the export
-    // lives in the ride detail only (`export in the ride detail first`).
+    // lives in the ride detail only and the confirmation states the
+    // consequence on this device instead (issue 418).
     let text = serde_json::to_string(&delete_result()).unwrap();
     for forbidden in [
         "place", "fileName", "file", "export", "Export", "zip", "zipPath", "format", "bytes",

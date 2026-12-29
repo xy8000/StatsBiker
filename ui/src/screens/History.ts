@@ -33,9 +33,11 @@
 //   - the row action sheet (`DSN-06 · Ride actions — phone`, `cmp / sheet`:
 //     `This ride`, the ride's identity line, `Delete…` as its one row) and,
 //     behind it, the explicit destructive `DialogDanger` confirmation whose
-//     body is the 2026-12-12 requirement wording `export in the ride detail
-//     first` (Q29 = a) — confirming calls `delete_ride { rideId, confirmed:
-//     true }` and drops the row the tombstone answers;
+//     body states the consequence `Deletes this ride and its samples on this
+//     device.` (issue 418) and which asks `Also delete in Intervals.icu`
+//     while the ride is synced there with a remote id (Q48 = c, issue 417) —
+//     confirming calls `delete_ride { rideId, confirmed: true, remote? }` and
+//     drops the row the tombstone answers;
 //   - the loading / error states: the body stays empty until the first read
 //     lands, and a failed read is the contract EmptyState with `Retry`.
 //
@@ -89,6 +91,11 @@ import {
   type HistoryRideDto,
   type HistoryWorkoutDto
 } from "../ipc";
+import {
+  DELETE_REMOTE_DESTINATION,
+  createDeleteRemoteOption,
+  type DeleteRemoteOption
+} from "../lib/deleteRemoteOption";
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
@@ -278,6 +285,19 @@ export function historySyncWord(syncState: string): string {
   return key === undefined ? syncState : t(key);
 }
 
+/**
+ * Whether the delete confirmation offers the opt-in row `Also delete in
+ * Intervals.icu` (Q48 = c, DATA-09, issue 417): the row's own sync word is
+ * `synced` — the projected ride state at Intervals.icu, the one destination a
+ * remote delete can be sent to (SYNC-13). `pending`, `conflict`, `failed` and
+ * `localOnly` rows ask nothing: there is no uploaded copy to delete there.
+ */
+export function historyRemoteDeleteAvailable(
+  ride: Pick<HistoryRideDto, "syncState"> | null | undefined
+): boolean {
+  return ride?.syncState === "synced";
+}
+
 /** The local-time month bucket a ride belongs to (`2026-11` for grouping). */
 function monthBucket(epochMs: number): string {
   const date = dateOf(epochMs);
@@ -301,6 +321,9 @@ interface HistoryParts {
   deleteShell: DialogShell;
   deleteDialog: DialogDanger;
   deleteError: HTMLParagraphElement;
+  /** The opt-in row `Also delete in Intervals.icu` (Q48 = c): attached to the
+   * dialog's question slot only while the ride is synced there. */
+  deleteRemoteOption: DeleteRemoteOption;
 }
 
 /** The wide L12 History elements (UI-26) inside the LaptopShell content slot. */
@@ -340,6 +363,16 @@ export class ScreenHistory extends SbElement {
   #deleteRideId: string | null = null;
   #deleteError: string | null = null;
   #deleteBusy = false;
+  /** The opt-in `Also delete in Intervals.icu` box (Q48 = c): off by default,
+   * reset to off on every dialog open. */
+  #deleteRemoteChecked = false;
+  /** Whether the ride of the open sheet is synced at Intervals.icu — read in
+   * renderSheet, copied to `#deleteRemoteAvailable` when the delete dialog
+   * opens (the sheet closes and would reset it otherwise). */
+  #sheetRemoteDelete = false;
+  /** Whether the ride of the open delete dialog is synced at Intervals.icu
+   * (Q48 = c): the confirmation asks `Also delete in Intervals.icu` only then. */
+  #deleteRemoteAvailable = false;
 
   #loadToken = 0;
   #longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -971,17 +1004,36 @@ export class ScreenHistory extends SbElement {
     const ride =
       rideId === null ? null : (this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null);
     if (ride === null) {
+      this.#sheetRemoteDelete = false;
       parts.sheetLayer.remove();
       return;
     }
     parts.sheetLine.textContent = formatHistorySheetLine(ride);
+    // Q48 = c (issue 417): the sheet's ride decides whether the delete
+    // confirmation asks `Also delete in Intervals.icu` — read here, carried
+    // over when requestDelete opens the dialog and closes the sheet.
+    this.#sheetRemoteDelete = historyRemoteDeleteAvailable(ride);
     if (parts.sheetLayer.parentElement !== this) this.append(parts.sheetLayer);
   }
 
   private renderDeleteDialog(parts: HistoryParts): void {
-    if (this.#deleteRideId === null) {
+    const rideId = this.#deleteRideId;
+    if (rideId === null) {
       parts.deleteShell.remove();
       return;
+    }
+    // The opt-in row exists only while the ride's sync word is `synced` (Q48 =
+    // c, DATA-09): attached to the dialog's question slot, never merely
+    // hidden; without it the slot stays empty.
+    const slot = parts.deleteDialog.bodySlot;
+    if (this.#deleteRemoteAvailable) {
+      if (parts.deleteRemoteOption.row.parentElement !== slot) {
+        slot.replaceChildren(parts.deleteRemoteOption.row);
+      }
+      parts.deleteRemoteOption.input.checked = this.#deleteRemoteChecked;
+    } else {
+      parts.deleteRemoteOption.row.remove();
+      this.#deleteRemoteChecked = false;
     }
     parts.deleteError.hidden = this.#deleteError === null;
     parts.deleteError.textContent = this.#deleteError ?? "";
@@ -1143,6 +1195,16 @@ export class ScreenHistory extends SbElement {
     deleteError.setAttribute("role", "alert");
     deleteError.hidden = true;
 
+    // The opt-in row `Also delete in Intervals.icu` (Q48 = c, DATA-09): built
+    // once, attached to the dialog's question slot only while the ride's sync
+    // word is `synced`.
+    const deleteRemoteOption = createDeleteRemoteOption(
+      t("screens.history.delete.remoteOption")
+    );
+    deleteRemoteOption.input.addEventListener("change", () => {
+      this.#deleteRemoteChecked = deleteRemoteOption.input.checked;
+    });
+
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
     this.replaceChildren(header, body, errorView, tabBar);
@@ -1161,7 +1223,8 @@ export class ScreenHistory extends SbElement {
       sheetLine,
       deleteShell,
       deleteDialog,
-      deleteError
+      deleteError,
+      deleteRemoteOption
     };
     return this.#parts;
   }
@@ -1215,6 +1278,8 @@ export class ScreenHistory extends SbElement {
     this.#sheetRideId = null;
     this.#deleteRideId = rideId;
     this.#deleteError = null;
+    this.#deleteRemoteAvailable = this.#sheetRemoteDelete;
+    this.#deleteRemoteChecked = false;
     this.requestRender();
   }
 
@@ -1222,19 +1287,30 @@ export class ScreenHistory extends SbElement {
     if (this.#deleteBusy || this.#deleteRideId === null) return;
     this.#deleteRideId = null;
     this.#deleteError = null;
+    this.#deleteRemoteChecked = false;
     this.requestRender();
   }
 
+  /**
+   * `delete_ride { rideId, confirmed: true }` — plus `remote: ["intervals"]`
+   * when the athlete ticked `Also delete in Intervals.icu` (Q48 = c: the
+   * default path sends no `remote` list and makes zero remote calls; the row
+   * exists only for a synced ride and renderDeleteDialog clears the tick
+   * otherwise). A failed remote delete keeps the dialog open with the core's
+   * message.
+   */
   private confirmDelete(): void {
     const rideId = this.#deleteRideId;
     if (rideId === null || this.#deleteBusy) return;
     this.#deleteBusy = true;
-    deleteRide(rideId, true).then(
+    const remote = this.#deleteRemoteChecked ? [DELETE_REMOTE_DESTINATION] : undefined;
+    deleteRide(rideId, true, remote).then(
       (result) => {
         this.#deleteBusy = false;
         if (!this.isConnected) return;
         this.#deleteRideId = null;
         this.#deleteError = null;
+        this.#deleteRemoteChecked = false;
         this.dropRide(result.rideId);
         this.requestRender();
       },

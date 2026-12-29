@@ -45,6 +45,7 @@ import {
   rideLogDestination,
   rideLogFacts,
   rideLogState,
+  remoteDeleteAvailable,
   summaryRideLogRows,
   sweetSpotLine,
   uploadDestinationText,
@@ -2464,7 +2465,7 @@ describe("wide L04 Summary (UI-21)", () => {
     forward(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(screen.querySelector("sb-dialog-danger")?.textContent).toContain(
-      "export in the ride detail first"
+      "Deletes this ride and its samples on this device."
     );
     expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.delete);
     expect(own.find((event) => event.name === SUMMARY_ACTIONS.delete)?.rideId).toBe(
@@ -2717,12 +2718,229 @@ describe("wide L04 Summary (UI-21)", () => {
     forward(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(screen.querySelector("sb-dialog-danger")?.textContent).toContain(
-      "export in the ride detail first"
+      "Deletes this ride and its samples on this device."
     );
     click(screen.querySelector("sb-dialog-danger .sb-button-secondary"));
     await flush();
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
     expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.delete);
+  });
+
+  // Q48 = c (issue 417) + issue 418: the delete confirmation states the
+  // consequence and, only for a ride synced at Intervals.icu with a remote id,
+  // adds the opt-in row `Also delete in Intervals.icu` — off by default, so the
+  // default confirm sends no `remote` list and makes no remote call.
+  it("offers `Also delete in Intervals.icu` only for a synced ride, off by default, and sends the destination when ticked (Q48 = c, issue 417)", async () => {
+    const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      return fixture(command, args);
+    });
+    const deletes = () => calls.filter((call) => call.command === "delete_ride");
+
+    // The default ride is not synced: no question row and no `remote` list.
+    const plain = await renderWideDto(fixtureDto());
+    forward(plain.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    const plainDialog = plain.screen.querySelector("sb-dialog-danger");
+    expect(plainDialog?.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      "Deletes this ride and its samples on this device."
+    );
+    expect(plainDialog?.querySelector(".sb-delete-remote-option")).toBeNull();
+    expect(plainDialog?.querySelector(".sb-dialog-danger__slot")?.children.length).toBe(0);
+    click(plainDialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(deletes()).toEqual([
+      { command: "delete_ride", args: { rideId: "ride-01", confirmed: true } }
+    ]);
+
+    // Synced at Intervals.icu with a remote id: the row is drawn in the
+    // dialog's question slot, unchecked.
+    const syncedDto = withDto({
+      sync: [{ destination: "intervals", state: "synced", nextAttemptAtEpochMs: null }],
+      uploads: [
+        {
+          destination: "intervals",
+          externalId: "statsbiker:ride-7f3a",
+          remoteId: "i227916947",
+          uploadedAtEpochMs: 1797345900000
+        }
+      ]
+    });
+    const synced = await renderWideDto(syncedDto);
+    forward(synced.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    const dialog = synced.screen.querySelector("sb-dialog-danger");
+    const row = dialog?.querySelector(".sb-dialog-danger__slot .sb-delete-remote-option");
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toBe("Also delete in Intervals.icu");
+    const box = row?.querySelector<HTMLInputElement>(".sb-delete-remote-option__input");
+    expect(box?.type).toBe("checkbox");
+    expect(box?.checked).toBe(false);
+
+    // Unticked: still the default local delete.
+    click(dialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(deletes()[1]).toEqual({
+      command: "delete_ride",
+      args: { rideId: "ride-01", confirmed: true }
+    });
+
+    // Reopening starts off again; ticking it names the destination.
+    forward(synced.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    const reopenedDialog = synced.screen.querySelector("sb-dialog-danger");
+    const reopenedBox = reopenedDialog?.querySelector<HTMLInputElement>(
+      ".sb-delete-remote-option__input"
+    );
+    expect(reopenedBox?.checked).toBe(false);
+    if (reopenedBox === null || reopenedBox === undefined) throw new Error("checkbox missing");
+    reopenedBox.checked = true;
+    reopenedBox.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    click(reopenedDialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(deletes()[2]).toEqual({
+      command: "delete_ride",
+      args: { rideId: "ride-01", confirmed: true, remote: ["intervals"] }
+    });
+    // Cancel also resets the box for the next open.
+    forward(synced.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    const third = synced.screen.querySelector("sb-dialog-danger");
+    const thirdBox = third?.querySelector<HTMLInputElement>(".sb-delete-remote-option__input");
+    if (thirdBox === null || thirdBox === undefined) throw new Error("checkbox missing");
+    thirdBox.checked = true;
+    thirdBox.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    click(third?.querySelector("sb-button-secondary"));
+    await flush();
+    forward(synced.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    expect(
+      synced.screen.querySelector<HTMLInputElement>(".sb-delete-remote-option__input")?.checked
+    ).toBe(false);
+  });
+
+  it("keeps the dialog open with the reason and the ticked box when the remote delete fails (Q48 = c)", async () => {
+    const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      if (command === "delete_ride") {
+        return Promise.reject({
+          message: "The remote delete at Intervals.icu failed",
+          retryable: true
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    const syncedDto = withDto({
+      sync: [{ destination: "intervals", state: "synced", nextAttemptAtEpochMs: null }],
+      uploads: [
+        {
+          destination: "intervals",
+          externalId: "statsbiker:ride-7f3a",
+          remoteId: "i227916947",
+          uploadedAtEpochMs: 1797345900000
+        }
+      ]
+    });
+    const synced = await renderWideDto(syncedDto);
+    forward(synced.screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    const box = synced.screen.querySelector<HTMLInputElement>(".sb-delete-remote-option__input");
+    if (box === null || box === undefined) throw new Error("checkbox missing");
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    click(synced.screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+
+    const dialog = synced.screen.querySelector("sb-dialog-danger");
+    expect(dialog).not.toBeNull();
+    expect(synced.screen.querySelector(".sb-screen-summary__delete-error")?.textContent).toBe(
+      "The remote delete at Intervals.icu failed"
+    );
+    // The ticked box survives the failure so the athlete can retry.
+    expect(
+      synced.screen.querySelector<HTMLInputElement>(".sb-delete-remote-option__input")?.checked
+    ).toBe(true);
+    expect(calls.filter((call) => call.command === "delete_ride")[0]?.args).toEqual({
+      rideId: "ride-01",
+      confirmed: true,
+      remote: ["intervals"]
+    });
+  });
+
+  it("derives the opt-in from the read's own sync word and remote id", () => {
+    const syncRow = (state: string) => [{ destination: "Intervals.icu", state, nextAttemptAtEpochMs: null }];
+    const upload = (remoteId: string | null) => [
+      {
+        destination: "intervals",
+        externalId: "statsbiker:ride-7f3a",
+        remoteId,
+        uploadedAtEpochMs: 1797345900000
+      }
+    ];
+    expect(remoteDeleteAvailable(fixtureDto())).toBe(false);
+    expect(remoteDeleteAvailable({ sync: syncRow("synced"), uploads: upload("8f3c2a1") })).toBe(true);
+    // The DTO's own word `intervals` works as well as the fixture's label.
+    expect(
+      remoteDeleteAvailable({
+        sync: [{ destination: "intervals", state: "synced", nextAttemptAtEpochMs: null }],
+        uploads: upload("8f3c2a1")
+      })
+    ).toBe(true);
+    // Synced without a remote id, or without an upload row: nothing to delete remotely.
+    expect(remoteDeleteAvailable({ sync: syncRow("synced"), uploads: upload(null) })).toBe(false);
+    expect(remoteDeleteAvailable({ sync: syncRow("synced"), uploads: [] })).toBe(false);
+    // Any other word or destination asks nothing.
+    expect(remoteDeleteAvailable({ sync: syncRow("pending"), uploads: upload("8f3c2a1") })).toBe(
+      false
+    );
+    expect(remoteDeleteAvailable({ sync: syncRow("conflict"), uploads: upload("8f3c2a1") })).toBe(
+      false
+    );
+    expect(
+      remoteDeleteAvailable({
+        sync: [{ destination: "strava", state: "synced", nextAttemptAtEpochMs: null }],
+        uploads: upload("8f3c2a1")
+      })
+    ).toBe(false);
+    // A malformed read (no arrays, no destination word) offers nothing.
+    expect(
+      remoteDeleteAvailable({
+        sync: null as unknown as SummaryDto["sync"],
+        uploads: null as unknown as SummaryDto["uploads"]
+      })
+    ).toBe(false);
+    expect(
+      remoteDeleteAvailable({
+        sync: [
+          {
+            destination: null,
+            state: "synced",
+            nextAttemptAtEpochMs: null
+          } as unknown as SummaryDto["sync"][number]
+        ],
+        uploads: upload("8f3c2a1")
+      })
+    ).toBe(false);
+    expect(
+      remoteDeleteAvailable({
+        sync: syncRow("synced"),
+        uploads: [
+          {
+            destination: null,
+            externalId: "statsbiker:ride-01",
+            remoteId: "8f3c2a1",
+            uploadedAtEpochMs: 1797345900000
+          } as unknown as SummaryDto["uploads"][number]
+        ]
+      })
+    ).toBe(false);
   });
 
   it("renders the wide heart-rate table BAND / BPM / TIME / SHARE with no AVG columns (issue 548)", async () => {

@@ -1,0 +1,89 @@
+/* Q48 = c (issue 417): the opt-in row of a delete confirmation —
+ * `Also delete in Intervals.icu` beside a checkbox, off by default.
+ *
+ * One row, one look wherever a delete asks the question (05 Summary / L11
+ * ride details, 13 History, and the batch deletions of #419): the dialog's
+ * body type 15/400 in color.text.primary, the box beside it, and the 44 px
+ * NFR-63 touch target (--density-target-min: 56 at the phone's workout
+ * density, 44 at the laptop's analysis density).
+ *
+ * The control is a native <input type="checkbox"> — its role, keyboard and
+ * focus ring stay the browser's — whose box is drawn here: the input is the
+ * whole density-floor hit target, the visible 18 px box and its check mark
+ * come from its own pseudo-elements. No drawn master exists for a checkbox;
+ * the colours are the action tokens the rest of the app uses for a selected
+ * control.
+ */
+
+.sb-delete-remote-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--density-target-min);
+  font-size: var(--type-body);
+  font-weight: 400;
+  /* type.body 15/22 (style-guide §3), the dialog body's own line box. */
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.sb-delete-remote-option__input {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: var(--density-target-min);
+  block-size: var(--density-target-min);
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+/* The visible 18 px box, centred in the hit target. */
+.sb-delete-remote-option__input::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: 18px;
+  block-size: 18px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-surface);
+}
+
+.sb-delete-remote-option__input:checked::before {
+  border-color: var(--color-accent-brand);
+  background-color: var(--color-accent-brand);
+}
+
+/* The check mark over the filled box, only while checked. */
+.sb-delete-remote-option__input::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-accent-on-brand);
+}
+
+.sb-delete-remote-option__input:checked::after {
+  content: "✓";
+}
+
+.sb-delete-remote-option__input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-delete-remote-option__label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

@@ -28,6 +28,7 @@ import {
   formatHistoryMergedMarker,
   formatHistorySubtitle,
   formatHistoryWideDate,
+  historyRemoteDeleteAvailable,
   historySyncWord
 } from "./History";
 import * as History from "./History";
@@ -641,11 +642,95 @@ describe("history delete (Q29 = a, DATA-09)", () => {
     const card = shell?.querySelector("sb-dialog-danger");
     expect(card?.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete this ride?");
     expect(card?.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
-      "export in the ride detail first"
+      "Deletes this ride and its samples on this device."
     );
+    // The ride is `localOnly`: no opt-in row and no remote call.
+    expect(card?.querySelector(".sb-delete-remote-option")).toBeNull();
     const buttons = [...(card?.querySelectorAll("sb-button-secondary, sb-button-primary") ?? [])];
     expect(buttons.map((button) => button.textContent)).toEqual(["Cancel", "Delete"]);
     expect(stub.calls.some((call) => call.command === "delete_ride")).toBe(false);
+  });
+
+  // Q48 = c (issue 417): a ride synced at Intervals.icu adds the opt-in row
+  // `Also delete in Intervals.icu`; off by default, and only a ticked box
+  // names the destination in the `delete_ride` payload.
+  it("offers `Also delete in Intervals.icu` only on a synced ride and sends the destination when ticked", async () => {
+    const synced = historyDto();
+    const first = synced.rides[0] as HistoryRideDto;
+    synced.rides = [{ ...first, syncState: "synced" }, ...synced.rides.slice(1)];
+    const stub = historyTransport(synced);
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    await openSheet(screen, first.rideId);
+    click(screen.querySelector(".sb-screen-history__sheet-row"));
+    await flush();
+    const card = screen.querySelector("sb-dialog-danger");
+    const row = card?.querySelector(".sb-dialog-danger__slot .sb-delete-remote-option");
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toBe("Also delete in Intervals.icu");
+    const box = row?.querySelector<HTMLInputElement>(".sb-delete-remote-option__input");
+    expect(box?.type).toBe("checkbox");
+    expect(box?.checked).toBe(false);
+
+    // Tick the box, then Cancel: nothing is sent and the next open is off.
+    if (box === null || box === undefined) throw new Error("checkbox missing");
+    box.checked = true;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    click(card?.querySelector("sb-button-secondary"));
+    await flush();
+    expect(stub.calls.some((call) => call.command === "delete_ride")).toBe(false);
+
+    await openSheet(screen, first.rideId);
+    click(screen.querySelector(".sb-screen-history__sheet-row"));
+    await flush();
+    const opened = screen.querySelector("sb-dialog-danger");
+    const reopened = opened?.querySelector<HTMLInputElement>(".sb-delete-remote-option__input");
+    expect(reopened?.checked).toBe(false);
+    if (reopened === null || reopened === undefined) throw new Error("checkbox missing");
+    reopened.checked = true;
+    reopened.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    click(opened?.querySelector("sb-button-primary"));
+    await flush();
+    expect(stub.calls.find((call) => call.command === "delete_ride")?.args).toEqual({
+      rideId: first.rideId,
+      confirmed: true,
+      remote: ["intervals"]
+    });
+    expect(rowIds(screen)).toEqual(["ride-dec-01", "ride-nov-28"]);
+  });
+
+  it("sends no `remote` list when the synced ride's box stays unticked", async () => {
+    const synced = historyDto();
+    const first = synced.rides[0] as HistoryRideDto;
+    synced.rides = [{ ...first, syncState: "synced" }, ...synced.rides.slice(1)];
+    const stub = historyTransport(synced);
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    await openSheet(screen, first.rideId);
+    click(screen.querySelector(".sb-screen-history__sheet-row"));
+    await flush();
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(stub.calls.find((call) => call.command === "delete_ride")?.args).toEqual({
+      rideId: first.rideId,
+      confirmed: true
+    });
+  });
+
+  it("asks nothing for a ride whose sync word is not `synced`", async () => {
+    expect(historyRemoteDeleteAvailable(ride({ syncState: "synced" }))).toBe(true);
+    expect(historyRemoteDeleteAvailable(ride({ syncState: "localOnly" }))).toBe(false);
+    expect(historyRemoteDeleteAvailable(ride({ syncState: "pending" }))).toBe(false);
+    expect(historyRemoteDeleteAvailable(ride({ syncState: "conflict" }))).toBe(false);
+    expect(historyRemoteDeleteAvailable(ride({ syncState: "failed" }))).toBe(false);
+    expect(historyRemoteDeleteAvailable(null)).toBe(false);
+    expect(historyRemoteDeleteAvailable(undefined)).toBe(false);
   });
 
   it("deletes nothing on Cancel or a scrim tap and closes the dialog", async () => {

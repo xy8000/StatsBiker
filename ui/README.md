@@ -1973,7 +1973,7 @@ delegate to `screens/placeholder.ts`, whose now-unused `tab` option and
 | empty states | `No rides match` / `No ride in this range used that template.` + `Clear filters` while a filter hides the rows; `No rides yet` / `Finished rides appear here.` when the unfiltered read (`All`, no template) is empty and offers no action |
 | row tap | emits `{ name: "openRide", route: "detail", rideId }` — the shell routes `detail` (UI-27 fills L11, UI-28 the phone's past-ride summary) |
 | action sheet | `This ride`, the ride identity line (`2 Dec 08:12 · Sweet Spot 3 × 20 · 1:04:12`), the 1 px rule and one row `Delete…` (15/600 `status.danger`, 48 px) over `color.overlay.scrim`; opened by the row's `contextmenu` (right-click, the keyboard menu key, the platform long-press) or a 500 ms press held on the row |
-| delete confirmation | contract `DialogShell` + `DialogDanger`: `Delete this ride?` over the requirement wording `export in the ride detail first` (Q29 = a, DATA-09) with `Cancel` / `Delete`; confirming calls `delete_ride { rideId, confirmed: true }` and drops the row the tombstone answers; a refusal keeps the dialog open and shows the core's message under the card |
+| delete confirmation | contract `DialogShell` + `DialogDanger`: `Delete this ride?` over the consequence `Deletes this ride and its samples on this device.` (Q29 = a, DATA-09, issue 418) with `Cancel` / `Delete`; on a ride whose sync word is `synced` the dialog's `bodySlot` carries the shared opt-in row `Also delete in Intervals.icu` (off by default, Q48 = c, issue 417); confirming calls `delete_ride { rideId, confirmed: true, remote? }` — no `remote` list unless the box is ticked, reset on every open — and drops the row the tombstone answers; a refusal keeps the dialog open and shows the core's message under the card |
 | loading / error | the body stays hidden until the first read lands; a failed read is the contract `EmptyState` with `app.error.*` and `Retry` (re-sends the query with the filter state in force) |
 
 **Filter state (Q33 = a).** `#range` (`30d` default, `all`) and `#workoutId`
@@ -2110,7 +2110,7 @@ newest ride of `ride_history`.
 | rule line | **removed from the user view 2026-12-29**; it read `Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.` |
 | heart-rate zone block | **moved out of this block on 2026-12-29 (issue #548):** it is its own section directly after the power `zones` block, with the power block's anatomy (static bar over `h1` … `h5`, legend key, 44 px `ZoneRow` band variant / wide `BAND / BPM / TIME / SHARE` table) on the ramp `zone.h1` … `zone.h5`; `HR max not set` when the list is empty (see the section below) |
 | Export | contract `ButtonSecondary` 200 x 40 (stretched to the 44 px NFR-63 floor), bottom right, emits `sb-action { name: "export", rideId }` (the flow is UI-29) |
-| Delete… | Q29 = a: opens the contract `DialogDanger` in a `DialogShell` with the body `export in the ride detail first`; Cancel closes without a call, confirm calls `delete_ride { rideId, confirmed: true }` and routes back to History (`{ name: "deleted", route: "history" }`); failure shows the reason line |
+| Delete… | Q29 = a: opens the contract `DialogDanger` in a `DialogShell` with the consequence `Deletes this ride and its samples on this device.` (issue 418); while the ride is synced at Intervals.icu with a remote id the dialog's `bodySlot` asks `Also delete in Intervals.icu` (off by default, Q48 = c, issue 417). Cancel closes without a call, confirm calls `delete_ride { rideId, confirmed: true, remote? }` (no `remote` list unless ticked) and routes back to History (`{ name: "deleted", route: "history" }`); failure shows the reason line and keeps the dialog open |
 | L04 entry | the wide L04 Summary reports `Details ›` through the new `ScreenContext.setHeaderLink` (a second header text action on `ScreenHeader`, `link-label` / `link-name`); it routes `{ name: "details", route: "detail", rideId }` for a finalised ride only |
 
 **Recorded conflicts / decisions**
@@ -2334,7 +2334,7 @@ holds no export or zip action.
 | Retention policy | `Privacy & data` `SectionLabel` + `Retention` title and a `role="radiogroup"` (`Retention policy`) of three native `<button role="radio">` rows: `Keep raw forever` with the caption `The default. Nothing is ever deleted.`, `12 months`, `6 months`. The stored policy is selected; picking another row calls `retention_preview { policy }` for that policy, picking the stored policy again reuses the stored preview without a call |
 | Consequence line | the `retention_preview` count only — `N rides older than 12 months` / `older than 6 months`, singular `1 ride`, and `N rides · nothing to delete` for `keepForever` (no bytes anywhere, §6.6/§6.13) |
 | Rule + Apply | the rule line `Nothing is deleted automatically.` and the `Apply retention` `ButtonPrimary` calling `save_retention_policy { policy }` (writing the policy deletes nothing, NFR-15); the answer re-renders the stored state. The selected policy row carries the `accent.brand` outline |
-| `Delete old rides…` | a `ButtonSecondary` in `status.danger` text, disabled while the preview count is 0 or the preview is missing. It opens the contract `DialogShell` + `DialogDanger`: title `Delete N rides?` (`Delete 1 ride?`), body is the 2026-12-12 requirement wording `export in the ride detail first`, `Cancel` / destructive `Delete N rides`. `Cancel` and the scrim close it without a call; the confirm calls `delete_expired_rides { policy, confirmed: true }` — the backend runs its own eligibility query and deletes that set with `DeletionReason::Retention` (the UI sends no ride ids and does no date arithmetic, ADR-0006) — and then re-reads `retention_state`; a refused delete keeps the dialog open with the core's message |
+| `Delete old rides…` | a `ButtonSecondary` in `status.danger` text, disabled while the preview count is 0 or the preview is missing. It opens the contract `DialogShell` + `DialogDanger`: title `Delete N rides?` (`Delete 1 ride?`), body is the consequence `Deletes the N rides older than <12|6> months on this device.` (issue 418, composed from the count, the ride pair and the policy window), `Cancel` / destructive `Delete N rides`; no remote-delete question (Q48 = c is the single-ride delete only). `Cancel` and the scrim close it without a call; the confirm calls `delete_expired_rides { policy, confirmed: true }` — the backend runs its own eligibility query and deletes that set with `DeletionReason::Retention` (the UI sends no ride ids and does no date arithmetic, ADR-0006) — and then re-reads `retention_state`; a refused delete keeps the dialog open with the core's message |
 
 **Recorded decisions**
 
@@ -2346,8 +2346,10 @@ holds no export or zip action.
   round trip, no id list from the UI and no date comparison in the UI
   (ADR-0006).
 - **No export or zip control in the delete path** (Q29 = a): the dialog holds
-  exactly `Cancel` and the destructive confirm; the requirement wording
-  `export in the ride detail first` is the body verbatim.
+  exactly `Cancel` and the destructive confirm; the body states the
+  consequence `Deletes the N rides older than <12|6> months on this device.`
+  (issue 418) — no instruction to export first, and no remote-delete question
+  (Q48 = c is the single-ride delete only).
 - **A failed `retention_state` read is the screen error state** with Retry (the
   one read the route needs); a failed preview, apply or delete is inline: the
   preview failure keeps `Delete old rides…` disabled and the apply/delete failure
@@ -2439,7 +2441,7 @@ loses it.
 | summary blocks | kept in both layouts: six statistics (compact list / L04 368 px tiles), the power-zone distribution (static bar, `ZoneLegendItem` key, `ZoneRow` cards or the five-column L04 table, SS "of which" line), the heart-rate zone block (its own section right after the zones, issue #548), the six-column interval table, the compact uPlot graph / the wide RideGraph in its ChartPanel, the `DeviceChip` line and the `StatusChip` sync rows |
 | ride-details block | in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates); the RC-05 snapshot line (DATA-13) and the ANA-10 rule line were removed from the user view on 2026-12-29 (operator finding 4, v0.1.25) — the record values stay (DATA-13/ANA-10 are data rules). The heart-rate zone block left this block on 2026-12-29 (issue #548) |
 | graph | compact: the phone uPlot card (164 px) unchanged; wide: `<sb-ride-graph variant="detail">` — 1152 x 520, hover cursor — inside the ChartPanel. The former `summary` variant (340 px, no cursor) is removed from `RideGraph` (two faces left: `live`, `detail`) |
-| laptop actions | `Delete…` (Q29 = a, the `DialogDanger` in a `DialogShell`, body `export in the ride detail first`, confirm calls `delete_ride { rideId, confirmed: true }` and routes `{ name: "deleted", route: "history" }`) and `Export` (`ButtonSecondary`, 200 x 44) sit in the wide action row beside `Done` on a live finalised ride, and alone on the stored ride. They replace the `Details ›` header link, which is gone (`SUMMARY_ACTIONS.details` removed) |
+| laptop actions | `Delete…` (Q29 = a, the `DialogDanger` in a `DialogShell`, body `Deletes this ride and its samples on this device.` — issue 418 — with the opt-in row `Also delete in Intervals.icu` while the ride is synced at Intervals.icu with a remote id, Q48 = c, issue 417; confirm calls `delete_ride { rideId, confirmed: true, remote? }` and routes `{ name: "deleted", route: "history" }`) and `Export` (`ButtonSecondary`, 200 x 44) sit in the wide action row beside `Done` on a live finalised ride, and alone on the stored ride. They replace the `Details ›` header link, which is gone (`SUMMARY_ACTIONS.details` removed) |
 | phone actions | unchanged: `Quit` / `⋯` menu (`Export ride · FIT` → the export flow sheet) / `Done`, and `Back` on the stored ride; deletion stays on the 13 History row sheet (DATA-09) |
 
 **Recorded decisions**
@@ -2632,7 +2634,7 @@ Anpassung. Und Settings visualisiert erstmal nur."
 | Four cards | (1) FTP: `200` + `W`, caption `defaults to 200 W` while ftpIsDefault / `applies from the next segment boundary` otherwise, `Edit`. (2) Max heart rate: `184` + `bpm` or muted `Not set`, caption `measured` / `estimated ±10–12 bpm`, `Edit`. (3) Heart-rate zones: full width (`grid-column: 1 / -1`), the five bands on their own heart-rate ramp `zone.h1` … `zone.h5` — compact `HrZoneRow` rows, wide five band columns — display only, `Set max heart rate first` without max HR. (4) Privacy & data: `Retention · Keep raw forever` (12 / 6 months), caption `Nothing is deleted automatically.`, `Change…`. The Scale read-out and the control-mode row are removed. |
 | FTP dialog | `DialogShell` + `DialogForm` (closable false): title `FTP`, number field + `−`/`+` stepper (5 W, clamped to the internal 150–400 W bounds), unit `W`, hint caption `applies from the next segment boundary` (no range figures, operator decision 2026-12-20), Cancel / Save. Inline error on an invalid entry (no command; the message names 150 to 400 W); Save calls `save_settings { patch: { ftpW } }` and the rebuilt PreRide answer re-renders the FTP card. |
 | Max-HR dialog | Title `Max heart rate`; `SegmentedControl` switches `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and `Estimate from age` (age field + `Estimate` -> `estimate_max_hr { request: { age } }`, the answer prints `186 bpm · estimated ±10–12 bpm` plus the typical-deviation note; Save persists and closes). A stored estimate opens in Estimate mode. |
-| Retention dialog | Title `Retention`: radiogroup Keep raw forever / 12 months / 6 months, consequence line from `retention_preview { policy }` (count only), rule line, `Delete old rides…` (disabled at 0 rides) and Cancel / `Apply` -> `save_retention_policy { policy }`. `Delete old rides…` opens the existing `DialogDanger` confirmation (`Delete N rides?`, `export in the ride detail first`, Cancel / `Delete N rides` -> `delete_expired_rides { policy, confirmed: true }`) above the retention dialog. |
+| Retention dialog | Title `Retention`: radiogroup Keep raw forever / 12 months / 6 months, consequence line from `retention_preview { policy }` (count only), rule line, `Delete old rides…` (disabled at 0 rides) and Cancel / `Apply` -> `save_retention_policy { policy }`. `Delete old rides…` opens the existing `DialogDanger` confirmation (`Delete N rides?`, the consequence `Deletes the N rides older than <12|6> months on this device.`, Cancel / `Delete N rides` -> `delete_expired_rides { policy, confirmed: true }`) above the retention dialog. |
 | Focus / Esc | Esc and Cancel close the topmost dialog without saving; Tab / Shift+Tab stay inside the open dialog (focus trap over its focusable controls); opening focuses the first field / selected policy row and closing returns focus to the card's action button. Scrim taps emit the dialog's Cancel. |
 
 **Recorded departures**: the wide zones card uses five band columns instead of
@@ -6325,6 +6327,44 @@ existing order / plot-count assertions in `Summary.test.ts`,
 the overline and block order), `wide.spec.ts` (the power panel: label, meta,
 axis unit, 726 × 260 plot, two axes, ≈322 px panel, 16 px gap under the graph
 panel).
+
+## Delete confirmations — the opt-in `Also delete in Intervals.icu` row (Q48 = c, issues 417 / 418)
+
+The single-ride delete confirmations of 05 Summary / L11 Ride details (laptop `Delete…`)
+and 13 History (row sheet `Delete…`) state the consequence instead of sending the
+athlete off to export: title `Delete this ride?`, body `Deletes this ride and its
+samples on this device.`, buttons `Cancel` (secondary) / `Delete` (destructive). The
+Settings retention confirmation keeps the same wording pattern
+(`Deletes the N rides older than <12|6> months on this device.`) and asks no
+remote-delete question.
+
+| piece | behaviour |
+| --- | --- |
+| `src/lib/deleteRemoteOption.ts/.css` | the one reusable opt-in row (`<label class="sb-delete-remote-option">` + native checkbox + caption), 44 px NFR-63 row box at both densities; owns no state, sends nothing — the owner reads `input.checked` and resets it to off on every open |
+| contract `DialogDanger` | gained a `bodySlot` between the body line and the tone rule (the DialogForm `bodySlot` precedent); `render()` never clears it and `.sb-dialog-danger__slot:empty { display: none }` keeps the master's 190 px box while nothing asks |
+| gate | `remoteDeleteAvailable(dto)` in `Summary.ts` (the `sync[]` row for Intervals.icu reads `synced` **and** the `uploads[]` row carries a remote id) and `historyRemoteDeleteAvailable(ride)` in `History.ts` (`syncState === "synced"` — the projected Intervals.icu ride word); no option, no row in the slot, no question |
+| payload | `deleteRide(rideId, true, checked ? ["intervals"] : undefined)` → `delete_ride { rideId, confirmed: true }` by default (zero remote calls, Q48 = c) and `{ rideId, confirmed: true, remote: ["intervals"] }` only when ticked |
+| failure | the core's retryable message shows in the dialog's alert line, the dialog stays open and the ticked box survives so `Delete` retries |
+| copy | `screens.rideDetail.delete.body` / `.remoteOption`, `screens.history.delete.body` / `.remoteOption` and `screens.settings.retentionDialog.delete.body` (prefix + suffix) — no catalogue entry carries `export in the ride detail first` any more (`src/copy/strings.test.ts` pins it) |
+
+**Recorded gaps.** The `remoteTargets` read field the #417 review prescribes
+(`HistoryRideDto.remoteTargets` / both outbound destinations in `SummaryDto.sync`)
+is not on `main`: the gate therefore reads the per-ride facts the DTOs already carry,
+which name Intervals.icu only. The Strava info line (`On Strava — remove it there`)
+of the review's decision 1 cannot be drawn until a read names the ride's Strava
+upload facts — recorded in the PR body, not silently dropped. Strava and Garmin are
+never remote-delete targets (SYNC-13).
+
+**Tests.** `src/lib/deleteRemoteOption.test.ts`, `src/components/DialogDanger.test.ts`
+(slot order, the screen's row surviving a re-render, the `:empty` rule),
+`src/screens/Summary.test.ts` (not synced → no row and no `remote`; synced → row off
+by default, ticked → `remote: ["intervals"]`, cancel resets, failure keeps the dialog
+open, `remoteDeleteAvailable` table), `src/screens/SummaryDetails.test.ts`,
+`src/screens/History.test.ts` (the same gate on `syncState`, the payload both ways),
+`src/screens/Settings.test.ts` (the retention consequence line, no checkbox),
+`src/copy/strings.test.ts` and `ui/e2e/`: `summary.spec.ts` (`?fixture=synced`,
+1440), `history.spec.ts` (`?fixture=synced`, 390, layout gate with the dialog open),
+`settings.spec.ts`.
 
 ## Cluster-Sync replication status — REPLICATION table, reconverged line, HLC line (CLU-23, DSN-10 approved 2026-12-29)
 
