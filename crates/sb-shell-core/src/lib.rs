@@ -66,6 +66,11 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
                 error_hook::set_error_dir(
                     dir.join(sb_adapter_export::error_reports::ERROR_DIR_NAME),
                 );
+                // PLT-25, issue 563: one launch breadcrumb line per process
+                // start. The phone's Kotlin `SbApplication.onCreate` writes
+                // the earliest one; this adds the shared shell's own line
+                // when that line never landed, and is the laptop's only one.
+                error_hook::record_launch_breadcrumb();
             }
             // #281/#282: never open the store on the main thread and never
             // abort with `.expect`. A slow or failed start is a readable

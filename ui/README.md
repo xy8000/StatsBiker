@@ -6325,3 +6325,62 @@ existing order / plot-count assertions in `Summary.test.ts`,
 the overline and block order), `wide.spec.ts` (the power panel: label, meta,
 axis unit, 726 × 260 plot, two axes, ≈322 px panel, 16 px gap under the graph
 panel).
+
+## Cold start paints first; the shell state exists before the window (issue 563, supersedes #507/#508/#543)
+
+- **The finding (v0.1.26, Pixel 9, ADB)**: the page ran ~100 ms after the
+  process started and sent `capabilities` before `AppState` was managed, so
+  the cold first invoke died without reaching the command and without an
+  answer; the UI's own 20 s deadline was the only thing that ever fired. Root
+  cause: Tauri 2.11's `setup` creates the configured window before the user
+  hook, and our hook blocks up to `STARTUP_BUDGET` (500 ms) before
+  `app.manage(AppState)`.
+- **UI**: `boot()` paints the requested route on the FIRST render
+  (`#booted = true`, phase mark `first-paint`, `reflectString("route", …)`,
+  `requestRender()`) and only then reads `capabilities`, `athlete_settings`
+  and `setup_state` behind the painted screen, applying their answers when
+  they land. The 300 ms hint gate (`#bootHintTimer`, `data-boot`,
+  `data-boot-step`) and the `.sb-app-shell__start` surface (`start-logo.png`,
+  `app.boot.starting`, `createSpinner` import, its app.css block and
+  `tests/app-start-logo.test.ts`) are deleted — the app shows its real screen
+  at once. `BOOT_READ_DEADLINE_MS` (20 s) stays as a REPORT bound only: an
+  unanswered read records one failed start (`#recordStuckStart` →
+  `record_boot_failure`, phase trail ending `deadline-fired`) and the painted
+  screen stays — no error state, no dialog, no unmount; a read that answers
+  later is still applied. A read that *fails* (a rejection from the core)
+  still enters the error state with `Retry`.
+- **Wide**: `#applyWideLayout` mounts the LaptopShell (rail, header, title) on
+  that first render too; the flat shell is kept only for the failed-start
+  view (`#fail` clears `#booted`).
+- **Shell/core**: both `tauri.conf.json` files carry `"create": false` on
+  their window, and `sb_shell_core::run` builds it in the setup hook AFTER
+  `app.manage(commands::AppState(startup))`, so an early read gets
+  `Startup::Opening` (waits ≤ `STARTUP_WAIT`, or the retryable
+  `STILL_OPENING` error) instead of a missing state.
+  `crates/sb-shell-core/tests/window_after_state.rs` pins both halves from
+  their one source (the two config files + the body of `run`).
+- **Runtime bump**: `tauri 2.11.6 → 2.13.1`, `tauri-runtime-wry 2.14.0`,
+  `wry 0.58.2`, `tao 0.38.0`, `tauri-build 2.8.1`, `tauri-plugin-dialog 2.9.0`
+  (the Android cold-start IPC fixes of wry #1891/#1895 and tauri
+  #16169/#16510). Workspace MSRV follows the highest requirement: 1.94.
+- **Launch breadcrumb (PLT-25, side finding of the same evidence)**: the
+  shell appends the process's launch line to `errors/launch.log` when the pid
+  is not in the file yet (`sb_adapter_export::error_reports::
+  ensure_launch_breadcrumb`, called from `error_hook::record_launch_breadcrumb`
+  in `run`'s setup) — the Kotlin `SbApplication.onCreate` line stays the
+  earliest one on the phone, one process never leaves two lines, and the
+  laptop (no Kotlin layer) gets its first line. On the Error reports screen
+  the Launch row's one-line message is now the NEWEST breadcrumb line (the
+  same start the row's time reads), never the oldest line the file still
+  holds.
+- **Tests**: `src/app-boot.test.ts` (issue-563 describes: route screen
+  mounted before any read answers, no deadline dialog with the screen kept
+  past 20 s, all three answers applied behind it, a late answer after the
+  budget, the wide LaptopShell on first render, the wide failed-start view,
+  one report budget per read and a superseded boot),
+  `src/screens/ErrorReports.test.ts` (newest launch breadcrumb line on the
+  Launch row), `tests/app-shell-css.test.ts` (the start surface's rules are
+  gone), `ui/e2e/first-paint.spec.ts` (stalled bridge: Home/compact and
+  LaptopShell/wide paint at once, no splash, no dialog; past 20 s exactly one
+  `record_boot_failure` and the screen still stands) — replaces
+  `e2e/start-surface.spec.ts`.

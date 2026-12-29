@@ -41,6 +41,24 @@ pub fn set_error_dir(dir: PathBuf) {
     let _ = ERROR_DIR.set(dir);
 }
 
+/// Append this process's launch breadcrumb line (PLT-25, issue 563) to
+/// `launch.log` in the resolved error-report directory when the file does not
+/// already carry it. The phone's Kotlin `SbApplication.onCreate` writes the
+/// earliest line of a process; this is the shared shell's own line for a
+/// process whose Kotlin line never landed — and the laptop's only launch line
+/// (both platforms share the shell). One process leaves one line: a pid that
+/// is already in the file adds nothing. Returns whether a line was written;
+/// an unresolved directory (a test binary, or a failure before `setup` ran)
+/// or a blocked directory is a silent no-op that never fails the start.
+pub fn record_launch_breadcrumb() -> bool {
+    let Some(dir) = error_dir() else {
+        return false;
+    };
+    let epoch = errors::epoch_ms(SystemTime::now());
+    errors::ensure_launch_breadcrumb(dir, epoch, std::process::id(), env!("CARGO_PKG_VERSION"))
+        .unwrap_or(false)
+}
+
 /// The error-report directory, or `None` while `setup` has not resolved it (then
 /// every capture is a silent no-op — a test binary never sets it).
 pub fn error_dir() -> Option<&'static Path> {
@@ -241,6 +259,7 @@ mod tests {
             "no test sets the error-report directory"
         );
         assert!(!record_start_error("the window could not open"));
+        assert!(!record_launch_breadcrumb());
         let panic = std::panic::catch_unwind(|| {
             panic!("expected test panic — must not be captured");
         });
