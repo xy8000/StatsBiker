@@ -33,10 +33,13 @@ import {
   nearbyAction,
   nearbyStateWord,
   pairedMeta,
+  pairingFailureDialog,
+  pairingFailureReasonText,
   pairingOutcomeLine,
   refusalForOutcome,
   refusalNoteFor,
   refusalNoteText,
+  refusalReasonText,
   refusedOnlyPeers,
   shortIdText,
   transportWord
@@ -359,12 +362,14 @@ describe("Cluster helpers", () => {
     expect(pairingOutcomeLine(outcome(PAIRING_STATES.cancelled), "admitting")).toBe(
       "The code was cancelled — start a new code to pair."
     );
-    expect(pairingOutcomeLine(outcome(PAIRING_STATES.failed), "admitting")).toBe("Pairing failed");
+    expect(pairingOutcomeLine(outcome(PAIRING_STATES.failed, null, "no answer"), "admitting")).toBe(
+      "Pairing failed — The other device did not answer. Keep both devices awake and close, then start a new code and try again."
+    );
 
-    // `refused`: the joining side says `Pairing failed` (the version dialog is
-    // its own path), the admitting side names the reason word.
+    // `refused`: the joining side names its reason sentence (the version
+    // dialog is its own path), the admitting side names the reason word.
     expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, "data version"), "joining")).toBe(
-      "Pairing failed"
+      "Pairing failed — The other device stores another data version. Update both devices, then try again."
     );
     expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, "data version"), "admitting")).toBe(
       "Refused — data version."
@@ -375,6 +380,98 @@ describe("Cluster helpers", () => {
     expect(pairingOutcomeLine(outcome(PAIRING_STATES.refused, null, ""), "admitting")).toBe(
       "Refused."
     );
+  });
+
+  it("maps every core pairing-failure word to its own athlete sentence and the unknown bucket explicitly (issue 542)", () => {
+    const words = [
+      "host not found",
+      "invalid code",
+      "unreachable",
+      "no answer",
+      "bad reply",
+      "refused",
+      "link dropped",
+      "unknown"
+    ];
+    const sentences = words.map((word) => pairingFailureReasonText(word));
+    expect(new Set(sentences).size).toBe(words.length);
+    for (const [index, sentence] of sentences.entries()) {
+      expect(sentence.length, words[index]).toBeGreaterThan(10);
+      // Athlete language only: no wire word from the failure catalogue (only
+      // `refused` and the explicit `unknown` bucket name their word).
+      if (index !== 5 && index !== 7) {
+        expect(sentence.toLowerCase(), words[index]).not.toContain(words[index]!);
+      }
+    }
+    expect(pairingFailureReasonText("unknown")).toContain("cause is unknown");
+    expect(pairingFailureReasonText("unknown")).toContain("try again");
+    expect(pairingFailureReasonText(null)).toBe(pairingFailureReasonText("unknown"));
+    expect(pairingFailureReasonText("")).toBe(pairingFailureReasonText("unknown"));
+    expect(pairingFailureReasonText("something else")).toBe(pairingFailureReasonText("unknown"));
+
+    // Every `failed` outcome word opens the titled dialog with its sentence.
+    for (const word of words) {
+      const dialog = pairingFailureDialog({
+        state: PAIRING_STATES.failed,
+        attemptsLeft: null,
+        reason: word
+      });
+      expect(dialog?.title, word).toBe("Pairing failed");
+      expect(dialog?.body, word).toBe(pairingFailureReasonText(word));
+    }
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.failed,
+        attemptsLeft: null,
+        reason: null
+      })?.body
+    ).toBe(pairingFailureReasonText("unknown"));
+    // A joining-side non-version refusal names its sentence too; the version
+    // mismatches keep their own DSN-13 dialog; code-mistake outcomes stay inline.
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.refused,
+        attemptsLeft: null,
+        reason: "not in the trust list"
+      })
+    ).toEqual({
+      title: "Pairing failed",
+      body: refusalReasonText("not in the trust list")
+    });
+    expect(refusalReasonText("not in the trust list")).not.toBe(refusalReasonText("unknown word"));
+    expect(refusalReasonText("unknown word")).toBe(pairingFailureReasonText("unknown"));
+    expect(refusalReasonText(null)).toBe(pairingFailureReasonText("unknown"));
+    expect(refusalReasonText("")).toBe(pairingFailureReasonText("unknown"));
+    expect(
+      pairingFailureDialog({ state: PAIRING_STATES.refused, attemptsLeft: null, reason: null })
+    ).toEqual({ title: "Pairing failed", body: pairingFailureReasonText("unknown") });
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.refused,
+        attemptsLeft: null,
+        reason: "protocol version"
+      })
+    ).toBeNull();
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.refused,
+        attemptsLeft: null,
+        reason: "data version"
+      })
+    ).toBeNull();
+    expect(
+      pairingFailureDialog({ state: PAIRING_STATES.wrongCode, attemptsLeft: 4, reason: null })
+    ).toBeNull();
+    expect(
+      pairingFailureDialog({ state: PAIRING_STATES.expired, attemptsLeft: null, reason: null })
+    ).toBeNull();
+    expect(
+      pairingFailureDialog({ state: PAIRING_STATES.cancelled, attemptsLeft: null, reason: null })
+    ).toBeNull();
+    expect(
+      pairingFailureDialog({ state: PAIRING_STATES.paired, attemptsLeft: null, reason: null })
+    ).toBeNull();
+    expect(pairingFailureDialog(null)).toBeNull();
   });
 
   it("recognises the Android permission start failure and nothing else (issue 493)", () => {
@@ -1059,8 +1156,7 @@ describe("Cluster pairing outcome (admitting side, issue 515)", () => {
       [
         { state: PAIRING_STATES.refused, attemptsLeft: null, reason: "data version" },
         "Refused — data version."
-      ],
-      [{ state: PAIRING_STATES.failed, attemptsLeft: null, reason: null }, "Pairing failed"]
+      ]
     ];
     for (const [outcome, line] of endings) {
       const state = pairingState();
@@ -1081,16 +1177,59 @@ describe("Cluster pairing outcome (admitting side, issue 515)", () => {
       expect(form?.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Close");
       expect(form?.querySelector("sb-button-secondary")?.hasAttribute("hidden")).toBe(true);
 
-      // Close (or Escape) closes the reason dialog locally: no cancel command.
-      if (outcome.state === PAIRING_STATES.failed) {
-        keydown(screen, "Escape");
-      } else {
-        click(form?.querySelector("sb-button-primary"));
-      }
+      // Close closes the reason dialog locally: no cancel command.
+      click(form?.querySelector("sb-button-primary"));
       await flush();
       expect(screen.querySelector("sb-dialog-shell")).toBeNull();
       expect(screen.admittingEnded).toBe("");
       expect(calls.some((call) => call.command === "cluster_cancel_pairing")).toBe(false);
+      Cluster.unmount();
+    }
+  });
+
+  it("opens the titled error dialog with the named reason for every failed outcome on the admitting side (issue 542)", async () => {
+    const words = [
+      "host not found",
+      "invalid code",
+      "unreachable",
+      "no answer",
+      "bad reply",
+      "refused",
+      "link dropped",
+      "unknown"
+    ];
+    for (const word of words) {
+      const screen = await mountPairing(pairingState());
+      screen.applyState({
+        ...pairingState(),
+        pairing: null,
+        pairingOutcome: { state: PAIRING_STATES.failed, attemptsLeft: null, reason: word }
+      });
+      await flush();
+      // The code panel closed; the failure is the shared titled error dialog.
+      expect(screen.admittingEnded, word).toBe("");
+      expect(screen.querySelector(".sb-screen-cluster__pairing-code"), word).toBeNull();
+      const dialog = screen.querySelector("sb-error-dialog");
+      expect(dialog, word).not.toBeNull();
+      expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent, word).toBe(
+        "Pairing failed"
+      );
+      expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent, word).toBe(
+        pairingFailureReasonText(word)
+      );
+      expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim(), word).toBe("Close");
+      expect(dialog?.querySelector("sb-button-secondary")?.hasAttribute("hidden"), word).toBe(true);
+      if (word === "unknown") {
+        expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toContain(
+          "cause is unknown"
+        );
+        keydown(screen, "Escape");
+      } else {
+        click(dialog?.querySelector("sb-button-primary"));
+      }
+      await flush();
+      expect(screen.querySelector("sb-error-dialog"), word).toBeNull();
+      expect(screen.pairingFailure, word).toBeNull();
       Cluster.unmount();
     }
   });
@@ -1330,7 +1469,7 @@ describe("Cluster enter-the-code dialog", () => {
     expect(attempt).toBe(3);
   });
 
-  it("words an answer without an outcome as Pairing failed and keeps the dialog open", async () => {
+  it("opens the titled error dialog with the explicit unknown reason when an answer carries no outcome", async () => {
     const { screen } = await openEnterCode(clusterStateFixture, (command) => {
       if (command !== "cluster_pair_with_code") return undefined;
       return Promise.resolve({ ...stateOf(clusterStateFixture), pairingOutcome: null });
@@ -1340,9 +1479,77 @@ describe("Cluster enter-the-code dialog", () => {
     await flush();
     click(screen.querySelector("sb-dialog-shell sb-button-primary"));
     await flush();
-    expect(screen.enterError).toBe("Pairing failed");
-    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    expect(screen.enterPeer).toBeNull();
+    expect(screen.enterError).toBe("");
     expect(screen.enterCancelled).toBe(false);
+    const dialog = screen.querySelector("sb-error-dialog");
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe("Pairing failed");
+    const body = dialog?.querySelector(".sb-dialog-form__body")?.textContent ?? "";
+    expect(body).toBe(pairingFailureReasonText("unknown"));
+    expect(body).toContain("cause is unknown");
+    expect(body).toContain("try again");
+    click(dialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+  });
+
+  it("opens the titled error dialog with the named reason for every failed outcome word (issue 542)", async () => {
+    const words = [
+      "host not found",
+      "invalid code",
+      "unreachable",
+      "no answer",
+      "bad reply",
+      "refused",
+      "link dropped",
+      "unknown"
+    ];
+    for (const word of words) {
+      const { screen } = await openEnterCode(clusterStateFixture, (command) => {
+        if (command !== "cluster_pair_with_code") return undefined;
+        return Promise.resolve({
+          ...stateOf(clusterStateFixture),
+          pairingOutcome: { state: PAIRING_STATES.failed, attemptsLeft: null, reason: word }
+        });
+      });
+      const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+      typeInto(cells[0]!, "418907");
+      await flush();
+      click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+      await flush();
+      // The enter-code dialog closed; the failure is the titled error dialog.
+      expect(screen.enterPeer, word).toBeNull();
+      expect(screen.querySelector(".sb-screen-cluster__code-cell"), word).toBeNull();
+      expect(screen.enterError, word).toBe("");
+      const dialog = screen.querySelector("sb-error-dialog");
+      expect(dialog, word).not.toBeNull();
+      expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent, word).toBe(
+        "Pairing failed"
+      );
+      expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent, word).toBe(
+        pairingFailureReasonText(word)
+      );
+      expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim(), word).toBe("Close");
+      expect(dialog?.querySelector("sb-button-secondary")?.hasAttribute("hidden"), word).toBe(true);
+      // Athlete language: no sentence repeats the raw contract word.
+      if (word !== "refused" && word !== "unknown") {
+        expect(
+          dialog?.querySelector(".sb-dialog-form__body")?.textContent?.toLowerCase(),
+          word
+        ).not.toContain(word);
+      }
+      if (word === "unknown") {
+        const body = dialog?.querySelector(".sb-dialog-form__body")?.textContent ?? "";
+        expect(body).toContain("cause is unknown");
+        expect(body).toContain("try again");
+        click(dialog?.querySelector("sb-button-primary"));
+      } else {
+        keydown(screen, "Escape");
+      }
+      await flush();
+      expect(screen.querySelector("sb-error-dialog"), word).toBeNull();
+      Cluster.unmount();
+    }
   });
 
   it("opens the refusal dialog for a data version mismatch and closes it", async () => {
@@ -1435,17 +1642,35 @@ describe("Cluster enter-the-code dialog", () => {
     await flush();
     expect(screen.refusalOpen).toBe(false);
 
-    // A refusal that is not a version mismatch keeps the dialog: `Pairing failed`.
+    // A refusal that is not a version mismatch opens the titled error dialog
+    // with its named sentence (issue 542) — never a bare `Pairing failed`.
     reply = { state: PAIRING_STATES.refused, attemptsLeft: null, reason: "not in the trust list" };
     await openPair();
     await submit();
-    expect(screen.enterError).toBe("Pairing failed");
-    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    expect(screen.enterPeer).toBeNull();
+    expect(screen.enterError).toBe("");
+    const refusalDialog = screen.querySelector("sb-error-dialog");
+    expect(refusalDialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Pairing failed"
+    );
+    expect(refusalDialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      refusalReasonText("not in the trust list")
+    );
+    click(refusalDialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
 
-    // A failed command says `Pairing failed` too — never the message text.
+    // A failed command opens the explicit unknown error dialog too — never its message text.
     commandFails = true;
+    await openPair();
     await submit();
-    expect(screen.enterError).toBe("Pairing failed");
+    const commandDialog = screen.querySelector("sb-error-dialog");
+    expect(commandDialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      pairingFailureReasonText("unknown")
+    );
+    expect(commandDialog?.querySelector(".sb-dialog-form__body")?.textContent).not.toContain(
+      "code expired"
+    );
     expect(screen.enterCancelled).toBe(false);
   });
 
