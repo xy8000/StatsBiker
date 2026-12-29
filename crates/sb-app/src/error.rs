@@ -74,13 +74,15 @@ pub enum AppError {
     #[error("the free-ride watt target is only available on a free ride in ERG")]
     FreeTargetUnavailable,
 
-    /// A DEV-04 role assignment was refused: the control role is already held
-    /// by another device, the control device cannot give up control, or the
-    /// device has no capability for the metric role (BE-16).
+    /// A DEV-04 role assignment was refused (#554): the refusal carries the
+    /// named reason word of the role-refusal vocabulary — another device
+    /// holds control, the control device keeps it while connected, the
+    /// device has no Control Point, or it does not measure the metric role
+    /// (BE-16).
     #[error("role assignment refused for {device}: {reason}")]
     RoleRefused {
         device: sb_domain::DeviceId,
-        reason: &'static str,
+        reason: sb_domain::RoleRefusal,
     },
 
     /// DATA-01 (BE-27): the ride a crash or kill left unfinished is still

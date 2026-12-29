@@ -2011,15 +2011,59 @@ impl SessionHost {
     }
 
     /// Assign a DEV-04 role to a registered device (BE-16). A refused
-    /// assignment (a second control device, taking control away, or a metric
-    /// role the device cannot measure) is [`AppError::RoleRefused`] and leaves
-    /// the entry untouched.
+    /// assignment (a second control device, taking control away, a device
+    /// without a Control Point, or a metric role the device cannot measure)
+    /// is [`AppError::RoleRefused`] with its name and leaves the entry
+    /// untouched.
     pub fn assign_role(
         &mut self,
         device_id: &DeviceId,
         role: DeviceRole,
     ) -> Result<DeviceEntry, AppError> {
         Ok(self.devices.assign_role(device_id, role)?.clone())
+    }
+
+    /// Assign a DEV-04 role and let the port's control link follow the role
+    /// (BE-16, #554): promoting a controllable trainer to `control` when no
+    /// other device holds it adopts that trainer's capabilities and requests
+    /// control on the port — the same path pairing and the remembered
+    /// reconnect take — so the ERG loop writes to it and
+    /// [`Self::erg_regulates_on`] names it. A device that already holds
+    /// `control` keeps it (no hand-over between two connected trainers), a
+    /// second device cannot take it while it is held, a device without the
+    /// Control Point cannot take it, and a metric role needs the capability
+    /// it names; every refusal leaves the entry and the port untouched.
+    pub fn set_role(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        device_id: &DeviceId,
+        role: DeviceRole,
+    ) -> Result<DeviceEntry, AppError> {
+        let entry = self.assign_role(device_id, role)?;
+        if entry.role == DeviceRole::Control && entry.capabilities.control {
+            self.set_trainer_capabilities(&entry.capabilities);
+            let control = ports.trainer.request_control();
+            let at_epoch_ms = ports.clock.epoch_millis() as i64;
+            self.complete_role_control(device_id, control, at_epoch_ms);
+        }
+        Ok(entry)
+    }
+
+    /// The completion half of a role change whose control request the port
+    /// answered (DEV-04, BE-16, #554, BE-14): a refused control request marks
+    /// the promoted trainer `degraded` — the role stays, the device line says
+    /// it is not ready, and the reconnect path re-requests control.
+    pub fn complete_role_control(
+        &mut self,
+        device_id: &DeviceId,
+        control: Result<(), sb_ports::PortError>,
+        at_epoch_ms: i64,
+    ) {
+        if control.is_err() {
+            let _ =
+                self.devices
+                    .transition(device_id, sb_domain::DeviceState::Degraded, at_epoch_ms);
+        }
     }
 
     /// Reconnect one remembered device before the first tap (DEV-11, BE-17):
@@ -5858,6 +5902,15 @@ impl<'a> WorkoutFlow<'a> {
         role: DeviceRole,
     ) -> Result<DeviceEntry, AppError> {
         self.host.assign_role(device_id, role)
+    }
+
+    /// See [`SessionHost::set_role`] (DEV-04, BE-16, #554).
+    pub fn set_role(
+        &mut self,
+        device_id: &DeviceId,
+        role: DeviceRole,
+    ) -> Result<DeviceEntry, AppError> {
+        self.host.set_role(&mut self.ports, device_id, role)
     }
 
     pub fn erg_policy(&self) -> ErgPolicy {
