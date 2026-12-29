@@ -864,7 +864,7 @@ mod tests {
         {
             let raw = Connection::open(&path).unwrap();
             raw.execute_batch(
-                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
+                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
             )
             .unwrap();
         }
@@ -901,8 +901,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            10,
-            "the ten pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37) ran"
+            11,
+            "the eleven pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
@@ -983,6 +983,14 @@ mod tests {
         assert_eq!(*version, 37);
         assert_eq!(*recorded, 36, "migration 36 committed before 37 runs");
         assert_eq!(*tables, 1, "migration 28's table exists when 37 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
+        // The eleventh pending migration (38, the cluster link state —
+        // `cluster_link_state` and the two new entity kinds) runs after 37
+        // committed: still the one backup of the run.
+        let (version, files, recorded, tables) = &seen[10];
+        assert_eq!(*version, 38);
+        assert_eq!(*recorded, 37, "migration 37 committed before 38 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 38 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());

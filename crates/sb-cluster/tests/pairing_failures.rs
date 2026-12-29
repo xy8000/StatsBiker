@@ -46,7 +46,7 @@ fn node_with(
     let service = ClusterService::open(
         config,
         Box::new(InMemoryClusterTrust::new()),
-        &mut secrets,
+        Box::new(secrets.clone()),
         Box::new(discovery.clone()),
         Box::new(InMemoryClusterReplication::new()),
         clock,

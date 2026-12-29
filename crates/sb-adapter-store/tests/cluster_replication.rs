@@ -118,8 +118,8 @@ fn temp(directory: &TempDir, tag: &str) -> (SqliteStore, TemplateFolder) {
 fn migration_36_creates_the_four_tables_and_the_cursor_cascades_with_the_peer() {
     let dir = TempDir::new("migration");
     let (mut store, _folder) = temp(&dir, "data");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
-    assert_eq!(store_version(&store), 37);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 38);
+    assert_eq!(store_version(&store), 38);
 
     seed_identity(&mut store);
     store
@@ -182,9 +182,10 @@ fn seed_missing_meta_stamps_existing_records_with_the_deterministic_origin_stamp
     assert!(store.changes_after(0).unwrap().is_empty());
 
     let written = store.seed_missing_meta(OWN).unwrap();
-    // 1 ride + 10 settings columns + 1 planned entry + the folder's templates.
+    // 1 ride + 11 settings columns (the ten documented one plus
+    // `retention_policy`) + 1 planned entry + the folder's templates.
     let template_files = std::fs::read_dir(folder.dir()).unwrap().count() as u32;
-    assert_eq!(written, 1 + 10 + 1 + template_files);
+    assert_eq!(written, 1 + 11 + 1 + template_files);
 
     let changes = store.changes_after(0).unwrap();
     assert_eq!(changes.len() as u32, written);
@@ -782,19 +783,21 @@ fn a_setting_record_of_each_shape_round_trips_and_bad_ones_are_store_errors() {
         Some("0".to_string())
     );
 
-    // An unknown column and a payload of the wrong shape are store errors.
+    // An unknown key and a payload of the wrong shape are store errors. A
+    // device-local column like `remembered_devices` is not a replicated key
+    // (plan §10.1 decision 7).
     let unknown = sb_ports::ReplicatedRecord {
         kind: EntityKind::Setting,
-        entity_id: "retention_policy".to_string(),
+        entity_id: "remembered_devices".to_string(),
         hlc: hlc(7_000, 0, PEER),
-        payload: b"\"keepForever\"".to_vec(),
+        payload: b"\"[]\"".to_vec(),
     };
     assert!(
         store
             .apply_remote(&unknown, OWN, 7_100)
             .unwrap_err()
             .to_string()
-            .contains("invalid settings column")
+            .contains("invalid setting key")
     );
     let wrong_shape = sb_ports::ReplicatedRecord {
         kind: EntityKind::Setting,

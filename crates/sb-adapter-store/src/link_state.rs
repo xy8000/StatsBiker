@@ -30,24 +30,24 @@ use sb_ports::{
 use serde_json::{Value, json};
 
 use crate::cluster_replication::{
-    read_setting_value, record_local_change_in, write_setting_value,
+    SETTING_COLUMNS, read_setting_value, record_local_change_in, write_setting_value,
 };
 use crate::db::db_error;
 
-/// The scalar `settings` columns of the replicated key set: the ten above plus
-/// `retention_policy`, which replicates so every device prunes the tombstones
-/// on the same policy (Q60 answered 2026-12-29, plan §10.4).
+/// The scalar `settings` columns of the replicated key set: the ten documented
+/// columns plus `retention_policy`, which replicates so every device prunes
+/// the tombstones on the same policy (Q60 answered 2026-12-29, plan §10.4).
 pub const SCALAR_SETTING_COLUMNS: [&str; 11] = [
-    "ftp_w",
-    "ftp_is_default",
-    "start_scale_n",
-    "control_mode",
-    "audio_countdown",
-    "audio_workout_end",
-    "audio_notice",
-    "max_hr_bpm",
-    "max_hr_source",
-    "athlete_name",
+    SETTING_COLUMNS[0],
+    SETTING_COLUMNS[1],
+    SETTING_COLUMNS[2],
+    SETTING_COLUMNS[3],
+    SETTING_COLUMNS[4],
+    SETTING_COLUMNS[5],
+    SETTING_COLUMNS[6],
+    SETTING_COLUMNS[7],
+    SETTING_COLUMNS[8],
+    SETTING_COLUMNS[9],
     "retention_policy",
 ];
 
@@ -186,10 +186,11 @@ pub fn setting_cell(key: &str) -> Option<SettingCell> {
     if let Some(column) = SCALAR_SETTING_COLUMNS.into_iter().find(|c| *c == key) {
         return Some(SettingCell::Column(column));
     }
-    match key {
-        "source_priority" => return Some(SettingCell::SourcePriority),
-        "trainer_gear_watts" => return Some(SettingCell::TrainerGearWatts),
-        _ => {}
+    if TABLE_SETTING_KEYS.contains(&key) {
+        return Some(match key {
+            "source_priority" => SettingCell::SourcePriority,
+            _ => SettingCell::TrainerGearWatts,
+        });
     }
     for full in SYNC_SWITCH_KEYS {
         if full == key {
@@ -600,9 +601,13 @@ pub(crate) fn write_cell(
 }
 
 /// The cell's value as canonical text — the old value of a replaced row
-/// (plan §10.5).
+/// (plan §10.5). A `null` value (an unset max HR, a cleared proposal) has no
+/// text, the same way the settings column read before this slice.
 pub(crate) fn cell_text(conn: &Connection, cell: SettingCell) -> Result<Option<String>, PortError> {
-    Ok(read_cell(conn, cell)?.map(|value| value.to_string()))
+    Ok(read_cell(conn, cell)?.and_then(|value| match value {
+        Value::Null => None,
+        other => Some(other.to_string()),
+    }))
 }
 
 fn parse_cell(key: &str) -> Result<SettingCell, PortError> {

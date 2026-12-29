@@ -347,8 +347,8 @@ fn cluster_opener(
         let store = store
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut secrets = select_secrets();
-        build_cluster_service(&store, secrets.as_mut(), Arc::clone(&clock))
+        let secrets = select_secrets();
+        build_cluster_service(&store, secrets, Arc::clone(&clock))
             .map(|service| Arc::new(service) as Arc<dyn sb_ports::ClusterServicePort + Send + Sync>)
     })
 }
@@ -356,10 +356,14 @@ fn cluster_opener(
 /// Open the `sb-cluster` service: identity from the store (created on first
 /// start), listener on the preferred port (47820, else an OS port) and the
 /// discovery advert with the real port.
+///
+/// The keystore moves into the service: the identity key is used at start-up
+/// and the credential key of a displaced link record is deleted the moment the
+/// record is applied (plan §10.6 point 2).
 #[cfg(all(feature = "cluster", not(feature = "sim")))]
 fn build_cluster_service(
     log: &SqliteStore,
-    secrets: &mut dyn SecretPort,
+    secrets: Box<dyn SecretPort + Send>,
     clock: Arc<dyn ClockPort + Send + Sync>,
 ) -> Result<sb_cluster::ClusterService, String> {
     // The trust store writes through `&mut`: a second connection to the one
