@@ -2268,7 +2268,7 @@ worse device keeps driving the trainer.
 
 **Q17. How is pairing and trust established on an untrusted LAN? — OPEN.**
 CLU-02 specifies the home case: a six-digit code shown on the admitting device,
-pinned keys on both sides, 120 s validity, five attempts, and no code again after
+pinned keys on both sides, 120 s validity, ten attempts, and no code again after
 the first join. On a shared WLAN — a gym, a flat — that code is the only secret.
 Options: (a) the code as written; (b) the code plus a physical confirmation on
 both devices within 60 s; (c) a pre-shared cluster key the operator copies once
