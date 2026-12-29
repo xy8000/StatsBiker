@@ -2054,7 +2054,8 @@ describe("wide L04 Summary (UI-21)", () => {
           highPercent: 60,
           lowBpm: 93,
           highBpm: 111,
-          durationMs: 120000
+          durationMs: 120000,
+          sharePermille: 105
         }
       ]
     });
