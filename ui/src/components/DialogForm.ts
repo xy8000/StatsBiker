@@ -42,8 +42,6 @@
 // string props and render() never clears it.
 
 import "./DialogForm.css";
-import "./ButtonPrimary";
-import "./ButtonSecondary";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";

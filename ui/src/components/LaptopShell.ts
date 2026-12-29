@@ -67,10 +67,6 @@
 
 import "./LaptopShell.css";
 import "../lib/wideActionBar.css";
-import "./ButtonPrimary";
-import "./ButtonSecondary";
-import "./NavRail";
-import "./ScreenHeader";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 import { ButtonPrimary } from "./ButtonPrimary";

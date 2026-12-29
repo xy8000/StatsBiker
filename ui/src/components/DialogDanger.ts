@@ -38,8 +38,6 @@
 // `sb-action { name }`.
 
 import "./DialogDanger.css";
-import "./ButtonPrimary";
-import "./ButtonSecondary";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";

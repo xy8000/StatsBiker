@@ -45,7 +45,6 @@
 
 import "./Diagnostics.css";
 import "../lib/compactFooterBar.css";
-import "../components/BottomBarTwoAction";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";

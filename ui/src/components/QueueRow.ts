@@ -22,7 +22,6 @@
 // action.
 
 import "./QueueRow.css";
-import "./SyncStateChip";
 import { SyncStateChip } from "./SyncStateChip";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";

@@ -30,7 +30,6 @@
 // list and the backup card its three actions there. Empty, the slot collapses
 // out of the flex gap.
 
-import "../components/ButtonSecondary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { SbElement } from "../lib/element";
 
