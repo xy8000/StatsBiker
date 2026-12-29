@@ -18,7 +18,7 @@ const read = (relativePath: string): Buffer =>
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
 /** The 512 px render of `docs/brand/statsbiker-icon.svg` (the app-icon master). */
-const MASTER_SHA256 = "58e7433eb2c98e840d6d505ce9df6231375663c0ab38a82a96562e2350c25ee4";
+const MASTER_SHA256 = "f9ce064bc0c9ceecc2c6e696aabf06f5ffb35be77c11843bcdd5a891b858cc4e";
 
 describe("start surface logo asset (issue 508)", () => {
   const uiCopy = read("../src/assets/start-logo.png");

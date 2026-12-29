@@ -5805,7 +5805,7 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   position`, `no z-index`); `render()` hides it in the same pass that shows
   the #507 error, so the error and its `Retry` can never be covered.
 - **Logo asset**: the icon master `apps/phone/src-tauri/icons/icon.png`
-  (512×512, sha256 `58e7433eb2c9…`, the 512 px render of
+  (512×512, sha256 `f9ce064bc0c9…`, the 512 px render of
   `docs/brand/statsbiker-icon.svg`) is copied byte-identical to
   `ui/src/assets/start-logo.png` and imported as a Vite asset URL — the
   webview cannot read `apps/*/src-tauri/icons/`. The mark is the `#0E1116`
