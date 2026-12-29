@@ -44,3 +44,39 @@
 # jni_bridge.rs`: startService, stopService, peers, transportWord, deviceName,
 # and the ClusterDiscovery class lookup). Keep both verbatim for R8.
 -keep class de.xy8000.statsbiker.ClusterDiscovery { *; }
+
+# Sonar kotlin:S7204 — the release build is R8-minified (`isMinifyEnabled =
+# true` in app/build.gradle.kts). wry and the Tauri codegen compile their
+# Android Kotlin into THIS app's package at build time (wry 0.55
+# `src/android/kotlin`: WryActivity.kt, RustWebView.kt, RustWebViewClient.kt,
+# RustWebChromeClient.kt, Ipc.kt, Rust.kt; tauri 2.11
+# `mobile/android-codegen`: TauriActivity.kt) and the Rust side reaches them
+# over JNI by class and method NAME — wry `src/android/mod.rs` and
+# `main_pipe.rs` look up `{package}/RustWebView`, `{package}/RustWebViewClient`
+# and `{package}/Ipc` with `find_class` + `new_object`, `{package}/
+# RustWebChromeClient` in `mod.rs`, and call `setWebView`, `loadUrl`,
+# `loadUrlMainThread`, `loadHTMLMainThread`, `reload`, `eval`,
+# `setBackgroundColor` on the webview by name; `Rust`'s `external fun`s bind
+# through the JNI symbols `Java_de_xy8000_statsbiker_Rust_*` (T4 of
+# `scripts/apk_launch_test.py`). R8 cannot see those name-based lookups, so
+# the framework classes keep their names and signatures. This is not
+# `-dontshrink`/`-dontobfuscate`: the app's own Kotlin stays obfuscatable
+# apart from the JNI/JS entry points named here and above. tauri's own
+# `proguard-tauri.pro` (written into `app/` by tauri-build, picked up by the
+# same `**/*.pro` fileTree) keeps `TauriActivity.getPluginManager()`, and the
+# `app.tauri.**` classes carry the consumer rules of the tauri-android /
+# tauri-plugin-dialog Android libraries.
+-keep class de.xy8000.statsbiker.Rust { *; }
+-keep class de.xy8000.statsbiker.RustWebView { *; }
+-keep class de.xy8000.statsbiker.RustWebViewClient { *; }
+-keep class de.xy8000.statsbiker.RustWebChromeClient { *; }
+-keep class de.xy8000.statsbiker.Ipc { *; }
+-keep class de.xy8000.statsbiker.WryActivity { *; }
+
+# SafeArea.kt: `SafeArea.Bridge` is handed to the webview with
+# `addJavascriptInterface` and the bundled frontend calls its `insets` /
+# `report` methods through `window.__sbSafeArea`; the WebView reflects on the
+# @JavascriptInterface methods, so R8 must keep their names.
+-keepclassmembers class de.xy8000.statsbiker.SafeArea$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
