@@ -841,6 +841,21 @@ moved to the band beside the `ScaleStepper` and the ERG|SIM switch into the
 header (WKT-29, `fixes-2026-12-14-scale-stepper.md`). The notice dialog,
 standing row and cooldown are UI-14.
 
+**Concern modules.** `Workout.ts` keeps `<sb-screen-workout>` (the custom-element
+class) and its registration, the screen module functions and the public export
+surface; the concerns live beside it in `src/screens/workout/`, each with its own
+test file — `actions.ts` (`sb-action` vocabulary and detail parsing), `clock.ts`
+(`workoutClock`, `blockDurationMs`, `blockProgressPermille`, `isLastBlock`,
+`planTotalMs`), `controlZone.ts` (ScaleStepper, free-ride/gear steppers, target
+readout, Next | Pause bar), `dialogs.ts` (paused/resuming card, guarded leave,
+short-ride end decision), `instruments.ts` (ride header, gauge inputs, zone
+progress bar, metric rows), `notices.ts` (badge, standing row, 8 s dialog,
+cooldown), `parts.ts` (the persistent skeleton and `workoutRenderState`),
+`readouts.ts` (the DTO-derived labels, figures, hints; `GEAR_*`) and `wide.ts`
+(the wide L03 blocks). `src/screens/Workout.test.ts` keeps the module-level
+(lifecycle, registry) and defensive tests; the UI-12/13/14/17/20 groups named
+below as `Workout.test.ts` live in the matching `workout/*.test.ts`.
+
 What the screen renders, from the `SessionStateDto` the shell polls every
 100 ms (`update(dto)`):
 
@@ -2556,7 +2571,7 @@ workout previews.
 | 3. Playhead shows the workout time | The playhead is driven by the plan position (the core's plan clock), not the ride clock: after a skip it jumps to the next block's start. |
 | 4. Skip does not jump | The `next_block` **fixture** answer now advances `blockIndex`, `blockRemainingMs`, `targetW` and the plan position (it used to echo the unchanged snapshot, so `?fixture=` showed no jump). The app-live test asserts the click replaces the block on screen. |
 | 5. Indicator far too bright | `RideGraph` playhead line + knob and the `OverviewStrip` cursor use `color.text.secondary` (the graph's axis grey) instead of `color.text.primary`. |
-| 6. Two time sources | New `workoutClock(dto)` in `screens/Workout.ts` derives `{ elapsedMs, totalMs, progressPermille }` once per render pass from `blockIndex`, `live.blockRemainingMs` and the overview durations. The graph (`elapsedMs`/`totalMs`), the chart span line, the overview cursor and the compact zone bar all read this one clock, so they cannot disagree. |
+| 6. Two time sources | New `workoutClock(dto)` (now `screens/workout/clock.ts`, re-exported by `screens/Workout.ts`) derives `{ elapsedMs, totalMs, progressPermille }` once per render pass from `blockIndex`, `live.blockRemainingMs` and the overview durations. The graph (`elapsedMs`/`totalMs`), the chart span line, the overview cursor and the compact zone bar all read this one clock, so they cannot disagree. |
 
 **Recorded departures**: style-guide §13 rule 6 (fills 18–22 %) — the 20 % fill
 read grey, the operator asked for more contrast; the contract components
