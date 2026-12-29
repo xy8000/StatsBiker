@@ -1109,10 +1109,16 @@ export function createFixtureTransport(name: string): Transport {
   };
   const clusterUnpair = (deviceId: string): void => {
     clusterSnapshot.paired = clusterSnapshot.paired.filter((entry) => entry.deviceId !== deviceId);
+    // CLU-02 (issue 544): forgetting a device also drops its refusal row (and
+    // the note beside a pairing) — the peer is gone from the list.
+    clusterSnapshot.refused = clusterSnapshot.refused.filter(
+      (entry) => entry.deviceId !== deviceId
+    );
     const nearby = clusterSnapshot.nearby.find((entry) => entry.deviceId === deviceId);
     if (nearby !== undefined) {
       nearby.paired = false;
       nearby.connected = false;
+      nearby.refusedReason = null;
     }
   };
   // The unfinished-ride set (issue 462 finding 11, DATA-01): the harness remembers
