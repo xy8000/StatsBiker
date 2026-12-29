@@ -1057,6 +1057,79 @@ test("the wide Settings carries the retention dialog and its confirmation at 144
   ).toEqual([]);
 });
 
+/** Resolves a semantic colour token in the live document (no colour letters). */
+async function tokenColour(page: Page, name: string): Promise<string> {
+  return page.evaluate((tokenName) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${tokenName})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, name);
+}
+
+// F4 (#545): the three policy rows share one height and one label line, the
+// destructive row spans the field column (its right edge meets Apply's) and
+// every state resolves from its token — unselected subtle, selected brand,
+// disabled label from the action-disabled group, enabled label danger.
+test("the Retention dialog option rows share one geometry and the destructive row spans the field column", async ({
+  page
+}) => {
+  for (const width of [390, 1440] as const) {
+    await openSettings(page, width);
+    const form = await openRetention(page);
+    const geo = await form.evaluate((el) => {
+      const rows = [...el.querySelectorAll<HTMLElement>(".sb-screen-settings__policy-row")];
+      const fields = el.querySelector<HTMLElement>(".sb-screen-settings__fields")!.getBoundingClientRect();
+      const del = el.querySelector<HTMLElement>(".sb-screen-settings__delete-old")!;
+      const delBox = del.getBoundingClientRect();
+      const apply = el
+        .querySelector<HTMLElement>(".sb-dialog-form__actions sb-button-primary")!
+        .getBoundingClientRect();
+      return {
+        heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+        labelX: rows.map((row) =>
+          Math.round(
+            row.querySelector<HTMLElement>(".sb-screen-settings__policy-label")!.getBoundingClientRect().x
+          )
+        ),
+        radioX: rows.map((row) =>
+          Math.round(
+            row.querySelector<HTMLElement>(".sb-screen-settings__policy-radio")!.getBoundingClientRect().x
+          )
+        ),
+        delX: Math.round(delBox.x),
+        delW: Math.round(delBox.width),
+        delRight: Math.round(delBox.right),
+        fieldsW: Math.round(fields.width),
+        applyRight: Math.round(apply.right),
+        unselectedBorder: getComputedStyle(rows[1]!).borderTopColor,
+        selectedBorder: getComputedStyle(rows[0]!).borderTopColor,
+        disabledLabel: getComputedStyle(del).color
+      };
+    });
+    expect(geo.heights).toEqual([62, 62, 62]);
+    expect(geo.labelX).toEqual([width === 390 ? 70 : 571, width === 390 ? 70 : 571, width === 390 ? 70 : 571]);
+    expect(geo.radioX).toEqual([width === 390 ? 46 : 547, width === 390 ? 46 : 547, width === 390 ? 46 : 547]);
+    expect(geo.delX).toBe(width === 390 ? 33 : 534);
+    expect(geo.delW).toBe(geo.fieldsW);
+    expect(geo.delRight).toBe(geo.applyRight);
+    expect(geo.unselectedBorder).toBe(await tokenColour(page, "--color-border-subtle"));
+    expect(geo.selectedBorder).toBe(await tokenColour(page, "--color-accent-brand"));
+    expect(geo.disabledLabel).toBe(await tokenColour(page, "--action-disabled-label"));
+
+    await form.locator('.sb-screen-settings__policy-row[data-policy="months12"]').click();
+    await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
+      "2 rides older than 12 months"
+    );
+    const enabledLabel = await form
+      .locator(".sb-screen-settings__delete-old")
+      .evaluate((del) => getComputedStyle(del).color);
+    expect(enabledLabel).toBe(await tokenColour(page, "--color-status-danger"));
+  }
+});
+
 // ---- UI-35: Devices card and Connection log export ---------------------------
 
 test("the Connection log export dialog: Export JSON through the save dialog, written state, Done at 390 px", async ({
