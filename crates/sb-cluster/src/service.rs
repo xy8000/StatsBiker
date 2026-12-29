@@ -37,9 +37,9 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PairingOutcome, PeerAdvert,
-    PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState, SecretPort,
-    ThisDevice, TrustedPeer, is_pairing_code,
+    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PairingFailure, PairingOutcome,
+    PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState,
+    SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -80,6 +80,9 @@ pub struct ClusterConfig {
     pub preferred_port: u16,
     /// Override the detected local link class (`None` = best-effort detect).
     pub transport: Option<ClusterTransportKind>,
+    /// How long one handshake frame may wait for the peer's answer (tests
+    /// shrink it; the production value is `HANDSHAKE_TIMEOUT`).
+    pub handshake_timeout: Duration,
 }
 
 impl ClusterConfig {
@@ -94,6 +97,7 @@ impl ClusterConfig {
             bind_addr: "0.0.0.0".to_string(),
             preferred_port: sb_ports::CLUSTER_PREFERRED_PORT,
             transport: None,
+            handshake_timeout: crate::transport::HANDSHAKE_TIMEOUT,
         }
     }
 
@@ -107,6 +111,13 @@ impl ClusterConfig {
     /// Override the local link class (tests and the shell).
     pub fn with_transport(mut self, transport: ClusterTransportKind) -> Self {
         self.transport = Some(transport);
+        self
+    }
+
+    /// Shrink (or widen) the handshake answer window (tests, CLU-02 issue
+    /// 542: one fail path per reason without waiting five seconds).
+    pub fn with_handshake_timeout(mut self, timeout: Duration) -> Self {
+        self.handshake_timeout = timeout;
         self
     }
 }
@@ -127,6 +138,10 @@ struct ServiceState {
     /// How the last pairing attempt ended (CLU-02, issue 515); the snapshot
     /// carries it as the contract's `pairing_outcome`.
     pairing_outcome: Option<PairingOutcome>,
+    /// The honest diagnostic detail of the last `failed` outcome (CLU-02,
+    /// issue 542): kept for the diagnostics, never part of the snapshot or
+    /// the contract.
+    pairing_failure_detail: Option<String>,
     /// Refusals of paired devices, carried beside the pairing (CLU-02, issue
     /// 544): a refusal never demotes the paired row in the trust list, so the
     /// reason and instant of the last refusal live here and the snapshot lists
@@ -277,6 +292,28 @@ impl Inner {
     fn note_pairing_outcome(&self, outcome: PairingOutcome) {
         if let Ok(mut state) = self.state.lock() {
             state.pairing_outcome = Some(outcome);
+            state.pairing_failure_detail = None;
+        }
+    }
+
+    /// CLU-02 (issue 542): record a defined pairing failure together with its
+    /// honest diagnostic detail. The snapshot carries only the reason word;
+    /// the detail is readable through [`ClusterService::pairing_failure_detail`]
+    /// for the diagnostics report and never enters the contract.
+    fn note_pairing_failure(&self, reason: PairingFailure, detail: &str) {
+        if let Ok(mut state) = self.state.lock() {
+            state.pairing_outcome = Some(PairingOutcome::Failed { reason });
+            state.pairing_failure_detail = Some(detail.to_string());
+        }
+    }
+
+    /// The failure reason of a failed read/write on the handshake link: a
+    /// timeout is `no answer`, every other I/O failure is `link dropped`.
+    fn frame_failure(error: &crate::protocol::ReadFrameError) -> PairingFailure {
+        if error.is_timeout() {
+            PairingFailure::NoAnswer
+        } else {
+            PairingFailure::LinkDropped
         }
     }
 
@@ -700,10 +737,17 @@ impl Inner {
     }
 
     fn handle_incoming(self: &Arc<Self>, tcp: TcpStream, peer_addr: SocketAddr) {
+        // CLU-02 (issue 542): before the peer's `Hello` declares `intent:
+        // pair`, the connection is not a pairing attempt — a TLS failure, an
+        // unreadable first frame or a non-`Hello` frame is a stray peer (a
+        // port scan, a plain HTTP probe) and must not overwrite the last
+        // pairing outcome. From the `Hello` on, every pairing path sets one of
+        // the defined outcomes or reasons.
         let (mut conn, peer_der) = match TlsConn::accept(tcp, &self.cert_der, &self.key_der) {
             Ok(pair) => pair,
             Err(_) => return,
         };
+        conn.set_read_timeout(Some(self.config.handshake_timeout));
         let peer_fingerprint = sha256_hex(&peer_der);
         let frame = match conn.read_frame() {
             Ok(frame) => {
@@ -800,6 +844,8 @@ impl Inner {
         let now_ms = self.now_ms();
         let session = {
             let Ok(mut state) = self.state.lock() else {
+                // The state lock is poisoned: the outcome lives under the
+                // same lock, so nothing can be recorded on this path.
                 return;
             };
             match state.pairing.clone() {
@@ -812,7 +858,13 @@ impl Inner {
             }
         };
         let Some(session) = session else {
+            // CLU-02 (issue 542): no running session is a refusal the wire
+            // names (`not in the trust list`) and the admitting side notes it
+            // too instead of returning silently.
             self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList);
+            self.note_pairing_outcome(PairingOutcome::Refused {
+                reason: RefusalReason::NotInTrustList,
+            });
             return;
         };
         if session.is_expired(now_ms) {
@@ -835,6 +887,7 @@ impl Inner {
             offers.push(hex_encode(&msg_a));
         }
         if !self.send_frame(&mut conn, &Frame::PairOffer { msgs: offers }) {
+            self.note_pairing_failure(PairingFailure::LinkDropped, "pair offer could not be sent");
             return;
         }
         let frame = match conn.read_frame() {
@@ -842,9 +895,14 @@ impl Inner {
                 self.log_frame("rx", &frame);
                 frame
             }
-            Err(_) => return,
+            Err(error) => {
+                let reason = Self::frame_failure(&error);
+                self.note_pairing_failure(reason, "no pair message from the joining device");
+                return;
+            }
         };
         let Frame::PairMsg { responses } = frame else {
+            self.note_pairing_failure(PairingFailure::BadReply, "expected pair msg");
             return;
         };
         let confirmation = Confirmation {
@@ -903,7 +961,10 @@ impl Inner {
                 .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
                 .unwrap_or(false);
             if !written {
-                self.note_pairing_outcome(PairingOutcome::Failed);
+                self.note_pairing_failure(
+                    PairingFailure::Unknown,
+                    "trust store write failed (admitting)",
+                );
                 return;
             }
             if let Ok(mut state) = self.state.lock() {
@@ -912,22 +973,44 @@ impl Inner {
             }
             // The confirmation goes out, the joiner's `PairAck` comes back on the
             // same link, and `Accepted` answers it. Without the ack — or on a
-            // dead link — the row is rolled back (CLU-02, issue 544).
-            let confirmed = self.send_frame(
+            // dead link — the row is rolled back (CLU-02, issue 544); every
+            // failing step names its reason (CLU-02, issue 542).
+            if !self.send_frame(
                 &mut conn,
                 &Frame::PairConfirm {
                     confirm: host_confirm,
                 },
-            ) && match conn.read_frame() {
+            ) {
+                self.restore_pairing(&peer.id, previous.as_ref());
+                self.note_pairing_failure(
+                    PairingFailure::LinkDropped,
+                    "pair confirm could not be sent",
+                );
+                return;
+            }
+            let frame = match conn.read_frame() {
                 Ok(frame) => {
                     self.log_frame("rx", &frame);
-                    matches!(frame, Frame::PairAck)
+                    frame
                 }
-                Err(_) => false,
+                Err(error) => {
+                    self.restore_pairing(&peer.id, previous.as_ref());
+                    let reason = Self::frame_failure(&error);
+                    self.note_pairing_failure(reason, "no pair ack from the joining device");
+                    return;
+                }
             };
-            if !(confirmed && self.send_frame(&mut conn, &Frame::Accepted)) {
+            if !matches!(frame, Frame::PairAck) {
                 self.restore_pairing(&peer.id, previous.as_ref());
-                self.note_pairing_outcome(PairingOutcome::Failed);
+                self.note_pairing_failure(PairingFailure::BadReply, "expected pair ack");
+                return;
+            }
+            if !self.send_frame(&mut conn, &Frame::Accepted) {
+                self.restore_pairing(&peer.id, previous.as_ref());
+                self.note_pairing_failure(
+                    PairingFailure::LinkDropped,
+                    "accepted could not be sent",
+                );
                 return;
             }
             self.note_pairing_outcome(PairingOutcome::Paired);
@@ -1006,6 +1089,8 @@ impl Inner {
         let Some((mut conn, peer_der)) = dialed else {
             return Err(sb_ports::ClusterError::Unreachable(last_error));
         };
+        // The handshake answer window of this service (5 s in production).
+        conn.set_read_timeout(Some(self.config.handshake_timeout));
         let device = self.device();
         let hello = Frame::Hello {
             proto: self.config.proto_version,
@@ -1027,17 +1112,18 @@ impl Inner {
     }
 
     fn pair_with_code(self: &Arc<Self>, device_id: &str, code: &str) -> ClusterSnapshot {
-        let _ = is_pairing_code(code);
         if !is_pairing_code(code) {
+            self.note_pairing_failure(PairingFailure::InvalidCode, "code is not six digits");
             return self.snapshot();
         }
         let Some(peer) = self.nearby_peer(device_id) else {
+            self.note_pairing_failure(PairingFailure::HostNotFound, "host not in the nearby list");
             return self.snapshot();
         };
         let (mut conn, peer_der) = match self.dial_peer(&peer, HelloIntent::Pair, None) {
             Ok(pair) => pair,
-            Err(_) => {
-                self.note_pairing_outcome(PairingOutcome::Failed);
+            Err(error) => {
+                self.note_pairing_failure(PairingFailure::Unreachable, &error.to_string());
                 return self.snapshot();
             }
         };
@@ -1065,7 +1151,7 @@ impl Inner {
                 }
                 self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left));
             }
-            JoinerPair::Failed => self.note_pairing_outcome(PairingOutcome::Failed),
+            JoinerPair::Failed(reason, detail) => self.note_pairing_failure(reason, detail),
         }
         self.snapshot()
     }
@@ -1083,14 +1169,23 @@ impl Inner {
                 self.log_frame("rx", &frame);
                 frame
             }
-            Err(_) => return JoinerPair::Failed,
+            Err(error) => {
+                return JoinerPair::Failed(
+                    Self::frame_failure(&error),
+                    "no pair offer from the host",
+                );
+            }
         };
         let Frame::PairOffer { msgs } = frame else {
             return match frame {
-                Frame::Refuse { reason } => JoinerPair::Refused(
-                    RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList),
-                ),
-                _ => JoinerPair::Failed,
+                Frame::Refuse { reason } => match RefusalReason::parse(&reason) {
+                    Some(reason) => JoinerPair::Refused(reason),
+                    None => JoinerPair::Failed(
+                        PairingFailure::Refused,
+                        "the host refused with a reason word this build does not know",
+                    ),
+                },
+                _ => JoinerPair::Failed(PairingFailure::BadReply, "expected a pair offer"),
             };
         };
         let own_id = self.device().id;
@@ -1107,7 +1202,10 @@ impl Inner {
         let mut keys = Vec::with_capacity(msgs.len());
         for msg_hex in &msgs {
             let Some(msg_a) = hex_decode(msg_hex) else {
-                return JoinerPair::Failed;
+                return JoinerPair::Failed(
+                    PairingFailure::BadReply,
+                    "pair offer message is not hex",
+                );
             };
             let (state_b, msg_b) = Spake2::<Ed25519Group>::start_b(
                 &Password::new(code.as_bytes()),
@@ -1124,9 +1222,18 @@ impl Inner {
             });
             keys.push(key);
         }
+        if keys.is_empty() {
+            return JoinerPair::Failed(
+                PairingFailure::BadReply,
+                "the host offered no usable pair message",
+            );
+        }
         let frame = Frame::PairMsg { responses };
         if !self.send_frame(conn, &frame) {
-            return JoinerPair::Failed;
+            return JoinerPair::Failed(
+                PairingFailure::LinkDropped,
+                "pair message could not be sent",
+            );
         }
         loop {
             let frame = match conn.read_frame() {
@@ -1134,7 +1241,12 @@ impl Inner {
                     self.log_frame("rx", &frame);
                     frame
                 }
-                Err(_) => return JoinerPair::Failed,
+                Err(error) => {
+                    return JoinerPair::Failed(
+                        Self::frame_failure(&error),
+                        "no answer from the host",
+                    );
+                }
             };
             match frame {
                 Frame::PairConfirm { confirm } => {
@@ -1142,7 +1254,10 @@ impl Inner {
                         .iter()
                         .any(|key| confirm_hash(key, &confirmation, "host") == confirm);
                     if !verified {
-                        return JoinerPair::Failed;
+                        return JoinerPair::Failed(
+                            PairingFailure::BadReply,
+                            "the host confirmation does not match the code",
+                        );
                     }
                     // CLU-02 (issue 544): the code matched on both sides. The
                     // joiner writes its row, acknowledges with `PairAck`, and
@@ -1164,7 +1279,10 @@ impl Inner {
                         .map(|mut trust| trust.upsert_paired(&trusted).is_ok())
                         .unwrap_or(false);
                     if !written {
-                        return JoinerPair::Failed;
+                        return JoinerPair::Failed(
+                            PairingFailure::Unknown,
+                            "trust store write failed (joiner)",
+                        );
                     }
                     let _ = self
                         .state
@@ -1173,25 +1291,44 @@ impl Inner {
                     // `PairAck` goes out on the link the confirmation arrived
                     // on; a dead link sends nothing and falls into the same
                     // rollback as a missing `Accepted`.
-                    let sent = self.send_frame(conn, &Frame::PairAck);
-                    let reply = sent.then(|| conn.read_frame().ok()).flatten();
-                    let Some(frame) = reply else {
+                    if !self.send_frame(conn, &Frame::PairAck) {
                         self.restore_pairing(&peer.id, previous.as_ref());
-                        return JoinerPair::Failed;
+                        return JoinerPair::Failed(
+                            PairingFailure::LinkDropped,
+                            "pair ack could not be sent",
+                        );
+                    }
+                    let frame = match conn.read_frame() {
+                        Ok(frame) => {
+                            self.log_frame("rx", &frame);
+                            frame
+                        }
+                        Err(error) => {
+                            self.restore_pairing(&peer.id, previous.as_ref());
+                            return JoinerPair::Failed(
+                                Self::frame_failure(&error),
+                                "no answer after the pair ack",
+                            );
+                        }
                     };
-                    self.log_frame("rx", &frame);
                     return match frame {
                         Frame::Accepted => JoinerPair::Paired,
                         Frame::Refuse { reason } => {
                             self.restore_pairing(&peer.id, previous.as_ref());
-                            JoinerPair::Refused(
-                                RefusalReason::parse(&reason)
-                                    .unwrap_or(RefusalReason::NotInTrustList),
-                            )
+                            match RefusalReason::parse(&reason) {
+                                Some(reason) => JoinerPair::Refused(reason),
+                                None => JoinerPair::Failed(
+                                    PairingFailure::Refused,
+                                    "the host refused with a reason word this build does not know",
+                                ),
+                            }
                         }
                         _ => {
                             self.restore_pairing(&peer.id, previous.as_ref());
-                            JoinerPair::Failed
+                            JoinerPair::Failed(
+                                PairingFailure::BadReply,
+                                "expected accepted after the pair ack",
+                            )
                         }
                     };
                 }
@@ -1202,11 +1339,20 @@ impl Inner {
                     return JoinerPair::WrongCode(attempts_left);
                 }
                 Frame::Refuse { reason } => {
-                    return JoinerPair::Refused(
-                        RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList),
+                    return match RefusalReason::parse(&reason) {
+                        Some(reason) => JoinerPair::Refused(reason),
+                        None => JoinerPair::Failed(
+                            PairingFailure::Refused,
+                            "the host refused with a reason word this build does not know",
+                        ),
+                    };
+                }
+                _ => {
+                    return JoinerPair::Failed(
+                        PairingFailure::BadReply,
+                        "unexpected answer to the pair message",
                     );
                 }
-                _ => return JoinerPair::Failed,
             }
         }
     }
@@ -1299,6 +1445,7 @@ impl Inner {
             state.pairing = Some(session);
             // A fresh session starts without a previous outcome.
             state.pairing_outcome = None;
+            state.pairing_failure_detail = None;
         }
         self.snapshot()
     }
@@ -1315,6 +1462,7 @@ impl Inner {
             } else {
                 PairingOutcome::Cancelled
             });
+            state.pairing_failure_detail = None;
         }
         self.snapshot()
     }
@@ -1337,7 +1485,9 @@ enum JoinerPair {
     Paired,
     Refused(RefusalReason),
     WrongCode(u8),
-    Failed,
+    /// The attempt failed with a defined reason and the honest diagnostic
+    /// detail that never enters the contract (CLU-02, issue 542).
+    Failed(PairingFailure, &'static str),
 }
 
 /// The cluster service of this device (plan §5.1). Construct with
@@ -1392,6 +1542,7 @@ impl ClusterService {
                 device: device.clone(),
                 pairing: None,
                 pairing_outcome: None,
+                pairing_failure_detail: None,
                 refusals: HashMap::new(),
                 links: HashMap::new(),
                 last_seen: HashMap::new(),
@@ -1457,6 +1608,17 @@ impl ClusterService {
     /// asserts on.
     pub fn frame_log(&self) -> Vec<String> {
         self.inner.frame_log()
+    }
+
+    /// CLU-02 (issue 542): the honest diagnostic detail of the last failed
+    /// pairing attempt (an OS error, a trust-store failure, …) for the
+    /// diagnostics report. The contract carries the reason word only.
+    pub fn pairing_failure_detail(&self) -> Option<String> {
+        self.inner
+            .state
+            .lock()
+            .ok()
+            .and_then(|state| state.pairing_failure_detail.clone())
     }
 
     /// This device's own certificate fingerprint (SHA-256 hex of the DER).

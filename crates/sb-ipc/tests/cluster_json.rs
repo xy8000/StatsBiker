@@ -5,8 +5,8 @@
 use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
     ClusterPeerView, ClusterPlatform, ClusterReplacedValueView, ClusterReplicationView,
-    ClusterStateView, ClusterTransportKind, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer,
-    ReplicationState, ThisDevice, TrustedPeer,
+    ClusterStateView, ClusterTransportKind, PairingFailure, PairingOutcome, PeerAdvert,
+    RefusalReason, RefusedPeer, ReplicationState, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -258,7 +258,14 @@ fn the_pairing_outcome_carries_the_state_attempts_and_the_refusal_reason() {
             None,
             Some("data version"),
         ),
-        (PairingOutcome::Failed, "failed", None, None),
+        (
+            PairingOutcome::Failed {
+                reason: PairingFailure::Unknown,
+            },
+            "failed",
+            None,
+            Some("unknown"),
+        ),
     ];
     for (outcome, state, attempts_left, reason) in cases {
         let mut view = view_with_pairing();
@@ -276,6 +283,22 @@ fn the_pairing_outcome_carries_the_state_attempts_and_the_refusal_reason() {
             },
         });
         assert_eq!(json["pairingOutcome"], expected, "{outcome:?}");
+    }
+    // CLU-02 (issue 542): every failure reason word of the core vocabulary is
+    // the `reason` of a `failed` outcome in the contract JSON.
+    for failure in PairingFailure::ALL {
+        let mut view = view_with_pairing();
+        view.pairing_outcome = Some(PairingOutcome::Failed { reason: failure });
+        let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+        assert_eq!(
+            json["pairingOutcome"],
+            serde_json::json!({
+                "state": "failed",
+                "attemptsLeft": null,
+                "reason": failure.word(),
+            }),
+            "{failure:?}"
+        );
     }
 }
 

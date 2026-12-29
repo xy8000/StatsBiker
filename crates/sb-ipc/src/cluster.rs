@@ -141,11 +141,30 @@ pub struct ClusterPairingDto {
     pub rolls_in_ms: u64,
 }
 
-/// How the last pairing attempt ended (issue 515): `state` is one of
-/// `paired`, `wrong code`, `expired`, `cancelled`, `refused`, `failed`.
-/// `attemptsLeft` is set for `wrong code`; `reason` is the refusal reason
-/// word for `refused`; both are `null` for every other state — no string
-/// matching on a message.
+/// How the last pairing attempt ended (issue 515, issue 542): `state` is one
+/// of `paired`, `wrong code`, `expired`, `cancelled`, `refused`, `failed`.
+/// `attemptsLeft` is set for `wrong code` and `null` for every other state.
+///
+/// `reason` names why the attempt did not pair and is `null` for `paired`,
+/// `wrong code`, `expired` and `cancelled`:
+///
+/// - `refused`: the refusal reason word sent by the other device —
+///   `not in the trust list` (unpaired, no running pairing session on the
+///   admitting device, or a certificate that does not match the pin),
+///   `protocol version`, `data version`, `code expired`, `code cancelled`;
+/// - `failed`: the failure reason word of the attempt —
+///   `host not found` (the host is not on this network), `invalid code` (not
+///   a six-digit code; nothing was dialed), `unreachable` (no connection to
+///   the host could be opened), `no answer` (the other device took the
+///   connection but did not answer inside the handshake window), `bad reply`
+///   (the answer does not belong to the handshake, or its confirmation does
+///   not match the code), `refused` (the other device refused without one of
+///   the refusal words above), `link dropped` (the connection broke while
+///   pairing, before the answer), `unknown` (a cause that fits none of these
+///   words — the error dialog states that the cause is unknown; the raw
+///   diagnostic detail is never part of this contract).
+///
+/// Clients read the word instead of matching message text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -166,8 +185,12 @@ pub struct ClusterStateDto {
     pub paired: Vec<ClusterPairedPeerDto>,
     pub refused: Vec<ClusterRefusedPeerDto>,
     pub pairing: Option<ClusterPairingDto>,
-    /// How the last pairing attempt ended (issue 515); `null` before the
-    /// first attempt and after a new session starts.
+    /// How the last pairing attempt ended (issue 515, issue 542); `null`
+    /// before the first attempt and after a new session starts. `reason`
+    /// carries the refusal reason word for `refused` and the failure reason
+    /// word for `failed`: `host not found`, `invalid code`, `unreachable`,
+    /// `no answer`, `bad reply`, `refused`, `link dropped`, `unknown` (see
+    /// `ClusterPairingOutcomeDto`).
     pub pairing_outcome: Option<ClusterPairingOutcomeDto>,
     pub protocol_version: u16,
     pub data_version: u32,
@@ -254,7 +277,12 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
                 attempts_left: outcome.attempts_left(),
                 reason: outcome
                     .refusal_reason()
-                    .map(|reason| reason.word().to_string()),
+                    .map(|reason| reason.word().to_string())
+                    .or_else(|| {
+                        outcome
+                            .failure_reason()
+                            .map(|reason| reason.word().to_string())
+                    }),
             }),
         protocol_version: view.protocol_version,
         data_version: view.data_version,
