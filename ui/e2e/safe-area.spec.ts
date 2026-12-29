@@ -55,6 +55,34 @@ async function boxBottom(page: Page, selector: string): Promise<number> {
   return box.y + box.height;
 }
 
+/**
+ * ISSUE-546: the lowest bottom edge of the bar's interactive controls. At 390
+ * px the bar's border box reaches the viewport bottom while the controls stay
+ * above the gesture band.
+ */
+async function controlsBottom(page: Page, selector: string): Promise<number> {
+  return page.evaluate((sel: string): number => {
+    const bar = document.querySelector(sel);
+    if (bar === null) throw new Error(`missing bar ${sel}`);
+    const controls = [...bar.querySelectorAll("button, [role='button']")];
+    if (controls.length === 0) throw new Error(`no control in ${sel}`);
+    return Math.max(...controls.map((control) => control.getBoundingClientRect().bottom));
+  }, selector);
+}
+
+/**
+ * ISSUE-546: true when the bar's surface owns the bottom pixel row of the
+ * viewport (the gesture band is painted by the bar, not the shell canvas).
+ */
+async function barOwnsBottomEdge(page: Page, selector: string): Promise<boolean> {
+  return page.evaluate((sel: string): boolean => {
+    const bar = document.querySelector(sel);
+    if (bar === null) throw new Error(`missing bar ${sel}`);
+    const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 1);
+    return hit !== null && hit.closest(sel) === bar;
+  }, selector);
+}
+
 async function assertNoViolations(page: Page, label: string): Promise<void> {
   const violations = await collectLayoutViolations(page);
   if (violations.length > 0) throw new Error(formatViolations(label, violations));
@@ -91,40 +119,51 @@ test("Setup: the heading clears the status bar and Continue clears the gesture b
     headerBefore + INSET_TOP,
     0
   );
-  expect(await boxBottom(page, "sb-screen-setup sb-bottom-bar-two-action")).toBeCloseTo(
-    PHONE.height - INSET_BOTTOM,
-    0
-  );
+  // ISSUE-546: the bar's surface fills the gesture band down to the viewport
+  // bottom; the Continue control stays clear of the inset.
+  const setupBar = "sb-screen-setup sb-bottom-bar-two-action";
+  expect(await boxBottom(page, setupBar)).toBeCloseTo(PHONE.height, 0);
+  expect(await barOwnsBottomEdge(page, setupBar)).toBe(true);
+  expect(await controlsBottom(page, setupBar)).toBeLessThanOrEqual(PHONE.height - INSET_BOTTOM);
   // The one short screen: the padded shell still fits the window exactly.
   expect(barBefore).toBeLessThanOrEqual(PHONE.height);
   await assertNoViolations(page, "safe-area: setup with insets");
 });
 
-test("Home: the tab bar ends above the gesture band", async ({ page }) => {
+test("Home: the tab bar fills the gesture band and its slots clear it (ISSUE-546)", async ({
+  page
+}) => {
   await page.setViewportSize(PHONE);
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-screen-home sb-tab-bar")).toBeVisible();
 
   await setInsets(page, INSET_TOP, INSET_BOTTOM);
 
-  expect(await boxBottom(page, "sb-screen-home sb-tab-bar")).toBeCloseTo(
-    PHONE.height - INSET_BOTTOM,
-    0
-  );
+  const tabBar = "sb-screen-home sb-tab-bar";
+  // ISSUE-546: the tab bar's border box is 56 px + the inset and reaches the
+  // viewport bottom, painting the gesture band; the four slots end above it.
+  expect(await boxBottom(page, tabBar)).toBeCloseTo(PHONE.height, 0);
+  const tabBox = await page.locator(tabBar).boundingBox();
+  if (tabBox === null) throw new Error("no home tab bar box");
+  expect(Math.round(tabBox.height)).toBe(56 + INSET_BOTTOM);
+  expect(await barOwnsBottomEdge(page, tabBar)).toBe(true);
+  expect(await controlsBottom(page, tabBar)).toBeLessThanOrEqual(PHONE.height - INSET_BOTTOM);
   await assertNoViolations(page, "safe-area: home with insets");
 });
 
-test("Workouts: the tab bar ends above the gesture band (ISSUE-458)", async ({ page }) => {
+test("Workouts: the tab bar fills the gesture band and its slots clear it (ISSUE-458, ISSUE-546)", async ({
+  page
+}) => {
   await page.setViewportSize(PHONE);
   await page.goto("/?route=choose&fixture=default");
   await expect(page.locator("sb-screen-choose-workout sb-tab-bar")).toBeVisible();
 
   await setInsets(page, INSET_TOP, INSET_BOTTOM);
 
-  expect(await boxBottom(page, "sb-screen-choose-workout sb-tab-bar")).toBeCloseTo(
-    PHONE.height - INSET_BOTTOM,
-    0
-  );
+  const tabBar = "sb-screen-choose-workout sb-tab-bar";
+  expect(await boxBottom(page, tabBar)).toBeCloseTo(PHONE.height, 0);
+  expect(await barOwnsBottomEdge(page, tabBar)).toBe(true);
+  expect(await controlsBottom(page, tabBar)).toBeLessThanOrEqual(PHONE.height - INSET_BOTTOM);
   await assertNoViolations(page, "safe-area: workouts with insets");
 });
 
@@ -156,10 +195,12 @@ test("a full-height screen keeps its footer above the gesture band and no docume
   }));
   expect(after.scrollHeight).toBeLessThanOrEqual(after.innerHeight);
   expect(await boxTop(page, "sb-screen-pre-ride-check")).toBeCloseTo(INSET_TOP, 0);
-  expect(await boxBottom(page, ".sb-screen-pre-ride-check__footer")).toBeCloseTo(
-    PHONE.height - INSET_BOTTOM,
-    0
-  );
+  // ISSUE-546: the footer bar's surface reaches the viewport bottom; GO ends
+  // clear of the gesture band.
+  const footer = ".sb-screen-pre-ride-check__footer";
+  expect(await boxBottom(page, footer)).toBeCloseTo(PHONE.height, 0);
+  expect(await barOwnsBottomEdge(page, footer)).toBe(true);
+  expect(await controlsBottom(page, footer)).toBeLessThanOrEqual(PHONE.height - INSET_BOTTOM);
   await assertNoViolations(page, "safe-area: ready to ride with insets");
 });
 
@@ -208,20 +249,24 @@ for (const viewport of [
     expect(doneBox.y).toBeGreaterThan(0);
     expect(doneBox.y + doneBox.height).toBeLessThanOrEqual(viewport.height);
 
-    // The gesture band pushes the bar up, never under it.
+    // ISSUE-546: the gesture band is painted by the bar's own surface down to
+    // the viewport bottom, the controls (Done) clear the band.
     await setInsets(page, INSET_TOP, INSET_BOTTOM);
-    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(
-      viewport.height - INSET_BOTTOM,
-      0
+    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(viewport.height, 0);
+    expect(await barOwnsBottomEdge(page, ".sb-screen-summary__footer")).toBe(true);
+    expect(await controlsBottom(page, ".sb-screen-summary__footer")).toBeLessThanOrEqual(
+      viewport.height - INSET_BOTTOM
     );
 
     // At the end of the scroll the bar is still the one element on that edge
-    // and the last body row ends above it (nothing is covered).
+    // (surface through the gesture band) and the last body row ends above it
+    // (nothing is covered).
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     expect(await page.locator(".sb-screen-summary__footer").count()).toBe(1);
-    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(
-      viewport.height - INSET_BOTTOM,
-      0
+    expect(await boxBottom(page, ".sb-screen-summary__footer")).toBeCloseTo(viewport.height, 0);
+    expect(await barOwnsBottomEdge(page, ".sb-screen-summary__footer")).toBe(true);
+    expect(await controlsBottom(page, ".sb-screen-summary__footer")).toBeLessThanOrEqual(
+      viewport.height - INSET_BOTTOM
     );
     const lastBodyRowBottom = await page.evaluate((): number => {
       const body = document.querySelector(".sb-screen-summary__body");

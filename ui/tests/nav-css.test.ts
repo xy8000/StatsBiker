@@ -26,7 +26,10 @@ describe("tab bar stylesheet (UI-24)", () => {
 
   it("the tab bar keeps the 56 px master height and the 44 px control floor", () => {
     const css = stripComments(readCss("src/lib/tabBar.css"));
-    expect(css).toContain("block-size: 56px");
+    // ISSUE-546: the shared compact footer bar paints the gesture band with a
+    // transparent bottom border, so the border box is 56 px plus the inset
+    // (exactly 56 px at a 0 px inset).
+    expect(css).toContain("block-size: calc(56px + var(--sb-inset-bottom))");
     expect(css).toContain("border-block-start: 1px solid var(--color-border-subtle)");
     expect(css).toContain("background-color: var(--color-bg-surface)");
     expect(css).toContain('color: var(--color-accent-brand)');
