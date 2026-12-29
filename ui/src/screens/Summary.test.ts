@@ -67,6 +67,18 @@ function click(element: Element | null | undefined): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+/** The first class of every child of `parent`, in document order. */
+function blockClasses(parent: Element | null | undefined): string[] {
+  return [...(parent?.children ?? [])].map((child) => child.className.split(/\s+/)[0] ?? "");
+}
+
+/** The compact body's blocks in order, without the shared class prefix. */
+function bodyBlockOrder(screen: ScreenSummary): string[] {
+  return blockClasses(screen.querySelector(".sb-screen-summary__body")).map((name) =>
+    name.replace("sb-screen-summary__", "")
+  );
+}
+
 interface Mounted {
   root: HTMLElement;
   screen: ScreenSummary;
@@ -473,6 +485,28 @@ describe("summary interval table (WKT-23)", () => {
     // The rest of the summary is still there.
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
     expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
+  });
+
+  it("closes the phone body with the interval (laps) table (operator finding 6, issue 552)", async () => {
+    const screen = await renderDto(fixtureDto());
+    // The laps sit at the bottom of the page, under the devices and sync rows
+    // (operator finding 6, v0.1.25, 2026-12-29), in live and historical mode.
+    expect(bodyBlockOrder(screen)).toEqual([
+      "stats",
+      "zones",
+      "graph",
+      "details",
+      "devices",
+      "sync",
+      "intervals"
+    ]);
+    const body = screen.querySelector(".sb-screen-summary__body");
+    expect(body?.lastElementChild?.className).toBe("sb-screen-summary__intervals");
+  });
+
+  it("keeps the sync block last on a free ride (no interval block without intervals)", async () => {
+    const screen = await renderDto(withDto({ freeRide: true, zones: [], sweetSpot: null, intervals: [] }));
+    expect(bodyBlockOrder(screen)).toEqual(["stats", "graph", "details", "devices", "sync"]);
   });
 
   it("attaches neither the zone distribution nor the interval table on a free ride (WKT-26, BE-22)", async () => {
@@ -1195,6 +1229,16 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       )
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
     expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+    // The past ride closes on the interval (laps) table too (finding 6, issue 552).
+    expect(bodyBlockOrder(screen)).toEqual([
+      "stats",
+      "zones",
+      "graph",
+      "details",
+      "devices",
+      "sync",
+      "intervals"
+    ]);
     // The snapshot line and the ANA-10 rule sentence are gone from the ride
     // page (operator finding 4, v0.1.25, 2026-12-29).
     expect(screen.querySelector(".sb-screen-summary__snapshot")).toBeNull();
@@ -1744,6 +1788,19 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(main?.querySelector(".sb-screen-summary__wide-zone-table")).not.toBeNull();
     expect(main?.querySelectorAll(".sb-screen-summary__sweet-spot")).toHaveLength(1);
     expect(main?.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
+    // The wide content column already ends with the interval table — the
+    // phone body follows the same order (operator finding 6, issue 552).
+    expect(blockClasses(main)).toEqual([
+      "sb-screen-summary__wide-chart",
+      "sb-screen-summary__details",
+      "sb-screen-summary__zones",
+      "sb-screen-summary__intervals"
+    ]);
+    expect(blockClasses(side)).toEqual([
+      "sb-screen-summary__stats",
+      "sb-screen-summary__devices",
+      "sb-screen-summary__sync"
+    ]);
 
     // One block per DTO field: no second stat list, bar, table or graph.
     expect(screen.querySelectorAll(".sb-screen-summary__stats")).toHaveLength(1);

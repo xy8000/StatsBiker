@@ -171,6 +171,14 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
       [...screen.querySelectorAll(".sb-screen-summary__hr-time")].map((node) => node.textContent)
     ).toEqual(["02:00", "05:00", "07:00", "04:00", "01:00"]);
     expect(screen.querySelectorAll(".sb-screen-summary__hr-chip")).toHaveLength(5);
+    // The laps close the compact past-ride page (operator finding 6, issue 552):
+    // stats → zones → graph → details → devices → sync → intervals.
+    const body = screen.querySelector(".sb-screen-summary__body");
+    expect(
+      [...(body?.children ?? [])].map(
+        (child) => child.className.split(/\s+/)[0]?.replace("sb-screen-summary__", "") ?? ""
+      )
+    ).toEqual(["stats", "zones", "graph", "details", "devices", "sync", "intervals"]);
   });
 
   it("draws the summary graph through the compact uPlot card and the wide detail graph with the hover cursor", async () => {

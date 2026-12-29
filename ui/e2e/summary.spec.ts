@@ -10,7 +10,8 @@
 //     the widest segment the biggest zone, and the Sweet Spot "of which" line
 //     sits below the zone table, never as an eighth segment;
 //   - the interval table carries exactly the six named columns and a row per
-//     interval;
+//     interval, and closes the phone page under the sync block (operator
+//     finding 6, v0.1.25, 2026-12-29);
 //   - Quit is a reachable header text action and Done the one primary, and a
 //     tap on Done closes the summary onto Home (PLT-16, WKT-23);
 //   - UI-28 / UI-27 merged (v0.1.3): the phone header `⋯` menu carries the
@@ -190,6 +191,37 @@ test("the interval table has exactly the six named columns and no deviation colu
   const screenText = (await page.locator(SCREEN).textContent()) ?? "";
   expect(screenText.toLowerCase()).not.toContain("export");
   await expect(page.locator("sb-screen-summary .sb-menu__row")).toHaveCount(0);
+});
+
+test("the interval (laps) table closes the phone page under the sync block (operator finding 6, #552)", async ({
+  page
+}) => {
+  await openSummary(page);
+
+  // The compact body's blocks in document order: the laps are the last block.
+  const order = await page
+    .locator(".sb-screen-summary__body")
+    .evaluate((node) => [...node.children].map((child) => child.className.split(/\s+/)[0] ?? ""));
+  expect(order).toEqual([
+    "sb-screen-summary__stats",
+    "sb-screen-summary__zones",
+    "sb-screen-summary__graph",
+    "sb-screen-summary__details",
+    "sb-screen-summary__devices",
+    "sb-screen-summary__sync",
+    "sb-screen-summary__intervals"
+  ]);
+
+  // Measured in the layout engine: the interval block's top sits at or below
+  // the sync block's bottom and no other block follows it.
+  const syncBox = await page.locator(".sb-screen-summary__sync").boundingBox();
+  const intervalBox = await page.locator(".sb-screen-summary__intervals").boundingBox();
+  if (syncBox === null || intervalBox === null) throw new Error("a summary block box is missing");
+  expect(intervalBox.y).toBeGreaterThanOrEqual(syncBox.y + syncBox.height - 0.5);
+  const tableBox = await page.locator(".sb-screen-summary__interval-table").boundingBox();
+  if (tableBox === null) throw new Error("the interval table has no box");
+  expect(tableBox.y).toBeGreaterThanOrEqual(intervalBox.y);
+  expect(tableBox.height).toBeGreaterThan(0);
 });
 
 test("Quit is a header text action, Done the one primary, and Done closes onto Home", async ({
