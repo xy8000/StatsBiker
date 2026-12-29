@@ -133,6 +133,8 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::set_gear,
             commands::set_free_target,
             commands::finish_ride,
+            commands::end_workout,
+            commands::resolve_end_decision,
             commands::ride_summary,
             commands::ride_history,
             commands::ride_detail,

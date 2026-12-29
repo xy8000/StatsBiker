@@ -502,7 +502,7 @@ impl FakeClusterService {
             pairing,
             pairing_outcome,
             protocol_version: CLUSTER_PROTOCOL_VERSION,
-            data_version: 36,
+            data_version: 37,
             replication: data.replication.clone(),
             discovery,
         }
@@ -551,7 +551,7 @@ impl ClusterServicePort for FakeClusterService {
                 pairing: None,
                 pairing_outcome: None,
                 protocol_version: CLUSTER_PROTOCOL_VERSION,
-                data_version: 36,
+                data_version: 37,
                 replication: Vec::new(),
                 discovery: ClusterDiscoveryState::Settled,
             },
@@ -755,7 +755,7 @@ mod tests {
             name: "Peer".to_string(),
             platform,
             proto_version: 1,
-            data_version: 36,
+            data_version: 37,
             port: 47820,
             addresses: vec!["192.168.0.20".to_string()],
             transport: ClusterTransportKind::Wifi,
@@ -899,7 +899,7 @@ mod tests {
             1_000,
         );
         let clock = service.clock();
-        assert_eq!(service.snapshot().data_version, 36);
+        assert_eq!(service.snapshot().data_version, 37);
         service.refresh_discovery();
         assert_eq!(service.snapshot_reads(), 2);
 
@@ -979,7 +979,7 @@ mod tests {
             panic!("poison the fake");
         }));
         assert_eq!(service.clock().now_ms(), 0);
-        assert_eq!(service.snapshot().data_version, 36);
+        assert_eq!(service.snapshot().data_version, 37);
         assert_eq!(service.snapshot_reads(), 0);
         service.refresh_discovery();
         assert!(service.start_pairing().pairing.is_none());

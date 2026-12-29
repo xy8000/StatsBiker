@@ -118,8 +118,8 @@ fn temp(directory: &TempDir, tag: &str) -> (SqliteStore, TemplateFolder) {
 fn migration_36_creates_the_four_tables_and_the_cursor_cascades_with_the_peer() {
     let dir = TempDir::new("migration");
     let (mut store, _folder) = temp(&dir, "data");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 36);
-    assert_eq!(store_version(&store), 36);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
+    assert_eq!(store_version(&store), 37);
 
     seed_identity(&mut store);
     store

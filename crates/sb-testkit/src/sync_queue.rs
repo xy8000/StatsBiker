@@ -60,6 +60,15 @@ impl InMemorySyncQueue {
         self.states.retain(|(id, _), _| id != ride);
         self.conflicts.retain(|(id, _), _| id != ride);
     }
+
+    /// Drop every row of `ride` in the double, the audit rows included: the
+    /// SYNC-18 discard leaves no trace, so the double mirrors the SQLite
+    /// discard transaction (no queue, state, conflict or audit row stays).
+    pub fn discard_ride_rows(&mut self, ride: &RideId) {
+        self.clear_ride_rows(ride);
+        self.audit
+            .retain(|entry| entry.ride_id.as_ref() != Some(ride));
+    }
 }
 
 impl SyncQueuePort for InMemorySyncQueue {
