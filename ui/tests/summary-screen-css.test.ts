@@ -213,16 +213,34 @@ describe("wide L04 Summary stylesheet contract (UI-21)", () => {
     );
   });
 
-  it("places the wide Done primary at the right edge, 200 px wide at the 44 px floor", () => {
-    expect(css).toMatch(
-      /\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__wide-actions\s*\{[^}]*justify-content:\s*flex-end/
+  it("draws no screen-owned wide action row any more: the shared shell footer carries the L04 actions (#416)", () => {
+    // #416: the old `__wide-actions` band is gone from the sheet; the wide
+    // summary's `Delete…` · `Export` · `Done` are the LaptopShell footer.
+    expect(css).not.toContain("__wide-actions");
+    const shell = stripComments(readCss("src/components/LaptopShell.css"));
+    const bar = stripComments(readCss("src/lib/wideActionBar.css"));
+    // The shared footer: 200 x 44 primary at the right end, a 200 x 44
+    // leading secondary before it and the danger text action at the 44 floor.
+    expect(shell).toMatch(
+      /\.sb-laptop-shell__footer\s*>\s*sb-button-primary\s*\{[^}]*inline-size:\s*200px/
     );
-    expect(css).toMatch(
-      /\[data-layout="wide"\][\s\S]*?\.sb-screen-summary__footer\s*>\s*sb-button-primary\s*\{[^}]*inline-size:\s*200px/
+    expect(shell).toMatch(
+      /\.sb-laptop-shell__footer\s*>\s*sb-button-primary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
-    expect(css).toMatch(
-      /\[data-layout="wide"\][\s\S]*?\.sb-screen-summary__footer\s*>\s*sb-button-primary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    expect(shell).toMatch(
+      /\.sb-laptop-shell__footer-leading\s*>\s*sb-button-secondary\s*\{[^}]*inline-size:\s*200px/
     );
+    expect(shell).toMatch(
+      /\.sb-laptop-shell__footer-leading\s*>\s*sb-button-secondary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(shell).toMatch(/\.sb-laptop-shell__footer\s*\{[^}]*justify-content:\s*flex-end/);
+    expect(bar).toMatch(
+      /\.sb-wide-action-bar__footer-danger\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(bar).toMatch(
+      /\.sb-wide-action-bar__footer-danger\s*\{[^}]*color:\s*var\(--color-status-danger\)/
+    );
+    expect(bar).toMatch(/\.sb-wide-action-bar__footer-danger\s*\{[^}]*font-weight:\s*600/);
   });
 });
 
@@ -450,16 +468,18 @@ describe("ride-details block and L11 actions on the one ride screen (UI-27, v0.1
     expect(css).toContain("color: var(--color-status-danger)");
   });
 
-  it("keeps the L11 action floor: Export 200 px and Delete… at the 44 px target minimum", () => {
-    expect(css).toMatch(/\.sb-screen-summary__export\s*\{[^}]*min-inline-size:\s*200px/);
+  it("hands the L11 actions to the shared shell footer: Delete… danger text, Export secondary (#416)", () => {
+    // The screen passes both actions as leading footer descriptors with the
+    // L11 class names as their hooks; the shared footer styles them.
+    const summaryTs = readCss("src/screens/Summary.ts");
+    expect(summaryTs).toContain('className: "sb-screen-summary__delete"');
+    expect(summaryTs).toContain('className: "sb-screen-summary__export"');
+    expect(summaryTs).toContain('variant: "danger"');
+    expect(summaryTs).toContain('variant: "secondary"');
+    expect(css).not.toContain(".sb-screen-summary__wide-actions");
+    // The delete confirmation's error line stays in the screen sheet.
     expect(css).toMatch(
-      /\.sb-screen-summary__export\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-summary__delete\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-summary__wide-actions > \.sb-screen-summary__footer > \.sb-screen-summary__export\s*\{[^}]*min-inline-size:\s*200px/
+      /\.sb-screen-summary__delete-error\s*\{[^}]*color:\s*var\(--color-status-danger\)/
     );
   });
 

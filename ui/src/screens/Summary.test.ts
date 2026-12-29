@@ -57,7 +57,7 @@ import {
   zoneTitle
 } from "./Summary";
 import * as Summary from "./Summary";
-import type { ScreenContext } from "./screen";
+import type { LaptopFooterAction, ScreenContext } from "./screen";
 import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { setPlotDriver, type PlotData, type PlotOptions } from "../ride/uplot";
 import { POWER_CURVE_WIDE_FALLBACK_WIDTH, POWER_CURVE_WIDE_HEIGHT } from "../ride/PowerCurve";
@@ -2210,11 +2210,50 @@ describe("summary graph helpers (UI-16)", () => {
 });
 
 describe("wide L04 Summary (UI-21)", () => {
+  interface FooterWrite {
+    label: string;
+    actionName: string;
+    disabled: boolean;
+    leading: readonly LaptopFooterAction[];
+  }
+
+  const FOOTER_LEADING: readonly LaptopFooterAction[] = [
+    {
+      label: "Delete…",
+      action: SUMMARY_ACTIONS.footerDelete,
+      variant: "danger",
+      className: "sb-screen-summary__delete"
+    },
+    {
+      label: "Export",
+      action: SUMMARY_ACTIONS.footerExport,
+      variant: "secondary",
+      className: "sb-screen-summary__export"
+    }
+  ];
+
   interface WideMount {
     screen: ScreenSummary;
     routed: Array<Record<string, unknown>>;
     headerActions: Array<[string, string]>;
     headers: Array<[string, string]>;
+    footerWrites: FooterWrite[];
+  }
+
+  function recordFooter(writes: FooterWrite[]) {
+    return (
+      label: string,
+      actionName: string,
+      disabled?: boolean,
+      leading?: readonly LaptopFooterAction[]
+    ): void => {
+      writes.push({
+        label,
+        actionName,
+        disabled: disabled === true,
+        leading: leading ?? []
+      });
+    };
   }
 
   function mountWide(): WideMount {
@@ -2222,12 +2261,14 @@ describe("wide L04 Summary (UI-21)", () => {
     document.body.append(root);
     const headerActions: Array<[string, string]> = [];
     const headers: Array<[string, string]> = [];
+    const footerWrites: FooterWrite[] = [];
     const ctx: ScreenContext = {
       route: "summary",
       navigate: vi.fn(),
       wide: true,
       setHeader: (title, subtitle) => headers.push([title, subtitle]),
-      setHeaderAction: (label, actionName) => headerActions.push([label, actionName])
+      setHeaderAction: (label, actionName) => headerActions.push([label, actionName]),
+      setFooterAction: recordFooter(footerWrites)
     };
     Summary.mount(root, ctx);
     const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
@@ -2237,7 +2278,7 @@ describe("wide L04 Summary (UI-21)", () => {
       if (detail === null || typeof detail !== "object") return;
       if ("route" in detail) routed.push({ ...detail, target: event.target });
     });
-    return { screen, routed, headerActions, headers };
+    return { screen, routed, headerActions, headers, footerWrites };
   }
 
   async function renderWideDto(
@@ -2247,12 +2288,15 @@ describe("wide L04 Summary (UI-21)", () => {
     routed: Array<Record<string, unknown>>;
     headerActions: Array<[string, string]>;
     headers: Array<[string, string]>;
+    footerWrites: FooterWrite[];
   }> {
     const screen = document.createElement("sb-screen-summary") as ScreenSummary;
     const headerActions: Array<[string, string]> = [];
     const headers: Array<[string, string]> = [];
+    const footerWrites: FooterWrite[] = [];
     screen.setHeader = (title, subtitle) => headers.push([title, subtitle]);
     screen.setHeaderAction = (label, actionName) => headerActions.push([label, actionName]);
+    screen.setFooterAction = recordFooter(footerWrites);
     screen.wide = true;
     document.body.append(screen);
     const routed: Array<Record<string, unknown>> = [];
@@ -2264,7 +2308,12 @@ describe("wide L04 Summary (UI-21)", () => {
     });
     screen.dto = dto;
     await flush();
-    return { screen, routed, headerActions, headers };
+    return { screen, routed, headerActions, headers, footerWrites };
+  }
+
+  /** Deliver a wide chrome action the way app.ts forwards a footer click. */
+  function forward(screen: ScreenSummary, name: string): void {
+    screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
   }
 
   it("draws the two-column L04 composition with every SummaryDto field exactly once", async () => {
@@ -2360,9 +2409,9 @@ describe("wide L04 Summary (UI-21)", () => {
     ]);
   });
 
-  it("shows Done as the one primary, reports Quit to the shell header and routes both home", async () => {
+  it("reports Done and the leading Delete… · Export to the wide shell footer and routes Done / Quit home (issue 416)", async () => {
     setTransport(createFixtureTransport("default"));
-    const { screen, routed, headerActions, headers } = mountWide();
+    const { screen, routed, headerActions, headers, footerWrites } = mountWide();
     await flush();
 
     // The wide header carries the live title and the ride meta subtitle, and
@@ -2373,27 +2422,26 @@ describe("wide L04 Summary (UI-21)", () => {
     ]);
     expect(headerActions[headerActions.length - 1]).toEqual(["Quit", "quit"]);
 
-    // Done is the one primary in the wide action row, beside the L11 `Delete…`
-    // text action and the `Export` secondary (UI-27).
-    const primaries = [...screen.querySelectorAll("sb-button-primary")];
-    expect(primaries).toHaveLength(1);
-    expect(primaries[0]?.textContent?.trim()).toBe("Done");
-    const secondaries = [...screen.querySelectorAll("sb-button-secondary")];
-    expect(secondaries).toHaveLength(1);
-    expect(secondaries[0]?.textContent?.trim()).toBe("Export");
-    expect(screen.querySelector(".sb-screen-summary__delete")?.textContent).toBe("Delete…");
-    expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).not.toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__wide-actions .sb-screen-summary__delete")).not.toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__wide-actions .sb-screen-summary__export")).not.toBeNull();
+    // The shared shell footer carries Delete… · Export before the one primary
+    // Done; the screen body carries no action row any more.
+    expect(screen.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    expect(screen.querySelector("sb-button-primary")).toBeNull();
+    expect(screen.querySelector("sb-button-secondary")).toBeNull();
+    const last = footerWrites[footerWrites.length - 1];
+    expect(last).toEqual({
+      label: "Done",
+      actionName: SUMMARY_ACTIONS.done,
+      disabled: false,
+      leading: FOOTER_LEADING
+    });
 
-    click(primaries[0]);
+    // The shell forwards the footer primary's `done` to the screen element.
+    forward(screen, SUMMARY_ACTIONS.done);
     await flush();
     expect(routed).toEqual([{ name: SUMMARY_ACTIONS.done, route: "home", target: screen }]);
 
     // The shell hands the header's Quit action to the screen element.
-    screen.dispatchEvent(
-      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.quit }, bubbles: true })
-    );
+    forward(screen, SUMMARY_ACTIONS.quit);
     await flush();
     expect(routed).toEqual([
       { name: SUMMARY_ACTIONS.done, route: "home", target: screen },
@@ -2401,8 +2449,46 @@ describe("wide L04 Summary (UI-21)", () => {
     ]);
   });
 
+  it("opens the delete dialog and the export dialog from the wide footer actions (issue 416)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, routed } = mountWide();
+    await flush();
+    const own: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object") own.push({ ...detail });
+    });
+
+    // Footer `Delete…`: the confirmation opens over the ride and the outward
+    // `delete` action carries the ride id; Cancel closes it again.
+    forward(screen, SUMMARY_ACTIONS.footerDelete);
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")?.textContent).toContain(
+      "export in the ride detail first"
+    );
+    expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.delete);
+    expect(own.find((event) => event.name === SUMMARY_ACTIONS.delete)?.rideId).toBe(
+      screen.dto?.rideId
+    );
+    click(screen.querySelector("sb-dialog-danger .sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+
+    // Footer `Export`: the shared flow opens as the laptop dialog.
+    forward(screen, SUMMARY_ACTIONS.footerExport);
+    await flush();
+    await flush();
+    const flow = screen.querySelector("sb-export-flow");
+    expect(flow?.getAttribute("data-layout")).toBe("dialog");
+    expect(flow?.querySelector(".sb-export-flow__title")?.textContent).toBe("Export ride");
+    click(flow?.querySelector(".sb-export-flow__cancel"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
+    expect(routed).toEqual([]);
+  });
+
   it("shows no Done and reports no header Quit before the ride is finalised", async () => {
-    const { screen, routed, headerActions, headers } = await renderWideDto(
+    const { screen, routed, headerActions, headers, footerWrites } = await renderWideDto(
       withDto({ finalised: false })
     );
 
@@ -2412,11 +2498,17 @@ describe("wide L04 Summary (UI-21)", () => {
       "15 Dec 2026 · Sweet Spot 3 × 10"
     ]);
     expect(screen.querySelector("sb-button-primary")).toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).toBeNull();
-    // The L11 actions (Delete…, Export) are live/finalised only too.
-    expect(screen.querySelector(".sb-screen-summary__delete")).toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__export")).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    // The L11 actions (Delete…, Export) are live/finalised only too: the shell
+    // footer is cleared (no label, no leading action).
+    expect(footerWrites[footerWrites.length - 1]).toEqual({
+      label: "",
+      actionName: "",
+      disabled: false,
+      leading: []
+    });
+    // The wide composition draws no screen-owned footer at all (issue 416).
+    expect(screen.querySelector(".sb-screen-summary__footer")).toBeNull();
 
     // A forwarded Quit is ignored before finalise (PLT-16, DATA-02).
     screen.dispatchEvent(
@@ -2575,6 +2667,7 @@ describe("wide L04 Summary (UI-21)", () => {
     document.body.append(root);
     const headers: Array<[string, string]> = [];
     const headerActions: Array<[string, string]> = [];
+    const footerWrites: FooterWrite[] = [];
     const ctx: ScreenContext = {
       route: "summary",
       navigate: vi.fn(),
@@ -2582,7 +2675,8 @@ describe("wide L04 Summary (UI-21)", () => {
       rideId: "ride-7f3a",
       mergedFrom: ["ride-0b0e"],
       setHeader: (title, subtitle) => headers.push([title, subtitle]),
-      setHeaderAction: (label, actionName) => headerActions.push([label, actionName])
+      setHeaderAction: (label, actionName) => headerActions.push([label, actionName]),
+      setFooterAction: recordFooter(footerWrites)
     };
     Summary.mount(root, ctx);
     await flush();
@@ -2597,10 +2691,16 @@ describe("wide L04 Summary (UI-21)", () => {
     ]);
     expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
     expect("details" in SUMMARY_ACTIONS).toBe(false);
-    // No Quit / Done on the historical wide screen; Delete… and Export only.
+    // No Quit / Done on the historical wide screen: the shell footer carries
+    // Delete… · Export alone (no primary — the header chevron is the way back).
     expect(screen.querySelector("sb-button-primary")).toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__delete")).not.toBeNull();
-    expect(screen.querySelector(".sb-screen-summary__export")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-actions")).toBeNull();
+    expect(footerWrites[footerWrites.length - 1]).toEqual({
+      label: "",
+      actionName: "",
+      disabled: false,
+      leading: FOOTER_LEADING
+    });
     // The merged row names both sources on the one ride screen (Q36 = b).
     const sources = screen.querySelector<HTMLElement>(".sb-screen-summary__sources");
     expect(sources?.hidden).toBe(false);
@@ -2614,7 +2714,7 @@ describe("wide L04 Summary (UI-21)", () => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       if (detail !== null && typeof detail === "object") own.push({ ...detail });
     });
-    click(screen.querySelector(".sb-screen-summary__delete"));
+    forward(screen, SUMMARY_ACTIONS.footerDelete);
     await flush();
     expect(screen.querySelector("sb-dialog-danger")?.textContent).toContain(
       "export in the ride detail first"

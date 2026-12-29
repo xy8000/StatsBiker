@@ -50,13 +50,18 @@ a fourth action.
    reassurance line (`Nothing was written · the ride is unchanged`) — no diagnostic dump.
 8. **No new screen.** Export belongs to a ride the athlete is already looking at; the states are
    `L11` (laptop) and `05` (phone) with a surface over them, so they sit in band A and band B beside
-   the screens they belong to.
+   the screens they belong to. **Position since issue 416 (2026-12-29):** on the laptop `Export`
+   is a leading action of the shared shell footer (`LaptopShell` `.sb-laptop-shell__footer` /
+   `.sb-wide-action-bar`), 200 × 44 at the 44 px floor, left of the one primary on `L04`
+   (`Delete…` · `Export` · `Done`) and beside `Delete…` with no primary on the stored ride `L11`
+   (`Ride details`) — the detail has no action row of its own and the frozen `L11` box at
+   1216,812 is the design record only.
 
 ## Action zones measured
 
 | client | zone | box | occupied | free | entry |
 |---|---|---|---|---|---|
-| laptop `L11` | content, bottom-right | 1216,812 · 200×40 | 1216→1416 (200) | 264→1216 left of it, 48 below it | `Export` alone; the detail has no action row |
+| laptop `L11` | content, bottom-right (frame); shared shell footer since issue 416 | 1216,812 · 200×40 | 1216→1416 (200) | 264→1216 left of it, 48 below it | `Export` alone; the detail has no action row — in the build `Delete…` · `Export` sit in the window-bottom footer, no primary |
 | laptop `L04` | action band | 264,812 · 1152×40 | 784→1416 (632, three 200×40 at 784 / 1000 / 1216) | 264→784 (520) | none — the export entry moved to the ride detail (2026-12-12) |
 | phone `05` | header `⋯` | 330,18 · 44×44 | popover 184,66 · 190×56 | bar 16→148 + 174→374, 26 px free | one 174×40 row, `Export ride · FIT` |
 

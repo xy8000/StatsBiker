@@ -908,7 +908,16 @@ window, one nav rail, one content area.
   `color.border.subtle` top rule, 12 / 24 padding, 16 gap, one 200 × 44 primary at the
   right end on the gutter line). This is the operator decision of 2026-12-20 (ISSUE-249,
   ISSUE-258) and is the footer of Devices, Add device, Workouts (`Choose`, ISSUE-270) and
-  Ready to ride (`GO`, ISSUE-271). The narrow composition (under 1200 px) keeps the
+  Ready to ride (`GO`, ISSUE-271). Since issue 416 the footer may also carry **leading
+  secondary / destructive actions in a fixed order before the one primary**: at most one
+  `button-secondary` (200 × 44) and the destructive text action (`color.status.danger`,
+  13/600, `min-block-size` 44, `.sb-wide-action-bar__footer-danger`), laid out left → right
+  on the bar's 16 gap, right-aligned on the 24 px gutter with the primary last — L04 Summary
+  `Delete…` · `Export` · `Done`, L11 Ride details `Delete…` · `Export` (no primary there;
+  the header chevron is the way back). The footer stays **one bar, one component**: the
+  `LaptopShell` footer takes the ordered list (`footerLeading` / `ScreenContext.
+  setFooterAction`) and the screen never adds a second action row of its own. The narrow
+  composition (under 1200 px) keeps the
   screen's own footer bar (`padding: 16 G`, a full-width primary) with the same anatomy
   as the wide bar (surface fill, 1 px `color.border.subtle` top rule) and **pins it to
   the bottom edge of the visible screen** (shared `.sb-compact-footer-bar`, ISSUE-438):

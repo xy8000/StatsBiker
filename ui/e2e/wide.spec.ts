@@ -702,8 +702,10 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   expect(Math.round(sideBox.width)).toBe(368);
   expect(Math.round(mainBox.width)).toBe(760);
 
-  // Done: the one primary, 200 x 44 at the right edge of the 1152 column.
-  const done = page.locator(".sb-screen-summary__wide-actions sb-button-primary");
+  // Done: the one primary in the shared shell footer (issue 416), 200 x 44 at
+  // the right edge of the 1152 column; no screen-owned action row remains.
+  expect(await page.locator(".sb-screen-summary__wide-actions").count()).toBe(0);
+  const done = page.locator(".sb-laptop-shell__footer > sb-button-primary");
   await expect(done).toBeVisible();
   await expect(done).toHaveText("Done");
   const doneBox = await done.boundingBox();
@@ -745,7 +747,7 @@ for (const width of WIDE_WIDTHS) {
 
 test("Done and Quit on the wide summary both return to the library", async ({ page }) => {
   await openSummary(page, 1440);
-  await page.locator(".sb-screen-summary__wide-actions sb-button-primary").click();
+  await page.locator(".sb-laptop-shell__footer > sb-button-primary").click();
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
   await expect(page.locator("sb-screen-summary")).toHaveCount(0);
 

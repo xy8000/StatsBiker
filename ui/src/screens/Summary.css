@@ -272,8 +272,8 @@
  * width like the other screens' single footer action (P1). The bar is pinned
  * to the bottom edge of the visible screen by the shared
  * `.sb-compact-footer-bar` rule (ISSUE-438): the body scrolls behind it and
- * `Done` never leaves the view. The wide L04 actions band resets the pin
- * through `[data-layout="wide"]`. */
+ * `Done` never leaves the view. The wide composition draws no screen footer
+ * at all (the LaptopShell footer carries `Delete…` · `Export` · `Done`). */
 .sb-screen-summary__footer {
   display: flex;
   padding-block: var(--space-4);
@@ -560,28 +560,6 @@
   background-color: transparent;
 }
 
-/* L04 footer: Done 200 x 40 in the frame, stretched to the 44 px analysis
- * target floor (NFR-63), at the right edge of the content column. */
-.sb-screen-summary[data-layout="wide"] .sb-screen-summary__wide-actions {
-  display: flex;
-  justify-content: flex-end;
-  min-inline-size: 0;
-}
-
-.sb-screen-summary[data-layout="wide"]
-  .sb-screen-summary__wide-actions
-  > .sb-screen-summary__footer {
-  padding-block: 0;
-  padding-inline: 0;
-}
-
-.sb-screen-summary[data-layout="wide"]
-  .sb-screen-summary__footer
-  > sb-button-primary {
-  inline-size: 200px;
-  min-block-size: var(--density-target-min);
-}
-
 /* ---- wide L04 zone tables (RC follow-up after UI-21; HR table #548) -------
  * The laptop summary's zone table draws the five columns of laptop-screens.md
  * L04 — ZONE / TIME / SHARE / AVG W / AVG HR — with responsive.md's plan
@@ -705,59 +683,19 @@
   color: var(--color-text-secondary);
 }
 
-/* ---- the L11 laptop actions (UI-27, Q29 = a) ------------------------------ */
-
-/* `Delete…`: the destructive text action left of Export; 13/600 in
- * color.status.danger on a native button at the 44 px target floor. */
-.sb-screen-summary__delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  min-inline-size: var(--density-target-min);
-  min-block-size: var(--density-target-min);
-  padding-inline: var(--space-3);
-  background-color: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-status-danger);
-  font-family: inherit;
-  font-size: var(--type-small);
-  font-weight: 600;
-  line-height: 1.3846;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-/* `Export`: cmp / button-secondary at its 200 x 40 box, stretched to the
- * NFR-63 44 px floor (recorded conflict with the frame's 40). */
-.sb-screen-summary__export {
-  flex: 0 0 auto;
-  min-inline-size: 200px;
-  min-block-size: var(--density-target-min);
-}
-
-/* The child combinator outranks the shared .sb-button box (min-width 0 /
- * min-height density-control-height) whatever the stylesheet order is. */
-.sb-screen-summary__wide-actions > .sb-screen-summary__footer > .sb-screen-summary__export {
-  inline-size: auto;
-  min-inline-size: 200px;
-  min-block-size: var(--density-target-min);
-}
+/* ---- the L11 ride-details actions (issue 416) ---------------------------------- *
+ * `Delete…` (`.sb-screen-summary__delete`, danger text action) and `Export`
+ * (`.sb-screen-summary__export`, button-secondary) are drawn by the shared
+ * LaptopShell footer — style-guide §19 — and carry these classes as their
+ * screen hook; the danger text action's rule set and the 200 x 44 secondary
+ * box live in `ui/src/lib/wideActionBar.css` / `LaptopShell.css`. Only the
+ * delete error line stays a screen rule. */
 
 .sb-screen-summary__delete-error {
   margin: var(--space-2) 0 0;
   font-size: var(--type-body-small);
   line-height: var(--type-body-small-line-height);
   color: var(--color-status-danger);
-}
-
-/* The wide actions band (L11): `Delete…` and `Export` sit left of `Done` at
- * the right edge of the 1152 column, all at the 44 px target floor. */
-.sb-screen-summary[data-layout="wide"] .sb-screen-summary__wide-actions > .sb-screen-summary__footer {
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
 }
 
 .sb-screen-summary[data-layout="wide"] .sb-screen-summary__details {
