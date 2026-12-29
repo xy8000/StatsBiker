@@ -1853,14 +1853,30 @@ export const strings = {
         forget: "Forget"
       },
       // `sheet / Change role — laptop`: title, the one-line device caption
-      // (`Assioma Duo · currently Power`) and the actions.
+      // (`Assioma Duo · currently Power`) and the actions. `caption` is the
+      // one sentence under the role radio list (empty = hidden) and
+      // `refused` the role-refusal vocabulary of the core
+      // (`sb_domain::RoleRefusal` words, issue 554) — the sheet prints these
+      // catalogue sentences, never the wire `ErrorDto.message`.
       roleSheet: {
         title: "Change role",
         separator: " · ",
         currently: "currently",
         roleLabel: "Role",
         save: "Save role",
-        cancel: "Cancel"
+        cancel: "Cancel",
+        caption: {
+          controlKept: "The control trainer keeps Control while it is connected.",
+          controlHeldPrefix: "Control is held by",
+          singleMetric: "This device measures one metric only."
+        },
+        refused: {
+          controlHeld: "Another device now holds Control. Choose another role.",
+          controlKept: "The control trainer keeps Control while it is connected.",
+          metricMissing: "This device does not measure that metric.",
+          notControllable: "This device cannot take Control — it has no Control Point.",
+          unknown: "The role could not be changed."
+        }
       },
       // `dialog / Forget device — laptop`: title, the one line of consequence
       // and the consequence-carrying confirm (never `OK`).

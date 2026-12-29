@@ -634,6 +634,59 @@ test("the Change role sheet offers the device's roles and closes on Cancel", asy
   expect(errors).toEqual([]);
 });
 
+test("the Change role sheet follows the role rule: holder captions, disabled Control, promotion after Forget (#554)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?route=devices&fixture=devices-roles");
+  const screen = page.locator("sb-laptop-shell sb-screen-devices");
+  const rows = screen.locator(".sb-screen-devices__row");
+  await expect(rows).toHaveCount(5);
+
+  // The second trainer beside the control holder: Control visible, disabled,
+  // and the caption names the holder.
+  await rows.nth(1).click();
+  await screen.locator(".sb-screen-devices__change-role").click();
+  const form = screen.locator("sb-dialog-shell sb-dialog-form");
+  await expect(form.locator(".sb-dialog-form__body")).toHaveText(
+    "KICKR CORE 87A9 · currently Power"
+  );
+  await expect(form.locator(".sb-screen-devices__role-label")).toHaveText([
+    "Control",
+    "Power",
+    "Cadence"
+  ]);
+  const control = form.locator('.sb-screen-devices__role-option[data-role="control"]');
+  await expect(control).toBeDisabled();
+  await expect(form.locator(".sb-screen-devices__role-caption")).toHaveText(
+    "Control is held by Wahoo Kickr."
+  );
+  await expect(form.locator("sb-button-primary")).toBeDisabled();
+  await assertLayout(page, "change role sheet with a holder at 1280 px");
+  await form.locator("sb-button-secondary").click();
+  await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
+
+  // Forget the holder: the re-read frees the second trainer's Control.
+  await rows.nth(0).click();
+  await screen.locator(".sb-screen-devices__forget").click();
+  await screen.locator("sb-dialog-danger sb-button-primary").click();
+  await expect(rows).toHaveCount(4);
+  await rows.nth(0).click();
+  await screen.locator(".sb-screen-devices__change-role").click();
+  await expect(form.locator(".sb-screen-devices__role-option")).toHaveCount(3);
+  await expect(form.locator('.sb-screen-devices__role-option[data-role="control"]')).toBeEnabled();
+  await expect(form.locator(".sb-screen-devices__role-caption")).toBeHidden();
+  await form.locator('.sb-screen-devices__role-option[data-role="control"]').click();
+  await expect(form.locator("sb-button-primary")).toBeEnabled();
+  await form.locator("sb-button-primary").click();
+  await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(rows.nth(0)).toHaveAttribute("data-role", "control");
+  await expect(rows.nth(0).locator(".sb-screen-devices__cell").last()).toHaveText("CONTROL");
+  await assertLayout(page, "promoted control trainer at 1280 px");
+  expect(errors).toEqual([]);
+});
+
 test("the Forget dialog opens over the screen, cancels and confirms", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(WIDE);
