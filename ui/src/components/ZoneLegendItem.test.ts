@@ -117,4 +117,15 @@ describe("ZoneLegendItem stylesheet", () => {
     expect(css).toContain('.sb-zone-legend-item[data-zone="z6"] .sb-zone-legend-item__swatch');
     expect(css).toContain(".sb-zone-legend-item [hidden]");
   });
+
+  it("draws the five heart-rate band swatches on zone.h1 … zone.h5 (issue 548)", async () => {
+    for (const band of ["1", "2", "3", "4", "5"]) {
+      expect(css).toContain(
+        `.sb-zone-legend-item[data-zone="h${band}"] .sb-zone-legend-item__swatch`
+      );
+      const hrToken = `--zone-h${band}`;
+      expect(css).toContain(`var(${hrToken})`);
+    }
+    expect(css).toContain('background-color: var(--color-border-strong)');
+  });
 });

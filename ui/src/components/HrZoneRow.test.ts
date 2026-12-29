@@ -162,13 +162,20 @@ describe("HrZoneRow stylesheet contract (neutral HR-band palette)", () => {
     }
   });
 
-  it("draws the neutral chip and names no zone colour token", () => {
-    // The chip is the one neutral text.secondary mark (no power-zone colour):
-    // ANA-12 forbids the two zone models sharing a palette meaning.
+  it("draws the five heart-rate band chips by data-zone-index on the own HR ramp (issue 548)", () => {
     const chip = /\.sb-hr-zone-row__chip\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    // Fallback for an unknown band index stays the neutral text.secondary mark.
     expect(chip).toContain("background-color: var(--color-text-secondary)");
     expect(chip).toContain("inline-size: 4px");
     expect(chip).toContain("block-size: 14px");
+    for (const band of ["1", "2", "3", "4", "5"]) {
+      expect(css).toContain(
+        `.sb-hr-zone-row[data-zone-index="${band}"] .sb-hr-zone-row__chip`
+      );
+      const hrToken = `--zone-h${band}`;
+      expect(css).toContain(`var(${hrToken})`);
+    }
+    // Never the power-zone palette.
     expect(css).not.toMatch(/zone-z[1-7]/);
     expect(css).not.toMatch(/zone-ss/);
   });

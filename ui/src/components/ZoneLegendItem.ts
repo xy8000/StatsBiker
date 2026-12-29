@@ -14,8 +14,9 @@
 // always carries the zone word and name beside the swatch.
 //
 // Props:
-//   zone    the ANA-11 zone word `z1` … `z7`; colours the swatch through
-//           `data-zone` (reflected). Default `z1` (the master).
+//   zone    the ANA-11 power zone word `z1` … `z7` or the ANA-12 heart-rate
+//           band word `h1` … `h5`; colours the swatch through `data-zone`
+//           (reflected). Default `z1` (the master).
 //   label   [label] default the catalogue sample `Z1 Active recovery`;
 //           "" hides the item (a swatch alone names nothing).
 

@@ -873,6 +873,15 @@ export const strings = {
         avgW: "Avg W",
         avgHr: "Avg HR"
       },
+      // The laptop wide heart-rate zone table's four columns (issue #548,
+      // design comment 2026-12-29): BAND / BPM / TIME / SHARE. The DTO carries
+      // no per-band averages, so there is no AVG W / AVG HR column.
+      hrZoneColumn: {
+        band: "Band",
+        bpm: "Bpm",
+        time: "Time",
+        share: "Share"
+      },
       // UI-16 (WKT-23, Q25 = a): the ride graph's two axis titles (units in
       // the title, style-guide §10 rule 4), the devices-used line (the
       // DEV-04 role words beside the peripheral name, e.g. `Trainer · Kickr`)

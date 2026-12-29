@@ -44,6 +44,12 @@
   background-color: var(--color-border-strong);
 }
 
+.sb-zone-row__label {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
 .sb-zone-row__name {
   min-inline-size: 0;
   /* type.table 13/400/18 (style-guide §3). */
@@ -51,6 +57,17 @@
   font-weight: var(--type-body-small-weight);
   line-height: var(--type-body-small-line-height);
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The optional second label line of the heart-rate band variant (`93–111
+ * bpm`): type.caption 11/400 in color.text.secondary, hidden when empty. */
+.sb-zone-row__range {
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -127,4 +144,31 @@
 .sb-zone-row[data-zone="z7"] .sb-zone-row__chip,
 .sb-zone-row[data-zone="z7"] .sb-zone-row__share-fill {
   background-color: var(--zone-z7);
+}
+
+/* The five heart-rate band colours (ANA-12, style-guide §13 "Heart-rate
+ * zones"): the HR block's own ramp h1 … h5, never the power zone tokens. */
+.sb-zone-row[data-zone="h1"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="h1"] .sb-zone-row__share-fill {
+  background-color: var(--zone-h1);
+}
+
+.sb-zone-row[data-zone="h2"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="h2"] .sb-zone-row__share-fill {
+  background-color: var(--zone-h2);
+}
+
+.sb-zone-row[data-zone="h3"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="h3"] .sb-zone-row__share-fill {
+  background-color: var(--zone-h3);
+}
+
+.sb-zone-row[data-zone="h4"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="h4"] .sb-zone-row__share-fill {
+  background-color: var(--zone-h4);
+}
+
+.sb-zone-row[data-zone="h5"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="h5"] .sb-zone-row__share-fill {
+  background-color: var(--zone-h5);
 }

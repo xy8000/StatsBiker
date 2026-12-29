@@ -158,27 +158,59 @@ describe("summary screen as Ride details (UI-27, one ride screen)", () => {
     // The sources line is attached only on a merged ride.
     expect(screen.querySelector<HTMLElement>(".sb-screen-summary__sources")?.hidden).toBe(true);
 
-    // The five HR-zone rows: band label, bpm range and time, neutral chips.
-    const rows = screen.querySelectorAll(".sb-screen-summary__hr-zone");
+    // The heart-rate zone block (issue 548): the same ZoneRow contract and
+    // static bar on the five bands h1 … h5, directly after the power zones.
+    const hrBlock = screen.querySelector(".sb-screen-summary__hr-zones");
+    expect(hrBlock).not.toBeNull();
+    expect(hrBlock?.classList.contains("sb-screen-summary__zone-block")).toBe(true);
+    const rows = screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row");
     expect(rows).toHaveLength(5);
     expect(
-      [...screen.querySelectorAll(".sb-screen-summary__hr-name")].map((node) => node.textContent)
-    ).toEqual(["50–60 %", "60–70 %", "70–80 %", "80–90 %", "90–100 %"]);
+      [...screen.querySelectorAll(".sb-screen-summary__hr-zones .sb-zone-row__name")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Z1 50–60 %", "Z2 60–70 %", "Z3 70–80 %", "Z4 80–90 %", "Z5 90–100 %"]);
     expect(
-      [...screen.querySelectorAll(".sb-screen-summary__hr-range")].map((node) => node.textContent)
+      [...screen.querySelectorAll(".sb-screen-summary__hr-zones .sb-zone-row__range")].map(
+        (node) => node.textContent
+      )
     ).toEqual(["93–111 bpm", "111–130 bpm", "130–148 bpm", "148–167 bpm", "167–185 bpm"]);
     expect(
-      [...screen.querySelectorAll(".sb-screen-summary__hr-time")].map((node) => node.textContent)
+      [...screen.querySelectorAll(".sb-screen-summary__hr-zones .sb-zone-row__time")].map(
+        (node) => node.textContent
+      )
     ).toEqual(["02:00", "05:00", "07:00", "04:00", "01:00"]);
-    expect(screen.querySelectorAll(".sb-screen-summary__hr-chip")).toHaveLength(5);
+    expect(
+      [...screen.querySelectorAll(".sb-screen-summary__hr-zones .sb-zone-row__pct")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["11 %", "26 %", "37 %", "21 %", "5 %"]);
+    expect(
+      [...screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row")].map((node) =>
+        node.getAttribute("data-zone")
+      )
+    ).toEqual(["h1", "h2", "h3", "h4", "h5"]);
+    expect(
+      screen.querySelectorAll(".sb-screen-summary__hr-zones .sb-zone-progress-bar__segment")
+    ).toHaveLength(5);
+    expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-legend-item")).toHaveLength(5);
     // The laps close the compact past-ride page (operator finding 6, issue 552):
-    // stats → zones → graph → details → devices → sync → intervals.
+    // stats → zones → hr-zones → graph → details → devices → sync → intervals.
     const body = screen.querySelector(".sb-screen-summary__body");
     expect(
       [...(body?.children ?? [])].map(
         (child) => child.className.split(/\s+/)[0]?.replace("sb-screen-summary__", "") ?? ""
       )
-    ).toEqual(["stats", "zones", "graph", "details", "devices", "sync", "intervals"]);
+    ).toEqual([
+      "stats",
+      "zones",
+      "hr-zones",
+      "graph",
+      "details",
+      "devices",
+      "sync",
+      "intervals"
+    ]);
   });
 
   it("draws the summary graph through the compact uPlot card and the wide detail graph with the hover cursor", async () => {

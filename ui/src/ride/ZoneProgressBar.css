@@ -65,6 +65,28 @@
   background-color: var(--zone-z7);
 }
 
+/* The five heart-rate band colours (ANA-12, style-guide §13 "Heart-rate
+ * zones"): the HR block's own ramp h1 … h5, never the power zone tokens. */
+.sb-zone-progress-bar__segment[data-zone="h1"] {
+  background-color: var(--zone-h1);
+}
+
+.sb-zone-progress-bar__segment[data-zone="h2"] {
+  background-color: var(--zone-h2);
+}
+
+.sb-zone-progress-bar__segment[data-zone="h3"] {
+  background-color: var(--zone-h3);
+}
+
+.sb-zone-progress-bar__segment[data-zone="h4"] {
+  background-color: var(--zone-h4);
+}
+
+.sb-zone-progress-bar__segment[data-zone="h5"] {
+  background-color: var(--zone-h5);
+}
+
 /* The completed part: the zone colour under the white 85 % overlay sheet. */
 .sb-zone-progress-bar__completed {
   position: absolute;

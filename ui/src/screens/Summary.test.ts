@@ -23,7 +23,15 @@ import {
   SUMMARY_GRAPH_HEIGHT,
   WIDE_ZONE_COLUMNS,
   WIDE_ZONE_PLAN_TOTAL,
+  WIDE_HR_ZONE_COLUMNS,
+  WIDE_HR_ZONE_PLAN_TOTAL,
   deviceChipLabel,
+  hrZoneBandTitle,
+  hrZoneBarSegments,
+  hrZoneKey,
+  hrZoneRowView,
+  wideHrZoneCells,
+  wideHrZoneColumnWidth,
   intervalCells,
   summaryDeviceRoleLabel,
   summaryGraphData,
@@ -1219,7 +1227,9 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     expect(
       [...screen.querySelectorAll(".sb-screen-summary__stat-value")].map((node) => node.textContent)
     ).toEqual(["50:00", "171 W", "207 W", "512 kJ", "87 rpm", "142 bpm"]);
-    expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
+    expect(screen.querySelectorAll(".sb-screen-summary__zones sb-zone-row")).toHaveLength(7);
+    // The heart-rate block uses the same ZoneRow component: five bands.
+    expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
     expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
     expect(plots).toHaveLength(1);
@@ -1229,10 +1239,12 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       )
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
     expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
-    // The past ride closes on the interval (laps) table too (finding 6, issue 552).
+    // The past ride closes on the interval (laps) table too (finding 6, issue
+    // 552) and the HR block sits directly after the power zones (issue 548).
     expect(bodyBlockOrder(screen)).toEqual([
       "stats",
       "zones",
+      "hr-zones",
       "graph",
       "details",
       "devices",
@@ -1245,7 +1257,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     expect(screen.querySelector(".sb-screen-summary__rule")).toBeNull();
     expect(screen.textContent ?? "").not.toContain("Snapshot in this ride");
     expect(screen.textContent ?? "").not.toContain("computed from this snapshot");
-    expect(screen.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
+    expect(screen.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row")).toHaveLength(5);
   });
 
   it("shows Back as the one control — no Quit, no Done — and routes it to History", async () => {
@@ -1302,20 +1314,174 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     ]);
   });
 
-  it("renders the HR-zone time block of the stored ride (Q35 = b, UI-27)", async () => {
+  it("renders the heart-rate zone block with the power block's anatomy (issue 548)", async () => {
     const { screen } = mountHistorical();
     await flush();
 
-    const text = screen.textContent ?? "";
-    expect(screen.querySelector(".sb-screen-summary__hr-zones")).not.toBeNull();
-    expect(screen.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
-    expect(text).toContain("50–60 %");
-    expect(text).toContain("93–111 bpm");
-    expect(text).toContain("Time in heart-rate zones");
+    const block = screen.querySelector(".sb-screen-summary__hr-zones");
+    expect(block).not.toBeNull();
+    // The one shared block class with the power zones.
+    expect(block?.classList.contains("sb-screen-summary__zone-block")).toBe(true);
+    expect(screen.querySelector(".sb-screen-summary__zones")?.className ?? "").toContain(
+      "sb-screen-summary__zone-block"
+    );
+    // 1. Overline, the existing catalogue key.
+    expect(block?.querySelector("sb-section-label")?.textContent?.trim()).toBe(
+      "Time in heart-rate zones"
+    );
+    // 2. Static stacked bar on the band words h1 … h5, time-proportional.
+    const bar = block?.querySelector("sb-zone-progress-bar");
+    expect(bar?.hasAttribute("static")).toBe(true);
+    const segments = [...(bar?.querySelectorAll(".sb-zone-progress-bar__segment") ?? [])];
+    expect(segments.map((node) => node.getAttribute("data-zone"))).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    expect(
+      segments.map((node) => (node as HTMLElement).style.getPropertyValue("flex-grow"))
+    ).toEqual(["120", "300", "420", "240", "60"]);
+    // 3. Legend key: band tag + percent range, one ZoneLegendItem per band.
+    const legends = [...(block?.querySelectorAll("sb-zone-legend-item") ?? [])];
+    expect(legends.map((node) => node.getAttribute("data-zone"))).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    expect(legends.map((node) => node.querySelector(".sb-zone-legend-item__label")?.textContent)).toEqual([
+      "Z1 50–60 %",
+      "Z2 60–70 %",
+      "Z3 70–80 %",
+      "Z4 80–90 %",
+      "Z5 90–100 %"
+    ]);
+    // 4. The phone table: the same ZoneRow contract, band variant — two-line
+    //    label, share track and share text from the DTO's sharePermille.
+    const rows = [...(block?.querySelectorAll("sb-zone-row") ?? [])];
+    expect(rows).toHaveLength(5);
+    expect(rows.map((node) => node.getAttribute("data-zone"))).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__name")?.textContent)).toEqual([
+      "Z1 50–60 %",
+      "Z2 60–70 %",
+      "Z3 70–80 %",
+      "Z4 80–90 %",
+      "Z5 90–100 %"
+    ]);
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__range")?.textContent)).toEqual([
+      "93–111 bpm",
+      "111–130 bpm",
+      "130–148 bpm",
+      "148–167 bpm",
+      "167–185 bpm"
+    ]);
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__time")?.textContent)).toEqual([
+      "02:00",
+      "05:00",
+      "07:00",
+      "04:00",
+      "01:00"
+    ]);
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__pct")?.textContent)).toEqual([
+      "11 %",
+      "26 %",
+      "37 %",
+      "21 %",
+      "5 %"
+    ]);
+    expect([
+      ...rows.map((node) =>
+        (node.querySelector(".sb-zone-row__share-fill") as HTMLElement | null)?.style.getPropertyValue(
+          "width"
+        )
+      )
+    ]).toEqual(["10.5%", "26.3%", "36.8%", "21.1%", "5.3%"]);
+    // No bespoke neutral list row remains.
+    expect(screen.querySelector(".sb-screen-summary__hr-zone")).toBeNull();
     // The live summary read carries no bands: the block is not attached there.
     const liveScreen = await renderDto(fixtureDto());
     expect(liveScreen.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
     expect(liveScreen.querySelector("[data-zone-index]")).toBeNull();
+  });
+
+  it("keeps a zero-duration HR band in the static bar and reads sharePermille from the DTO (issue 548)", async () => {
+    const compact = document.createElement("sb-screen-summary") as ScreenSummary;
+    document.body.append(compact);
+    compact.historical = true;
+    // Band 1 holds no time; band 2 holds 10 minutes. The DTO's sharePermille
+    // (0 / 400 / …) deliberately disagrees with the duration ratio, so the
+    // share text and the share track prove they read the DTO, not the time.
+    compact.dto = withDto({
+      hrZoneTimes: [
+        {
+          index: 1,
+          lowPercent: 50,
+          highPercent: 60,
+          lowBpm: 93,
+          highBpm: 111,
+          durationMs: 0,
+          sharePermille: 0
+        },
+        {
+          index: 2,
+          lowPercent: 60,
+          highPercent: 70,
+          lowBpm: 111,
+          highBpm: 130,
+          durationMs: 600000,
+          sharePermille: 400
+        },
+        {
+          index: 3,
+          lowPercent: 70,
+          highPercent: 80,
+          lowBpm: 130,
+          highBpm: 148,
+          durationMs: 600000,
+          sharePermille: 600
+        }
+      ]
+    });
+    await flush();
+
+    const block = compact.querySelector(".sb-screen-summary__hr-zones");
+    const segments = [...(block?.querySelectorAll(".sb-zone-progress-bar__segment") ?? [])];
+    // The zero-duration band keeps its segment node (the stylesheet's static
+    // 2 px floor, style-guide §13 rule 4, keeps it visible at 390).
+    expect(segments.map((node) => node.getAttribute("data-zone"))).toEqual(["h1", "h2", "h3"]);
+    expect(segments.map((node) => (node as HTMLElement).style.getPropertyValue("flex-grow"))).toEqual([
+      "0",
+      "600",
+      "600"
+    ]);
+    expect(block?.querySelector("sb-zone-progress-bar")?.hasAttribute("static")).toBe(true);
+    const rows = [...(block?.querySelectorAll("sb-zone-row") ?? [])];
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__pct")?.textContent)).toEqual([
+      "0 %",
+      "40 %",
+      "60 %"
+    ]);
+    expect(
+      rows.map((node) =>
+        (node.querySelector(".sb-zone-row__share-fill") as HTMLElement | null)?.style.getPropertyValue(
+          "width"
+        )
+      )
+    ).toEqual(["0%", "40%", "60%"]);
+    expect(rows.map((node) => node.querySelector(".sb-zone-row__time")?.textContent)).toEqual([
+      "00:00",
+      "10:00",
+      "10:00"
+    ]);
   });
 
   it("renders the error state and retries ride_detail from its Retry action", async () => {
@@ -1352,6 +1518,67 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
 });
 
 describe("summary helpers", () => {
+  it("builds the HR band key, label, bar segments and row view from the DTO only (issue 548)", () => {
+    const bands = [
+      { index: 1, lowPercent: 50, highPercent: 60, lowBpm: 93, highBpm: 111, durationMs: 120000, sharePermille: 105 },
+      { index: 2, lowPercent: 60, highPercent: 70, lowBpm: 111, highBpm: 130, durationMs: 300000, sharePermille: 263 },
+      { index: 3, lowPercent: 70, highPercent: 80, lowBpm: 130, highBpm: 148, durationMs: 420000, sharePermille: 368 },
+      { index: 4, lowPercent: 80, highPercent: 90, lowBpm: 148, highBpm: 167, durationMs: 240000, sharePermille: 211 },
+      { index: 5, lowPercent: 90, highPercent: 100, lowBpm: 167, highBpm: 185, durationMs: 60000, sharePermille: 53 }
+    ];
+    const band = bands[2];
+    if (band === undefined) throw new Error("band missing");
+    expect(hrZoneKey(band)).toBe("h3");
+    expect(hrZoneBandTitle(band)).toBe("Z3 70–80 %");
+    expect(hrZoneBarSegments(bands).map((segment) => segment.zone)).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    expect(hrZoneBarSegments(bands)[2]?.durationS).toBe(420);
+    expect(hrZoneRowView(band)).toEqual({
+      zone: "h3",
+      name: "Z3 70–80 %",
+      range: "130–148 bpm",
+      time: "07:00",
+      pct: "37 %",
+      sharePermille: 368
+    });
+  });
+
+  it("builds the four wide HR columns on the 380 / 240 / 200 / 180 plan (issue 548)", () => {
+    expect(WIDE_HR_ZONE_COLUMNS.map((column) => column.key)).toEqual([
+      "band",
+      "bpm",
+      "time",
+      "share"
+    ]);
+    expect(WIDE_HR_ZONE_PLAN_TOTAL).toBe(1000);
+    expect(WIDE_HR_ZONE_COLUMNS.map((column) => wideHrZoneColumnWidth(column.plan))).toEqual([
+      "38.0000%",
+      "24.0000%",
+      "20.0000%",
+      "18.0000%"
+    ]);
+    const band = {
+      index: 5,
+      lowPercent: 90,
+      highPercent: 100,
+      lowBpm: 167,
+      highBpm: 185,
+      durationMs: 60000,
+      sharePermille: 53
+    };
+    expect(wideHrZoneCells(band)).toEqual({
+      band: "Z5 90–100 %",
+      bpm: "167–185 bpm",
+      time: "01:00",
+      share: "5 %"
+    });
+  });
+
   it("builds the six statistics in WKT-23 order and formats nulls as N.A.", () => {
     const stats = summaryStats(fixtureDto());
     expect(stats.map((stat) => stat.key)).toEqual([
@@ -1786,14 +2013,17 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(0);
     expect(main?.querySelectorAll(".sb-screen-summary__wide-zone-row")).toHaveLength(7);
     expect(main?.querySelector(".sb-screen-summary__wide-zone-table")).not.toBeNull();
+    // The live summary read carries no HR bands: no HR block is attached.
+    expect(main?.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
     expect(main?.querySelectorAll(".sb-screen-summary__sweet-spot")).toHaveLength(1);
     expect(main?.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
-    // The wide content column already ends with the interval table — the
-    // phone body follows the same order (operator finding 6, issue 552).
+    // The wide content column ends with the interval table — the phone body
+    // follows the same order (operator finding 6, issue 552) — with the zone
+    // distribution before the ride details (issue 548 page order).
     expect(blockClasses(main)).toEqual([
       "sb-screen-summary__wide-chart",
-      "sb-screen-summary__details",
       "sb-screen-summary__zones",
+      "sb-screen-summary__details",
       "sb-screen-summary__intervals"
     ]);
     expect(blockClasses(side)).toEqual([
@@ -2080,16 +2310,70 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.delete);
   });
 
-  it("renders the HR-zone time block on the wide summary when the read carries bands (Q35 = b, UI-27)", async () => {
+  it("renders the wide heart-rate table BAND / BPM / TIME / SHARE with no AVG columns (issue 548)", async () => {
     setTransport(createFixtureTransport("default"));
     const root = document.createElement("div");
     document.body.append(root);
     Summary.mount(root, { route: "summary", navigate: vi.fn(), wide: true, rideId: "ride-7f3a" });
     await flush();
     const wide = root.querySelector("sb-screen-summary") as ScreenSummary;
-    expect(wide.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
-    expect(wide.textContent).toContain("50–60 %");
-    expect(wide.textContent).toContain("Time in heart-rate zones");
+
+    const block = wide.querySelector(".sb-screen-summary__hr-zones");
+    expect(block?.classList.contains("sb-screen-summary__zone-block")).toBe(true);
+    // The wide composition swaps the ZoneRow list for the table, like the power zones.
+    expect(block?.querySelectorAll("sb-zone-row")).toHaveLength(0);
+    expect(block?.querySelector("sb-zone-progress-bar")?.querySelectorAll(".sb-zone-progress-bar__segment")).toHaveLength(5);
+    expect(block?.querySelectorAll("sb-zone-legend-item")).toHaveLength(5);
+
+    const table = block?.querySelector(".sb-screen-summary__wide-hr-zone-table") as HTMLTableElement | null;
+    expect(table).not.toBeNull();
+    if (table === null) return;
+    expect(table.classList.contains("sb-screen-summary__wide-zone-table")).toBe(true);
+    const headers = [...table.querySelectorAll("thead th")];
+    expect(headers.map((th) => th.getAttribute("data-column"))).toEqual([
+      "band",
+      "bpm",
+      "time",
+      "share"
+    ]);
+    expect(headers.map((th) => th.textContent)).toEqual([
+      t("screens.summary.hrZoneColumn.band"),
+      t("screens.summary.hrZoneColumn.bpm"),
+      t("screens.summary.hrZoneColumn.time"),
+      t("screens.summary.hrZoneColumn.share")
+    ]);
+    expect(headers.every((th) => th.getAttribute("scope") === "col")).toBe(true);
+    // No AVG W / AVG HR columns: the DTO carries no per-band averages.
+    expect(headers.map((th) => th.getAttribute("data-column"))).not.toContain("avgW");
+    expect(headers.map((th) => th.getAttribute("data-column"))).not.toContain("avgHr");
+    // The colgroup carries the 380 / 240 / 200 / 180 plan.
+    expect(
+      [...table.querySelectorAll("colgroup col")].map((col) =>
+        (col as HTMLElement).style.getPropertyValue("width")
+      )
+    ).toEqual(["38.0000%", "24.0000%", "20.0000%", "18.0000%"]);
+    const rows = [...table.querySelectorAll("tbody tr")];
+    expect(rows.map((row) => row.getAttribute("data-zone"))).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5"
+    ]);
+    expect(rows.every((row) => row.children.length === 4)).toBe(true);
+    const h3 = rows[2];
+    expect(h3?.querySelector('th[scope="row"]')?.textContent).toBe("Z3 70–80 %");
+    expect([...(h3?.querySelectorAll("td, th") ?? [])].map((cell) => cell.textContent)).toEqual([
+      "Z3 70–80 %",
+      "130–148 bpm",
+      "07:00",
+      "37 %"
+    ]);
+    expect([...(h3?.querySelectorAll("td") ?? [])].map((td) => td.getAttribute("data-column"))).toEqual([
+      "bpm",
+      "time",
+      "share"
+    ]);
 
     // The live wide composition reads no bands: its HR block is not attached.
     const { screen } = await renderWideDto(withDto({ hrZoneTimes: [] }));
@@ -2117,12 +2401,20 @@ describe("wide L04 Summary (UI-21)", () => {
       ]
     });
     await flush();
-    expect(compact.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(1);
+    expect(compact.querySelectorAll(".sb-screen-summary__hr-zones sb-zone-row")).toHaveLength(1);
     expect(compact.textContent).toContain("93–111 bpm");
-    // A stored ride whose list is empty reads `HR max not set`.
+    // A stored ride whose list is empty reads `HR max not set` — overline and
+    // line only, no bar, no key, no table (issue 548).
     compact.dto = withDto({ hrZoneTimes: [] });
     await flush();
-    expect(compact.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(0);
+    const emptyBlock = compact.querySelector(".sb-screen-summary__hr-zones");
+    expect(emptyBlock?.querySelectorAll("sb-zone-row")).toHaveLength(0);
+    expect(emptyBlock?.querySelector("sb-zone-progress-bar")).toBeNull();
+    expect(emptyBlock?.querySelector("sb-zone-legend-item")).toBeNull();
+    expect(emptyBlock?.querySelector("table")).toBeNull();
+    expect(emptyBlock?.querySelector("sb-section-label")?.textContent?.trim()).toBe(
+      "Time in heart-rate zones"
+    );
     const empty = compact.querySelector<HTMLElement>(".sb-screen-summary__hr-empty");
     expect(empty?.hidden).toBe(false);
     expect(empty?.textContent).toBe("HR max not set");
