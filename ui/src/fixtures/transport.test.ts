@@ -64,6 +64,7 @@ describe("fixture transport", () => {
       "devices-fault",
       "devices-connecting",
       "devices-stale",
+      "contention",
       "error",
       "sync-rejected",
       "synced",
@@ -1439,5 +1440,17 @@ describe("the per-provider sync credentials (issue 455)", () => {
     const probe = (await transport("probe_credential")) as SyncProbeDto;
     expect(probe.outcome).toBe("accepted");
     expect(probe.status.credential.state).toBe("saved");
+  });
+});
+
+describe("contention fixture set (issue 553)", () => {
+  it("carries two devices with contention `noAnswer` on the Devices, Home and pre-ride reads", async () => {
+    const transport = createFixtureTransport("contention");
+    const devices = (await transport("devices_state")) as DevicesDto;
+    expect(devices.devices.map((row) => row.line.contention)).toEqual(["noAnswer", "noAnswer"]);
+    const home = (await transport("home_state")) as HomeDto;
+    expect(home.devices.map((line) => line.contention)).toEqual(["noAnswer", "noAnswer"]);
+    const preRide = (await transport("pre_ride_check")) as PreRideDto;
+    expect(preRide.devices.map((line) => line.contention)).toEqual(["noAnswer", "noAnswer"]);
   });
 });

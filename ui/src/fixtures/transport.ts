@@ -34,6 +34,7 @@ import deviceReadingsEmptyFixture from "../../tests/fixtures/device-readings-emp
 import deviceReadingsFaultFixture from "../../tests/fixtures/device-readings-fault.json";
 import deviceReadingsStaleFixture from "../../tests/fixtures/device-readings-stale.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import devicesContentionFixture from "../../tests/fixtures/devices-contention.json";
 import devicesConnectingFixture from "../../tests/fixtures/devices-connecting.json";
 import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
 import devicesFaultFixture from "../../tests/fixtures/devices-fault.json";
@@ -43,9 +44,11 @@ import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
 import exportResultFixture from "../../tests/fixtures/export-result.json";
 import historyFixture from "../../tests/fixtures/history.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
+import homeStateContentionFixture from "../../tests/fixtures/home-state-contention.json";
 import homeStateUnfinishedFixture from "../../tests/fixtures/home-state-unfinished.json";
 import mergeRidesFixture from "../../tests/fixtures/merge-rides.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
+import preRideCheckContentionFixture from "../../tests/fixtures/pre-ride-check-contention.json";
 import restoreStarterWorkoutsFixture from "../../tests/fixtures/restore-starter-workouts.json";
 import retentionPreviewFixture from "../../tests/fixtures/retention-preview.json";
 import retentionStateFixture from "../../tests/fixtures/retention-state.json";
@@ -136,6 +139,10 @@ export const FIXTURE_SETS = [
   "devices-fault",
   "devices-connecting",
   "devices-stale",
+  // Issue 553: two devices carrying `contention: "noAnswer"` on Devices, Home
+  // and the pre-ride check, so the one page-level contention hint is
+  // reachable in the browser harness (`?fixture=contention`).
+  "contention",
   "error",
   "sync-rejected",
   "synced",
@@ -576,6 +583,17 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "devices-stale": {
     ...fixtureSet(sessionStateFixture),
     device_readings: deviceReadingsStaleFixture
+  },
+  // Issue 553: two devices carrying the contention word `noAnswer` on every
+  // surface that lists devices — `devices_state`, `home_state` and
+  // `pre_ride_check` — so the single page-level contention hint is reachable
+  // (`?route=devices&fixture=contention`, `?route=home&fixture=contention`,
+  // `?route=preRide&fixture=contention`).
+  contention: {
+    ...fixtureSet(sessionStateFixture),
+    devices_state: devicesContentionFixture,
+    home_state: homeStateContentionFixture,
+    pre_ride_check: preRideCheckContentionFixture
   },
   // The error state (ISSUE-261): `capabilities` is rejected with the
   // characteristic-not-found message so `?fixture=error` reaches the shell's

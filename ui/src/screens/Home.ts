@@ -49,7 +49,7 @@ import {
   type HomeDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { deviceNoteLabel } from "../lib/contention";
+import { contentionNote, deviceLimitNote } from "../lib/contention";
 import { formatDuration } from "../lib/format";
 import { deviceRoleLabel, deviceStateBusy, deviceStateLabel } from "../lib/deviceStatus";
 import { SbTabBar } from "../lib/tabBar";
@@ -108,6 +108,7 @@ interface HomeParts {
   planned: HTMLElement;
   plannedTile: ListTile;
   devices: HTMLElement;
+  contention: HTMLParagraphElement;
   deviceList: HTMLUListElement;
   missing: HTMLDivElement;
   offer: SbUnfinishedRideOffer;
@@ -189,6 +190,13 @@ export class ScreenHome extends SbElement {
     // the entry opens nothing either (it leads into the chooser).
     const entry = dto.plannedToday[0] ?? null;
     if (entry !== null) this.applyPlannedEntry(parts, dto, entry, blocked);
+
+    // issue 553: the contention suspicion is one page-level hint in the
+    // devices block, never repeated under every device line.
+    const contention = contentionNote(dto.devices);
+    parts.contention.hidden = contention === null;
+    parts.contention.textContent = contention?.label ?? "";
+    parts.contention.setAttribute("data-contention", contention?.word ?? "");
 
     parts.deviceList.replaceChildren(
       ...dto.devices.map((device) => this.createDeviceLine(device))
@@ -273,12 +281,11 @@ export class ScreenHome extends SbElement {
       statusBusy: deviceStateBusy(device.state)
     });
     item.append(tile);
-    const note = deviceNoteLabel(device);
-    if (note !== "") {
+    const limit = deviceLimitNote(device);
+    if (limit !== "") {
       const line = document.createElement("p");
       line.className = "sb-screen-home__device-note";
-      line.setAttribute("data-contention", device.contention ?? "");
-      line.textContent = note;
+      line.textContent = limit;
       item.append(line);
     }
     return item;
@@ -348,10 +355,15 @@ export class ScreenHome extends SbElement {
     const deviceList = document.createElement("ul");
     deviceList.className = "sb-screen-home__device-list";
 
+    // issue 553: one page-level contention hint under the devices label.
+    const contention = document.createElement("p");
+    contention.className = "sb-screen-home__contention-note";
+    contention.hidden = true;
+
     const missing = document.createElement("div");
     missing.className = "sb-screen-home__missing";
 
-    devices.append(devicesLabel, deviceList, missing);
+    devices.append(devicesLabel, contention, deviceList, missing);
 
     // The shared unfinished-ride offer (issue 462 finding 11): one block for every
     // start path, mounted here only while `dto.unfinishedRideId !== null`.
@@ -378,6 +390,7 @@ export class ScreenHome extends SbElement {
       planned,
       plannedTile,
       devices,
+      contention,
       deviceList,
       missing,
       offer,
