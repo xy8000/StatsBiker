@@ -2325,7 +2325,8 @@ export type ClusterLogEntryDto = {
 atMs: number, 
 /**
  * `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
- * | `syncState`.
+ * | `syncState` | `dialFailed` | `sessionFormed` | `sessionAdopted` |
+ * `leaderChanged` | `joinRefused`.
  */
 kind: string, 
 /**
@@ -2338,7 +2339,10 @@ deviceName: string,
  */
 state: string | null, 
 /**
- * The reason word of a `pairingRefused` event; `null` otherwise.
+ * The cause word of the event where it applies (issue 670): the
+ * link-lost cause, the link-restored origin, the dial failure, the
+ * leader-change basis, the refusal word of a `pairingRefused` or
+ * `joinRefused` event; `null` otherwise.
  */
 reason: string | null, };
 

@@ -152,6 +152,8 @@ struct LinkHandle {
     name: String,
     platform: ClusterPlatform,
     last_seen_ms: i64,
+    /// Where this link came from (issue 670): `paired` | `dial` | `inbound`.
+    origin: &'static str,
 }
 
 /// The redial backoff state of one paired peer (CLU-01, issue 633): the
@@ -227,6 +229,9 @@ struct ServiceState {
     /// The CLU-23 cluster-state word last observed per paired device; the
     /// first observation only seeds, every later change records `syncState`.
     sync_states: HashMap<String, &'static str>,
+    /// Issue 670: the cause word of the last link loss per device — the
+    /// `linkLost` entry that the next presence transition records carries it.
+    link_lost_reasons: HashMap<String, String>,
 }
 
 struct Inner {
@@ -328,8 +333,21 @@ impl Inner {
     }
 
     /// Append one entry to the ring, dropping the oldest at
-    /// `CLUSTER_LOG_LIMIT` (issue 639, PLT-20).
+    /// `CLUSTER_LOG_LIMIT` (issue 639, PLT-20). A consecutive repeat of the
+    /// identical event — same kind, device, state and reason — collapses into
+    /// the newest one instead of taking a second slot (issue 670): the entry
+    /// keeps the newest instant, so a repeating cycle cannot bury the newest
+    /// cause under copies of itself.
     fn push_event(state: &mut ServiceState, entry: ClusterLogEntry) {
+        if let Some(last) = state.events.back_mut()
+            && last.kind == entry.kind
+            && last.device_name == entry.device_name
+            && last.state == entry.state
+            && last.reason == entry.reason
+        {
+            *last = entry;
+            return;
+        }
         while state.events.len() >= CLUSTER_LOG_LIMIT {
             state.events.pop_front();
         }
@@ -358,7 +376,9 @@ impl Inner {
     /// Record one `linkRestored` / `linkLost` entry per debounced presence
     /// change (issue 639, PLT-20, CLU-01): the first observation of a live
     /// link is a restore, an offline peer that was never connected records
-    /// nothing.
+    /// nothing. Issue 670: the entry carries the link's cause — the origin
+    /// (`paired` | `dial` | `inbound`) on a restore, the recorded loss cause
+    /// on a loss.
     fn note_link_transitions(state: &mut ServiceState, links: &[ClusterPeerLink], now_ms: i64) {
         for link in links {
             let previous = state
@@ -377,6 +397,22 @@ impl Inner {
             } else {
                 ClusterLogKind::LinkLost
             };
+            let reason = if link.connected {
+                state
+                    .links
+                    .get(&link.device_id)
+                    .map(|handle| handle.origin.to_string())
+            } else {
+                state.link_lost_reasons.remove(&link.device_id).or_else(|| {
+                    // No link end was seen: the debounced presence aged out
+                    // while the link is still installed — the silence window
+                    // is the cause (CLU-01).
+                    state
+                        .links
+                        .contains_key(&link.device_id)
+                        .then(|| "keepalive silence".to_string())
+                })
+            };
             let device_name = state
                 .names
                 .get(&link.device_id)
@@ -389,7 +425,31 @@ impl Inner {
                     kind,
                     device_name,
                     state: None,
-                    reason: None,
+                    reason,
+                },
+            );
+        }
+    }
+
+    /// Record the session lane's lifecycle events in the cluster log (issue
+    /// 670): formed, adopted and leader changed. The lane stamps none itself —
+    /// the service stamps them with the injected clock when it moves them out
+    /// of the lane's queue.
+    #[cfg(feature = "session")]
+    fn note_session_events(
+        state: &mut ServiceState,
+        events: Vec<crate::session::SessionLogEvent>,
+        now_ms: i64,
+    ) {
+        for event in events {
+            Self::push_event(
+                state,
+                ClusterLogEntry {
+                    at_ms: now_ms,
+                    kind: event.kind,
+                    device_name: event.device_name,
+                    state: None,
+                    reason: event.reason,
                 },
             );
         }
@@ -683,6 +743,11 @@ impl Inner {
 
     fn snapshot(&self) -> ClusterSnapshot {
         let now_ms = self.now_ms();
+        // Issue 670: the session lane reports its lifecycle transitions (formed,
+        // adopted, leader changed); drain them before the state lock and record
+        // them with the injected clock below.
+        #[cfg(feature = "session")]
+        let session_events = self.session().drain_log_events();
         let discovery = self.discovery_state(now_ms);
         let this_device = self.device();
         let mut nearby: Vec<PeerAdvert> = self
@@ -789,6 +854,8 @@ impl Inner {
         // cluster-log events.
         Inner::note_link_transitions(&mut state, &links, now_ms);
         Inner::note_sync_transitions(&mut state, &replication, now_ms);
+        #[cfg(feature = "session")]
+        Inner::note_session_events(&mut state, session_events, now_ms);
         ClusterSnapshot {
             this_device,
             nearby,
@@ -927,6 +994,24 @@ impl Inner {
         entry.next_at = Some(Instant::now() + Duration::from_millis(delay));
     }
 
+    /// The captured display name of a device (issue 670): the name the
+    /// service last saw for it, this device's own name for its own id, the id
+    /// itself when nothing was ever captured.
+    #[cfg(feature = "session")]
+    fn device_label(&self, device_id: &str) -> String {
+        let state = self.state.lock();
+        match state.ok() {
+            Some(state) => state.names.get(device_id).cloned().unwrap_or_else(|| {
+                if state.device.id == device_id {
+                    state.device.name.clone()
+                } else {
+                    device_id.to_string()
+                }
+            }),
+            None => device_id.to_string(),
+        }
+    }
+
     fn nearby_peer(&self, device_id: &str) -> Option<PeerAdvert> {
         self.discovery
             .lock()
@@ -955,6 +1040,7 @@ impl Inner {
         platform: ClusterPlatform,
         transport: ClusterTransportKind,
         mut conn: TlsConn,
+        origin: &'static str,
     ) {
         // CLU-01 (issue 669): a link write blocks at most one short write
         // tick on a full socket window; the link never inherits the 5 s
@@ -979,6 +1065,9 @@ impl Inner {
             state.refusals.remove(&device_id);
             state.last_seen.insert(device_id.clone(), now_ms);
             state.names.insert(device_id.clone(), name.clone());
+            // Issue 670: the next `linkRestored` entry names where the link
+            // came from; a pending loss cause of an older link is stale.
+            state.link_lost_reasons.remove(&device_id);
             let replaced = state.links.contains_key(&device_id);
             let previous = state.links.insert(
                 device_id.clone(),
@@ -989,6 +1078,7 @@ impl Inner {
                     name: name.clone(),
                     platform,
                     last_seen_ms: now_ms,
+                    origin,
                 },
             );
             (previous, replaced)
@@ -1050,12 +1140,27 @@ impl Inner {
         // read (the refused row would otherwise never be recorded).
         let mut outbound = Outbound::default();
         let mut can_send = self.queue_engine_output(&mut outbound, began, true);
-        loop {
+        let mut end_cause: Option<String> = None;
+        // Issue 670: every exit of the loop names why the link ended — the
+        // `linkLost` entry that the next presence transition records carries
+        // this cause word. An empty cause means the service is shutting down.
+        let cause: String = loop {
             if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
-                break;
+                break if self.stop.load(Ordering::SeqCst) {
+                    String::new()
+                } else if self
+                    .state
+                    .lock()
+                    .map(|state| state.manual_blocks.contains(&device_id))
+                    .unwrap_or(false)
+                {
+                    "disconnect".to_string()
+                } else {
+                    "replaced".to_string()
+                };
             }
             match read_link_step(&conn, &mut reader) {
-                LinkStep::Closed => break,
+                LinkStep::Closed(end) => break end.word().to_string(),
                 LinkStep::Frame(frame) => {
                     let mut lane = LinkLane {
                         device_id: &device_id,
@@ -1065,11 +1170,16 @@ impl Inner {
                         can_send: &mut can_send,
                         outbound: &mut outbound,
                         last_rx: &mut last_rx,
+                        end_cause: &mut end_cause,
                         #[cfg(feature = "session")]
                         session_ready: &mut session_ready,
                     };
-                    if !self.handle_link_frame(&mut lane, frame) {
-                        break;
+                    let keep = self.handle_link_frame(&mut lane, frame);
+                    let frame_cause = end_cause
+                        .take()
+                        .unwrap_or_else(|| "frame error".to_string());
+                    if !keep {
+                        break frame_cause;
                     }
                     // A frame received: the replication lane pumps at once.
                     last_pump = Instant::now();
@@ -1096,14 +1206,18 @@ impl Inner {
                 // CLU-01 (issue 669): the loop owns the teardown — a channel
                 // that heard nothing for the lost-silence window ends here
                 // (which removes the link and arms the redial).
-                break;
+                break if can_send {
+                    "keepalive silence".to_string()
+                } else {
+                    "write error".to_string()
+                };
             }
             if last_rx.elapsed() > PING_TIMEOUT && !can_send {
                 // A reader that can no longer send gives the peer's `Refuse` a
                 // few seconds, then ends the lane.
-                break;
+                break "write error".to_string();
             }
-        }
+        };
         let was_current = {
             let mut removed = false;
             if let Ok(mut state) = self.state.lock()
@@ -1114,6 +1228,10 @@ impl Inner {
                     .unwrap_or(false)
             {
                 state.links.remove(&device_id);
+                // Issue 670: the cause word the next `linkLost` entry carries.
+                if !self.stop.load(Ordering::SeqCst) && !cause.is_empty() {
+                    state.link_lost_reasons.insert(device_id.clone(), cause);
+                }
                 // CLU-01 (issue 633): a dropped link is redialled after 1 s
                 // (the first step of the bounded backoff).
                 if !self.stop.load(Ordering::SeqCst) {
@@ -1155,18 +1273,30 @@ impl Inner {
                 true
             }
             Frame::Refuse { reason } => {
+                let word = RefusalReason::parse(&reason)
+                    .unwrap_or(RefusalReason::NotInTrustList)
+                    .word();
+                *lane.end_cause = Some(format!("refused: {word}"));
                 self.handle_link_refusal(lane.device_id, &reason);
                 false
             }
             #[cfg(feature = "session")]
             Frame::SessHello { sess, session_id } => {
                 self.note_link_seen(lane.device_id, lane.link_id);
-                if crate::protocol::check_session_version(sess).is_err() {
+                if let Err(reason) = crate::protocol::check_session_version(sess) {
                     // Plan §4.2: another session sub-version is refused with
                     // the contract word `protocol version`, nothing else is
                     // written and the channel closes.
+                    // Issue 670: the refusal is recorded with its word.
+                    self.record_event(
+                        ClusterLogKind::JoinRefused,
+                        &self.device_label(lane.device_id),
+                        None,
+                        Some(reason.word()),
+                    );
+                    *lane.end_cause = Some(format!("refused: {}", reason.word()));
                     let refuse = Frame::Refuse {
-                        reason: RefusalReason::ProtocolVersion.word().to_string(),
+                        reason: reason.word().to_string(),
                     };
                     if let Ok(mut guard) = lane.conn.lock() {
                         let _ = guard.write_frame(&refuse);
@@ -1191,6 +1321,7 @@ impl Inner {
                 if !*lane.session_ready {
                     // `SessHello` is the first session frame of a channel
                     // (plan §4.2); a chunk before it ends the link.
+                    *lane.end_cause = Some("frame error".to_string());
                     return false;
                 }
                 self.session().inbound_frame(
@@ -1440,7 +1571,7 @@ impl Inner {
         let name = peer.name.clone();
         let platform = peer.platform;
         let transport = peer.transport;
-        self.install_link(peer.id, name, platform, transport, conn);
+        self.install_link(peer.id, name, platform, transport, conn, "inbound");
     }
 
     fn handle_pair(
@@ -1648,7 +1779,7 @@ impl Inner {
             let name = peer.name.clone();
             let platform = peer.platform;
             let transport = peer.transport;
-            self.install_link(peer.id, name, platform, transport, conn);
+            self.install_link(peer.id, name, platform, transport, conn, "paired");
             return;
         }
         let attempts_left = {
@@ -1701,11 +1832,9 @@ impl Inner {
         peer: &PeerAdvert,
         intent: HelloIntent,
         pin: Option<&str>,
-    ) -> Result<(TlsConn, Vec<u8>), sb_ports::ClusterError> {
+    ) -> Result<(TlsConn, Vec<u8>), DialFailure> {
         if peer.addresses.is_empty() {
-            return Err(sb_ports::ClusterError::Unreachable(
-                "no address".to_string(),
-            ));
+            return Err(DialFailure::Unreachable("no address".to_string()));
         }
         let mut last_error = String::from("no address answered");
         let mut dialed = None;
@@ -1719,7 +1848,7 @@ impl Inner {
             }
         }
         let Some((mut conn, peer_der)) = dialed else {
-            return Err(sb_ports::ClusterError::Unreachable(last_error));
+            return Err(DialFailure::classify(last_error));
         };
         // The handshake answer window of this service (5 s in production).
         conn.set_read_timeout(Some(self.config.handshake_timeout));
@@ -1736,9 +1865,7 @@ impl Inner {
         let sent = conn.write_frame(&hello).is_ok();
         self.log_frame("tx", &hello);
         if !sent {
-            return Err(sb_ports::ClusterError::Unreachable(
-                "hello could not be sent".to_string(),
-            ));
+            return Err(DialFailure::Hello("hello could not be sent".to_string()));
         }
         Ok((conn, peer_der))
     }
@@ -1774,7 +1901,7 @@ impl Inner {
                 let name = peer.name.clone();
                 let platform = peer.platform;
                 let transport = peer.transport;
-                self.install_link(peer.id.clone(), name, platform, transport, conn);
+                self.install_link(peer.id.clone(), name, platform, transport, conn, "paired");
                 self.note_pairing_outcome(PairingOutcome::Paired, &peer.name);
             }
             JoinerPair::Refused(reason) => {
@@ -2059,21 +2186,34 @@ impl Inner {
     /// One rejoin dial to a paired peer over discovery (CLU-01, issue 633):
     /// the same path the command and the automatic redial use. Answers whether
     /// a link was installed; a failed dial installs nothing and invents no
-    /// refusal row.
+    /// refusal row. Issue 670: every failed dial records a `dialFailed` entry
+    /// with its cause word.
     fn dial_paired(self: &Arc<Self>, device_id: &str) -> bool {
         let Some(trusted) = self.paired_peer(device_id) else {
             return false;
         };
         let Some(peer) = self.nearby_peer(device_id) else {
+            self.record_event(
+                ClusterLogKind::DialFailed,
+                &trusted.name,
+                None,
+                Some("not nearby"),
+            );
             return false;
         };
         let pin = trusted.cert_fingerprint.clone();
         let (mut conn, _peer_der) = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
             Ok(pair) => pair,
-            Err(_) => {
+            Err(failure) => {
                 // A dial that fails is not a refusal: the pairing stays and no
                 // refused row is invented for an unreachable peer (CLU-02,
-                // issue 544).
+                // issue 544). Issue 670: the failure word goes to the log.
+                self.record_event(
+                    ClusterLogKind::DialFailed,
+                    &peer.name,
+                    None,
+                    Some(failure.word()),
+                );
                 return false;
             }
         };
@@ -2082,7 +2222,15 @@ impl Inner {
                 self.log_frame("rx", &frame);
                 frame
             }
-            Err(_) => return false,
+            Err(_) => {
+                self.record_event(
+                    ClusterLogKind::DialFailed,
+                    &peer.name,
+                    None,
+                    Some("no reply"),
+                );
+                return false;
+            }
         };
         match frame {
             Frame::Accepted => {
@@ -2092,22 +2240,45 @@ impl Inner {
                     peer.platform,
                     peer.transport,
                     conn,
+                    "dial",
                 );
                 true
             }
             Frame::Refuse { reason } => {
                 let reason = RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList);
                 self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+                self.record_event(
+                    ClusterLogKind::DialFailed,
+                    &peer.name,
+                    None,
+                    Some(&format!("refused: {}", reason.word())),
+                );
                 false
             }
-            _ => false,
+            _ => {
+                self.record_event(
+                    ClusterLogKind::DialFailed,
+                    &peer.name,
+                    None,
+                    Some("unexpected frame"),
+                );
+                false
+            }
         }
     }
 
     fn close_link(&self, device_id: &str, refuse: Option<RefusalReason>) {
         let handle = self.state.lock().ok().and_then(|mut state| {
             state.manual_blocks.insert(device_id.to_string());
-            state.links.remove(device_id)
+            let removed = state.links.remove(device_id);
+            // Issue 670: a deliberate `disconnect` is the cause the next
+            // `linkLost` entry carries (an unpair drops the presence itself).
+            if removed.is_some() && refuse.is_none() {
+                state
+                    .link_lost_reasons
+                    .insert(device_id.to_string(), "disconnect".to_string());
+            }
+            removed
         });
         let Some(link) = handle else {
             return;
@@ -2156,6 +2327,7 @@ impl Inner {
             // in the log.
             state.presence.remove(device_id);
             state.sync_states.remove(device_id);
+            state.link_lost_reasons.remove(device_id);
         }
         self.close_link(device_id, Some(RefusalReason::NotInTrustList));
         self.record_event(ClusterLogKind::Unpaired, &name, None, None);
@@ -2214,7 +2386,30 @@ impl Inner {
 enum LinkStep {
     Frame(Frame),
     Idle,
-    Closed,
+    Closed(LinkEnd),
+}
+
+/// Why a read found the link closed (issue 670): the cause word the `linkLost`
+/// entry carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkEnd {
+    /// The peer closed its side (the read returned zero bytes).
+    PeerClosed,
+    /// The read failed (a socket or TLS error).
+    ReadError,
+    /// A frame could not be decoded (framing or TLS error).
+    FrameError,
+}
+
+impl LinkEnd {
+    /// The cause word of the cluster log.
+    fn word(self) -> &'static str {
+        match self {
+            LinkEnd::PeerClosed => "peer closed",
+            LinkEnd::ReadError => "read error",
+            LinkEnd::FrameError => "frame error",
+        }
+    }
 }
 
 /// One outbound frame of a link: its encoded bytes and how many of them the
@@ -2334,18 +2529,18 @@ fn read_link_step(conn: &Mutex<TlsConn>, reader: &mut FrameReader) -> LinkStep {
     match reader.next_frame() {
         Ok(Some(frame)) => return LinkStep::Frame(frame),
         Ok(None) => {}
-        Err(_) => return LinkStep::Closed,
+        Err(_) => return LinkStep::Closed(LinkEnd::FrameError),
     }
     match conn.lock() {
         Ok(mut guard) => {
             guard.set_read_timeout(Some(LINK_READ_TICK));
             let mut chunk = [0u8; 4_100];
             match guard.read_bytes(&mut chunk) {
-                Ok(0) => LinkStep::Closed,
+                Ok(0) => LinkStep::Closed(LinkEnd::PeerClosed),
                 Ok(read) => match reader.push(&chunk[..read]) {
                     Ok(Some(frame)) => LinkStep::Frame(frame),
                     Ok(None) => LinkStep::Idle,
-                    Err(_) => LinkStep::Closed,
+                    Err(_) => LinkStep::Closed(LinkEnd::FrameError),
                 },
                 Err(error)
                     if error.kind() == std::io::ErrorKind::WouldBlock
@@ -2354,10 +2549,57 @@ fn read_link_step(conn: &Mutex<TlsConn>, reader: &mut FrameReader) -> LinkStep {
                 {
                     LinkStep::Idle
                 }
-                Err(_) => LinkStep::Closed,
+                Err(_) => LinkStep::Closed(LinkEnd::ReadError),
             }
         }
-        Err(_) => LinkStep::Closed,
+        Err(_) => LinkStep::Closed(LinkEnd::ReadError),
+    }
+}
+
+/// Why one dial to a peer did not install a link (issue 670): the cause word
+/// the `dialFailed` cluster-log entry carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DialFailure {
+    /// No address was dialled or none answered (a connect error).
+    Unreachable(String),
+    /// The mutual-TLS handshake failed (a pin mismatch, no certificate, a
+    /// TLS error).
+    Tls(String),
+    /// The `Hello` frame could not be sent.
+    Hello(String),
+}
+
+impl DialFailure {
+    /// The cause word of the cluster log.
+    fn word(&self) -> &'static str {
+        match self {
+            DialFailure::Unreachable(_) => "unreachable",
+            DialFailure::Tls(_) => "tls error",
+            DialFailure::Hello(_) => "hello failed",
+        }
+    }
+
+    /// Classify a dial error detail (the text `TlsConn::dial` builds in
+    /// `transport.rs`) into the cause.
+    fn classify(detail: String) -> Self {
+        if detail.contains("tls")
+            || detail.contains("certificate")
+            || detail.contains("server name")
+        {
+            DialFailure::Tls(detail)
+        } else {
+            DialFailure::Unreachable(detail)
+        }
+    }
+}
+
+impl std::fmt::Display for DialFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DialFailure::Unreachable(detail)
+            | DialFailure::Tls(detail)
+            | DialFailure::Hello(detail) => f.write_str(detail),
+        }
     }
 }
 
@@ -2388,6 +2630,8 @@ struct LinkLane<'a> {
     can_send: &'a mut bool,
     outbound: &'a mut Outbound,
     last_rx: &'a mut Instant,
+    /// The cause word set when a frame ends the link (issue 670).
+    end_cause: &'a mut Option<String>,
     /// Whether the peer's `SessHello` of this channel was accepted (the
     /// session sub-version matched); `SessMsg` before it ends the link.
     #[cfg(feature = "session")]
@@ -2470,6 +2714,7 @@ impl ClusterService {
                 names: HashMap::new(),
                 presence: HashMap::new(),
                 sync_states: HashMap::new(),
+                link_lost_reasons: HashMap::new(),
             }),
             port,
             stop: AtomicBool::new(false),
@@ -2860,6 +3105,98 @@ mod tests {
             .inner
             .record_event(ClusterLogKind::Paired, "", None, None);
         assert_eq!(service.cluster_log().len(), CLUSTER_LOG_LIMIT);
+    }
+
+    /// Issue 670: a consecutive repeat of the identical event collapses into
+    /// the newest one (the newest instant wins, no second slot), while a
+    /// different event in between starts a new run; the ring still caps at 256.
+    #[test]
+    fn issue670_consecutive_identical_events_collapse_and_keep_the_newest_instant() {
+        let clock = Arc::new(crate::test_support::StepClock::new(60_000));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(sb_testkit::InMemorySecrets::new()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock.clone(),
+        )
+        .expect("the service opens on loopback");
+        for _ in 0..40 {
+            clock.advance(1_000);
+            service.inner.record_event(
+                ClusterLogKind::LinkLost,
+                "Pixel 8",
+                None,
+                Some("keepalive silence"),
+            );
+        }
+        let log = service.cluster_log();
+        assert_eq!(log.len(), 1, "40 identical repeats collapse into one entry");
+        assert_eq!(
+            log[0].at_ms, 100_000,
+            "the collapsed entry keeps the newest instant"
+        );
+        assert_eq!(log[0].reason.as_deref(), Some("keepalive silence"));
+        // An alternating cycle whose consecutive entries differ keeps its
+        // entries and still caps at CLUSTER_LOG_LIMIT: the first entry
+        // collapses with the collapsed run above, the rest take slots.
+        for index in 0..300 {
+            let (kind, reason) = if index % 2 == 0 {
+                (ClusterLogKind::LinkLost, "keepalive silence")
+            } else {
+                (ClusterLogKind::LinkRestored, "dial")
+            };
+            service
+                .inner
+                .record_event(kind, "Pixel 8", None, Some(reason));
+        }
+        let log = service.cluster_log();
+        assert_eq!(log.len(), CLUSTER_LOG_LIMIT);
+        assert_eq!(log[0].kind, ClusterLogKind::LinkRestored);
+        assert_eq!(log[0].reason.as_deref(), Some("dial"));
+        assert_eq!(log[1].kind, ClusterLogKind::LinkLost);
+        assert_eq!(log[1].reason.as_deref(), Some("keepalive silence"));
+    }
+
+    /// Issue 670: the cause words of the link end and of a failed dial are the
+    /// closed vocabulary the `linkLost` and `dialFailed` entries carry.
+    #[test]
+    fn issue670_the_link_end_and_dial_failure_words_are_the_contract_words() {
+        assert_eq!(LinkEnd::PeerClosed.word(), "peer closed");
+        assert_eq!(LinkEnd::ReadError.word(), "read error");
+        assert_eq!(LinkEnd::FrameError.word(), "frame error");
+        assert_eq!(
+            DialFailure::Unreachable("connect refused".into()).word(),
+            "unreachable"
+        );
+        assert_eq!(
+            DialFailure::Tls("tls handshake: pin mismatch".into()).word(),
+            "tls error"
+        );
+        assert_eq!(
+            DialFailure::Hello("hello could not be sent".into()).word(),
+            "hello failed"
+        );
+        assert_eq!(
+            DialFailure::classify("tls handshake: bad record".into()).word(),
+            "tls error"
+        );
+        assert_eq!(
+            DialFailure::classify("peer sent no certificate".into()).word(),
+            "tls error"
+        );
+        assert_eq!(
+            DialFailure::classify("connect 127.0.0.1:1: refused".into()).word(),
+            "unreachable"
+        );
+        assert_eq!(
+            DialFailure::classify("address \"x\" is not an IP address".into()).word(),
+            "unreachable"
+        );
     }
 
     /// CLU-01, issue 514: the adverts the discovery adapter dropped, with the

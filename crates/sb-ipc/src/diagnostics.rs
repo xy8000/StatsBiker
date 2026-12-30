@@ -86,14 +86,18 @@ pub struct ClusterLogEntryDto {
     /// The event instant, epoch milliseconds.
     pub at_ms: i64,
     /// `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
-    /// | `syncState`.
+    /// | `syncState` | `dialFailed` | `sessionFormed` | `sessionAdopted` |
+    /// `leaderChanged` | `joinRefused`.
     pub kind: &'static str,
     /// The display name of the device the event is about.
     pub device_name: String,
     /// The cluster-state word of a `syncState` event (`synced` | `syncing` |
     /// `degraded` | `error`); `null` otherwise.
     pub state: Option<String>,
-    /// The reason word of a `pairingRefused` event; `null` otherwise.
+    /// The cause word of the event where it applies (issue 670): the
+    /// link-lost cause, the link-restored origin, the dial failure, the
+    /// leader-change basis, the refusal word of a `pairingRefused` or
+    /// `joinRefused` event; `null` otherwise.
     pub reason: Option<String>,
 }
 
@@ -101,6 +105,8 @@ pub struct ClusterLogEntryDto {
 /// CLU-01): the newest `CLUSTER_LOG_VIEW_LIMIT` entries, newest first, and
 /// the total number of events the in-memory ring holds (at most 256). Local
 /// only, in memory only — cleared when the app restarts; nothing is uploaded.
+/// A consecutive repeat of the identical event collapses into the newest one
+/// (issue 670), so the ring keeps the latest causes instead of flap copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
