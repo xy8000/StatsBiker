@@ -453,3 +453,100 @@ test("wide 1440: the rejected credential dialog rides over the wide sync screen"
   await expect(screen.locator(".sb-screen-sync__action-error")).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+// ---- issue 657: one Sync page per connection -----------------------------
+
+test("each Settings SYNC row opens only its own connection in both widths", async ({ page }) => {
+  const errors = watchErrors(page);
+  const connections = [
+    { provider: "intervals", label: "Intervals.icu", rides: 1, garminRow: 0 },
+    { provider: "strava", label: "Strava", rides: 0, garminRow: 0 },
+    { provider: "garmin", label: "Garmin Connect", rides: 0, garminRow: 1 }
+  ] as const;
+
+  // Compact 390: Home → gear → Settings → the connection row → its own page.
+  await page.setViewportSize(PHONE);
+  for (const connection of connections) {
+    await page.goto("/?route=home&fixture=default");
+    await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
+    const settings = page.locator("sb-screen-settings");
+    await expect(settings).toBeVisible();
+    await settings
+      .locator(`.sb-screen-settings__sync-row[data-destination="${connection.provider}"]`)
+      .click();
+
+    const screen = page.locator("sb-screen-sync");
+    await expect(screen).toBeVisible();
+    await expect(screen).toHaveAttribute("provider", connection.provider);
+    await expect(screen.locator("sb-screen-header-phone h1")).toHaveText(connection.label);
+    // Only that connection's section is drawn; the other two stay hidden and
+    // the DESTINATIONS overline that names the list is gone.
+    await expect(screen.locator("section.sb-screen-sync__provider")).toHaveCount(3);
+    for (const other of connections) {
+      const otherSection = screen.locator(
+        `section.sb-screen-sync__provider[data-destination="${other.provider}"]`
+      );
+      if (other.provider === connection.provider) await expect(otherSection).toBeVisible();
+      else await expect(otherSection).toBeHidden();
+    }
+    await expect(screen.locator(".sb-screen-sync__destinations-label")).toBeHidden();
+    // The state line is the connection's own state word.
+    const section = screen.locator(
+      `section.sb-screen-sync__provider[data-destination="${connection.provider}"]`
+    );
+    await expect(screen.locator(".sb-screen-sync__state-line")).toHaveText(
+      (await section.locator(".sb-screen-sync__destination-state").textContent()) ?? ""
+    );
+    // The queue is the connection's own.
+    await expect(screen.locator("sb-queue-row[data-ride-id]")).toHaveCount(connection.rides);
+    await expect(screen.locator("sb-queue-row.sb-screen-sync__garmin-row")).toHaveCount(
+      connection.garminRow
+    );
+    await assertNoViolations(page, `sync ${connection.provider} compact 390`);
+
+    // Back returns to Settings.
+    await screen.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+    await expect(settings).toBeVisible();
+    await expect(page.locator("sb-screen-sync")).toHaveCount(0);
+  }
+
+  // Wide 1440: the rail's Settings → the connection row → the wide page whose
+  // LaptopShell header names the connection; Back returns to Settings.
+  await page.setViewportSize(WIDE);
+  for (const connection of connections) {
+    await page.goto("/?route=home&fixture=default");
+    await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+    const rail = page.locator("sb-laptop-shell sb-nav-rail");
+    await rail.locator(".sb-nav-rail__button[data-item='settings']").click();
+    const settings = page.locator("sb-laptop-shell sb-screen-settings");
+    await expect(settings).toBeVisible();
+    await settings
+      .locator(`.sb-screen-settings__sync-row[data-destination="${connection.provider}"]`)
+      .click();
+
+    const screen = page.locator("sb-laptop-shell sb-screen-sync");
+    await expect(screen).toBeVisible();
+    await expect(screen).toHaveAttribute("provider", connection.provider);
+    await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText(connection.label);
+    for (const other of connections) {
+      const otherSection = screen.locator(
+        `section.sb-screen-sync__provider[data-destination="${other.provider}"]`
+      );
+      if (other.provider === connection.provider) await expect(otherSection).toBeVisible();
+      else await expect(otherSection).toBeHidden();
+    }
+    await expect(screen.locator(".sb-screen-sync__destinations-label")).toBeHidden();
+    // The rail keeps the Settings item lit on the connection page.
+    await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    await assertNoViolations(page, `sync ${connection.provider} wide 1440`);
+
+    await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+    await expect(settings).toBeVisible();
+    await expect(page.locator("sb-laptop-shell sb-screen-sync")).toHaveCount(0);
+  }
+
+  expect(errors).toEqual([]);
+});

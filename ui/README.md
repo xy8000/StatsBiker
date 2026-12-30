@@ -6989,3 +6989,41 @@ registered in the shell's handler list); this is the UI half.
   box, role inset) and `ui/e2e/wide.spec.ts` (the button on the L03 ride: label,
   `aria-pressed`, click toggles both ways). The six-width gate (`e2e/smoke.spec.ts`,
   `e2e/workout-paused.spec.ts`) measures the button at 1200/1440/1920.
+
+## One Sync page per connection (issue 657, 2026-12-30)
+
+Operator finding in v0.1.27: clicking a connection in Settings showed every provider. Each
+Settings SYNC row now opens the shared Sync screen scoped to its connection.
+
+- **Decision — the provider rides the route context, not route names.** A Settings SYNC row's
+  action carries the word beside the route: `{ name: "openSync", route: "sync", provider:
+  "intervals" | "strava" | "garmin" }` (`Settings.ts::openSyncSurface`, read from the clicked
+  row's `data-destination`). The shell stores it (`#syncProvider`) and hands it to the mounted
+  screen as `ScreenContext.provider` — the same pattern as the `summary` route's
+  `rideId`/`mergedFrom` context. There is still ONE `sync` route, ONE `SCREENS.sync` module and
+  no per-provider route names in `ROUTE_TABLE` / `SCREENS` / `WIDE_ROUTES` /
+  `WIDE_NAV_BY_ROUTE` / `WIDE_TITLE_KEYS` (three routes would have tripled every pinned map and
+  the six-width smoke list for one shared screen, and the back edge, the `#syncOrigin` memory,
+  the audit detour and the settings rail highlight already key on `sync`). The word is validated
+  with `isSyncProvider()`; an unknown word is treated as absent.
+- **What a scoped page draws.** Title = the connection's catalogue name (`Intervals.icu` /
+  `Strava` / `Garmin Connect`) in the phone `ScreenHeaderPhone` and in the wide LaptopShell
+  header; only that provider's `section.sb-screen-sync__provider[data-destination]` is visible —
+  the other two stay in the DOM but `hidden`, their options inside them; the `DESTINATIONS`
+  overline is hidden (no list to name); the state line (phone) and wide subtitle is that
+  connection's own state word; the `QUEUE` rows are the ones whose `destination` matches, and the
+  Garmin import row shows on the Garmin page only. `Sync now`, the credential surface, Field
+  mapping, ATHLETE VALUES, the disconnect sheet and the wide `Audit log ›` link are shared and
+  unchanged — one `makeProvider()` builder, one `renderProvider()` renderer, no copied screens.
+- **Back returns to Settings** (the existing `#syncOrigin` rule). The audit detour keeps the
+  provider context as well as the origin: Settings → Intervals.icu → Audit log → Back lands on
+  the same scoped page.
+- **Direct mount = the unscoped page.** `?route=sync` (dev harness, e2e), `navigate("sync")`, or
+  the audit log's back edge with no known origin mounts `sync` without a provider: the page then
+  draws every connection in `SYNC_PROVIDERS` order with the aggregate state line and the full
+  queue — the behaviour before issue 657. `app.test.ts` and `Sync.test.ts` pin both shapes.
+- **Tests** — `ui/src/screens/Settings.test.ts` (each row's action carries its own provider),
+  `ui/src/screens/Sync.test.ts` (`one Sync page per connection`), `ui/src/app.test.ts` (three
+  Settings rows, unknown word, direct mount), `ui/src/app-wide.test.ts` (wide header title, audit
+  detour), `ui/e2e/routes.spec.ts` (Settings entry + audit detour titles), `ui/e2e/sync.spec.ts`
+  (the new test: each Settings row opens only its own connection, compact 390 + wide 1440).

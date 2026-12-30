@@ -32,6 +32,16 @@ export function providerOf(word: unknown): SyncProvider {
   return word === "strava" || word === "garmin" ? word : "intervals";
 }
 
+/**
+ * True when the word is one of the three provider words — the strict check the
+ * shell uses for the Sync route's `provider` context (issue 657): an absent or
+ * unknown word leaves the Sync page unscoped instead of falling back to the
+ * first provider.
+ */
+export function isSyncProvider(word: unknown): word is SyncProvider {
+  return word === "intervals" || word === "strava" || word === "garmin";
+}
+
 /** The three direction words of the ATHLETE VALUES control, in its drawn order. */
 export const ATHLETE_VALUE_DIRECTIONS = ["off", "download", "twoWay"] as const;
 

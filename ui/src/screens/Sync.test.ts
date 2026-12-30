@@ -43,6 +43,7 @@ import {
 } from "./Sync";
 import * as Sync from "./Sync";
 import type { ScreenContext } from "./screen";
+import type { SyncProvider } from "../lib/syncWords";
 
 const flush = async (turns = 30): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -65,6 +66,7 @@ type Override = (args?: Record<string, unknown>) => unknown;
 
 interface MountOptions {
   readonly wide?: boolean;
+  readonly provider?: SyncProvider;
   readonly overrides?: Record<string, Override>;
 }
 
@@ -102,6 +104,7 @@ async function mountScreen(options: MountOptions = {}): Promise<Mounted> {
     route: "sync",
     navigate: vi.fn() as ScreenContext["navigate"],
     wide: options.wide === true,
+    ...(options.provider !== undefined ? { provider: options.provider } : {}),
     ...(options.wide === true ? { setHeader, setHeaderAction, setFooterAction } : {})
   };
   Sync.mount(root, ctx);
@@ -2155,5 +2158,111 @@ describe("sync screen bubble tones and spinner (V17-4)", () => {
     pending.resolve(base);
     await flush();
     expect(destination?.getAttribute("data-busy")).toBe("false");
+  });
+});
+
+describe("one Sync page per connection (issue 657)", () => {
+  const providers = ["intervals", "strava", "garmin"] as const;
+
+  function visibleSections(screen: ScreenSync): string[] {
+    return providers.filter((destination) => {
+      const section = screen.querySelector<HTMLElement>(
+        `section.sb-screen-sync__provider[data-destination="${destination}"]`
+      );
+      return section !== null && !section.hidden;
+    });
+  }
+
+  it("a direct mount without a provider keeps the unscoped page: every section and the aggregate line", async () => {
+    const { screen } = await mountScreen();
+    expect(screen.provider).toBeNull();
+    expect(screen.hasAttribute("provider")).toBe(false);
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.sync.title")
+    );
+    expect(visibleSections(screen)).toEqual(["intervals", "strava", "garmin"]);
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-sync__destinations-label")?.hidden
+    ).toBe(false);
+    expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe("1 waiting");
+    expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-queue-row.sb-screen-sync__garmin-row")).toHaveLength(1);
+  });
+
+  it("scopes the page to the route's provider: title, one section and that connection's queue", async () => {
+    for (const provider of providers) {
+      const { screen } = await mountScreen({ provider });
+      expect(screen.provider).toBe(provider);
+      expect(screen.getAttribute("provider")).toBe(provider);
+      expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+        destinationLabel(provider)
+      );
+      expect(visibleSections(screen)).toEqual([provider]);
+      // The DESTINATIONS overline names the list of all three; a scoped page
+      // has no list.
+      expect(
+        screen.querySelector<HTMLElement>(".sb-screen-sync__destinations-label")?.hidden
+      ).toBe(true);
+      // The state line is the connection's own state word.
+      const sectionState = screen.querySelector(
+        `section.sb-screen-sync__provider[data-destination="${provider}"] .sb-screen-sync__destination-state`
+      )?.textContent;
+      expect(screen.querySelector(".sb-screen-sync__state-line")?.textContent).toBe(sectionState);
+      // The queue is the connection's own.
+      expect(screen.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(
+        provider === "intervals" ? 1 : 0
+      );
+      expect(screen.querySelectorAll("sb-queue-row.sb-screen-sync__garmin-row")).toHaveLength(
+        provider === "garmin" ? 1 : 0
+      );
+      Sync.unmount();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("scopes the wide shell header to the connection's name and state word", async () => {
+    const { screen, setHeader } = await mountScreen({ wide: true, provider: "strava" });
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    const lastCall = setHeader.mock.calls.at(-1);
+    expect(lastCall?.[0]).toBe(destinationLabel("strava"));
+    expect(lastCall?.[1]).toBe(
+      screen.querySelector(
+        'section.sb-screen-sync__provider[data-destination="strava"] .sb-screen-sync__destination-state'
+      )?.textContent
+    );
+    expect(visibleSections(screen)).toEqual(["strava"]);
+  });
+
+  it("normalises an unknown provider word to the unscoped page", async () => {
+    const { screen } = await mountScreen({ provider: "bogus" as SyncProvider });
+    expect(screen.provider).toBeNull();
+    expect(screen.hasAttribute("provider")).toBe(false);
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.sync.title")
+    );
+    expect(visibleSections(screen)).toEqual(["intervals", "strava", "garmin"]);
+
+    // Setting a valid word scopes the page in place; clearing it unscopes.
+    screen.provider = "garmin";
+    await flush();
+    expect(visibleSections(screen)).toEqual(["garmin"]);
+    expect(screen.getAttribute("provider")).toBe("garmin");
+    screen.provider = null;
+    await flush();
+    expect(visibleSections(screen)).toEqual(["intervals", "strava", "garmin"]);
+  });
+
+  it("leaves the scoped section hidden when the status carries no such destination", async () => {
+    const base = await defaultStatus();
+    const withoutStrava: SyncStatusDto = {
+      ...base,
+      destinations: (base.destinations ?? []).filter((row) => row.destination !== "strava")
+    };
+    const { screen } = await mountScreen({
+      provider: "strava",
+      overrides: { sync_status: () => withoutStrava }
+    });
+    expect(screen.getAttribute("provider")).toBe("strava");
+    expect(visibleSections(screen)).toEqual([]);
   });
 });
