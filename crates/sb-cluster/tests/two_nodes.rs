@@ -1357,10 +1357,10 @@ fn replication_an_online_change_reaches_the_peer_while_connected() {
 }
 
 /// Case 3: both devices change the same setting offline; the smaller device
-/// id wins the tie, both ends carry the winner, and only the side whose own
-/// value was replaced records a `lastReplaced`.
+/// id wins the tie and both ends carry the winner. A newer scalar applies
+/// silently: no side records a replaced-value row (plan §10.12).
 #[test]
-fn replication_a_tie_breaks_on_the_smaller_device_and_names_only_the_replaced_own_value() {
+fn replication_a_tie_breaks_on_the_smaller_device_and_both_sides_converge() {
     let clock = clock_at(62_000_000);
     let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
     let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
@@ -1388,22 +1388,11 @@ fn replication_a_tie_breaks_on_the_smaller_device_and_names_only_the_replaced_ow
         wait_current(&host, &joiner),
         "both converge after the reconnect"
     );
-    let (winner_id, winner_value, _loser_id, loser_value) = if host_id < joiner_id {
-        (
-            host_id.clone(),
-            b"285".to_vec(),
-            joiner_id.clone(),
-            b"292".to_vec(),
-        )
+    let winner_value = if host_id < joiner_id {
+        b"285".to_vec()
     } else {
-        (
-            joiner_id.clone(),
-            b"292".to_vec(),
-            host_id.clone(),
-            b"285".to_vec(),
-        )
+        b"292".to_vec()
     };
-    let _ = winner_id;
     assert_eq!(
         host.replication.payload(EntityKind::Setting, "ftp_w"),
         Some(winner_value.clone())
@@ -1412,38 +1401,26 @@ fn replication_a_tie_breaks_on_the_smaller_device_and_names_only_the_replaced_ow
         joiner.replication.payload(EntityKind::Setting, "ftp_w"),
         Some(winner_value.clone())
     );
-    // The winner's own value stood: no replaced row there.
-    let winner = if host_id < joiner_id { &host } else { &joiner };
-    let loser = if host_id < joiner_id { &joiner } else { &host };
-    assert!(
-        winner.replication.replaced().is_empty(),
-        "the side whose value won records no replaced row"
-    );
-    let replaced = loser.replication.replaced();
+    // The scalar applied silently on both ends: no replaced-value line in
+    // either peer's replication state.
     assert_eq!(
-        replaced.len(),
-        1,
-        "exactly one replaced own value: {replaced:?}"
+        host.replication
+            .local_value_of(EntityKind::Setting, "ftp_w")
+            .unwrap(),
+        Some(String::from_utf8_lossy(&winner_value).into_owned())
     );
-    assert_eq!(replaced[0].old_value, String::from_utf8_lossy(&loser_value));
     assert_eq!(
-        replaced[0].new_value,
-        String::from_utf8_lossy(&winner_value)
+        joiner
+            .replication
+            .local_value_of(EntityKind::Setting, "ftp_w")
+            .unwrap(),
+        Some(String::from_utf8_lossy(&winner_value).into_owned())
     );
-    assert_eq!(replaced[0].from_device_id, winner_id);
-    let state = loser.snapshot();
-    let peer = state
-        .replication_of(&winner_id)
-        .expect("loser sees the winner");
-    assert_eq!(
-        peer.last_replaced.as_ref().map(|row| row.key.as_str()),
-        Some("ftp_w")
-    );
-    let state = winner.snapshot();
-    let peer = state
-        .replication_of(&loser.device_id())
-        .expect("winner sees the loser");
-    assert!(peer.last_replaced.is_none());
+    let snapshot = host.snapshot();
+    let peer = snapshot
+        .replication_of(&joiner.device_id())
+        .expect("host sees the joiner");
+    assert_eq!(peer.pending_count, 0);
 }
 
 /// Case 4: a deleted ride stays deleted — the tombstone travels, the other

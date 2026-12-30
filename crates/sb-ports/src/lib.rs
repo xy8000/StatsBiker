@@ -66,7 +66,7 @@ pub use cluster::{
 };
 pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange, ReplacedValue,
+    PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange,
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use duplicates::{

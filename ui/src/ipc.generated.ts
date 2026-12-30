@@ -2516,8 +2516,6 @@ replication: ClusterReplicationDto, };
 
 export type ClusterHlcDto = { physMs: number, logical: number, deviceShortId: string, };
 
-export type ClusterReplacedValueDto = { key: string, oldValue: string, newValue: string, fromDeviceId: string, fromDeviceName: string, atMs: number, };
-
 export type ClusterReplicationDto = { 
 /**
  * `current` | `pending` | `stale` | `blocked`.
@@ -2526,7 +2524,7 @@ state: string,
 /**
  * Changes this peer has not confirmed yet (a count, never an error).
  */
-pendingCount: number, lastConvergedAtMs: number | null, lastHlc: ClusterHlcDto | null, lastReplaced: ClusterReplacedValueDto | null, };
+pendingCount: number, lastConvergedAtMs: number | null, lastHlc: ClusterHlcDto | null, };
 
 export type ClusterRefusedPeerDto = { deviceId: string, name: string, platform: string, askedAtMs: number, reason: string, };
 

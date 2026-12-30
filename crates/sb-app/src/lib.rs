@@ -85,9 +85,8 @@ pub use cluster::{
     unpair,
 };
 pub use cluster_replication::{
-    ClusterHlcView, ClusterReplacedValueView, ClusterReplicationView, ReplicationState,
-    peer_replication_view, replaced_key, replaced_value_view, replication_state_line,
-    value_key_word,
+    ClusterHlcView, ClusterReplicationView, ReplicationState, peer_replication_view,
+    replication_state_line,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,

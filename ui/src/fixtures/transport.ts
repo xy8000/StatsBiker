@@ -1221,8 +1221,7 @@ export function createFixtureTransport(name: string): Transport {
           state: "current",
           pendingCount: 0,
           lastConvergedAtMs: 1798342697318,
-          lastHlc: { physMs: 1798342697318, logical: 0, deviceShortId: "8f3c" },
-          lastReplaced: null
+          lastHlc: { physMs: 1798342697318, logical: 0, deviceShortId: "8f3c" }
         }
       });
     } else {

@@ -18,8 +18,8 @@ import clusterStateReplicationFixture from "../../tests/fixtures/cluster-state-r
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type ClusterPairedPeerDto, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
-import { formatClockTimeMillis, formatClockTimeSeconds } from "../lib/format";
+import { setTransport, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
+import { formatClockTimeSeconds } from "../lib/format";
 import { formatHistoryWideDate } from "./History";
 import {
   CLUSTER_ACTIONS,
@@ -30,7 +30,6 @@ import {
   TRUST_KEYS,
   attemptsLeftText,
   formatPairingCode,
-  hlcLine,
   isPermissionFailure,
   isReachable,
   lastConvergedClockText,
@@ -42,14 +41,11 @@ import {
   pairingFailureReasonText,
   pairingOutcomeLine,
   pendingCountText,
-  reconvergedPeer,
-  reconvergedSentence,
   refusalForOutcome,
   refusalNoteFor,
   refusalNoteText,
   refusalReasonText,
   refusedOnlyPeers,
-  replacementSentence,
   replicationStateWord,
   shortIdText,
   transportWord
@@ -876,9 +872,9 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector("sb-cluster-row-phone")).toBeNull();
     expect(headers.at(-1)).toEqual({
       title: "Cluster",
-      // CLU-23: the default fixture carries a `lastReplaced` entry, so the wide
-      // header subtitle is the DSN-10 reconverged line (2 s after convergence).
-      subtitle: "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+      // A newer scalar applies silently: the discovery sentence stays the
+      // wide header subtitle (plan §10.12).
+      subtitle: "on local network · no server, no internet"
     });
     expect(footers.at(-1)).toEqual({
       label: "Pair a device",
@@ -1205,6 +1201,37 @@ describe("Cluster pairing outcome (admitting side, issue 515)", () => {
       expect(calls.some((call) => call.command === "cluster_cancel_pairing")).toBe(false);
       Cluster.unmount();
     }
+  });
+
+  it("closes the ended admitting dialog with Escape without a cancel command", async () => {
+    const screen = await mountPairing(pairingState());
+    const ended = pairingState();
+    ended.pairing = null;
+    ended.pairingOutcome = { state: PAIRING_STATES.cancelled, attemptsLeft: null, reason: null };
+    screen.applyState(ended);
+    await flush();
+    expect(screen.admittingEnded).not.toBe("");
+    const event = keydown(screen, "Escape");
+    expect(event.defaultPrevented).toBe(true);
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.admittingEnded).toBe("");
+  });
+
+  it("ignores an open-pair action before the first read landed", async () => {
+    const pending = deferred<ClusterStateDto>();
+    setTransport((command) => (isClusterRead(command) ? pending.promise : Promise.resolve(null)));
+    const { screen } = mountScreen();
+    const row = document.createElement("span");
+    row.dataset.kind = "nearby";
+    row.dataset.deviceId = "gone";
+    screen.append(row);
+    sendAction(row, { name: CLUSTER_ACTIONS.openPair });
+    await flush();
+    expect(screen.enterPeer).toBeNull();
+    pending.resolve(defaultState());
+    await flush();
+    expect(screen.enterPeer).toBeNull();
   });
 
   it("opens the titled error dialog with the named reason for every failed outcome on the admitting side (issue 542)", async () => {
@@ -2339,10 +2366,7 @@ describe("Cluster row actions", () => {
 });
 
 describe("Cluster replication status (CLU-23, DSN-10)", () => {
-  const connectedState = (): ClusterStateDto => stateOf(clusterStateConnectedFixture);
   const replicationState = (): ClusterStateDto => stateOf(clusterStateReplicationFixture);
-  const defaultFtpPeer = (): ClusterPairedPeerDto =>
-    stateOf(clusterStateFixture).paired[0] as unknown as ClusterPairedPeerDto;
 
   it("words the four replication states and keeps an unknown word", () => {
     expect(replicationStateWord("current")).toBe("current");
@@ -2363,127 +2387,16 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
 
   it("prints LAST CONVERGED from lastConvergedAtMs on the 24-hour clock or the dash", () => {
     const at = new Date(2026, 11, 23, 10, 42, 7).getTime();
-    expect(lastConvergedText({ state: "current", pendingCount: 0, lastConvergedAtMs: at, lastHlc: null, lastReplaced: null })).toBe(
+    expect(lastConvergedText({ state: "current", pendingCount: 0, lastConvergedAtMs: at, lastHlc: null })).toBe(
       "LAST CONVERGED 10:42:07"
     );
-    expect(lastConvergedText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null, lastReplaced: null })).toBe(
+    expect(lastConvergedText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null })).toBe(
       "LAST CONVERGED —"
     );
-    expect(lastConvergedClockText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null, lastReplaced: null })).toBe(
+    expect(lastConvergedClockText({ state: "blocked", pendingCount: 2, lastConvergedAtMs: null, lastHlc: null })).toBe(
       "—"
     );
     expect(lastConvergedText(null)).toBe("LAST CONVERGED —");
-  });
-
-  it("words the replaced value with its unit and falls back on an unknown key", () => {
-    expect(
-      replacementSentence({
-        key: "ftp",
-        oldValue: "285",
-        newValue: "292",
-        fromDeviceId: "a41f",
-        fromDeviceName: "Pixel 8",
-        atMs: 1798342697000
-      })
-    ).toBe("FTP 292 W replaced 285 W from Pixel 8");
-    expect(
-      replacementSentence({
-        key: "maxHrBpm",
-        oldValue: "180",
-        newValue: "188",
-        fromDeviceId: "a41f",
-        fromDeviceName: "Pixel 8",
-        atMs: 1
-      })
-    ).toBe("Max HR 188 bpm replaced 180 bpm from Pixel 8");
-    expect(
-      replacementSentence({
-        key: "startScaleN",
-        oldValue: "100",
-        newValue: "110",
-        fromDeviceId: "a41f",
-        fromDeviceName: "Pixel 8",
-        atMs: 1
-      })
-    ).toBe("Start scale 110 % replaced 100 % from Pixel 8");
-    expect(
-      replacementSentence({
-        key: "athleteName",
-        oldValue: "Ada",
-        newValue: "Grace",
-        fromDeviceId: "a41f",
-        fromDeviceName: "Pixel 8",
-        atMs: 1
-      })
-    ).toBe("Athlete name Grace replaced Ada from Pixel 8");
-    expect(
-      replacementSentence({
-        key: "mystery",
-        oldValue: "old",
-        newValue: "new",
-        fromDeviceId: "a41f",
-        fromDeviceName: "",
-        atMs: 1
-      })
-    ).toBe("mystery new replaced old from a41f");
-    expect(replacementSentence(null)).toBe("");
-  });
-
-  it("builds the reconverged sentence from lastConvergedAtMs and the HLC line from lastHlc", () => {
-    const peer = defaultFtpPeer();
-    const at = new Date(2026, 11, 23, 10, 42, 7).getTime();
-    expect(reconvergedSentence(peer, 1798342697318 + 2000)).toBe(
-      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
-    );
-    // No convergence instant: the replacement instant carries the age.
-    const noConvergence: ClusterPairedPeerDto = {
-      ...peer,
-      replication: { ...peer.replication, lastConvergedAtMs: null }
-    };
-    expect(reconvergedSentence(noConvergence, 1798342697000 + 2000)).toBe(
-      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
-    );
-    expect(reconvergedSentence({ ...peer, replication: { ...peer.replication, lastReplaced: null } })).toBe(
-      ""
-    );
-    expect(reconvergedSentence(null)).toBe("");
-
-    expect(hlcLine({ physMs: at + 318, logical: 0, deviceShortId: "8f3c" })).toBe(
-      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(at + 318)}, tie-break 8f3c`
-    );
-    expect(hlcLine(null)).toBe("Rides append-only, never merged · deletions are tombstones");
-    expect(hlcLine({ physMs: Number.NaN, logical: 0, deviceShortId: "8f3c" })).toBe(
-      "Rides append-only, never merged · deletions are tombstones"
-    );
-    expect(hlcLine({ physMs: at + 318, logical: 0, deviceShortId: "" })).toBe(
-      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(at + 318)}`
-    );
-  });
-
-  it("picks the newest replaced entry as the reconverged peer", () => {
-    const state = connectedState();
-    expect(reconvergedPeer(state)).toBeNull();
-    expect(reconvergedPeer(null)).toBeNull();
-    const first = state.paired[0];
-    const second = state.paired[1];
-    if (first === undefined || second === undefined) throw new Error("fixture needs two peers");
-    first.replication.lastReplaced = {
-      key: "ftp",
-      oldValue: "285",
-      newValue: "292",
-      fromDeviceId: first.deviceId,
-      fromDeviceName: first.name,
-      atMs: 100
-    };
-    second.replication.lastReplaced = {
-      key: "ftp",
-      oldValue: "280",
-      newValue: "295",
-      fromDeviceId: second.deviceId,
-      fromDeviceName: second.name,
-      atMs: 200
-    };
-    expect(reconvergedPeer(state)?.deviceId).toBe(second.deviceId);
   });
 
   it("renders the REPLICATION section per paired peer with the current and stale words (connected set)", async () => {
@@ -2501,9 +2414,6 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
     );
     expect(first?.getAttribute("meta")).toContain("0 pending");
     expect(rows[1]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toContain("0 pending");
-    // No replacement: no reconverged line, no HLC line.
-    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__empty")?.hidden).toBe(true);
   });
 
@@ -2522,52 +2432,17 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
     const blocked = rows[1]?.querySelector("sb-cluster-row-phone");
     expect(blocked?.getAttribute("meta")).toContain("2 pending");
     expect(blocked?.getAttribute("meta")).toContain("LAST CONVERGED — · 2 pending");
-    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
   });
 
-  it("shows the reconverged line and the HLC line when lastReplaced is set (compact)", async () => {
-    vi.setSystemTime(1798342699318);
-    const { screen } = await mountReady(clusterStateFixture);
-    const sections = screen.querySelector(".sb-screen-cluster__sections");
-    const reconverged = screen.querySelector<HTMLElement>(".sb-screen-cluster__reconverged");
-    expect(reconverged?.hidden).toBe(false);
-    expect(reconverged?.textContent).toBe(
-      "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
-    );
-    // Attached above the sections, not inside one.
-    expect(sections?.firstElementChild).toBe(reconverged);
-    expect(screen.querySelector("section .sb-screen-cluster__reconverged")).toBeNull();
-    // Compact keeps the column caption hidden: the meta line carries the words.
-    expect(
-      screen.querySelector<HTMLElement>(".sb-screen-cluster__replication-caption")?.hidden
-    ).toBe(true);
-
-    const hlc = screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc");
-    expect(hlc?.hidden).toBe(false);
-    expect(hlc?.textContent).toBe(
-      `Rides append-only, never merged · deletions are tombstones · HLC ${formatClockTimeMillis(
-        1798342697318
-      )}, tie-break 8f3c`
-    );
-    const replicationSection = hlc?.closest("section");
-    expect(replicationSection?.querySelector(".sb-section-label__label")?.textContent).toBe(
-      "Replication"
-    );
-    expect(replicationSection?.querySelector(".sb-screen-cluster__replication-list")?.contains(hlc ?? null)).toBe(
-      false
-    );
-  });
-
-  it("carries the reconverged sentence as the wide header subtitle and keeps the HLC line under the table", async () => {
+  it("renders the REPLICATION table in wide under the discovery subtitle and keeps no replaced-value line", async () => {
     vi.setSystemTime(1798342699318);
     const { screen, headers } = await mountReady(clusterStateFixture, { wide: true });
     expect(headers.at(-1)).toEqual({
       title: "Cluster",
-      subtitle: "reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8"
+      subtitle: "on local network · no server, no internet"
     });
-    // The compact-only paragraph is not attached in the wide composition.
     expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__hlc")).toBeNull();
     const row = screen.querySelector('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide');
     expect(row?.getAttribute("name")).toBe("Pixel 8");
     expect(row?.getAttribute("data-role")).toBe("phone");
@@ -2578,9 +2453,8 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
     const caption = screen.querySelector<HTMLElement>(".sb-screen-cluster__replication-caption");
     expect(caption?.hidden).toBe(false);
     expect(caption?.textContent).toBe("LAST CONVERGED · PENDING · STATE");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(false);
 
-    // Without a replacement the discovery subtitle stays and no HLC line shows.
+    // The connected set: both peers carry rows; the stale row keeps its clock.
     Cluster.unmount();
     document.body.replaceChildren();
     const plain = await mountReady(clusterStateConnectedFixture, { wide: true });
@@ -2588,7 +2462,6 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
       title: "Cluster",
       subtitle: "on local network · no server, no internet"
     });
-    // The stale row carries its own state word and a convergence clock.
     const rows = [...plain.screen.querySelectorAll('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide')];
     expect(rows.map((entry) => entry.getAttribute("state"))).toEqual(["current", "stale"]);
     expect(rows[1]?.getAttribute("owns")).toBe(formatClockTimeSeconds(1798342600000));
@@ -2609,8 +2482,6 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
     expect(section?.querySelector<HTMLElement>(".sb-screen-cluster__replication-list")?.hidden).toBe(
       true
     );
-    expect(section?.querySelector<HTMLElement>(".sb-screen-cluster__hlc")?.hidden).toBe(true);
-    expect(screen.querySelector(".sb-screen-cluster__reconverged")).toBeNull();
   });
 
   it("rebuilds the replication rows when the state changes and keeps them across an identical poll", async () => {

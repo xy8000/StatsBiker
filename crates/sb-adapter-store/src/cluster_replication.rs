@@ -1,12 +1,12 @@
 //! The SQLite cluster replication store (CLU-20, CLU-21, CLU-22, PLT-06,
 //! PLT-13; `docs/planning/cluster-sync-plan.md` §4.2, §4.3).
 //!
-//! Four tables (migration 36): `cluster_replication_meta` (one row per
+//! Three tables (migration 36): `cluster_replication_meta` (one row per
 //! replicated record with its HLC, origin device and chain position),
-//! `cluster_replication_tombstones`, `cluster_replication_cursors` (per paired
-//! peer, `ON DELETE CASCADE` on `cluster_peers`) and
-//! `cluster_replication_replaced` (a foreign value replaced a value this
-//! device itself wrote).
+//! `cluster_replication_tombstones` and `cluster_replication_cursors` (per
+//! paired peer, `ON DELETE CASCADE` on `cluster_peers`). The replaced-value
+//! table of migration 36 is dropped again by migration 39 (2026-12-29
+//! operator decision, plan §10.12): a newer scalar applies silently.
 //!
 //! The payloads are canonical JSON bytes the adapter builds itself:
 //!
@@ -34,11 +34,11 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use sb_ports::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PortError, RepChange, ReplacedValue, ReplicatedRecord, ReplicationState,
-    decide_apply, decide_delete,
+    PeerCursor, PortError, RepChange, ReplicatedRecord, ReplicationState, decide_apply,
+    decide_delete,
 };
 use serde_json::Value;
 
@@ -241,7 +241,7 @@ fn payload_of(
     }
 }
 
-/// The local value of one entity as text — the old value of a replaced row.
+/// The local value of one entity as text.
 fn local_text(
     store: &SqliteStore,
     kind: EntityKind,
@@ -820,9 +820,6 @@ impl ClusterReplicationStorePort for SqliteStore {
         if outcome != ApplyOutcome::Applied {
             return Ok(outcome);
         }
-        let old_value = local_text(self, record.kind, &record.entity_id)?;
-        let new_value = String::from_utf8_lossy(&payload).into_owned();
-
         if record.kind == EntityKind::Ride {
             if let Some(local) = payload_of(self, EntityKind::Ride, &record.entity_id)? {
                 if local == payload {
@@ -850,27 +847,12 @@ impl ClusterReplicationStorePort for SqliteStore {
             return Ok(ApplyOutcome::Applied);
         }
 
-        // The replaced own value is only named when the replaced value was
-        // this device's own (plan §3 CLU-21): a value the peer itself wrote
-        // earlier is simply taken over.
-        let replace_own = existing_meta
-            .as_ref()
-            .map(|meta| meta.device_id == own_device_id)
-            .unwrap_or(false);
-
+        // A newer scalar simply applies (2026-12-29 operator decision, plan
+        // §10.12): no replaced-value row is written.
         match record.kind {
             EntityKind::Setting => {
                 let tx = self.write_tx().map_err(db_error)?;
                 write_setting_payload(&tx, &record.entity_id, &payload)?;
-                if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
-                    insert_replaced(
-                        &tx,
-                        record,
-                        old_value.as_deref().unwrap_or(""),
-                        &new_value,
-                        now_ms,
-                    )?;
-                }
                 let seq = next_seq(&tx)?;
                 write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                 tx.execute(
@@ -883,8 +865,7 @@ impl ClusterReplicationStorePort for SqliteStore {
             EntityKind::Link => {
                 // The link record replaces `cluster_link_state` raw; a record
                 // naming another device releases the credential and queue rows
-                // in the same transaction (plan §10.6 point 1). No replaced
-                // row: the link is a state, not an athlete input.
+                // in the same transaction (plan §10.6 point 1).
                 let tx = self.write_tx().map_err(db_error)?;
                 apply_link_record_in(&tx, &record.entity_id, &payload, own_device_id)?;
                 let seq = next_seq(&tx)?;
@@ -902,7 +883,7 @@ impl ClusterReplicationStorePort for SqliteStore {
             EntityKind::Upload => {
                 // The converged upload state writes the four converging
                 // columns of `ride_sync_state`; the local attempt columns
-                // stay (plan §10.5). No replaced row.
+                // stay (plan §10.5).
                 let tx = self.write_tx().map_err(db_error)?;
                 apply_upload_record_in(&tx, &record.entity_id, &payload, now_ms)?;
                 let seq = next_seq(&tx)?;
@@ -927,15 +908,6 @@ impl ClusterReplicationStorePort for SqliteStore {
                     ))
                 })?;
                 let tx = self.write_tx().map_err(db_error)?;
-                if replace_own && old_value.as_deref() != Some(new_value.as_str()) {
-                    insert_replaced(
-                        &tx,
-                        record,
-                        old_value.as_deref().unwrap_or(""),
-                        &new_value,
-                        now_ms,
-                    )?;
-                }
                 let seq = next_seq(&tx)?;
                 write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                 tx.execute(
@@ -974,9 +946,6 @@ impl ClusterReplicationStorePort for SqliteStore {
                     )
                     .map_err(db_error)?;
                 }
-                // A planned entry is a set member: its own value text is the
-                // same JSON the record carries, so there is nothing replaced
-                // to name for the plan (the settings and templates carry it).
                 let seq = next_seq(&tx)?;
                 write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
                 tx.execute(
@@ -1254,87 +1223,6 @@ impl ClusterReplicationStorePort for SqliteStore {
         })
     }
 
-    fn last_replaced(
-        &self,
-        kind: EntityKind,
-        entity_id: &str,
-    ) -> Result<Option<ReplacedValue>, PortError> {
-        let mut stmt = self
-            .conn()
-            .prepare(
-                "SELECT entity_kind, entity_id, value_key, old_value, new_value, from_device_id, at_ms \
-                 FROM cluster_replication_replaced \
-                 WHERE entity_kind = ?1 AND entity_id = ?2 ORDER BY id DESC LIMIT 1",
-            )
-            .map_err(db_error)?;
-        let raw = stmt
-            .query_row(params![kind.word(), entity_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, i64>(6)?,
-                ))
-            })
-            .optional()
-            .map_err(db_error)?;
-        raw.map(
-            |(kind, entity_id, key, old_value, new_value, from_device_id, at_ms)| {
-                Ok(ReplacedValue {
-                    kind: parse_kind(&kind)?,
-                    entity_id,
-                    key,
-                    old_value,
-                    new_value,
-                    from_device_id,
-                    at_ms,
-                })
-            },
-        )
-        .transpose()
-    }
-
-    fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
-        let mut stmt = self
-            .conn()
-            .prepare(
-                "SELECT entity_kind, entity_id, value_key, old_value, new_value, from_device_id, at_ms \
-                 FROM cluster_replication_replaced ORDER BY id DESC LIMIT 1",
-            )
-            .map_err(db_error)?;
-        let raw = stmt
-            .query_row([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, i64>(6)?,
-                ))
-            })
-            .optional()
-            .map_err(db_error)?;
-        raw.map(
-            |(kind, entity_id, key, old_value, new_value, from_device_id, at_ms)| {
-                Ok(ReplacedValue {
-                    kind: parse_kind(&kind)?,
-                    entity_id,
-                    key,
-                    old_value,
-                    new_value,
-                    from_device_id,
-                    at_ms,
-                })
-            },
-        )
-        .transpose()
-    }
-
     fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
         link_record_in(self.conn(), destination)
     }
@@ -1353,31 +1241,6 @@ impl ClusterReplicationStorePort for SqliteStore {
         tx.commit().map_err(db_error)?;
         Ok(())
     }
-}
-
-fn insert_replaced(
-    tx: &Transaction<'_>,
-    record: &ReplicatedRecord,
-    old_value: &str,
-    new_value: &str,
-    at_ms: i64,
-) -> Result<(), PortError> {
-    tx.execute(
-        "INSERT INTO cluster_replication_replaced \
-         (entity_kind, entity_id, value_key, old_value, new_value, from_device_id, at_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            record.kind.word(),
-            record.entity_id,
-            record.entity_id,
-            old_value,
-            new_value,
-            record.hlc.device_id,
-            at_ms
-        ],
-    )
-    .map_err(db_error)?;
-    Ok(())
 }
 
 impl SqliteStore {

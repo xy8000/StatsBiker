@@ -302,7 +302,7 @@ One SQLite database per data directory; schema changes are numbered SQL files in
 
 ### 8.9 Sync and cluster data
 
-Per-destination switches, queue, per-ride sync state, conflicts, audit log, credentials reference, field mapping, athlete values and import provenance are typed SQLite tables (migrations 20–34). Cluster identity/trust (migration 35) and replication metadata/cursors/tombstones/replaced values (migration 36) are local tables; only meta and tombstones travel in the format-3 document. The HLC never moves backwards, so replication stays correct across clock skew up to 60 s (NFR-61).
+Per-destination switches, queue, per-ride sync state, conflicts, audit log, credentials reference, field mapping, athlete values and import provenance are typed SQLite tables (migrations 20–34). Cluster identity/trust (migration 35) and replication metadata/cursors/tombstones (migration 36; the replaced-value table was dropped by migration 39) are local tables; only meta and tombstones travel in the format-3 document. The HLC never moves backwards, so replication stays correct across clock skew up to 60 s (NFR-61).
 
 ### 8.10 UI contract: tokens, style guide, component contract
 

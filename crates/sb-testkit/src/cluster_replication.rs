@@ -2,8 +2,8 @@
 //! CLU-20, CLU-21, CLU-22; `docs/planning/cluster-sync-plan.md` §4.2).
 //!
 //! One [`InMemoryClusterReplication`] is one device's replication state: the
-//! stored payloads, the meta rows, the tombstones, the per-peer cursors and
-//! the replaced-value rows. It applies the same pure rules as the SQLite
+//! stored payloads, the meta rows, the tombstones and the per-peer cursors.
+//! It applies the same pure rules as the SQLite
 //! adapter (`sb_ports::decide_apply` / `decide_delete`), so the engine tests
 //! in `sb-cluster` run over loopback without a database and without a socket
 //! to the outside — and the store adapter has its own SQLite tests beside the
@@ -14,13 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use sb_ports::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PortError, RepChange, ReplacedValue, ReplicatedRecord, decide_apply, decide_delete,
+    PeerCursor, PortError, RepChange, ReplicatedRecord, decide_apply, decide_delete,
 };
 
 #[derive(Debug, Clone)]
 struct MetaRow {
     hlc: Hlc,
-    origin_device_id: String,
     local_seq: u64,
 }
 
@@ -37,7 +36,6 @@ struct RepData {
     meta: BTreeMap<(EntityKind, String), MetaRow>,
     tombstones: BTreeMap<(EntityKind, String), TombRow>,
     cursors: BTreeMap<String, PeerCursor>,
-    replaced: Vec<ReplacedValue>,
     /// The `cluster_link_state` rows, one per destination (plan §10.3).
     links: BTreeMap<String, LinkRecord>,
     /// Destinations with a stored `sync_credentials` row (the credential row
@@ -87,7 +85,6 @@ impl InMemoryClusterReplication {
             (kind, entity_id.to_string()),
             MetaRow {
                 hlc: hlc.clone(),
-                origin_device_id: hlc.device_id.clone(),
                 local_seq: seq,
             },
         );
@@ -164,14 +161,6 @@ impl InMemoryClusterReplication {
         })
     }
 
-    /// Every replaced-value row recorded so far.
-    pub fn replaced(&self) -> Vec<ReplacedValue> {
-        self.data
-            .lock()
-            .map(|data| data.replaced.clone())
-            .unwrap_or_default()
-    }
-
     /// The cursor of one peer, if any.
     pub fn cursor_of(&self, device_id: &str) -> Option<PeerCursor> {
         self.data
@@ -243,7 +232,6 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                         logical: 0,
                         device_id: device_id.to_string(),
                     },
-                    origin_device_id: device_id.to_string(),
                     local_seq: seq,
                 },
             );
@@ -333,8 +321,8 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     fn apply_remote(
         &mut self,
         record: &ReplicatedRecord,
-        own_device_id: &str,
-        now_ms: i64,
+        _own_device_id: &str,
+        _now_ms: i64,
     ) -> Result<ApplyOutcome, PortError> {
         let mut data = lock_fake(&self.data)?;
         let key = (record.kind, record.entity_id.clone());
@@ -347,11 +335,6 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         if outcome != ApplyOutcome::Applied {
             return Ok(outcome);
         }
-        let old = data.meta.get(&key).cloned();
-        let old_value = data
-            .values
-            .get(&key)
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
         if record.kind == EntityKind::Ride
             && let Some(existing) = data.values.get(&key)
             && existing != &record.payload
@@ -367,27 +350,10 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                 key,
                 MetaRow {
                     hlc: record.hlc.clone(),
-                    origin_device_id: record.hlc.device_id.clone(),
                     local_seq: seq,
                 },
             );
             return Ok(ApplyOutcome::Applied);
-        }
-        let new_value = String::from_utf8_lossy(&record.payload).into_owned();
-        if let Some(previous) = old.as_ref()
-            && previous.origin_device_id == own_device_id
-            && record.kind != EntityKind::Ride
-            && old_value.as_deref() != Some(new_value.as_str())
-        {
-            data.replaced.push(ReplacedValue {
-                kind: record.kind,
-                entity_id: record.entity_id.clone(),
-                key: record.entity_id.clone(),
-                old_value: old_value.unwrap_or_default(),
-                new_value,
-                from_device_id: record.hlc.device_id.clone(),
-                at_ms: now_ms,
-            });
         }
         data.values.insert(key.clone(), record.payload.clone());
         data.tombstones.remove(&key);
@@ -395,7 +361,6 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
             key,
             MetaRow {
                 hlc: record.hlc.clone(),
-                origin_device_id: record.hlc.device_id.clone(),
                 local_seq: seq,
             },
         );
@@ -450,7 +415,6 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                     key,
                     MetaRow {
                         hlc: hlc.clone(),
-                        origin_device_id: hlc.device_id.clone(),
                         local_seq: seq,
                     },
                 );
@@ -516,25 +480,6 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
         })
     }
 
-    fn last_replaced(
-        &self,
-        kind: EntityKind,
-        entity_id: &str,
-    ) -> Result<Option<ReplacedValue>, PortError> {
-        let data = lock_fake(&self.data)?;
-        Ok(data
-            .replaced
-            .iter()
-            .rev()
-            .find(|row| row.kind == kind && row.entity_id == entity_id)
-            .cloned())
-    }
-
-    fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
-        let data = lock_fake(&self.data)?;
-        Ok(data.replaced.last().cloned())
-    }
-
     fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
         let data = lock_fake(&self.data)?;
         Ok(data.links.get(destination).cloned())
@@ -582,13 +527,13 @@ mod tests {
     }
 
     #[test]
-    fn local_writes_stamp_the_chain_and_a_foreign_win_records_the_replaced_own_value() {
+    fn local_writes_stamp_the_chain_and_a_foreign_win_applies_raw() {
         let mut store = InMemoryClusterReplication::new();
         let own = hlc(100, 0, "aa");
         store.write_local(EntityKind::Setting, "ftp_w", b"285", &own);
         assert_eq!(store.pending_count(0).unwrap(), 1);
         assert_eq!(store.changes_after(0).unwrap().len(), 1);
-        // A newer foreign value wins and names the replaced own value.
+        // A newer foreign value wins and applies raw (no replaced-value row).
         let foreign = ReplicatedRecord {
             kind: EntityKind::Setting,
             entity_id: "ftp_w".to_string(),
@@ -601,13 +546,6 @@ mod tests {
             store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
             Some("292".to_string())
         );
-        let replaced = store
-            .latest_replaced()
-            .unwrap()
-            .expect("own value replaced");
-        assert_eq!(replaced.old_value, "285");
-        assert_eq!(replaced.new_value, "292");
-        assert_eq!(replaced.from_device_id, "bb");
         // The foreign value is raw: it did not take the own device id.
         assert_eq!(
             store
@@ -782,7 +720,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fake_applies_and_records_replaced_values_like_the_store() {
+    fn the_fake_applies_newer_records_raw_and_keeps_rides_append_only() {
         let mut store = InMemoryClusterReplication::new();
         store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "aa"));
         store.write_local(EntityKind::Ride, "r-1", b"{\"a\":1}", &hlc(1_000, 0, "aa"));
@@ -812,7 +750,7 @@ mod tests {
             store.apply_remote(&stale, "aa", 2_200).unwrap(),
             ApplyOutcome::RejectedStale
         );
-        // A newer one wins and records the replaced own value.
+        // A newer one wins and applies raw (no replaced-value bookkeeping).
         let newer = ReplicatedRecord {
             kind: EntityKind::Setting,
             entity_id: "ftp_w".to_string(),
@@ -823,20 +761,10 @@ mod tests {
             store.apply_remote(&newer, "aa", 3_100).unwrap(),
             ApplyOutcome::Applied
         );
-        let replaced = store.latest_replaced().unwrap().expect("replaced row");
-        assert_eq!(replaced.old_value, "285");
         assert_eq!(
-            store
-                .last_replaced(EntityKind::Setting, "ftp_w")
-                .unwrap()
-                .unwrap(),
-            replaced
+            store.local_value_of(EntityKind::Setting, "ftp_w").unwrap(),
+            Some("292".to_string())
         );
-        assert_eq!(
-            store.last_replaced(EntityKind::Setting, "nope").unwrap(),
-            None
-        );
-        assert_eq!(store.replaced().len(), 1);
         // A delete of a ride keeps it deleted; a second one is rejected.
         let delete = RepChange {
             local_seq: 9,

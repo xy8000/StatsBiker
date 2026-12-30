@@ -464,9 +464,10 @@ test("the refused set shows the REFUSED block and the empty set does not", async
   expect(errors).toEqual([]);
 });
 
-// CLU-23 / DSN-10 REPLICATION block: the reconverged header line, the HLC line
-// under the table, and the per-peer state words from the contract.
-test("the cluster screen shows the REPLICATION rows, the reconverged line and the HLC line (CLU-23)", async ({
+// CLU-23 / DSN-10 REPLICATION block: the per-peer state words from the contract.
+// A newer scalar applies silently (plan §10.12): no reconverged replacement
+// line and no HLC line.
+test("the cluster screen shows the REPLICATION rows (CLU-23)", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -475,13 +476,12 @@ test("the cluster screen shows the REPLICATION rows, the reconverged line and th
   const screen = page.locator("sb-laptop-shell sb-screen-cluster");
   await expect(screen).toBeVisible();
 
-  // Wide: the DSN-10 reconverged line is the header subtitle; the compact-only
-  // paragraph is not attached.
+  // Wide: the discovery sentence stays the header subtitle; no replaced-value
+  // line is drawn.
   const subtitle = page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__subtitle");
-  await expect(subtitle).toContainText(
-    /reconverged .+ ago · FTP 292 W replaced 285 W from Pixel 8/
-  );
+  await expect(subtitle).toHaveText("on local network · no server, no internet");
   await expect(screen.locator(".sb-screen-cluster__reconverged")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-cluster__hlc")).toHaveCount(0);
 
   const rows = screen.locator('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-wide');
   await expect(rows).toHaveCount(1);
@@ -491,31 +491,24 @@ test("the cluster screen shows the REPLICATION rows, the reconverged line and th
   await expect(screen.locator(".sb-screen-cluster__replication-caption")).toHaveText(
     "LAST CONVERGED · PENDING · STATE"
   );
-  const hlc = screen.locator(".sb-screen-cluster__hlc");
-  await expect(hlc).toBeVisible();
-  await expect(hlc).toContainText(
-    "Rides append-only, never merged · deletions are tombstones · HLC "
-  );
-  await expect(hlc).toContainText(", tie-break 8f3c");
-  await assertLayout(page, "cluster reconverged at 1440 px");
+  await assertLayout(page, "cluster table at 1440 px");
 
-  // Compact: the reconverged line renders in the body above the sections.
+  // Compact: the per-peer row carries state, convergence clock and count; no
+  // replaced-value line is attached above the sections.
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster");
   const compact = page.locator("sb-screen-cluster");
-  const line = compact.locator(".sb-screen-cluster__reconverged");
-  await expect(line).toBeVisible();
-  await expect(line).toContainText(/reconverged .+ ago · FTP 292 W replaced 285 W from Pixel 8/);
+  await expect(compact.locator(".sb-screen-cluster__reconverged")).toHaveCount(0);
+  await expect(compact.locator(".sb-screen-cluster__hlc")).toHaveCount(0);
   const compactRows = compact.locator('.sb-screen-cluster__row[data-kind="replication"] sb-cluster-row-phone');
   await expect(compactRows).toHaveCount(1);
   await expect(compactRows.first()).toHaveAttribute("state", "current");
   await expect(compactRows.first()).toHaveAttribute("meta", /LAST CONVERGED \d\d:\d\d:\d\d · 0 pending$/);
   await expect(compact.locator(".sb-screen-cluster__replication-caption")).toBeHidden();
-  await expect(compact.locator(".sb-screen-cluster__hlc")).toBeVisible();
-  await assertLayout(page, "cluster reconverged at 390 px");
+  await assertLayout(page, "cluster table at 390 px");
 
-  // The connected set has no lastReplaced: the discovery subtitle stays, no
-  // reconverged line and no HLC line; Pixel 8 is current and Tab S6 stale.
+  // The connected set keeps the discovery subtitle; Pixel 8 is current and
+  // Tab S6 stale.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster-connected");
   const connected = page.locator("sb-laptop-shell sb-screen-cluster");
@@ -528,7 +521,7 @@ test("the cluster screen shows the REPLICATION rows, the reconverged line and th
   await expect(connectedRows).toHaveCount(2);
   await expect(connectedRows.nth(0)).toHaveAttribute("state", "current");
   await expect(connectedRows.nth(1)).toHaveAttribute("state", "stale");
-  await expect(connected.locator(".sb-screen-cluster__hlc")).toBeHidden();
+  await expect(connected.locator(".sb-screen-cluster__hlc")).toHaveCount(0);
 
   // The replication set: pending with its count and blocked with the dash.
   await page.goto("/?route=cluster&fixture=cluster-replication");

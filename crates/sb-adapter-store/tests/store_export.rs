@@ -582,7 +582,6 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
                     | "cluster_replication_meta"
                     | "cluster_replication_tombstones"
                     | "cluster_replication_cursors"
-                    | "cluster_replication_replaced"
             )
         })
         .collect();
@@ -646,9 +645,8 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     assert!(replication["meta"].is_array());
     assert!(replication["tombstones"].is_array());
     assert!(
-        doc.get("cluster_replication_cursors").is_none()
-            && doc.get("cluster_replication_replaced").is_none(),
-        "the cursor and the replaced-value rows never enter the document"
+        doc.get("cluster_replication_cursors").is_none(),
+        "the cursor rows never enter the document"
     );
     let mut column_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for table in &tables {

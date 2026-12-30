@@ -383,7 +383,6 @@ impl Inner {
             return Vec::new();
         };
         let cursors = store.cursors().unwrap_or_default();
-        let latest_replaced = store.latest_replaced().ok().flatten();
         let last_hlc = EntityKind::ALL
             .iter()
             .filter_map(|kind| store.digest(*kind).ok())
@@ -424,9 +423,6 @@ impl Inner {
                     pending_count,
                     last_converged_at_ms,
                     last_hlc: last_hlc.clone(),
-                    last_replaced: latest_replaced
-                        .clone()
-                        .filter(|replaced| replaced.from_device_id == peer.device_id),
                 }
             })
             .collect()

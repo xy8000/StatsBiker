@@ -86,19 +86,17 @@ import {
   clusterState,
   clusterUnpair,
   toErrorDto,
-  type ClusterHlcDto,
   type ClusterPairedPeerDto,
   type ClusterPairingOutcomeDto,
   type ClusterPeerDto,
   type ClusterRefusedPeerDto,
-  type ClusterReplacedValueDto,
   type ClusterReplicationDto,
   type ClusterStateDto,
   type ErrorDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { ErrorDialog } from "../lib/errorDialog";
-import { formatAge, formatClockTime, formatClockTimeMillis, formatClockTimeSeconds } from "../lib/format";
+import { formatClockTime, formatClockTimeSeconds } from "../lib/format";
 import { createSpinner } from "../lib/spinner";
 import { formatHistoryWideDate } from "./History";
 import type { ScreenContext } from "./screen";
@@ -255,118 +253,6 @@ export function lastConvergedClockText(replication: ClusterReplicationDto | null
 /** `LAST CONVERGED 10:42:07` — the compact meta line carries the caption word too. */
 export function lastConvergedText(replication: ClusterReplicationDto | null | undefined): string {
   return `${t("screens.cluster.replication.lastConverged")} ${lastConvergedClockText(replication)}`;
-}
-
-interface ReplacementKeyWords {
-  label: StringKey;
-  unit?: StringKey;
-}
-
-/**
- * The machine word of `lastReplaced.key` (plan §4.6) -> its label and unit
- * from the catalogue. An unknown key prints unchanged without a unit (never
- * dropped — style-guide §20 rule 3).
- */
-const REPLACEMENT_KEY_WORDS: Readonly<Record<string, ReplacementKeyWords>> = {
-  ftp: {
-    label: "screens.cluster.replication.replaceKeys.ftp",
-    unit: "screens.cluster.replication.units.watt"
-  },
-  ftpIsDefault: { label: "screens.cluster.replication.replaceKeys.ftpIsDefault" },
-  startScaleN: {
-    label: "screens.cluster.replication.replaceKeys.startScaleN",
-    unit: "screens.cluster.replication.units.percent"
-  },
-  controlMode: { label: "screens.cluster.replication.replaceKeys.controlMode" },
-  audioCountdown: { label: "screens.cluster.replication.replaceKeys.audioCountdown" },
-  audioWorkoutEnd: { label: "screens.cluster.replication.replaceKeys.audioWorkoutEnd" },
-  audioNotice: { label: "screens.cluster.replication.replaceKeys.audioNotice" },
-  maxHrBpm: {
-    label: "screens.cluster.replication.replaceKeys.maxHrBpm",
-    unit: "screens.cluster.replication.units.bpm"
-  },
-  maxHrSource: { label: "screens.cluster.replication.replaceKeys.maxHrSource" },
-  athleteName: { label: "screens.cluster.replication.replaceKeys.athleteName" }
-};
-
-/** `FTP 292 W` — the winning side of the replacement sentence (label + value + unit). */
-function replacedValueText(key: string, value: string): string {
-  const words = REPLACEMENT_KEY_WORDS[key];
-  const label = words === undefined ? key : t(words.label);
-  const unit = words?.unit === undefined ? "" : ` ${t(words.unit)}`;
-  return `${label} ${value}${unit}`;
-}
-
-/** `285 W` — the replaced side keeps only the unit (DSN-10 repeats no label). */
-function replacedOldValueText(key: string, value: string): string {
-  const words = REPLACEMENT_KEY_WORDS[key];
-  const unit = words?.unit === undefined ? "" : ` ${t(words.unit)}`;
-  return `${value}${unit}`;
-}
-
-/** `FTP 292 W replaced 285 W from Pixel 8` — the named replacement (CLU-21). */
-export function replacementSentence(replaced: ClusterReplacedValueDto | null | undefined): string {
-  if (replaced === null || replaced === undefined) return "";
-  const device =
-    replaced.fromDeviceName.trim() === "" ? replaced.fromDeviceId : replaced.fromDeviceName;
-  return `${replacedValueText(replaced.key, replaced.newValue)} ${t(
-    "screens.cluster.replication.replaced"
-  )} ${replacedOldValueText(replaced.key, replaced.oldValue)} ${t(
-    "screens.cluster.replication.from"
-  )} ${device}`;
-}
-
-/**
- * The paired peer that carries a `lastReplaced` entry (the newest by `atMs`),
- * or null while no local value was replaced.
- */
-export function reconvergedPeer(dto: ClusterStateDto | null | undefined): ClusterPairedPeerDto | null {
-  if (dto === null || dto === undefined) return null;
-  let found: ClusterPairedPeerDto | null = null;
-  for (const peer of dto.paired) {
-    const replaced = peer.replication?.lastReplaced ?? null;
-    if (replaced === null) continue;
-    const held = found?.replication?.lastReplaced ?? null;
-    if (held === null || replaced.atMs > held.atMs) found = peer;
-  }
-  return found;
-}
-
-/**
- * `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` — the DSN-10
- * reconverged header line, age-formatted from the DTO instant (`formatAge`,
- * default the device clock; the 1 Hz poll keeps the age current).
- */
-export function reconvergedSentence(
-  peer: ClusterPairedPeerDto | null | undefined,
-  nowMs: number = Date.now()
-): string {
-  const replication = peer?.replication;
-  const replaced = replication?.lastReplaced ?? null;
-  if (peer === null || peer === undefined || replication === undefined || replaced === null) return "";
-  const at = replication.lastConvergedAtMs ?? replaced.atMs;
-  const word = t("screens.cluster.replication.reconverged");
-  const age = `${formatAge(nowMs - at)} ${t("screens.cluster.replication.ago")}`;
-  return `${word} ${age}${t("screens.cluster.words.join")}${replacementSentence(replaced)}`;
-}
-
-/**
- * `Rides append-only, never merged · deletions are tombstones · HLC
- * 10:42:07.318, tie-break 8f3c` — the DSN-10 line under the REPLICATION table
- * of the reconverged state. Without an HLC stamp the mechanism sentence stays
- * and the `HLC` clause is omitted (never a guessed stamp).
- */
-export function hlcLine(hlc: ClusterHlcDto | null | undefined): string {
-  const join = t("screens.cluster.words.join");
-  const mechanism = `${t("screens.cluster.replication.appendOnly")}${join}${t(
-    "screens.cluster.replication.tombstones"
-  )}`;
-  if (hlc === null || hlc === undefined) return mechanism;
-  const clock = formatClockTimeMillis(hlc.physMs);
-  if (clock === "") return mechanism;
-  const shortId = String(hlc.deviceShortId ?? "").trim();
-  const tie = shortId === "" ? "" : `, ${t("screens.cluster.replication.tieBreak")} ${shortId}`;
-  return `${mechanism}${join}${t("screens.cluster.replication.hlc")} ${clock}${tie}`;
 }
 
 /** The refused entries without a paired row: the rows of the REFUSED section (CLU-02, issue 544). */
@@ -605,8 +491,6 @@ interface ClusterParts {
   replicationList: HTMLUListElement;
   replicationCaption: HTMLParagraphElement;
   replicationEmpty: HTMLParagraphElement;
-  replicationHlc: HTMLParagraphElement;
-  reconverged: HTMLParagraphElement;
   refusedSection: HTMLElement;
   refusedList: HTMLUListElement;
   trustSection: HTMLElement;
@@ -852,13 +736,9 @@ export class ScreenCluster extends SbElement {
 
     const busy = this.#busy || dto?.pairing !== null && dto?.pairing !== undefined;
     if (wide) {
-      // CLU-23: the wide header subtitle is the DSN-10 reconverged line while a
-      // peer's newer value replaced a local one (`reconverged … · FTP 292 W
-      // replaced 285 W from Pixel 8`); otherwise the discovery sentence stays.
-      const reconverged = reconvergedPeer(dto);
-      const subtitle =
-        reconverged === null ? t("screens.cluster.subtitle") : reconvergedSentence(reconverged);
-      this.setHeader?.(t("screens.cluster.title"), subtitle);
+      // The wide header subtitle is the discovery sentence; a newer scalar
+      // applies silently, so there is no replaced-value line (plan §10.12).
+      this.setHeader?.(t("screens.cluster.title"), t("screens.cluster.subtitle"));
       this.setFooterAction?.(
         t("screens.cluster.actions.pairDevice"),
         CLUSTER_ACTIONS.startPairing,
@@ -889,9 +769,7 @@ export class ScreenCluster extends SbElement {
     this.renderRefused(parts, dto, refusedPeers);
 
     // "Rendered only when non-empty": the REFUSED block is attached only
-    // while the list has rows (the skill's optional-block rule). The CLU-23
-    // reconverged line is attached only while a peer carries `lastReplaced`
-    // and only in compact (the wide header subtitle carries it).
+    // while the list has rows (the skill's optional-block rule).
     const blocks: HTMLElement[] = [
       parts.thisSection,
       parts.nearbySection,
@@ -900,10 +778,7 @@ export class ScreenCluster extends SbElement {
     ];
     if (refusedPeers.length > 0) blocks.push(parts.refusedSection);
     blocks.push(parts.trustSection);
-    const reconverged = reconvergedPeer(dto);
-    const children: HTMLElement[] =
-      reconverged !== null && !this.#wide ? [parts.reconverged, ...blocks] : blocks;
-    parts.sections.replaceChildren(...children);
+    parts.sections.replaceChildren(...blocks);
   }
 
   private renderThis(parts: ClusterParts, dto: ClusterStateDto): void {
@@ -1092,22 +967,15 @@ export class ScreenCluster extends SbElement {
 
   /**
    * CLU-23 / DSN-10 REPLICATION block: one row per paired peer carrying the
-   * state word, the pending count and the last convergence, the honest empty
-   * note while nothing is paired, and — only while a local value was replaced
-   * — the `reconverged` line (compact) and the HLC line under the table.
+   * state word, the pending count and the last convergence, and the honest
+   * empty note while nothing is paired. A newer scalar applies silently:
+   * there is no replaced-value line (plan §10.12).
    */
   private renderReplication(parts: ClusterParts, dto: ClusterStateDto): void {
     const peers = dto.paired;
-    const reconverged = reconvergedPeer(dto);
     parts.replicationCaption.hidden = !this.#wide || peers.length === 0;
     parts.replicationEmpty.hidden = peers.length > 0;
     parts.replicationList.hidden = peers.length === 0;
-    parts.reconverged.hidden = this.#wide || reconverged === null;
-    parts.reconverged.textContent =
-      this.#wide || reconverged === null ? "" : reconvergedSentence(reconverged);
-    parts.replicationHlc.hidden = reconverged === null;
-    parts.replicationHlc.textContent =
-      reconverged === null ? "" : hlcLine(reconverged.replication.lastHlc);
 
     const signature = [
       this.#wide ? "wide" : "compact",
@@ -1894,16 +1762,7 @@ export class ScreenCluster extends SbElement {
     replicationCaption.textContent = t("screens.cluster.replication.caption");
     replicationCaption.hidden = true;
     replicationParts.list.before(replicationCaption);
-    const replicationHlc = document.createElement("p");
-    replicationHlc.className = "sb-screen-cluster__hlc";
-    replicationHlc.hidden = true;
-    replicationParts.section.append(replicationEmpty, replicationHlc);
-    // The compact reconverged line (the wide header subtitle carries it): a
-    // persistent element attached above the sections only while a peer's newer
-    // value replaced a local one (rendered-only-when-set rule).
-    const reconverged = document.createElement("p");
-    reconverged.className = "sb-screen-cluster__reconverged";
-    reconverged.hidden = true;
+    replicationParts.section.append(replicationEmpty);
     const refusedParts = this.createSection(
       "screens.cluster.sections.refused",
       "sb-screen-cluster__list sb-screen-cluster__refused-list"
@@ -2039,8 +1898,6 @@ export class ScreenCluster extends SbElement {
       replicationList: replicationParts.list,
       replicationEmpty,
       replicationCaption,
-      replicationHlc,
-      reconverged,
       refusedSection: refusedParts.section,
       refusedList: refusedParts.list,
       trustSection: trustParts.section,

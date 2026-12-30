@@ -14,9 +14,9 @@
 //! Replication (replication plan §4.6): every paired peer carries one
 //! `replication` object — always present, its optional fields are `null`:
 //! `state` (`current` | `pending` | `stale` | `blocked`), `pendingCount`,
-//! `lastConvergedAtMs`, `lastHlc { physMs, logical, deviceShortId }` and
-//! `lastReplaced { key, oldValue, newValue, fromDeviceId, fromDeviceName,
-//! atMs }`. No new command: the status rides in `cluster_state`.
+//! `lastConvergedAtMs` and `lastHlc { physMs, logical, deviceShortId }`. No
+//! new command: the status rides in `cluster_state`. A newer scalar applies
+//! silently (2026-12-29 operator decision): there is no replaced-value field.
 //!
 //! Pairing outcome (issue 515): `pairingOutcome` carries how the last pairing
 //! attempt ended — `state` is one of `paired`, `wrong code`, `expired`,
@@ -88,21 +88,6 @@ pub struct ClusterHlcDto {
     pub device_short_id: String,
 }
 
-/// The replaced local value of the last exchange: the machine key word
-/// (`ftp`, `maxHrBpm`, …), the old and the new value as text and the peer
-/// that sent the new value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-pub struct ClusterReplacedValueDto {
-    pub key: String,
-    pub old_value: String,
-    pub new_value: String,
-    pub from_device_id: String,
-    pub from_device_name: String,
-    pub at_ms: i64,
-}
-
 /// The replication status of one paired peer (replication plan §4.6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -114,7 +99,6 @@ pub struct ClusterReplicationDto {
     pub pending_count: u32,
     pub last_converged_at_ms: Option<i64>,
     pub last_hlc: Option<ClusterHlcDto>,
-    pub last_replaced: Option<ClusterReplacedValueDto>,
 }
 
 /// One refused device (`REFUSED` row) with the reason word.
@@ -240,16 +224,6 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
                         phys_ms: hlc.phys_ms,
                         logical: hlc.logical,
                         device_short_id: hlc.device_short_id.clone(),
-                    }),
-                    last_replaced: peer.replication.last_replaced.as_ref().map(|row| {
-                        ClusterReplacedValueDto {
-                            key: row.key.clone(),
-                            old_value: row.old_value.clone(),
-                            new_value: row.new_value.clone(),
-                            from_device_id: row.from_device_id.clone(),
-                            from_device_name: row.from_device_name.clone(),
-                            at_ms: row.at_ms,
-                        }
                     }),
                 },
             })

@@ -469,8 +469,9 @@ complete replica and stay readable and writable with no other device present
 never merged: the recording client's copy is authoritative, two copies of one
 ride ID are compared by content hash, and a mismatch is a conflict for review.
 Scalar values converge last-writer-wins per value on a hybrid logical clock
-with a deterministic device-ID tie-break (CLU-21) — no conflict dialogue — and
-the screen states that the winning value replaced a local one (CLU-23). Inside
+with a deterministic device-ID tie-break (CLU-21) — no conflict dialogue and no
+replaced-value message: a newer scalar simply applies, and the screen shows
+only the per-device replication state (CLU-23, 2026-12-29). Inside
 a live cluster session the Main sequences the writes, and its sequence orders an
 exact tie (CLU-08).
 

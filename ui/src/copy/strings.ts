@@ -1224,10 +1224,10 @@ export const strings = {
         join: " · "
       },
       // CLU-23 / DSN-10 REPLICATION block (replication frames only; approved
-      // with DSN-10 on 2026-12-29). Every state word, count, clock and
-      // sentence is composed from these keys — the DTO supplies the machine
-      // words (`current` | `pending` | `stale` | `blocked`, the replaced-value
-      // key) and the numbers, never the prose.
+      // with DSN-10 on 2026-12-29). Every state word, count and clock is
+      // composed from these keys — the DTO supplies the machine words
+      // (`current` | `pending` | `stale` | `blocked`) and the numbers, never
+      // the prose.
       replication: {
         // DSN-10 REPLICATION captions.
         lastConverged: "LAST CONVERGED",
@@ -1236,9 +1236,6 @@ export const strings = {
         pending: "pending",
         // No convergence recorded yet (`lastConvergedAtMs: null`, DSN-10 `—`).
         never: "—",
-        // `2 s ago` — the reconverged header's age word (DSN-10 `Cluster —
-        // reconverged`); `formatAge` supplies the `2 s` part.
-        ago: "ago",
         // Honest empty state: replication runs only between paired devices
         // (CLU-22); nothing else is paired yet.
         empty: "No paired device yet — replication runs only between paired devices.",
@@ -1251,34 +1248,6 @@ export const strings = {
         // DSN-10's REPLICATION column caption (wide table; the compact meta
         // line carries the same words inline).
         caption: "LAST CONVERGED · PENDING · STATE",
-        // `reconverged <time> · FTP 292 W replaced 285 W from Pixel 8`
-        reconverged: "reconverged",
-        replaced: "replaced",
-        from: "from",
-        // One line under the table (DSN-10 `Cluster — reconverged`).
-        appendOnly: "Rides append-only, never merged",
-        tombstones: "deletions are tombstones",
-        hlc: "HLC",
-        tieBreak: "tie-break",
-        units: {
-          watt: "W",
-          percent: "%",
-          bpm: "bpm"
-        },
-        // The machine word of `lastReplaced.key` (plan §4.6) -> the words the
-        // sentence prints.
-        replaceKeys: {
-          ftp: "FTP",
-          ftpIsDefault: "FTP default",
-          startScaleN: "Start scale",
-          controlMode: "Control mode",
-          audioCountdown: "Countdown sounds",
-          audioWorkoutEnd: "End sound",
-          audioNotice: "Notice sounds",
-          maxHrBpm: "Max HR",
-          maxHrSource: "Max HR source",
-          athleteName: "Athlete name"
-        }
       },
       transport: {
         wired: "Wired",
