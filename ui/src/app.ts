@@ -47,6 +47,7 @@ import { createFixtureTransport } from "./fixtures/transport";
 import {
   athleteSettings,
   capabilities,
+  clusterState,
   devicesState,
   endWorkout,
   finishRide,
@@ -167,6 +168,9 @@ export const SCREENS: Record<RouteName, Screen> = {
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
+
+/** The cluster session read cadence beside the ride poll (CS-13, CLU-19: <= 1 s p95). */
+export const CLUSTER_POLL_MS = 1000;
 
 /**
  * The rail foot's device poll cadence while the wide layout is mounted (issue 334):
@@ -551,6 +555,12 @@ export class SbAppShell extends SbElement {
   #railDevices: NavRailDeviceRow[] = [];
   #railToken = 0;
   #railPollTimer: ReturnType<typeof setInterval> | null = null;
+  // The cluster session read (CS-13) beside the 100 ms ride poll: the session
+  // block of `cluster_state` feeds the ride's role slot, chips, cluster
+  // notices and the acknowledgement rule. One read in flight; the same
+  // generation as the ride poll drops a late answer after a route change.
+  #clusterTimer: ReturnType<typeof setInterval> | null = null;
+  #clusterInFlight = false;
   #railInFlight = false;
 
   #connected = false;
@@ -1521,15 +1531,63 @@ export class SbAppShell extends SbElement {
     const generation = this.#pollGeneration;
     this.#pollTimer = setInterval(() => void this.#pollTick(generation), POLL_INTERVAL_MS);
     void this.#pollTick(generation);
+    this.#startClusterPoll(generation);
   }
 
   #stopPoll(): void {
+    this.#stopClusterPoll();
     if (this.#pollTimer === null) return;
     clearInterval(this.#pollTimer);
     this.#pollTimer = null;
     this.#pollGeneration += 1;
     this.#pollInFlight = false;
     this.#pollFailures = 0;
+  }
+
+  // ---- the cluster session read (CS-13) -----------------------------------
+
+  /** Start the 1 Hz cluster read beside the ride's 100 ms poll. */
+  #startClusterPoll(generation: number): void {
+    if (this.#clusterTimer !== null) return;
+    this.#clusterTimer = setInterval(() => void this.#clusterTick(generation), CLUSTER_POLL_MS);
+    void this.#clusterTick(generation);
+  }
+
+  /** Stop the cluster read and drop any answer still on its way. */
+  #stopClusterPoll(): void {
+    if (this.#clusterTimer !== null) {
+      clearInterval(this.#clusterTimer);
+      this.#clusterTimer = null;
+    }
+    this.#clusterInFlight = false;
+  }
+
+  /**
+   * One read of `cluster_state` while the workout route is mounted (CS-13,
+   * CLU-19): the session block feeds the ride's role/state slot, the
+   * bottom-bar chips, the cluster notice and the acknowledgement rule. The
+   * existing read, no new command; best effort — a failed read keeps the last
+   * session and never touches the ride's own poll or recording.
+   */
+  async #clusterTick(generation: number): Promise<void> {
+    if (
+      generation !== this.#pollGeneration ||
+      this.#mounted !== "workout" ||
+      this.#clusterInFlight
+    ) {
+      return;
+    }
+    this.#clusterInFlight = true;
+    try {
+      const state = await clusterState();
+      if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
+      Workout.updateCluster(state.session ?? null);
+    } catch {
+      // Best effort: the ride's own poll and recording never depend on the
+      // cluster read; the last known session stands.
+    } finally {
+      if (generation === this.#pollGeneration) this.#clusterInFlight = false;
+    }
   }
 
   async #pollTick(generation: number): Promise<void> {
@@ -1905,7 +1963,7 @@ export class SbAppShell extends SbElement {
       const answered = Workout.modeOf(snapshot);
       this.#paint(snapshot);
       if (answered === mode) Workout.confirmMode();
-      else Workout.rejectMode({ message: "", retryable: false });
+      else if (!Workout.isNonMainCluster()) Workout.rejectMode({ message: "", retryable: false });
     } catch (error: unknown) {
       if (token !== this.#bootToken) return;
       if (this.#mounted === "workout") Workout.rejectMode(toErrorDto(error));
@@ -2279,8 +2337,27 @@ export class SbAppShell extends SbElement {
       gear: detail.gear
     });
     if (command === null) return false;
-    if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
-    else this.runRideCommand(command.run, command.action, command.scaleDelta);
+    if (command.mode !== null) {
+      // The mode switch is a desired state (latest wins); on a non-Main it
+      // waits for the Main's acknowledgement like every other control.
+      if (Workout.isNonMainCluster()) Workout.beginPending("set_control_mode", { mode: command.mode });
+      void this.runModeCommand(command.run, command.mode);
+      return true;
+    }
+    if (Workout.isNonMainCluster()) {
+      // PLT-03, CLU-10 (CS-13): a control pressed on a non-Main is forwarded
+      // to the Main and waits for its acknowledgement — the screen shows the
+      // pending ring on that control, and nothing is applied optimistically
+      // (the scale buffer is skipped: delta 0).
+      Workout.beginPending(command.action, {
+        scaleDelta: command.scaleDelta,
+        targetW: wholeNumber(detail.targetW),
+        gear: wholeNumber(detail.gear)
+      });
+      this.runRideCommand(command.run, command.action, 0);
+      return true;
+    }
+    this.runRideCommand(command.run, command.action, command.scaleDelta);
     return true;
   }
 

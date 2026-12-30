@@ -14,6 +14,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import chooseFixture from "../tests/fixtures/choose-workout.json";
+import clusterStateFixture from "../tests/fixtures/cluster-state.json";
 import homeFixture from "../tests/fixtures/home-state.json";
 import libraryFixture from "../tests/fixtures/workout-library.json";
 import preRideFixture from "../tests/fixtures/pre-ride-check.json";
@@ -27,6 +28,7 @@ import { WORKOUT_ACTIONS } from "./screens/Workout";
 import {
   setTransport,
   type CapabilitiesDto,
+  type ClusterStateDto,
   type HomeDto,
   type PreRideDto,
   type SessionStateDto,
@@ -67,6 +69,8 @@ interface LiveBackend {
   hold: { command: string; ready?: () => void } | null;
   /** When true `set_control_mode` answers the snapshot unchanged (a silent no-op). */
   ignoreMode: boolean;
+  /** The `cluster_state` answer (CS-13): the ride's 1 Hz session read. */
+  cluster: ClusterStateDto;
 }
 
 /**
@@ -85,6 +89,7 @@ function liveBackend(): LiveBackend {
     refuseCommand: {},
     hold: null,
     ignoreMode: false,
+    cluster: structuredClone(clusterStateFixture) as unknown as ClusterStateDto,
     transport: undefined as unknown as Transport
   };
   const answer = (
@@ -132,6 +137,8 @@ function liveBackend(): LiveBackend {
         return Promise.resolve(null);
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
+      case "cluster_state":
+        return Promise.resolve(structuredClone(backend.cluster));
       case "start_free_ride": {
         backend.session = structuredClone(sessionFreeFixture) as unknown as SessionStateDto;
         return Promise.resolve(structuredClone(backend.session));
@@ -1692,5 +1699,135 @@ describe("live shell — start commands that answer after the state moved on (is
     expect(commands(backend.calls)).not.toContain("go");
     expect(shell.querySelector(".sb-app-shell__error")?.hasAttribute("hidden")).toBe(true);
     expect(shell.querySelector("sb-screen-workout")).toBeNull();
+  });
+});
+
+describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", () => {
+  /** The operator's scenario on the phone: HR strap owned by the laptop Main, read via proxy. */
+  function mirroredCluster(cluster: ClusterStateDto): ClusterStateDto {
+    const session = cluster.session;
+    if (session === null) throw new Error("cluster-state fixture has no session");
+    return {
+      ...cluster,
+      session: {
+        ...session,
+        role: "mirrored",
+        leases: [
+          {
+            ...session.leases[0]!,
+            peripheralId: "hrm-1",
+            name: "HRM",
+            kind: "heart_rate",
+            capability: "read",
+            score: 2,
+            viaDeviceId: "dev-l",
+            viaDeviceName: "LP-XPS 15"
+          }
+        ]
+      }
+    };
+  }
+
+  it("reads the session at 1 Hz on the ride and holds a non-Main control until the Main acknowledges it", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = mirroredCluster(backend.cluster);
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const screen = (): HTMLElement | null =>
+      shell.querySelector<HTMLElement>("sb-screen-workout");
+    expect(screen()).not.toBeNull();
+    // The 1 Hz session read answered: the screen knows it rides on a non-Main.
+    const reads = (): number => commands(backend.calls).filter((c) => c === "cluster_state").length;
+    expect(reads()).toBe(1);
+    expect(screen()?.getAttribute("data-cluster-role")).toBe("mirrored");
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(reads()).toBe(2);
+
+    // One read in flight: a tick landing meanwhile is skipped.
+    const readHeld: { command: string; ready?: () => void } = { command: "cluster_state" };
+    backend.hold = readHeld;
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(reads()).toBe(3);
+    readHeld.ready?.();
+    await flush();
+
+    // A scale press on the non-Main: the ring shows on the stepper, nothing is
+    // applied optimistically while the command is still on its way.
+    const held: { command: string; ready?: () => void } = { command: "step_scale" };
+    backend.hold = held;
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.scaleUp, delta: 1 } })
+    );
+    await flush();
+    expect(screen()?.getAttribute("data-pending")).toBe("scale");
+    expect(screen()?.querySelector(".sb-screen-workout__scale .sb-screen-workout__pending")).not.toBeNull();
+    expect(screen()?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(
+      backend.calls.filter((call) => call.command === "step_scale").at(-1)?.args
+    ).toEqual({ delta: 1 });
+
+    // Unacknowledged for ~5 s: the ring stops, the quiet `not applied` notice
+    // stands in the reserved row and the screen stays as it was.
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(screen()?.getAttribute("data-pending")).toBe("");
+    expect(screen()?.querySelector(".sb-screen-workout__pending")).toBeNull();
+    expect(screen()?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    const row = screen()?.querySelector("sb-notice .sb-notice__label");
+    expect(row?.textContent).toBe("Not applied");
+
+    // The answer lands late: the screen follows the core, the notice stays
+    // until the athlete taps it.
+    held.ready?.();
+    await flush();
+    expect(screen()?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("101");
+    const rowButton = screen()?.querySelector<HTMLButtonElement>("sb-notice .sb-notice__button");
+    click(rowButton ?? null);
+    await flush();
+    expect(screen()?.querySelector("sb-notice .sb-notice__label")?.textContent).not.toBe(
+      "Not applied"
+    );
+
+    // The ERG ↔ SIM switch on a non-Main: no optimistic apply, the ring on the
+    // switch, the mode follows the core's answer.
+    const modeHeld: { command: string; ready?: () => void } = { command: "set_control_mode" };
+    backend.hold = modeHeld;
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    const before = modeSwitch()?.getAttribute("data-mode");
+    click(modeSwitch()?.querySelector(`[data-option="${before === "erg" ? "sim" : "erg"}"]`) ?? null);
+    await flush();
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe(before);
+    expect(screen()?.getAttribute("data-pending")).toBe("mode");
+    modeHeld.ready?.();
+    await flush();
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe(before === "erg" ? "sim" : "erg");
+    expect(screen()?.getAttribute("data-pending")).toBe("");
+  });
+
+  it("keeps the ride mounted when the cluster read fails (the read is best effort)", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.refuseCommand["cluster_state"] = "cluster state unavailable";
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    // The ride's own poll and screen never depend on the cluster read.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(
+      shell.querySelector("sb-screen-workout")?.getAttribute("data-cluster-role")
+    ).toBe("");
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
   });
 });

@@ -741,6 +741,34 @@ export const strings = {
       target: "TARGET",
       enforcedInErg: "ENFORCED IN ERG",
       notEnforced: "NOT ENFORCED",
+      // Cluster-Session CS-13: the ride's cluster surfaces — the topbar
+      // role/state slot, the bottom-bar peripheral chips, the cluster notices
+      // of the reserved rail and the `Applying…` word beside the pending ring
+      // (CLU-10, CLU-12, CLU-19, PLT-03, DSN-10). The shared session words and
+      // the notice copy are the Cluster screen's catalogue
+      // (`screens.cluster.session.*`, CS-12) so both surfaces say the same
+      // thing; only the ride-specific words live here.
+      cluster: {
+        role: {
+          // `Main · no write` (DSN-10 ride frames): the leading member without
+          // quorum, and the two fragments the other role words are built from.
+          noWrite: "no write",
+          leads: "leads",
+          recordOnly: "Record only",
+          reconnecting: "reconnecting cluster"
+        },
+        pending: {
+          applying: "Applying…"
+        },
+        // The quiet `not applied` notice of a control the Main never
+        // acknowledged (PLT-03) — local feedback, not a session notice.
+        notice: {
+          notApplied: {
+            label: "Not applied",
+            cause: "no acknowledgement from the Main · the screen stays as it was"
+          }
+        }
+      },
       // The guarded mid-workout leave (UI-22, PLT-16): the `DialogDanger` the
       // exit control opens. It warns, names what happens to the ride (it keeps
       // recording while the dialog is open; confirming ends and saves it and
