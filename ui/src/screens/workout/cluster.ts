@@ -19,7 +19,13 @@
 import { DeviceChip } from "../../components/DeviceChip";
 import type { NoticeTone } from "../../components/NoticeBadge";
 import type { ControlMode } from "../../components/SegmentedControl";
-import { t, type StringKey } from "../../copy/strings";
+import { t } from "../../copy/strings";
+import {
+  capabilityWord,
+  deviceKindWord,
+  noticeText,
+  roleWord
+} from "../Cluster";
 import type {
   ClusterSessionDto,
   ClusterSessionLeaseDto,
@@ -73,32 +79,27 @@ export function isRecordOnly(session: ClusterSessionDto | null | undefined): boo
  * The topbar role/state slot word for the session, or "" without a session
  * (a standalone ride shows no slot). The five states of the CS-13 scope:
  * `reconnecting cluster`, `Record only`, `Main · no write`, `Main`,
- * `Mirrored · <device> leads` (plus the neutral `Joining` / `Display only`
- * words for the two remaining contract roles).
+ * `Mirrored · <device> leads`; the two remaining contract roles reuse the
+ * Cluster screen's words (`joining`, `display only`, CS-12) so both surfaces
+ * share one vocabulary.
  */
 export function roleSlotText(session: ClusterSessionDto | null | undefined): string {
   if (session === null || session === undefined) return "";
   if (session.reconnecting === true) return t("screens.workout.cluster.role.reconnecting");
   if (isRecordOnly(session)) return t("screens.workout.cluster.role.recordOnly");
-  const join = t("screens.workout.cluster.join");
+  const join = t("screens.cluster.words.join");
   switch (session.role) {
     case "main":
       return session.quorum?.held === true
-        ? t("screens.workout.cluster.role.main")
-        : t("screens.workout.cluster.role.mainNoWrite");
+        ? roleWord("main")
+        : `${roleWord("main")}${join}${t("screens.workout.cluster.role.noWrite")}`;
     case "mirrored": {
       const lead = leadingMemberName(session);
-      if (lead === "") return t("screens.workout.cluster.role.mirrored");
-      return `${t("screens.workout.cluster.role.mirrored")}${join}${lead} ${t("screens.workout.cluster.role.leads")}`;
+      if (lead === "") return roleWord("mirrored");
+      return `${roleWord("mirrored")}${join}${lead} ${t("screens.workout.cluster.role.leads")}`;
     }
-    case "joining":
-      return t("screens.workout.cluster.role.joining");
-    case "lost":
-      return t("screens.workout.cluster.role.reconnecting");
-    case "displayOnly":
-      return t("screens.workout.cluster.role.displayOnly");
     default:
-      return "";
+      return roleWord(session.role);
   }
 }
 
@@ -114,26 +115,24 @@ export interface ClusterChip {
   readonly via: string;
 }
 
-const KIND_LABELS: Readonly<Record<string, StringKey>> = {
-  trainer: "screens.workout.cluster.kind.trainer",
-  power: "screens.workout.cluster.kind.power",
-  heart_rate: "screens.workout.cluster.kind.heartRate",
-  cadence: "screens.workout.cluster.kind.cadence"
-};
-
 /** A whole score 1…3 (an unknown figure reads the floor). */
 export function chipScore(score: unknown): number {
   const value = typeof score === "number" && Number.isFinite(score) ? Math.round(score) : 1;
   return Math.min(3, Math.max(1, value));
 }
 
-/** One lease's chip label: `<Kind> · <name> · <capability>` (DSN-10 record-only ride). */
+/**
+ * One lease's chip label: `<Kind> · <name> · <capability>` (DSN-10 record-only
+ * ride, CLU-16). Kind and capability use the Cluster screen's words (CS-12)
+ * so the ride and the lease row name a peripheral the same way.
+ */
 export function clusterChipLabel(lease: ClusterSessionLeaseDto): string {
-  const kindKey = KIND_LABELS[lease.kind];
-  const kind = kindKey === undefined ? String(lease.kind ?? "") : t(kindKey);
-  return [kind, String(lease.name ?? ""), String(lease.capability ?? "")]
+  const kind = lease.kind === undefined ? "" : deviceKindWord(String(lease.kind));
+  const capability = lease.capability === undefined ? "" : capabilityWord(String(lease.capability));
+  const name = lease.name === undefined ? "" : String(lease.name);
+  return [kind, name, capability]
     .filter((part) => part !== "")
-    .join(t("screens.workout.cluster.join"));
+    .join(t("screens.cluster.words.join"));
 }
 
 /**
@@ -159,7 +158,7 @@ export function clusterChips(
         via:
           name === ""
             ? ""
-            : `${t("screens.workout.cluster.join")}${t("screens.workout.cluster.via")} ${name}`
+            : `${t("screens.cluster.words.join")}${t("screens.cluster.session.via")} ${name}`
       };
     });
 }
@@ -176,65 +175,22 @@ export interface ClusterNotice {
   readonly action: string;
 }
 
-const NOTICE_COPY: Readonly<Record<string, { label: StringKey; cause: StringKey }>> = {
-  role_change: {
-    label: "screens.workout.cluster.notice.roleChange.label",
-    cause: "screens.workout.cluster.notice.roleChange.cause"
-  },
-  link_step: {
-    label: "screens.workout.cluster.notice.linkStep.label",
-    cause: "screens.workout.cluster.notice.linkStep.cause"
-  },
-  quorum_loss: {
-    label: "screens.workout.cluster.notice.quorumLoss.label",
-    cause: "screens.workout.cluster.notice.quorumLoss.cause"
-  },
-  quorum_restored: {
-    label: "screens.workout.cluster.notice.quorumRestored.label",
-    cause: "screens.workout.cluster.notice.quorumRestored.cause"
-  },
-  controller_change: {
-    label: "screens.workout.cluster.notice.controllerChange.label",
-    cause: "screens.workout.cluster.notice.controllerChange.cause"
-  },
-  peripheral_lost: {
-    label: "screens.workout.cluster.notice.peripheralLost.label",
-    cause: "screens.workout.cluster.notice.peripheralLost.cause"
-  },
-  claim_conflict: {
-    label: "screens.workout.cluster.notice.claimConflict.label",
-    cause: "screens.workout.cluster.notice.claimConflict.cause"
-  },
-  no_eligible_main: {
-    label: "screens.workout.cluster.notice.noEligibleMain.label",
-    cause: "screens.workout.cluster.notice.noEligibleMain.cause"
-  },
-  pairing_request: {
-    label: "screens.workout.cluster.notice.pairingRequest.label",
-    cause: "screens.workout.cluster.notice.pairingRequest.cause"
-  },
-  record_only: {
-    label: "screens.workout.cluster.notice.recordOnly.label",
-    cause: "screens.workout.cluster.notice.recordOnly.cause"
-  }
-};
-
 /**
  * The newest cluster notice of the session (CLU-12): the DTO carries the kind
- * word, the severity and the instant, the catalogue the copy. An unknown kind
- * falls back to the neutral cluster line rather than inventing a word.
+ * word and the severity, the copy is the Cluster screen's one-line notice
+ * sentence (CS-12) with the cause line hidden — one notice of one kind reads
+ * the same in the band and in the ride's reserved rail. No action (CLU-12).
  */
 export function sessionClusterNotice(
   session: ClusterSessionDto | null | undefined
 ): ClusterNotice | null {
   const notice = session?.notice ?? null;
   if (notice === null) return null;
-  const copy = NOTICE_COPY[notice.kind];
   return {
     key: `${notice.kind}@${notice.atMs}`,
     tone: notice.severity === "warning" ? "warning" : "info",
-    label: t(copy?.label ?? "screens.workout.cluster.notice.generic.label"),
-    cause: t(copy?.cause ?? "screens.workout.cluster.notice.generic.cause"),
+    label: noticeText(notice.kind),
+    cause: "",
     action: ""
   };
 }
@@ -431,7 +387,10 @@ function clusterChipElement(chip: ClusterChip): HTMLElement {
   score.className = "sb-screen-workout__chip-score";
   score.dataset.score = String(chip.score);
   score.setAttribute("role", "img");
-  score.setAttribute("aria-label", `${t("screens.workout.cluster.scoreLabel")} ${chip.score} / 3`);
+  score.setAttribute(
+    "aria-label",
+    `${t("screens.cluster.session.scoreLabel")} ${chip.score} ${t("screens.cluster.session.scoreOutOf")}`
+  );
   for (let index = 1; index <= 3; index += 1) {
     const bar = document.createElement("span");
     bar.className = "sb-screen-workout__chip-bar";

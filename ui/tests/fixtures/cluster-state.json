@@ -115,7 +115,16 @@
     ],
     "reconnecting": false,
     "recordOnly": false,
-    "known": [],
+    "known": [
+      {
+        "deviceId": "11aa22bb33cc44dd55ee66ff77889900",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "priority": null,
+        "rememberedByDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "rememberedByDeviceName": "LP-XPS 15"
+      }
+    ],
     "notice": null
   }
 }

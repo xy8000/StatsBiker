@@ -115,7 +115,9 @@ export type {
   ClusterPairingOutcomeDto,
   ClusterPeerDto,
   ClusterRefusedPeerDto,
+  // Cluster-Session (CS-03 / CS-12): the session block of the cluster state.
   ClusterSessionDto,
+  ClusterSessionKnownDto,
   ClusterSessionLeaseDto,
   ClusterSessionMemberDto,
   ClusterSessionNoticeDto,

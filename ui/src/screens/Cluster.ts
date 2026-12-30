@@ -91,6 +91,11 @@ import {
   type ClusterPeerDto,
   type ClusterRefusedPeerDto,
   type ClusterReplicationDto,
+  type ClusterSessionDto,
+  type ClusterSessionKnownDto,
+  type ClusterSessionLeaseDto,
+  type ClusterSessionMemberDto,
+  type ClusterSessionQuorumDto,
   type ClusterStateDto,
   type ErrorDto
 } from "../ipc";
@@ -164,6 +169,142 @@ export function formatPairingCode(code: string): string {
 export function transportWord(transport: string): string {
   const key = TRANSPORT_KEYS[transport];
   return key === undefined ? transport : t(key);
+}
+
+// ---- session block (CS-12; CLU-03, CLU-06, CLU-07, CLU-12, CLU-15, CLU-19) --
+
+const SESSION_ROLE_KEYS: Readonly<Record<string, StringKey>> = {
+  main: "screens.cluster.session.roles.main",
+  mirrored: "screens.cluster.session.roles.mirrored",
+  joining: "screens.cluster.session.roles.joining",
+  lost: "screens.cluster.session.roles.lost",
+  displayOnly: "screens.cluster.session.roles.displayOnly"
+};
+
+/** The role word of a member row or of this device (`main` -> `Main`). */
+export function roleWord(role: string): string {
+  const key = SESSION_ROLE_KEYS[role];
+  return key === undefined ? role : t(key);
+}
+
+const PRESENCE_KEYS: Readonly<Record<string, StringKey>> = {
+  current: "screens.cluster.session.presence.current",
+  silent: "screens.cluster.session.presence.silent",
+  lost: "screens.cluster.session.presence.lost"
+};
+
+/** The presence word of a member row; an unknown word prints as-is. */
+export function presenceWord(presence: string): string {
+  const key = PRESENCE_KEYS[presence];
+  return key === undefined ? presence : t(key);
+}
+
+const CAPABILITY_KEYS: Readonly<Record<string, StringKey>> = {
+  control: "screens.cluster.session.capability.control",
+  read: "screens.cluster.session.capability.read"
+};
+
+/** The capability word of a lease row (`control` | `read`, CLU-15). */
+export function capabilityWord(capability: string): string {
+  const key = CAPABILITY_KEYS[capability];
+  return key === undefined ? capability : t(key);
+}
+
+const LEASE_STATE_KEYS: Readonly<Record<string, StringKey>> = {
+  permit: "screens.cluster.session.lease.state.permit",
+  lost: "screens.cluster.session.lease.state.lost",
+  halted: "screens.cluster.session.lease.state.halted",
+  stale: "screens.cluster.session.lease.state.stale"
+};
+
+/**
+ * The lease row's state word. `lost` carries CLU-18's `re-claim` as a word —
+ * the cluster re-claims the peripheral itself (Q16 = c, Q65 = a: no user
+ * action, no command in the registry), so it is never a button.
+ */
+export function leaseStateWord(state: string): string {
+  const key = LEASE_STATE_KEYS[state];
+  const word = key === undefined ? state : t(key);
+  if (state !== "lost") return word;
+  return `${word}${t("screens.cluster.words.join")}${t("screens.cluster.session.lease.reclaim")}`;
+}
+
+/** The remaining permit validity the DTO carries (`2.1 s left`). */
+export function permitTtlText(expiresInMs: number): string {
+  const remaining = Number.isFinite(expiresInMs) ? Math.max(0, expiresInMs) : 0;
+  return `${(remaining / 1000).toFixed(1)} ${t("screens.cluster.session.ttlLeft")}`;
+}
+
+/** The `Quorum 2 of 3` chip; the N = 2 pair rule appends ` · pair` (CLU-06). */
+export function quorumChipText(quorum: ClusterSessionQuorumDto): string {
+  const join = t("screens.cluster.words.join");
+  const base = [
+    t("screens.cluster.session.quorum.lead"),
+    String(quorum.quorum),
+    t("screens.cluster.session.quorum.of"),
+    String(quorum.members)
+  ].join(" ");
+  return quorum.pair ? `${base}${join}${t("screens.cluster.session.quorum.pair")}` : base;
+}
+
+const NOTICE_KEYS: Readonly<Record<string, StringKey>> = {
+  role_change: "screens.cluster.session.notice.role_change",
+  link_step: "screens.cluster.session.notice.link_step",
+  quorum_loss: "screens.cluster.session.notice.quorum_loss",
+  quorum_restored: "screens.cluster.session.notice.quorum_restored",
+  controller_change: "screens.cluster.session.notice.controller_change",
+  peripheral_lost: "screens.cluster.session.notice.peripheral_lost",
+  claim_conflict: "screens.cluster.session.notice.claim_conflict",
+  no_eligible_main: "screens.cluster.session.notice.no_eligible_main",
+  pairing_request: "screens.cluster.session.notice.pairing_request",
+  record_only: "screens.cluster.session.notice.record_only"
+};
+
+/** The one-line copy of a notice kind (CLU-12); an unknown kind prints as-is. */
+export function noticeText(kind: string): string {
+  const key = NOTICE_KEYS[kind];
+  return key === undefined ? kind : t(key);
+}
+
+const DEVICE_KIND_KEYS: Readonly<Record<string, StringKey>> = {
+  trainer: "screens.preRideCheck.deviceRole.control",
+  control: "screens.preRideCheck.deviceRole.control",
+  power: "screens.preRideCheck.deviceRole.power",
+  cadence: "screens.preRideCheck.deviceRole.cadence",
+  heart_rate: "screens.preRideCheck.deviceRole.heartRate",
+  heartRate: "screens.preRideCheck.deviceRole.heartRate",
+  speed: "screens.preRideCheck.deviceRole.speed"
+};
+
+/** The peripheral kind / remembered role word (`trainer` -> `Trainer`). */
+export function deviceKindWord(kind: string): string {
+  const key = DEVICE_KIND_KEYS[kind];
+  return key === undefined ? kind : t(key);
+}
+
+/** The owned kinds of a member row (`Trainer, Heart rate`); `—` when none. */
+export function ownsText(owns: readonly string[]): string {
+  if (owns.length === 0) return t("screens.cluster.replication.never");
+  return owns.map(deviceKindWord).join(", ");
+}
+
+/** The list signature of one lease row (rebuild only when a field changed). */
+export function leaseSignature(lease: ClusterSessionLeaseDto): string {
+  const permit = lease.activePermit;
+  const permitKey =
+    permit === null ? "" : `${permit.holderDeviceId}|${permit.fence}|${permit.expiresInMs}`;
+  return [
+    lease.peripheralId,
+    lease.name,
+    lease.ownerDeviceId,
+    lease.ownerDeviceName,
+    lease.capability,
+    lease.score,
+    permitKey,
+    lease.state,
+    lease.viaDeviceName ?? "",
+    lease.receivedAgeMs ?? ""
+  ].join("|");
 }
 
 /**
@@ -495,6 +636,24 @@ interface ClusterParts {
   refusedList: HTMLUListElement;
   trustSection: HTMLElement;
   trustList: HTMLUListElement;
+  sessionEmpty: HTMLParagraphElement;
+  band: HTMLDivElement;
+  bandNotice: HTMLDivElement;
+  bandDot: HTMLSpanElement;
+  bandLabel: HTMLParagraphElement;
+  membersSection: HTMLElement;
+  membersList: HTMLUListElement;
+  quorumSection: HTMLElement;
+  quorumChip: HTMLSpanElement;
+  quorumState: HTMLSpanElement;
+  quorumRole: HTMLParagraphElement;
+  quorumReconnect: HTMLParagraphElement;
+  leasesSection: HTMLElement;
+  leasesList: HTMLUListElement;
+  leasesEmpty: HTMLParagraphElement;
+  knownSection: HTMLElement;
+  knownList: HTMLUListElement;
+  knownEmpty: HTMLParagraphElement;
   compactPair: ButtonPrimary;
   pairingShell: DialogShell;
   pairingForm: DialogForm;
@@ -770,17 +929,268 @@ export class ScreenCluster extends SbElement {
     const refusedPeers = refusedOnlyPeers(dto);
     this.renderRefused(parts, dto, refusedPeers);
 
+    // CS-12: the session block (notice band + MEMBERS / QUORUM / LEASES /
+    // KNOWN) sits above REPLICATION in the DSN-10 order and is attached only
+    // while a session runs; without one the screen states the empty state.
+    const session = dto.session ?? null;
+    if (session !== null) this.renderSession(parts, session);
+
     // "Rendered only when non-empty": the REFUSED block is attached only
     // while the list has rows (the skill's optional-block rule).
-    const blocks: HTMLElement[] = [
+    const blocks: HTMLElement[] = [];
+    if (session !== null) {
+      blocks.push(
+        parts.band,
+        parts.membersSection,
+        parts.quorumSection,
+        parts.leasesSection,
+        parts.knownSection
+      );
+    } else {
+      blocks.push(parts.sessionEmpty);
+    }
+    blocks.push(
       parts.thisSection,
       parts.nearbySection,
       parts.pairedSection,
       parts.replicationSection
-    ];
+    );
     if (refusedPeers.length > 0) blocks.push(parts.refusedSection);
     blocks.push(parts.trustSection);
     parts.sections.replaceChildren(...blocks);
+  }
+
+  // ---- session block (CS-12) ------------------------------------------------
+
+  /** The session sections and the 56 px notice band, from `ClusterSessionDto`. */
+  private renderSession(parts: ClusterParts, session: ClusterSessionDto): void {
+    this.renderBand(parts, session);
+    this.renderMembers(parts, session);
+    this.renderQuorum(parts, session);
+    this.renderLeases(parts, session);
+    this.renderKnown(parts, session);
+  }
+
+  /** CLU-12: the reserved 56 px band holds one notice (or none) — never a stack. */
+  private renderBand(parts: ClusterParts, session: ClusterSessionDto): void {
+    const notice = session.notice ?? null;
+    parts.band.dataset.notice = notice === null ? "" : notice.kind;
+    parts.bandNotice.hidden = notice === null;
+    if (notice === null) {
+      parts.bandLabel.textContent = "";
+      return;
+    }
+    parts.bandNotice.dataset.kind = notice.kind;
+    parts.bandNotice.dataset.severity = notice.severity;
+    parts.bandLabel.textContent = noticeText(notice.kind);
+  }
+
+  /** CLU-03: one row per member — the role word, presence and transport. */
+  private renderMembers(parts: ClusterParts, session: ClusterSessionDto): void {
+    const members = session.members;
+    const signature = [
+      this.#wide ? "wide" : "compact",
+      ...members.map((member) =>
+        [
+          member.deviceId,
+          member.name,
+          member.platform,
+          member.role,
+          member.presence,
+          member.transport,
+          member.owns.join(","),
+          member.displayOnly ? 1 : 0
+        ].join("|")
+      )
+    ].join("\n");
+    if (parts.membersList.dataset.signature === signature) return;
+    parts.membersList.dataset.signature = signature;
+    parts.membersList.replaceChildren(...members.map((member) => this.createMemberRow(member)));
+  }
+
+  private createMemberRow(member: ClusterSessionMemberDto): HTMLLIElement {
+    const join = t("screens.cluster.words.join");
+    const role = roleWord(member.role);
+    const transport = transportWord(member.transport);
+    const presence = presenceWord(member.presence);
+    return this.buildRow({
+      deviceId: member.deviceId,
+      kind: "member",
+      wide: {
+        name: member.name,
+        role,
+        owns: ownsText(member.owns),
+        controls: transport,
+        fence: "",
+        state: presence
+      },
+      phone: {
+        name: member.name,
+        meta: [member.platform, role, transport].join(join),
+        state: presence
+      },
+      actions: []
+    });
+  }
+
+  /** CLU-06: the quorum chip, the no-quorum word, this device's role, the drop
+   * rule's `reconnecting cluster` word and the CLU-20 `STORE —` line. */
+  private renderQuorum(parts: ClusterParts, session: ClusterSessionDto): void {
+    const quorum = session.quorum;
+    parts.quorumChip.textContent = quorumChipText(quorum);
+    parts.quorumChip.dataset.held = quorum.held ? "true" : "false";
+    parts.quorumChip.dataset.pair = quorum.pair ? "true" : "false";
+    parts.quorumState.textContent = t(
+      quorum.held
+        ? "screens.cluster.session.quorum.held"
+        : "screens.cluster.session.quorum.noQuorum"
+    );
+    parts.quorumState.dataset.held = quorum.held ? "true" : "false";
+    parts.quorumRole.textContent = [
+      t("screens.cluster.session.roleLead"),
+      roleWord(session.role)
+    ].join(t("screens.cluster.words.join"));
+    parts.quorumReconnect.hidden = !session.reconnecting;
+    parts.quorumReconnect.textContent = session.reconnecting
+      ? t("screens.cluster.session.reconnecting")
+      : "";
+  }
+
+  /** CLU-15 / CLU-19: the peripheral inventory with score bars, owner +
+   * capability, the on-demand permit (fence, TTL) and the row state. */
+  private renderLeases(parts: ClusterParts, session: ClusterSessionDto): void {
+    const leases = session.leases;
+    parts.leasesEmpty.hidden = leases.length > 0;
+    parts.leasesList.hidden = leases.length === 0;
+    const signature = [
+      this.#wide ? "wide" : "compact",
+      ...leases.map((lease) => leaseSignature(lease))
+    ].join("\n");
+    if (parts.leasesList.dataset.signature === signature) return;
+    parts.leasesList.dataset.signature = signature;
+    parts.leasesList.replaceChildren(...leases.map((lease) => this.createLeaseRow(lease)));
+  }
+
+  private createLeaseRow(lease: ClusterSessionLeaseDto): HTMLLIElement {
+    const join = t("screens.cluster.words.join");
+    const item = document.createElement("li");
+    item.className = "sb-screen-cluster__lease";
+    item.dataset.kind = "lease";
+    item.dataset.peripheralId = lease.peripheralId;
+    item.dataset.state = lease.state;
+
+    const row = document.createElement("div");
+    row.className = "sb-screen-cluster__lease-row";
+
+    const name = document.createElement("span");
+    name.className = "sb-screen-cluster__lease-name";
+    name.textContent = lease.name;
+
+    const bars = document.createElement("span");
+    bars.className = "sb-screen-cluster__bars";
+    bars.dataset.score = String(lease.score);
+    bars.setAttribute("role", "img");
+    bars.setAttribute(
+      "aria-label",
+      [
+        t("screens.cluster.session.scoreLabel"),
+        String(lease.score),
+        t("screens.cluster.session.scoreOutOf")
+      ].join(" ")
+    );
+    for (let index = 0; index < 3; index += 1) {
+      const bar = document.createElement("span");
+      bar.className = "sb-screen-cluster__bar";
+      bar.dataset.lit = index < lease.score ? "true" : "false";
+      bars.append(bar);
+    }
+
+    const owner = document.createElement("span");
+    owner.className = "sb-screen-cluster__lease-owner";
+    const via =
+      lease.viaDeviceName === null
+        ? ""
+        : `${join}${t("screens.cluster.session.via")} ${lease.viaDeviceName}`;
+    owner.textContent = [
+      lease.ownerDeviceName,
+      capabilityWord(lease.capability)
+    ].join(join) + via;
+
+    const permit = document.createElement("span");
+    permit.className = "sb-screen-cluster__lease-permit";
+    const active = lease.activePermit;
+    permit.textContent =
+      active === null
+        ? t("screens.cluster.session.lease.noPermit")
+        : [
+            t("screens.cluster.session.lease.permit"),
+            `${t("screens.cluster.session.lease.fence")} ${active.fence}`,
+            permitTtlText(active.expiresInMs)
+          ].join(join);
+
+    const state = document.createElement("span");
+    state.className = "sb-screen-cluster__lease-state";
+    state.textContent = leaseStateWord(lease.state);
+
+    row.append(name, bars, owner, permit, state);
+    item.append(row);
+    return item;
+  }
+
+  /** Q66 = b: the remembered device list, read-only — names, roles, priority,
+   * no control and no score (the DTO carries neither). */
+  private renderKnown(parts: ClusterParts, session: ClusterSessionDto): void {
+    const known = session.known;
+    parts.knownEmpty.hidden = known.length > 0;
+    parts.knownList.hidden = known.length === 0;
+    const signature = [
+      this.#wide ? "wide" : "compact",
+      ...known.map((entry) =>
+        [
+          entry.deviceId,
+          entry.name,
+          entry.role,
+          entry.priority ?? "",
+          entry.rememberedByDeviceId,
+          entry.rememberedByDeviceName
+        ].join("|")
+      )
+    ].join("\n");
+    if (parts.knownList.dataset.signature === signature) return;
+    parts.knownList.dataset.signature = signature;
+    parts.knownList.replaceChildren(...known.map((entry) => this.createKnownRow(entry)));
+  }
+
+  /** One read-only `KNOWN` row: name, role word, the source-priority rank when
+   * the role has one (CLU-15 reports `null` for `control`), and the member
+   * whose remembered list carries it. No control affordance, no score. */
+  private createKnownRow(known: ClusterSessionKnownDto): HTMLLIElement {
+    const join = t("screens.cluster.words.join");
+    const role = deviceKindWord(known.role);
+    const priority =
+      known.priority === null
+        ? ""
+        : `${t("screens.cluster.session.known.priority")} ${known.priority}`;
+    const remembered = `${t("screens.cluster.session.known.rememberedBy")} ${known.rememberedByDeviceName}`;
+    const meta = [role, priority, remembered].filter((part) => part !== "").join(join);
+    return this.buildRow({
+      deviceId: known.deviceId,
+      kind: "known",
+      wide: {
+        name: known.name,
+        role,
+        owns: "",
+        controls: "",
+        fence: priority,
+        state: remembered
+      },
+      phone: {
+        name: known.name,
+        meta,
+        state: ""
+      },
+      actions: []
+    });
   }
 
   private renderThis(parts: ClusterParts, dto: ClusterStateDto): void {
@@ -1882,6 +2292,78 @@ export class ScreenCluster extends SbElement {
     // ---- failed pairing: the shared titled error dialog (issue 542) -------
     const failureDialog = document.createElement("sb-error-dialog") as ErrorDialog;
 
+    // ---- session block (CS-12): the 56 px notice band and the MEMBERS /
+    // QUORUM / LEASES / KNOWN sections above REPLICATION (DSN-10 order) ----
+    const sessionEmpty = document.createElement("p");
+    sessionEmpty.className = "sb-screen-cluster__session-empty";
+    sessionEmpty.textContent = t("screens.cluster.session.empty");
+
+    const band = document.createElement("div");
+    band.className = "sb-screen-cluster__band";
+    const bandNotice = document.createElement("div");
+    bandNotice.className = "sb-screen-cluster__notice";
+    bandNotice.hidden = true;
+    const bandDot = document.createElement("span");
+    bandDot.className = "sb-screen-cluster__notice-dot";
+    bandDot.setAttribute("aria-hidden", "true");
+    const bandLabel = document.createElement("p");
+    bandLabel.className = "sb-screen-cluster__notice-label";
+    bandNotice.append(bandDot, bandLabel);
+    band.append(bandNotice);
+
+    const membersParts = this.createSection(
+      "screens.cluster.session.sections.members",
+      "sb-screen-cluster__list sb-screen-cluster__members-list"
+    );
+
+    const quorumSection = document.createElement("section");
+    quorumSection.className = "sb-screen-cluster__section";
+    const quorumLabel = document.createElement("sb-section-label") as SectionLabel;
+    quorumLabel.classList.add("sb-screen-cluster__label");
+    quorumLabel.applyProps({ label: t("screens.cluster.session.sections.quorum") });
+    const quorumRule = document.createElement("div");
+    quorumRule.className = "sb-screen-cluster__rule";
+    quorumRule.setAttribute("aria-hidden", "true");
+    const quorumBlock = document.createElement("div");
+    quorumBlock.className = "sb-screen-cluster__quorum";
+    const quorumRow = document.createElement("div");
+    quorumRow.className = "sb-screen-cluster__quorum-row";
+    const quorumChip = document.createElement("span");
+    quorumChip.className = "sb-screen-cluster__quorum-chip";
+    const quorumState = document.createElement("span");
+    quorumState.className = "sb-screen-cluster__quorum-state";
+    quorumRow.append(quorumChip, quorumState);
+    const quorumRole = document.createElement("p");
+    quorumRole.className = "sb-screen-cluster__quorum-role";
+    const quorumReconnect = document.createElement("p");
+    quorumReconnect.className = "sb-screen-cluster__quorum-reconnect";
+    quorumReconnect.hidden = true;
+    const quorumStore = document.createElement("p");
+    quorumStore.className = "sb-screen-cluster__store";
+    quorumStore.textContent = t("screens.cluster.session.store");
+    quorumBlock.append(quorumRow, quorumRole, quorumReconnect, quorumStore);
+    quorumSection.append(quorumLabel, quorumRule, quorumBlock);
+
+    const leasesParts = this.createSection(
+      "screens.cluster.session.sections.leases",
+      "sb-screen-cluster__leases"
+    );
+    const leasesEmpty = document.createElement("p");
+    leasesEmpty.className = "sb-screen-cluster__session-empty";
+    leasesEmpty.textContent = t("screens.cluster.session.lease.empty");
+    leasesEmpty.hidden = true;
+    leasesParts.section.append(leasesEmpty);
+
+    const knownParts = this.createSection(
+      "screens.cluster.session.sections.known",
+      "sb-screen-cluster__list sb-screen-cluster__known-list"
+    );
+    const knownEmpty = document.createElement("p");
+    knownEmpty.className = "sb-screen-cluster__session-empty";
+    knownEmpty.textContent = t("screens.cluster.session.known.empty");
+    knownEmpty.hidden = true;
+    knownParts.section.append(knownEmpty);
+
     this.#parts = {
       header,
       body,
@@ -1907,6 +2389,24 @@ export class ScreenCluster extends SbElement {
       refusedList: refusedParts.list,
       trustSection: trustParts.section,
       trustList: trustParts.list as HTMLUListElement,
+      sessionEmpty,
+      band,
+      bandNotice,
+      bandDot,
+      bandLabel,
+      membersSection: membersParts.section,
+      membersList: membersParts.list,
+      quorumSection,
+      quorumChip,
+      quorumState,
+      quorumRole,
+      quorumReconnect,
+      leasesSection: leasesParts.section,
+      leasesList: leasesParts.list,
+      leasesEmpty,
+      knownSection: knownParts.section,
+      knownList: knownParts.list,
+      knownEmpty,
       compactPair,
       pairingShell,
       pairingForm,

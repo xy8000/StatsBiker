@@ -144,10 +144,12 @@ describe("CS-13 — the topbar role/state slot words", () => {
   });
 
   it("names the remaining contract roles and falls back for an unknown word", () => {
-    expect(roleSlotText(session({ role: "joining" }))).toBe("Joining");
-    expect(roleSlotText(session({ role: "lost" }))).toBe("reconnecting cluster");
-    expect(roleSlotText(session({ role: "displayOnly" }))).toBe("Display only");
-    expect(roleSlotText(session({ role: "observer" }))).toBe("");
+    // The two remaining contract roles reuse the Cluster screen's words
+    // (CS-12): both surfaces name a role the same way.
+    expect(roleSlotText(session({ role: "joining" }))).toBe("joining");
+    expect(roleSlotText(session({ role: "lost" }))).toBe("lost");
+    expect(roleSlotText(session({ role: "displayOnly" }))).toBe("display only");
+    expect(roleSlotText(session({ role: "observer" }))).toBe("observer");
     // A Mirrored session whose table names no Main reads the short word.
     expect(
       roleSlotText(
@@ -245,7 +247,10 @@ describe("CS-13 — the bottom-bar chips", () => {
     expect(clusterChipLabel(lease({ kind: "cadence", name: "Cadence", capability: "read" }))).toBe(
       "Cadence · Cadence · read"
     );
-    expect(clusterChipLabel(lease({ kind: "speed", name: "", capability: "" }))).toBe("speed");
+    expect(clusterChipLabel(lease({ kind: "speed", name: "", capability: "" }))).toBe("Speed");
+    expect(clusterChipLabel(lease({ kind: "mystery", name: "M", capability: "own" }))).toBe(
+      "mystery · M · own"
+    );
     expect(
       clusterChipLabel(
         lease({
@@ -273,17 +278,17 @@ describe("CS-13 — the bottom-bar chips", () => {
 });
 
 describe("CS-13 — the cluster notices", () => {
-  it("maps every session notice kind to catalogue copy and its severity to a tone", () => {
+  it("maps every session notice kind to the Cluster screen's one-line copy and its severity to a tone", () => {
     const kinds: Array<[string, string, string]> = [
-      ["role_change", "info", "Cluster role changed"],
-      ["link_step", "warning", "Trainer link stepped down"],
-      ["quorum_loss", "warning", "No quorum · trainer no longer controlled"],
-      ["quorum_restored", "info", "Quorum restored · trainer controlled again"],
-      ["controller_change", "info", "Trainer controller changed"],
+      ["role_change", "info", "Role changed · a new Main holds the session"],
+      ["link_step", "warning", "A peripheral link stepped down"],
+      ["quorum_loss", "warning", "No quorum · writing stopped, recording continues"],
+      ["quorum_restored", "info", "Quorum restored · writes resumed"],
+      ["controller_change", "info", "Controller changed · a peripheral has a new controller"],
       ["peripheral_lost", "warning", "Peripheral lost · no samples"],
-      ["claim_conflict", "warning", "Claim conflict · one peripheral"],
-      ["no_eligible_main", "warning", "No eligible Main"],
-      ["pairing_request", "info", "Pairing request"],
+      ["claim_conflict", "warning", "Claim conflict · one peripheral, two claimants"],
+      ["no_eligible_main", "warning", "No eligible Main · every link is marginal"],
+      ["pairing_request", "info", "Pairing request · a device wants to pair"],
       ["record_only", "warning", "No trainer · record only"]
     ];
     for (const [kind, severity, label] of kinds) {
@@ -294,17 +299,18 @@ describe("CS-13 — the cluster notices", () => {
       expect(notice?.label).toBe(label);
       expect(notice?.tone).toBe(severity === "warning" ? "warning" : "info");
       expect(notice?.action).toBe("");
-      expect(notice?.cause).not.toBe("");
+      // CLU-12 / DSN-10: one line, the cause hidden.
+      expect(notice?.cause).toBe("");
     }
   });
 
-  it("falls back to the neutral cluster line for an unknown kind and reads null without a notice", () => {
+  it("prints an unknown kind as-is and reads null without a notice", () => {
     expect(sessionClusterNotice(null)).toBeNull();
     expect(sessionClusterNotice(session())).toBeNull();
     const unknown = sessionClusterNotice(
       session({ notice: { kind: "something_new", severity: "info", atMs: 5 } })
     );
-    expect(unknown?.label).toBe(t("screens.workout.cluster.notice.generic.label"));
+    expect(unknown?.label).toBe("something_new");
     expect(unknown?.tone).toBe("info");
   });
 
@@ -435,7 +441,9 @@ describe("CS-13 — the wide ride surfaces in the DOM", () => {
     const label = chip?.querySelector("sb-device-chip");
     expect(label?.getAttribute("label")).toBe("Trainer · Tacx NEO 2T · control");
     const score = chip?.querySelector<HTMLElement>(".sb-screen-workout__chip-score");
-    expect(score?.getAttribute("aria-label")).toBe(`${t("screens.workout.cluster.scoreLabel")} 3 / 3`);
+    expect(score?.getAttribute("aria-label")).toBe(
+      `${t("screens.cluster.session.scoreLabel")} 3 ${t("screens.cluster.session.scoreOutOf")}`
+    );
     expect(
       [...(score?.querySelectorAll<HTMLElement>(".sb-screen-workout__chip-bar") ?? [])].map(
         (bar) => bar.dataset.on
@@ -497,7 +505,7 @@ describe("CS-13 — the wide ride surfaces in the DOM", () => {
     await flush();
     expect(rail().hidden).toBe(false);
     expect(rail().querySelector(".sb-notice__label")?.textContent).toBe(
-      "No quorum · trainer no longer controlled"
+      "No quorum · writing stopped, recording continues"
     );
     // A cluster notice is read-only status: the row emits the inert
     // `clusterNotice` word and the Pause / Sim slots stay hidden.
