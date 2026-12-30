@@ -83,7 +83,11 @@ export function mount(root: HTMLElement = document.body): void {
   if (harness.route !== "") shell.setAttribute("route", harness.route);
   if (harness.fixture !== "") shell.setAttribute("fixture", harness.fixture);
 
-  root.appendChild(shell);
+  // issue 660: `replaceChildren` drops the static start picture in
+  // `index.html` in the same synchronous statement that appends the shell —
+  // the picture is gone before `boot()` paints the first route (issue 563:
+  // the first paint is never delayed and the error state is never covered).
+  root.replaceChildren(shell);
 }
 
 const appRoot = document.getElementById("app");

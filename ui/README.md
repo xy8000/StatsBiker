@@ -6951,6 +6951,90 @@ Operator finding 2 on the v0.1.27 Choose workout detail: „Workout View: `ESTIM
   the card rule) and `ui/e2e/footer-bar.spec.ts` (the card at 390 px: no
   caption, two cells, x 32 / width 326 on the content column, height ≤ 72 px).
 
+## Laptop start picture before the first frame (issue #660)
+
+Operator finding 6 in the v0.1.27 round: the laptop window's own webview
+background is white and the first frames are an empty canvas. The design
+comment on issue #660 (read-only design card: the comment on
+  https://github.com/xy8000/StatsBiker/issues/660) names the target picture and
+  the mechanism; this section records what the UI half implements.
+
+- **Composition** (`ui/index.html`, `ui/src/app.css`): one centred column on
+  `color.bg.canvas` — the 96 px brand plate (`calc(var(--space-8) * 1.5)`), the
+  app name `StatsBiker` (`app.name`, `--type-title-screen` 24/600, 30 px line
+  box, `color.text.primary`), 8 px later the `Starting…` line
+  (`app.boot.starting`, `--type-small` 13/400, 18 px line box,
+  `color.text.secondary`) with the shared `.sb-spinner` ring (16 px, 8 px gap,
+  `aria-hidden`) in front of the word. Block height 96 + 32 + 30 + 8 + 18 =
+  **184 px**; `role="status"` on the status line; nothing focusable, no
+  button, no link, no rail, no header, no footer, no version string, no
+  progress and no second ring. Dark and light come from the tokens only — no
+  `[data-theme]` rule of its own. The layer is `position: fixed; inset: 0`
+  with the opaque canvas fill and `overflow: hidden`, so a window shorter than
+  the column clips it instead of scrolling.
+- **Plate**: the icon master `docs/brand/statsbiker-icon.svg` inlined unchanged
+  (the circle background of issue 655 and both `#1F5EFF` mark paths), no
+  radius, rim, filter or shadow, it does not theme. `ui/index.html` sits
+  outside `scripts/check-token-usage.py` (which walks `ui/src`), so
+  `ui/tests/start-picture.test.ts` pins the inline SVG to the master, the
+  `width`/`height` attributes to 96 px (the dev-server gap before the
+  stylesheet lands holds the plate; a presentation attribute cannot read a
+  custom property, the CSS rule does the token arithmetic) and the `Starting…`
+  literal to `t("app.boot.starting")` — the one string #563 deleted and this
+  card puts back in `ui/src/copy/strings.ts`.
+- **Motion**: the one `sb-start-in` keyframe (opacity 0 → 1, `var(--motion-fast)`
+  120 ms, `var(--easing-decelerate)`, one iteration, `both`) on the column; the
+  ring turns from the shared `ui/src/lib/spinner.css` rule (960 ms, linear,
+  infinite, `transform` only). Nothing but `transform` and `opacity` animates
+  (style-guide §11 rules 1–2) and no layout animation exists. Reduced motion is
+  the global `theme/base.css` rule: every duration becomes `motion.instant`,
+  one iteration → the column appears whole and the ring rests with its brand
+  head at 12 o'clock; no `@media` in `app.css`.
+- **Mechanism** (and the #563 relationship): the picture is a static node in
+  the delivered document — the first webview frame, before any JavaScript
+  runs — and `mount()` removes it with `root.replaceChildren(shell)` in the
+  same synchronous statement that appends `<sb-app-shell>`, i.e. before
+  `app.ts`'s `boot()` paints the requested route. No timer, no promise, no
+  read, no gate, no `app.ts` change: the #563 invariants hold by construction —
+  first paint is never delayed (0 ms), `.sb-app-shell__start` / the 300 ms
+  `#bootHintTimer` / `data-boot` stay deleted, the failed-start error state
+  with `Retry` is never covered (the picture is out of the DOM before any read
+  is asked and has no `z-index`), and the picture is not an overlay. The
+  picture is on screen only for the webview's load-and-evaluate window; on a
+  warm start that can be a single frame or nothing, and the pre-window store
+  wait (≤ `STARTUP_BUDGET`) is not covered on purpose.
+- **Window fill**: `apps/laptop/src-tauri/tauri.conf.json` carries
+  `app.windows[0].backgroundColor = "#0E1116"` (the dark `color.bg.canvas`
+  token, pinned to `docs/design-system/tokens.json` by the same test) so the
+  webview's default white is never the first frame; the window is still built
+  by the setup hook (`create: false`, issue 563). The Android/phone config is
+  unchanged — the phone shares `index.html` and shows the same picture behind
+  the OS splash.
+- **Tests**: `ui/tests/start-picture.test.ts` (document pins, SVG master pin,
+  string pin, `backgroundColor` pin, the picture's CSS contract), `ui/tests/
+  app-shell-css.test.ts` (the shell sheet's only keyframe is `sb-start-in`,
+  opacity only; no `sb-app-shell__start`, no `z-index`, no `sb-spin` copy),
+  `ui/src/main.test.ts` (`mount(root)` replaces a pre-existing picture with the
+  shell), `ui/src/app-boot.test.ts` (no `.sb-start-picture` in the shell on
+  the first paint or in the failed-start error state), `ui/e2e/first-paint.spec.ts`
+  (the served document ships the picture; with the built module script held
+  back the picture is 96 px plate / 184 px column centred at 320 and 1440 px
+  with no overflow and no control; after release the shell mounts and the
+  picture count is 0; a rejecting bridge shows `Retry` with count 0; with
+  `prefers-reduced-motion: reduce` the resting picture with zero running
+  animations) — the three #563 tests of that spec stay untouched.
+- **Recorded deviations**: the design card's §8 wording asked for the
+  `width`/`height` attributes to equal `calc(var(--space-8) * 1.5)`; the
+  attributes carry the resolved `96` and the token arithmetic lives in the
+  `app.css` rule (custom properties do not resolve in presentation
+  attributes). The status word sits in its own `<span
+  class="sb-start-picture__word">` (the #508 shape, named as the design
+  comment's snippet had bare text): the turning ring's transformed box is
+  scrollable overflow of the 18 px flex line, which the NFR-63 clipped-text
+  gate reads as 2 px of clipped text unless the line holds no text node. Penpot is off (2026-12-20) — no master; the anchors are the
+  #508 comment on issue 508 and this design comment. The design's
+  `docs/style-guide.md` sentence landed in §11 rule 6 (one sentence, no new
+  value, no new token).
 ## Laptop ride fullscreen toggle (issue #658)
 
 Operator finding 4 on v0.1.27: „Please add a fullscreen button while riding on a

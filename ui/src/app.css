@@ -44,6 +44,87 @@
   min-inline-size: 0;
 }
 
+/* issue 660: the start picture — the static boot picture `ui/index.html`
+ * carries inside `#app`. It is the first webview frame (before any JavaScript
+ * runs) and `mount()` removes it with `replaceChildren(shell)` in the same
+ * statement that appends `<sb-app-shell>` (#563: a picture, not a gate — no
+ * timer, no promise, no read, nothing waits for it; it is not an overlay of
+ * the route screen or of the failed-start error state, because it is out of
+ * the DOM before `boot()` starts).
+ *
+ * One centred column on the canvas, both themes from the tokens: the 96 px
+ * brand plate, `StatsBiker` (type.title.screen 24/600, 30 px line box) and the
+ * `Starting…` line with the shared `.sb-spinner` ring (ui/src/lib/spinner.css,
+ * 16 px, 8 px gap, 18 px line box). Block height 96 + 32 + 30 + 8 + 18 = 184.
+ * The layer fills the viewport with the opaque canvas colour (never the
+ * webview's white) and never scrolls. Motion: the one `sb-start-in` opacity
+ * fade (motion.fast, easing.decelerate); the ring turns from the shared sheet
+ * and the reduced-motion resting picture comes from the global theme/base.css
+ * rule — no @media and no second keyframe here (style-guide §11 rules 4, 6). */
+.sb-start-picture {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding-inline: var(--grid-margin);
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  animation: sb-start-in var(--motion-fast) var(--easing-decelerate) 1 both;
+}
+
+@keyframes sb-start-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The brand plate: the icon master as it is (96 px = 1.5 × --space-8, the
+ * ring's calc on tokens is the precedent) — square, no radius, no rim, no
+ * filter, no shadow, it does not theme. */
+.sb-start-picture > svg {
+  display: block;
+  inline-size: calc(var(--space-8) * 1.5);
+  block-size: calc(var(--space-8) * 1.5);
+}
+
+/* type.title.screen 24/600 in the 30 px line box (1.25). */
+.sb-start-picture__name {
+  margin: 0;
+  margin-block-start: var(--space-6);
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+}
+
+/* `Starting…`: the shared 16 px ring then the word, 8 px apart, on the 18 px
+ * body-small line — the ring never changes the line height (§11 rule 2). The
+ * word carries the state (§11 rule 4); the ring is `aria-hidden` and the word
+ * sits in its own span (`.sb-start-picture__word`, the #508 shape: the turning
+ * ring's transformed box is scrollable overflow of the flex line, so the line
+ * holds no text node of its own and never reads as clipped text). */
+.sb-start-picture__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  margin-block-start: var(--space-2);
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+.sb-start-picture__ring {
+  flex: none;
+}
+
 .sb-app-shell .sb-app-shell__error {
   padding-block: var(--space-6);
   padding-inline: var(--grid-margin);

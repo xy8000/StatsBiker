@@ -66,14 +66,25 @@ describe("app shell error details stylesheet contract (ISSUE-261)", () => {
 describe("app shell error state stylesheet contract (issues 261, 463, PLT-25)", () => {
   const css = stripComments(readCss("src/app.css"));
 
-  it("keeps the shell sheet free of overlays, stacking order and keyframes (issue 563)", () => {
-    // The start surface (issue 508) is gone with the blocking boot gate of
-    // issue 563: the route screen paints on the first render, so the shell
-    // stylesheet carries no splash, no stacking order and no animation.
+  it("keeps the shell sheet free of the #508 start surface and of overlays (issue 563)", () => {
+    // The start surface inside the shell (issue 508) is gone with the
+    // blocking boot gate of issue 563: the route screen paints on the first
+    // render, so the shell stylesheet carries no splash and no stacking order.
     expect(css).not.toContain("sb-app-shell__start");
-    expect(css).not.toContain("@keyframes");
     expect(css).not.toContain("z-index");
     // The ring turn stays in the shared sheet (ui/src/lib/spinner.css).
     expect(css).not.toContain("sb-spin");
+  });
+
+  it("carries the one sb-start-in fade of the pre-JS start picture (issue 660)", () => {
+    // issue 660 re-declares #508's keyframe for the static picture of
+    // `ui/index.html`: opacity only, one iteration, tokens only. It is the
+    // shell sheet's only keyframe and it animates nothing but opacity.
+    const keyframes = css.match(/@keyframes[^{]*\{[\s\S]*?\n\}/g) ?? [];
+    expect(keyframes).toHaveLength(1);
+    expect(keyframes[0]).toContain("@keyframes sb-start-in");
+    expect(keyframes[0]).not.toContain("transform");
+    expect(css).toContain("opacity: 0");
+    expect(css).toContain("opacity: 1");
   });
 });
