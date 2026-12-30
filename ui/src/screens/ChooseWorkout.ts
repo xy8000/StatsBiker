@@ -90,7 +90,7 @@ import {
   type WorkoutLibraryDto,
   type WorkoutSummaryDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 import { formatDuration, formatKj } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
 import {
@@ -296,6 +296,16 @@ export class ScreenChooseWorkout extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
 
+  static override readonly textProps: TextProps = {
+    /**
+     * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+     * set, the offer replaces the library and the detail; nothing is choosable.
+     */
+    unfinishedRideId: { nullable: true }
+  };
+
+  declare unfinishedRideId: string | null;
+
   #dto: WorkoutLibraryDto | null = null;
   #error: ErrorDto | null = null;
   #libraryError: LibraryError | null = null;
@@ -307,7 +317,6 @@ export class ScreenChooseWorkout extends SbElement {
   #wide = false;
   #appliedWide: boolean | null = null;
   #appliedBlocked: boolean | null = null;
-  #unfinishedRideId: string | null = null;
 
   #openToken = 0;
   #repeatInFlight = false;
@@ -413,34 +422,19 @@ export class ScreenChooseWorkout extends SbElement {
    */
   get canChoose(): boolean {
     return (
-      this.#unfinishedRideId === null &&
+      this.unfinishedRideId === null &&
       this.#activeId !== null &&
       this.#preRide !== null &&
       this.#detailError === null
     );
   }
 
-  /**
-   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
-   * set, the offer replaces the library and the detail; nothing is choosable.
-   */
-  get unfinishedRideId(): string | null {
-    return this.#unfinishedRideId;
-  }
-
-  set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
-    if (next === this.#unfinishedRideId) return;
-    this.#unfinishedRideId = next;
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-screen-choose-workout");
     this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
-    const blocked = this.#unfinishedRideId !== null;
-    if (this.#unfinishedRideId !== null) parts.offer.rideId = this.#unfinishedRideId;
+    const blocked = this.unfinishedRideId !== null;
+    if (this.unfinishedRideId !== null) parts.offer.rideId = this.unfinishedRideId;
     this.applyLayout(parts);
     parts.importButton.disabled = this.#importing;
 
@@ -519,7 +513,7 @@ export class ScreenChooseWorkout extends SbElement {
    * no tab bar.
    */
   private applyLayout(parts: ChooseParts): void {
-    const blocked = this.#unfinishedRideId !== null;
+    const blocked = this.unfinishedRideId !== null;
     if (this.#appliedWide === this.#wide && this.#appliedBlocked === blocked) return;
     if (this.#wide) {
       const wide = this.ensureWideParts();
@@ -1244,7 +1238,7 @@ export class ScreenChooseWorkout extends SbElement {
     if (typeof detail !== "object" || detail === null) return;
     if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
-    const blocked = this.#unfinishedRideId !== null;
+    const blocked = this.unfinishedRideId !== null;
     this.dispatchAction(name, event, blocked);
   };
 
@@ -1256,7 +1250,7 @@ export class ScreenChooseWorkout extends SbElement {
         this.emit("sb-action", {
           name: UNFINISHED_OFFER_ACTIONS.resume,
           route: "workout",
-          rideId: this.#unfinishedRideId
+          rideId: this.unfinishedRideId
         });
         break;
       case UNFINISHED_OFFER_ACTIONS.startFresh:

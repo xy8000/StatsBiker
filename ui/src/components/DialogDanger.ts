@@ -41,7 +41,7 @@ import "./DialogDanger.css";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 const DEFAULT_PRIMARY_NAME = "primary";
 const DEFAULT_SECONDARY_NAME = "secondary";
@@ -69,92 +69,28 @@ export class DialogDanger extends SbElement {
     "secondary-name"
   ];
 
-  #title = t("components.dialogDanger.title");
-  #body = t("components.dialogDanger.body");
-  #primaryLabel = t("components.dialogDanger.primary");
-  #primaryName = "";
-  #secondaryLabel = t("components.dialogDanger.secondary");
-  #secondaryName = "";
+  static override readonly textProps: TextProps = {
+    title: t("components.dialogDanger.title"),
+    body: t("components.dialogDanger.body"),
+    primaryLabel: t("components.dialogDanger.primary"),
+    primaryName: { initial: "", fallback: DEFAULT_PRIMARY_NAME, trimmed: true, reflect: "non-empty" },
+    secondaryLabel: t("components.dialogDanger.secondary"),
+    secondaryName: { initial: "", fallback: DEFAULT_SECONDARY_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  declare body: string;
+  declare primaryLabel: string;
+  declare primaryName: string;
+  declare secondaryLabel: string;
+  declare secondaryName: string;
+  declare title: string;
+
   #titleId = `sb-dialog-danger-title-${++titleSequence}`;
   #parts: DialogDangerParts | null = null;
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
-    this.requestRender();
-  }
-
-  get primaryLabel(): string {
-    return this.#primaryLabel;
-  }
-
-  set primaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#primaryLabel) return;
-    this.#primaryLabel = next;
-    this.reflectString("primary-label", next);
-    this.requestRender();
-  }
-
-  get primaryName(): string {
-    return this.#primaryName || DEFAULT_PRIMARY_NAME;
-  }
-
-  set primaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#primaryName) return;
-    this.#primaryName = next;
-    if (next === "") this.removeAttribute("primary-name");
-    else this.reflectString("primary-name", next);
-    this.requestRender();
-  }
-
-  get secondaryLabel(): string {
-    return this.#secondaryLabel;
-  }
-
-  set secondaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#secondaryLabel) return;
-    this.#secondaryLabel = next;
-    this.reflectString("secondary-label", next);
-    this.requestRender();
-  }
-
-  get secondaryName(): string {
-    return this.#secondaryName || DEFAULT_SECONDARY_NAME;
-  }
-
-  set secondaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#secondaryName) return;
-    this.#secondaryName = next;
-    if (next === "") this.removeAttribute("secondary-name");
-    else this.reflectString("secondary-name", next);
-    this.requestRender();
-  }
-
   /** True when a secondary action is rendered beside the primary (row-split). */
   get hasSecondary(): boolean {
-    return this.#secondaryLabel !== "";
+    return this.secondaryLabel !== "";
   }
 
   /**
@@ -175,18 +111,18 @@ export class DialogDanger extends SbElement {
     const parts = this.ensureParts();
 
     parts.title.id = this.#titleId;
-    parts.title.textContent = this.#title;
-    parts.title.hidden = this.#title === "";
+    parts.title.textContent = this.title;
+    parts.title.hidden = this.title === "";
 
-    parts.body.hidden = this.#body === "";
-    parts.body.textContent = this.#body === "" ? "" : this.#body;
+    parts.body.hidden = this.body === "";
+    parts.body.textContent = this.body === "" ? "" : this.body;
 
-    const hasPrimary = this.#primaryLabel !== "";
+    const hasPrimary = this.primaryLabel !== "";
     const hasSecondary = this.hasSecondary;
     parts.primary.hidden = !hasPrimary;
-    parts.primary.applyProps({ label: this.#primaryLabel, action: this.primaryName });
+    parts.primary.applyProps({ label: this.primaryLabel, action: this.primaryName });
     parts.secondary.hidden = !hasSecondary;
-    parts.secondary.applyProps({ label: this.#secondaryLabel, action: this.secondaryName });
+    parts.secondary.applyProps({ label: this.secondaryLabel, action: this.secondaryName });
     const hasActions = hasPrimary || hasSecondary;
     parts.rule.hidden = !hasActions;
     parts.actions.hidden = !hasActions;

@@ -16,7 +16,7 @@
 
 import "./MenuButton.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 const DEFAULT_ACTION = "menu";
 const DOT_COUNT = 3;
@@ -24,8 +24,13 @@ const DOT_COUNT = 3;
 export class MenuButton extends SbElement {
   static readonly observedAttributes = ["label", "action"];
 
-  #label = "";
-  #action = DEFAULT_ACTION;
+  static override readonly textProps: TextProps = {
+    label: "",
+    action: { initial: DEFAULT_ACTION, trimmed: true, blank: DEFAULT_ACTION }
+  };
+
+  declare action: string;
+  declare label: string;
 
   constructor() {
     super();
@@ -33,33 +38,9 @@ export class MenuButton extends SbElement {
     this.addEventListener("keydown", this.onKeydown);
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION;
-    if (next === this.#action) return;
-    this.#action = next;
-    this.reflectString("action", next);
-    this.requestRender();
-  }
-
   /** The accessible name: the label prop or the catalogue default. */
   get displayLabel(): string {
-    return this.#label || t("components.menuButton.label");
+    return this.label || t("components.menuButton.label");
   }
 
   protected render(): void {
@@ -81,7 +62,7 @@ export class MenuButton extends SbElement {
   }
 
   private readonly onClick = (): void => {
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
@@ -90,7 +71,7 @@ export class MenuButton extends SbElement {
       return;
     }
     event.preventDefault();
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 }
 

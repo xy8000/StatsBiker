@@ -30,7 +30,7 @@
 
 import "./ChartPanel.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 export type ChartPanelBp = "compact" | "medium" | "wide";
 
@@ -53,10 +53,17 @@ interface ChartPanelParts {
 export class ChartPanel extends SbElement {
   static readonly observedAttributes = ["bp", "label", "meta", "axis-unit"];
 
+  static override readonly textProps: TextProps = {
+    label: t("components.chartPanel.label"),
+    meta: t("components.chartPanel.meta"),
+    axisUnit: t("components.chartPanel.axisUnit")
+  };
+
+  declare axisUnit: string;
+  declare label: string;
+  declare meta: string;
+
   #bp: ChartPanelBp = DEFAULT_BP;
-  #label = t("components.chartPanel.label");
-  #meta = t("components.chartPanel.meta");
-  #axisUnit = t("components.chartPanel.axisUnit");
   #parts: ChartPanelParts | null = null;
 
   get bp(): ChartPanelBp {
@@ -68,42 +75,6 @@ export class ChartPanel extends SbElement {
     if (next === this.#bp) return;
     this.#bp = next;
     this.reflectString("bp", next);
-    this.requestRender();
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get axisUnit(): string {
-    return this.#axisUnit;
-  }
-
-  set axisUnit(value: string) {
-    const next = value ?? "";
-    if (next === this.#axisUnit) return;
-    this.#axisUnit = next;
-    this.reflectString("axis-unit", next);
     this.requestRender();
   }
 
@@ -120,12 +91,7 @@ export class ChartPanel extends SbElement {
     this.dataset.bp = this.#bp;
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
-    parts.meta.hidden = this.#meta === "";
-    parts.meta.textContent = this.#meta;
-    parts.axisUnit.hidden = this.#axisUnit === "";
-    parts.axisUnit.textContent = this.#axisUnit;
+    this.writeSlots(parts, { label: this.label, meta: this.meta, axisUnit: this.axisUnit });
   }
 
   private ensureParts(): ChartPanelParts {

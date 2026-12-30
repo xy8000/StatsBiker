@@ -21,7 +21,7 @@
 
 import "./ToggleRow.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { SbSwitch } from "../lib/switch";
 
 interface ToggleRowParts {
@@ -35,92 +35,37 @@ export class ToggleRow extends SbElement {
   static readonly observedAttributes = ["label", "meta", "state", "checked", "action"];
   static override readonly booleanAttributes = ["checked"];
 
-  #label = t("components.toggleRow.label");
-  #meta = "";
-  #state = "";
-  #checked = false;
-  #action = "";
+  static override readonly textProps: TextProps = {
+    label: t("components.toggleRow.label"),
+    meta: "",
+    state: "",
+    action: { initial: "", reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    checked: false
+  };
+
+  declare action: string;
+  declare checked: boolean;
+  declare label: string;
+  declare meta: string;
+  declare state: string;
+
   #parts: ToggleRowParts | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
-
-  get checked(): boolean {
-    return this.#checked;
-  }
-
-  set checked(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#checked) return;
-    this.#checked = next;
-    this.reflectBoolean("checked", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value ?? "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
 
   protected render(): void {
     this.classList.add("sb-toggle-row");
     const parts = this.ensureParts();
 
-    parts.label.textContent = this.#label;
+    parts.label.textContent = this.label;
 
-    const metaHidden = this.#meta === "";
-    parts.meta.hidden = metaHidden;
-    parts.meta.textContent = metaHidden ? "" : this.#meta;
-
-    const stateHidden = this.#state === "";
-    parts.state.hidden = stateHidden;
-    parts.state.textContent = stateHidden ? "" : this.#state;
+    this.writeSlots(parts, { meta: this.meta, state: this.state });
 
     parts.control.applyProps({
-      checked: this.#checked,
-      label: this.#label,
-      name: this.#action
+      checked: this.checked,
+      label: this.label,
+      name: this.action
     });
   }
 

@@ -37,7 +37,7 @@
 
 import "./ClusterRowWide.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 interface ClusterRowWideParts {
   dot: HTMLSpanElement;
@@ -53,99 +53,37 @@ interface ClusterRowWideParts {
 }
 
 export class ClusterRowWide extends SbElement {
+
+  static override readonly textProps: TextProps = {
+    name: t("components.clusterRowWide.name"),
+    role: { initial: t("components.clusterRowWide.role"), attr: "data-role" },
+    owns: t("components.clusterRowWide.owns"),
+    controls: t("components.clusterRowWide.controls"),
+    fence: t("components.clusterRowWide.fence"),
+    state: t("components.clusterRowWide.state")
+  };
+
+  declare controls: string;
+  declare fence: string;
+  declare name: string;
+  declare owns: string;
+  declare role: string;
+  declare state: string;
   // `role` is deliberately not an observed/reflected ARIA attribute: the
   // contract's `role` prop is the role word (e.g. the platform), mirrored to
   // `data-role` instead so the host never carries a bogus `role="phone"`.
   static readonly observedAttributes = ["name", "owns", "controls", "fence", "state"];
 
-  #name = t("components.clusterRowWide.name");
-  #role = t("components.clusterRowWide.role");
-  #owns = t("components.clusterRowWide.owns");
-  #controls = t("components.clusterRowWide.controls");
-  #fence = t("components.clusterRowWide.fence");
-  #state = t("components.clusterRowWide.state");
   #parts: ClusterRowWideParts | null = null;
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get role(): string {
-    return this.#role;
-  }
-
-  set role(value: string) {
-    const next = value ?? "";
-    if (next === this.#role) return;
-    this.#role = next;
-    this.reflectString("data-role", next);
-    this.requestRender();
-  }
-
-  get owns(): string {
-    return this.#owns;
-  }
-
-  set owns(value: string) {
-    const next = value ?? "";
-    if (next === this.#owns) return;
-    this.#owns = next;
-    this.reflectString("owns", next);
-    this.requestRender();
-  }
-
-  get controls(): string {
-    return this.#controls;
-  }
-
-  set controls(value: string) {
-    const next = value ?? "";
-    if (next === this.#controls) return;
-    this.#controls = next;
-    this.reflectString("controls", next);
-    this.requestRender();
-  }
-
-  get fence(): string {
-    return this.#fence;
-  }
-
-  set fence(value: string) {
-    const next = value ?? "";
-    if (next === this.#fence) return;
-    this.#fence = next;
-    this.reflectString("fence", next);
-    this.requestRender();
-  }
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
 
   /** The name actually rendered: the prop or the master sample. */
   get displayName(): string {
-    return this.#name;
+    return this.name;
   }
 
   /** The state word actually rendered: the prop or the master sample. */
   get displayState(): string {
-    return this.#state;
+    return this.state;
   }
 
   /**
@@ -162,17 +100,7 @@ export class ClusterRowWide extends SbElement {
     this.classList.add("sb-cluster-row-wide");
     const parts = this.ensureParts();
 
-    const write = (slot: HTMLSpanElement, text: string): void => {
-      const hidden = text === "";
-      slot.hidden = hidden;
-      slot.textContent = hidden ? "" : text;
-    };
-    write(parts.name, this.#name);
-    write(parts.role, this.#role);
-    write(parts.owns, this.#owns);
-    write(parts.controls, this.#controls);
-    write(parts.fence, this.#fence);
-    write(parts.state, this.#state);
+    this.writeSlots(parts, { name: this.name, role: this.role, owns: this.owns, controls: this.controls, fence: this.fence, state: this.state });
   }
 
   private ensureParts(): ClusterRowWideParts {

@@ -32,7 +32,7 @@
 import "./DeviceRow.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 export type DeviceTone = "brand" | "success" | "warning" | "danger";
 
@@ -54,48 +54,23 @@ export class DeviceRow extends SbElement {
   static readonly observedAttributes = ["name", "meta", "state", "tone", "busy"];
   static override readonly booleanAttributes = ["busy"];
 
-  #name = t("components.deviceRow.name");
-  #meta = t("components.deviceRow.meta");
-  #state = t("components.deviceRow.state");
+  static override readonly textProps: TextProps = {
+    name: t("components.deviceRow.name"),
+    meta: t("components.deviceRow.meta"),
+    state: t("components.deviceRow.state")
+  };
+
+  static override readonly boolProps: BoolProps = {
+    busy: false
+  };
+
+  declare busy: boolean;
+  declare meta: string;
+  declare name: string;
+  declare state: string;
+
   #tone: DeviceTone = "brand";
-  #busy = false;
   #parts: DeviceRowParts | null = null;
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
 
   get tone(): DeviceTone {
     return this.#tone;
@@ -109,31 +84,19 @@ export class DeviceRow extends SbElement {
     this.requestRender();
   }
 
-  get busy(): boolean {
-    return this.#busy;
-  }
-
-  set busy(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#busy) return;
-    this.#busy = next;
-    this.reflectBoolean("busy", next);
-    this.requestRender();
-  }
-
   /** The name actually rendered: the prop or the master sample. */
   get displayName(): string {
-    return this.#name;
+    return this.name;
   }
 
   /** The meta line actually rendered: the prop or the master sample. */
   get displayMeta(): string {
-    return this.#meta;
+    return this.meta;
   }
 
   /** The state word actually rendered: the prop or the master sample. */
   get displayState(): string {
-    return this.#state;
+    return this.state;
   }
 
   protected render(): void {
@@ -141,21 +104,16 @@ export class DeviceRow extends SbElement {
     this.dataset.tone = this.#tone;
     const parts = this.ensureParts();
 
-    parts.name.hidden = this.#name === "";
-    parts.name.textContent = this.#name;
+    this.writeSlots(parts, { name: this.name, meta: this.meta });
 
-    const metaHidden = this.#meta === "";
-    parts.meta.hidden = metaHidden;
-    parts.meta.textContent = metaHidden ? "" : this.#meta;
-
-    const stateHidden = this.#state === "";
+    const stateHidden = this.state === "";
     parts.state.hidden = stateHidden;
     if (stateHidden) {
       parts.state.replaceChildren();
     } else {
       // The shared status line (state word + busy ring while connecting;
       // ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
-      parts.state.replaceChildren(createDeviceStatus({ word: this.#state, busy: this.#busy }));
+      parts.state.replaceChildren(createDeviceStatus({ word: this.state, busy: this.busy }));
     }
     parts.dot.hidden = stateHidden;
   }

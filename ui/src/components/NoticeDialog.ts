@@ -61,7 +61,7 @@
 
 import "./NoticeDialog.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type TextProps } from "../lib/element";
 import type { NoticeTone } from "./NoticeBadge";
 
 /** `recoverable` renders no action group; `actionable` renders the slots `actions` names. */
@@ -138,13 +138,21 @@ export class NoticeDialog extends SbElement {
     "cooldown-ms"
   ];
 
+  static override readonly textProps: TextProps = {
+    title: t("components.noticeDialog.title"),
+    body: t("components.noticeDialog.body"),
+    pauseName: { initial: "", fallback: DEFAULT_PAUSE_NAME, trimmed: true, reflect: "non-empty" },
+    simName: { initial: "", fallback: DEFAULT_SIM_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  declare body: string;
+  declare pauseName: string;
+  declare simName: string;
+  declare title: string;
+
   #tone: NoticeTone = "warning";
-  #title = t("components.noticeDialog.title");
-  #body = t("components.noticeDialog.body");
   #actionability: NoticeActionability = "actionable";
   #actions: string[] = [...DEFAULT_ACTIONS];
-  #pauseName = "";
-  #simName = "";
   #countdownMs: number | null = DEFAULT_COOLDOWN_MS;
   #cooldownMs = DEFAULT_COOLDOWN_MS;
   #titleId = `sb-notice-dialog-title-${++titleSequence}`;
@@ -159,30 +167,6 @@ export class NoticeDialog extends SbElement {
     if (next === this.#tone) return;
     this.#tone = next;
     this.reflectString("tone", next);
-    this.requestRender();
-  }
-
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
     this.requestRender();
   }
 
@@ -212,32 +196,6 @@ export class NoticeDialog extends SbElement {
     if (next.join(" ") === this.#actions.join(" ")) return;
     this.#actions = next;
     this.reflectString("actions", next.join(" "));
-    this.requestRender();
-  }
-
-  get pauseName(): string {
-    return this.#pauseName || DEFAULT_PAUSE_NAME;
-  }
-
-  set pauseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#pauseName) return;
-    this.#pauseName = next;
-    if (next === "") this.removeAttribute("pause-name");
-    else this.reflectString("pause-name", next);
-    this.requestRender();
-  }
-
-  get simName(): string {
-    return this.#simName || DEFAULT_SIM_NAME;
-  }
-
-  set simName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#simName) return;
-    this.#simName = next;
-    if (next === "") this.removeAttribute("sim-name");
-    else this.reflectString("sim-name", next);
     this.requestRender();
   }
 
@@ -309,12 +267,10 @@ export class NoticeDialog extends SbElement {
     const parts = this.ensureParts();
 
     parts.title.id = this.#titleId;
-    parts.title.hidden = this.#title === "";
-    parts.title.textContent = this.#title;
+    setSlotText(parts.title, this.title);
     parts.mark.textContent = t("components.noticeDialog.mark");
 
-    parts.body.hidden = this.#body === "";
-    parts.body.textContent = this.#body;
+    setSlotText(parts.body, this.body);
 
     // NTC-04 / NFR-30: the dialog draws the slots the notice carries — one
     // (`pause`) in SIM, two (`pause`, `sim`) in ERG, none while recoverable

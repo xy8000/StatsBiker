@@ -60,7 +60,7 @@
 
 import "./Stepper.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 const DEFAULT_DECREASE_NAME = "decrease";
 const DEFAULT_INCREASE_NAME = "increase";
@@ -123,21 +123,37 @@ export class Stepper extends SbElement {
   ];
   static override readonly booleanAttributes = ["editable", "disabled"];
 
-  #label = t("components.stepper.label");
-  #name = "";
-  #unit = t("components.stepper.unit");
-  #bounds = t("components.stepper.bounds");
+  static override readonly textProps: TextProps = {
+    label: t("components.stepper.label"),
+    name: { initial: "", reflect: "non-empty" },
+    unit: t("components.stepper.unit"),
+    bounds: t("components.stepper.bounds"),
+    decreaseName: { initial: "", fallback: DEFAULT_DECREASE_NAME, trimmed: true, reflect: "non-empty" },
+    increaseName: { initial: "", fallback: DEFAULT_INCREASE_NAME, trimmed: true, reflect: "non-empty" },
+    setLabel: { initial: "", reflect: "non-empty" },
+    setName: { initial: "", fallback: DEFAULT_SET_NAME, trimmed: true, reflect: "non-empty" },
+    inputLabel: { initial: "", reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    editable: { mode: "presence" },
+    disabled: { mode: "presence" }
+  };
+
+  declare bounds: string;
+  declare decreaseName: string;
+  declare increaseName: string;
+  declare inputLabel: string;
+  declare label: string;
+  declare name: string;
+  declare setLabel: string;
+  declare setName: string;
+  declare unit: string;
+
   #value = DEFAULT_VALUE;
   #min = DEFAULT_MIN;
   #max = DEFAULT_MAX;
   #step = DEFAULT_STEP;
-  #decreaseName = "";
-  #increaseName = "";
-  #setLabel = "";
-  #setName = "";
-  #inputLabel = "";
-  #editable = false;
-  #disabled = false;
   // The editable field's text; null = not editing (the value slot shows #value).
   #text: string | null = null;
   #parts: StepperParts | null = null;
@@ -147,62 +163,13 @@ export class Stepper extends SbElement {
     this.addEventListener("click", this.onClick);
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    if (next === "") this.removeAttribute("name");
-    else this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get unit(): string {
-    return this.#unit;
-  }
-
-  set unit(value: string) {
-    const next = value ?? "";
-    if (next === this.#unit) return;
-    this.#unit = next;
-    this.reflectString("unit", next);
-    this.requestRender();
-  }
-
-  get bounds(): string {
-    return this.#bounds;
-  }
-
-  set bounds(value: string) {
-    const next = value ?? "";
-    if (next === this.#bounds) return;
-    this.#bounds = next;
-    this.reflectString("bounds", next);
-    this.requestRender();
-  }
-
   get value(): number {
     return this.#value;
   }
 
   set value(input: number | string) {
     if (typeof input === "number" && !Number.isFinite(input)) return;
-    if (this.#editable) {
+    if (this.editable) {
       const next = String(input).trim();
       if (next === this.displayText()) return;
       this.#text = next;
@@ -255,97 +222,8 @@ export class Stepper extends SbElement {
     this.requestRender();
   }
 
-  get decreaseName(): string {
-    return this.#decreaseName || DEFAULT_DECREASE_NAME;
-  }
-
-  set decreaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#decreaseName) return;
-    this.#decreaseName = next;
-    if (next === "") this.removeAttribute("decrease-name");
-    else this.reflectString("decrease-name", next);
-    this.requestRender();
-  }
-
-  get increaseName(): string {
-    return this.#increaseName || DEFAULT_INCREASE_NAME;
-  }
-
-  set increaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#increaseName) return;
-    this.#increaseName = next;
-    if (next === "") this.removeAttribute("increase-name");
-    else this.reflectString("increase-name", next);
-    this.requestRender();
-  }
-
-  get setLabel(): string {
-    return this.#setLabel;
-  }
-
-  set setLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#setLabel) return;
-    this.#setLabel = next;
-    if (next === "") this.removeAttribute("set-label");
-    else this.reflectString("set-label", next);
-    this.requestRender();
-  }
-
-  get setName(): string {
-    return this.#setName || DEFAULT_SET_NAME;
-  }
-
-  set setName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#setName) return;
-    this.#setName = next;
-    if (next === "") this.removeAttribute("set-name");
-    else this.reflectString("set-name", next);
-    this.requestRender();
-  }
-
-  get inputLabel(): string {
-    return this.#inputLabel;
-  }
-
-  set inputLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#inputLabel) return;
-    this.#inputLabel = next;
-    if (next === "") this.removeAttribute("input-label");
-    else this.reflectString("input-label", next);
-    this.requestRender();
-  }
-
   /** True when the value slot is the native number field (setup numbers). */
-  get editable(): boolean {
-    return this.#editable;
-  }
-
-  set editable(input: boolean | string | null) {
-    const next = input === true || input === "" || input === "true";
-    if (next === this.#editable) return;
-    this.#editable = next;
-    this.reflectBoolean("editable", next);
-    this.requestRender();
-  }
-
   /** True while the screen holds a write: every cell and the field are off. */
-  get disabled(): boolean {
-    return this.#disabled;
-  }
-
-  set disabled(input: boolean | string | null) {
-    const next = input === true || input === "" || input === "true";
-    if (next === this.#disabled) return;
-    this.#disabled = next;
-    this.reflectBoolean("disabled", next);
-    this.requestRender();
-  }
-
   /** The number field of the editable mode (tests, the screen's key listener). */
   get input(): HTMLInputElement {
     return this.ensureParts().input;
@@ -374,41 +252,41 @@ export class Stepper extends SbElement {
     this.dataset.state = this.atBound ? "at bound" : "default";
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label === "" ? "" : this.#label;
+    parts.label.hidden = this.label === "";
+    parts.label.textContent = this.label === "" ? "" : this.label;
 
-    parts.minus.disabled = this.#disabled || !this.canDecrease;
-    parts.plus.disabled = this.#disabled || !this.canIncrease;
+    parts.minus.disabled = this.disabled || !this.canDecrease;
+    parts.plus.disabled = this.disabled || !this.canIncrease;
     parts.minus.setAttribute("aria-label", this.controlName("decrease"));
     parts.plus.setAttribute("aria-label", this.controlName("increase"));
 
-    parts.value.hidden = this.#editable;
+    parts.value.hidden = this.editable;
     parts.value.textContent = String(this.#value);
-    parts.input.hidden = !this.#editable;
-    if (this.#editable) {
+    parts.input.hidden = !this.editable;
+    if (this.editable) {
       const text = this.displayText();
       if (parts.input.value !== text) parts.input.value = text;
       parts.input.min = String(this.#min);
       parts.input.max = String(this.#max);
-      parts.input.disabled = this.#disabled;
+      parts.input.disabled = this.disabled;
       parts.input.setAttribute("aria-label", this.inputName());
     }
 
-    parts.unit.hidden = this.#unit === "";
-    parts.unit.textContent = this.#unit === "" ? "" : this.#unit;
+    parts.unit.hidden = this.unit === "";
+    parts.unit.textContent = this.unit === "" ? "" : this.unit;
 
-    const showSet = this.#setLabel !== "";
+    const showSet = this.setLabel !== "";
     if (showSet !== (parts.set.parentElement === parts.controls)) {
       if (showSet) parts.controls.append(parts.set);
       else parts.set.remove();
     }
     if (showSet) {
-      parts.set.textContent = this.#setLabel;
-      parts.set.disabled = this.#disabled;
+      parts.set.textContent = this.setLabel;
+      parts.set.disabled = this.disabled;
     }
 
-    parts.bounds.hidden = this.#bounds === "";
-    parts.bounds.textContent = this.#bounds === "" ? "" : this.#bounds;
+    parts.bounds.hidden = this.bounds === "";
+    parts.bounds.textContent = this.bounds === "" ? "" : this.bounds;
   }
 
   private displayText(): string {
@@ -416,19 +294,19 @@ export class Stepper extends SbElement {
   }
 
   private currentNumber(): number | null {
-    return this.#editable ? parseStepperText(this.displayText()) : this.#value;
+    return this.editable ? parseStepperText(this.displayText()) : this.#value;
   }
 
   private inputName(): string {
-    if (this.#inputLabel !== "") return this.#inputLabel;
-    return this.#name !== "" ? this.#name : this.#label;
+    if (this.inputLabel !== "") return this.inputLabel;
+    return this.name !== "" ? this.name : this.label;
   }
 
   private controlName(direction: "decrease" | "increase"): string {
     const verb = t(
       direction === "decrease" ? "components.stepper.decrease" : "components.stepper.increase"
     );
-    const subject = this.#name !== "" ? this.#name : this.#label;
+    const subject = this.name !== "" ? this.name : this.label;
     return subject === "" ? verb : `${verb} ${subject}`;
   }
 
@@ -532,6 +410,14 @@ export class Stepper extends SbElement {
       this.emit("sb-action", { name: this.setName });
     }
   };
+}
+
+/** `editable` and `disabled` also take the untyped attribute strings. */
+export interface Stepper {
+  get editable(): boolean;
+  set editable(value: boolean | string | null);
+  get disabled(): boolean;
+  set disabled(value: boolean | string | null);
 }
 
 if (!customElements.get("sb-stepper")) {

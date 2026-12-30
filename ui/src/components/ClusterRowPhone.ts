@@ -33,7 +33,7 @@
 
 import "./ClusterRowPhone.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 interface ClusterRowPhoneParts {
   dot: HTMLSpanElement;
@@ -48,55 +48,26 @@ interface ClusterRowPhoneParts {
 export class ClusterRowPhone extends SbElement {
   static readonly observedAttributes = ["name", "meta", "state"];
 
-  #name = t("components.clusterRowPhone.name");
-  #meta = t("components.clusterRowPhone.meta");
-  #state = t("components.clusterRowPhone.state");
+  static override readonly textProps: TextProps = {
+    name: t("components.clusterRowPhone.name"),
+    meta: t("components.clusterRowPhone.meta"),
+    state: t("components.clusterRowPhone.state")
+  };
+
+  declare meta: string;
+  declare name: string;
+  declare state: string;
+
   #parts: ClusterRowPhoneParts | null = null;
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
 
   /** The name actually rendered: the prop or the master sample. */
   get displayName(): string {
-    return this.#name;
+    return this.name;
   }
 
   /** The state word actually rendered: the prop or the master sample. */
   get displayState(): string {
-    return this.#state;
+    return this.state;
   }
 
   /**
@@ -113,14 +84,7 @@ export class ClusterRowPhone extends SbElement {
     this.classList.add("sb-cluster-row-phone");
     const parts = this.ensureParts();
 
-    const write = (slot: HTMLSpanElement, text: string): void => {
-      const hidden = text === "";
-      slot.hidden = hidden;
-      slot.textContent = hidden ? "" : text;
-    };
-    write(parts.name, this.#name);
-    write(parts.meta, this.#meta);
-    write(parts.state, this.#state);
+    this.writeSlots(parts, { name: this.name, meta: this.meta, state: this.state });
   }
 
   private ensureParts(): ClusterRowPhoneParts {

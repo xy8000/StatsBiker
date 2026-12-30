@@ -14,11 +14,187 @@
 //   - emit(name, detail) dispatches one bubbling CustomEvent; the contract's
 //     user action is `sb-action` with `{ name }` in detail.
 
+/**
+ * How a declared string prop reads its input and reflects it into the DOM.
+ * The shapes the hand-written accessors repeated:
+ *   - default: a missing value reads as "", the attribute always mirrors the word;
+ *   - `trimmed`: a blank or whitespace-only word stores `blank` ("" by default);
+ *   - `reflect: "non-empty"`: "" removes the attribute, a word mirrors it;
+ *   - `nullable`: a missing value stores `null` instead of "".
+ */
+export interface TextPropOptions {
+  /** attribute name when it is not the prop's kebab-case (`primaryLabel` -> `primary-label`). */
+  attr?: string;
+  /** the word before any assignment; default "" (null when `nullable`). */
+  initial?: string | null;
+  /** getter fallback for the empty word (the old `|| DEFAULT_…`). */
+  fallback?: string;
+  /** a missing (null / undefined) value stores `null` instead of "". */
+  nullable?: boolean;
+  /** only a non-blank string is stored; a blank input stores `blank` (default ""). */
+  trimmed?: boolean;
+  /** the word stored for a blank input in `trimmed` mode; default "". */
+  blank?: string;
+  /** attribute write: "always" (default, "" too), "non-empty" ("" removes it),
+   *  "non-null" (only a word is mirrored), "never". */
+  reflect?: "always" | "non-empty" | "non-null" | "never";
+}
+
+/** A declared string prop: its initial word, or its options. */
+export type TextPropDecl = string | TextPropOptions;
+
+/** The string props of one element: property name -> initial word or options. */
+export type TextProps = Record<string, TextPropDecl>;
+
+/**
+ * How a declared boolean prop reads its input. The shapes the hand-written
+ * accessors repeated:
+ *   - `"boolean"` (the default): `Boolean(value)`;
+ *   - `"strict"`: only `true` is true (`value === true`);
+ *   - `"attribute"`: the untyped attribute read — `true`, `""`, `"true"` or the
+ *     attribute's own name (a markup-written `<sb-x stale>`) is true;
+ *   - `"presence"`: `true`, `""` or `"true"`.
+ */
+export interface BoolPropOptions {
+  /** the value before any assignment; default false. */
+  initial?: boolean;
+  mode?: "boolean" | "strict" | "attribute" | "presence";
+}
+
+/** A declared boolean prop: its initial value, or its options. */
+export type BoolPropDecl = boolean | BoolPropOptions;
+
+/** The boolean props of one element: property name -> initial value or options. */
+export type BoolProps = Record<string, BoolPropDecl>;
+
+/** Resolve a raw prop assignment into the stored word (or null). */
+function textValue(options: TextPropOptions, raw: unknown): string | null {
+  if (options.nullable === true) return typeof raw === "string" ? raw : null;
+  if (typeof raw !== "string") return options.blank ?? "";
+  if (options.trimmed === true && raw.trim() === "") return options.blank ?? "";
+  return raw;
+}
+
+/** A text word from an untyped caller: anything but a string reads as "". */
+export function textWord(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** A nullable text word from an untyped caller: anything but a string reads as null. */
+export function nullableTextWord(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/** Resolve a raw boolean prop assignment (see BoolPropOptions). */
+function boolValue(options: BoolPropOptions, raw: unknown, attr: string): boolean {
+  switch (options.mode) {
+    case "strict":
+      return raw === true;
+    case "attribute":
+      return raw === true || raw === "" || raw === "true" || raw === attr;
+    case "presence":
+      return raw === true || raw === "" || raw === "true";
+    default:
+      return Boolean(raw);
+  }
+}
+
 export abstract class SbElement extends HTMLElement {
   // Attribute names whose presence means boolean true (`disabled`, ...).
   static readonly booleanAttributes: readonly string[] = [];
+  // String props whose getter/setter pair SbElement installs on every
+  // instance (see TextPropOptions): one declarative row replaces the
+  // hand-written accessor boilerplate every component used to repeat. The
+  // class declares the typed property (`declare label: string`).
+  static readonly textProps: TextProps = {};
+  // Boolean props the same way: `declare checked: boolean` in the class.
+  static readonly boolProps: BoolProps = {};
 
   #renderQueued = false;
+  #textValues = new Map<string, string | null>();
+  #boolValues = new Map<string, boolean>();
+
+  constructor() {
+    super();
+    this.#installProps();
+  }
+
+  #installProps(): void {
+    const ctor = this.constructor as typeof SbElement;
+    for (const [prop, decl] of Object.entries(ctor.textProps)) {
+      const options: TextPropOptions = typeof decl === "string" ? { initial: decl } : decl;
+      this.#textValues.set(prop, options.initial ?? (options.nullable === true ? null : ""));
+      Object.defineProperty(this, prop, {
+        configurable: true,
+        get: () => this.#readText(prop, options),
+        set: (raw: unknown) => this.#writeText(prop, options, raw)
+      });
+    }
+    for (const [prop, decl] of Object.entries(ctor.boolProps)) {
+      const options: BoolPropOptions = typeof decl === "boolean" ? { initial: decl } : decl;
+      this.#boolValues.set(prop, options.initial ?? false);
+      Object.defineProperty(this, prop, {
+        configurable: true,
+        get: () => this.#boolValues.get(prop) ?? false,
+        set: (raw: unknown) => this.#writeBool(prop, options, raw)
+      });
+    }
+  }
+
+  #writeBool(prop: string, options: BoolPropOptions, raw: unknown): void {
+    const attr = toKebabCase(prop);
+    const next = boolValue(options, raw, attr);
+    if (next === this.#boolValues.get(prop)) return;
+    this.#boolValues.set(prop, next);
+    this.reflectBoolean(attr, next);
+    this.requestRender();
+  }
+
+  #readText(prop: string, options: TextPropOptions): string | null {
+    const stored = this.#textValues.get(prop) ?? null;
+    if (options.fallback !== undefined && stored === "") return options.fallback;
+    return stored;
+  }
+
+  /**
+   * Seed a declared text prop without going through the setter: a component
+   * whose initial word is not a static spec row (the pref rows read their
+   * sample from the constructor's catalogue keys) sets it here.
+   */
+  protected initText(prop: string, value: string | null): void {
+    this.#textValues.set(prop, value);
+  }
+
+  /**
+   * Write the text slots of one render pass: `texts` maps a slot name to its
+   * word, and the matching slot of `slots` is hidden when the word is "".
+   */
+  protected writeSlots<S extends object>(slots: S, texts: Record<string, string>): void {
+    const record = slots as Record<string, HTMLElement | undefined>;
+    for (const [name, text] of Object.entries(texts)) {
+      const slot = record[name];
+      if (slot !== undefined) setSlotText(slot, text);
+    }
+  }
+
+  #writeText(prop: string, options: TextPropOptions, raw: unknown): void {
+    const next = textValue(options, raw);
+    if (next === this.#textValues.get(prop)) return;
+    this.#textValues.set(prop, next);
+    this.#reflectText(prop, options, next);
+    this.requestRender();
+  }
+
+  #reflectText(prop: string, options: TextPropOptions, next: string | null): void {
+    const mode = options.reflect ?? (options.nullable === true ? "never" : "always");
+    if (mode === "never" || next === null) return;
+    const attr = options.attr ?? toKebabCase(prop);
+    if (next === "" && mode === "non-empty") {
+      this.removeAttribute(attr);
+      return;
+    }
+    this.reflectString(attr, next);
+  }
 
   connectedCallback(): void {
     this.requestRender();
@@ -94,6 +270,11 @@ export function toCamelCase(name: string): string {
   return name.replace(/-([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
 }
 
+/** `primaryLabel` -> `primary-label` (the property/attribute name bridge). */
+export function toKebabCase(name: string): string {
+  return name.replace(/[A-Z]/g, (char: string) => `-${char.toLowerCase()}`);
+}
+
 // ---- write-on-change DOM helpers -----------------------------------------
 //
 // The live ride screen polls at 10 Hz (POLL_INTERVAL_MS), so a graph re-render
@@ -124,6 +305,12 @@ export function removeAttributeIfPresent(element: Element, name: string): void {
 /** Toggle the `hidden` property only when it differs. */
 export function setHiddenIfChanged(element: HTMLElement, hidden: boolean): void {
   if (element.hidden !== hidden) element.hidden = hidden;
+}
+
+/** Write one text slot: an empty word hides the slot, a word shows it. */
+export function setSlotText(slot: HTMLElement, text: string): void {
+  slot.hidden = text === "";
+  slot.textContent = text;
 }
 
 /** Add or remove one class only when its presence differs. */

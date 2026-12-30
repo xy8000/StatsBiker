@@ -22,7 +22,7 @@
 
 import "./SyncStateChip.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 const DEFAULT_STATE = "synced";
 
@@ -46,24 +46,17 @@ export function syncStateLabel(state: string): string {
 export class SyncStateChip extends SbElement {
   static readonly observedAttributes = ["state"];
 
-  #state = "";
+  static override readonly textProps: TextProps = {
+    state: ""
+  };
+
+  declare state: string;
+
   #text: HTMLSpanElement | null = null;
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
 
   /** The state word actually rendered: the prop or the default variant. */
   get displayState(): string {
-    return this.#state || DEFAULT_STATE;
+    return this.state || DEFAULT_STATE;
   }
 
   /** The label actually rendered: the catalogue word of the state. */

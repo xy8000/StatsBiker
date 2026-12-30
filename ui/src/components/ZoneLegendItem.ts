@@ -22,7 +22,7 @@
 
 import "./ZoneLegendItem.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type TextProps } from "../lib/element";
 
 function normaliseZone(value: string | null | undefined): string {
   return String(value ?? "").trim().toLowerCase();
@@ -36,8 +36,13 @@ interface ZoneLegendItemParts {
 export class ZoneLegendItem extends SbElement {
   static readonly observedAttributes = ["zone", "label"];
 
+  static override readonly textProps: TextProps = {
+    label: t("components.zoneLegendItem.label")
+  };
+
+  declare label: string;
+
   #zone = "z1";
-  #label = t("components.zoneLegendItem.label");
   #parts: ZoneLegendItemParts | null = null;
 
   get zone(): string {
@@ -52,26 +57,13 @@ export class ZoneLegendItem extends SbElement {
     this.requestRender();
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-zone-legend-item");
     this.dataset.zone = this.#zone;
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
-    parts.swatch.hidden = this.#label === "";
+    setSlotText(parts.label, this.label);
+    parts.swatch.hidden = this.label === "";
   }
 
   private ensureParts(): ZoneLegendItemParts {

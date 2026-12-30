@@ -49,7 +49,8 @@ import {
   SbElement,
   setAttributeIfChanged,
   setHiddenIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  type TextProps
 } from "../lib/element";
 
 const DEFAULT_DECREASE_NAME = "decrease";
@@ -98,45 +99,29 @@ export class ScaleStepper extends SbElement {
     "increase-name"
   ];
 
-  #label = t("components.scaleStepper.label");
-  #unit = t("components.scaleStepper.unit");
+  static override readonly textProps: TextProps = {
+    label: t("components.scaleStepper.label"),
+    unit: t("components.scaleStepper.unit"),
+    decreaseName: { initial: "", fallback: DEFAULT_DECREASE_NAME, trimmed: true, reflect: "non-empty" },
+    increaseName: { initial: "", fallback: DEFAULT_INCREASE_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  declare decreaseName: string;
+  declare increaseName: string;
+  declare label: string;
+  declare unit: string;
+
   #value = DEFAULT_VALUE;
   #min = DEFAULT_MIN;
   #max = DEFAULT_MAX;
   #step = DEFAULT_STEP;
   #canDecrease: boolean | null = null;
   #canIncrease: boolean | null = null;
-  #decreaseName = "";
-  #increaseName = "";
   #parts: ScaleStepperParts | null = null;
 
   constructor() {
     super();
     this.addEventListener("click", this.onClick);
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get unit(): string {
-    return this.#unit;
-  }
-
-  set unit(value: string) {
-    const next = value ?? "";
-    if (next === this.#unit) return;
-    this.#unit = next;
-    this.reflectString("unit", next);
-    this.requestRender();
   }
 
   get value(): number {
@@ -205,32 +190,6 @@ export class ScaleStepper extends SbElement {
     this.requestRender();
   }
 
-  get decreaseName(): string {
-    return this.#decreaseName || DEFAULT_DECREASE_NAME;
-  }
-
-  set decreaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#decreaseName) return;
-    this.#decreaseName = next;
-    if (next === "") this.removeAttribute("decrease-name");
-    else this.reflectString("decrease-name", next);
-    this.requestRender();
-  }
-
-  get increaseName(): string {
-    return this.#increaseName || DEFAULT_INCREASE_NAME;
-  }
-
-  set increaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#increaseName) return;
-    this.#increaseName = next;
-    if (next === "") this.removeAttribute("increase-name");
-    else this.reflectString("increase-name", next);
-    this.requestRender();
-  }
-
   /** The − control is on unless a bound flag says no (WKT-29/WKT-08). */
   get canDecrease(): boolean {
     return this.#canDecrease ?? this.#value > this.#min;
@@ -255,8 +214,8 @@ export class ScaleStepper extends SbElement {
 
     // Write-on-change: the rider's 10 Hz poll re-renders the footer controls;
     // the stepper's text nodes stay put unless a value really changed.
-    setHiddenIfChanged(parts.label, this.#label === "");
-    setTextIfChanged(parts.label, this.#label === "" ? "" : this.#label);
+    setHiddenIfChanged(parts.label, this.label === "");
+    setTextIfChanged(parts.label, this.label === "" ? "" : this.label);
 
     parts.minus.disabled = !this.canDecrease;
     parts.plus.disabled = !this.canIncrease;
@@ -264,8 +223,8 @@ export class ScaleStepper extends SbElement {
     setAttributeIfChanged(parts.plus, "aria-label", this.controlName("increase"));
 
     setTextIfChanged(parts.value, String(this.#value));
-    setHiddenIfChanged(parts.unit, this.#unit === "");
-    setTextIfChanged(parts.unit, this.#unit === "" ? "" : this.#unit);
+    setHiddenIfChanged(parts.unit, this.unit === "");
+    setTextIfChanged(parts.unit, this.unit === "" ? "" : this.unit);
   }
 
   private controlName(direction: "decrease" | "increase"): string {
@@ -274,7 +233,7 @@ export class ScaleStepper extends SbElement {
         ? "components.scaleStepper.decrease"
         : "components.scaleStepper.increase"
     );
-    return this.#label === "" ? verb : `${verb} ${this.#label}`;
+    return this.label === "" ? verb : `${verb} ${this.label}`;
   }
 
   private ensureParts(): ScaleStepperParts {

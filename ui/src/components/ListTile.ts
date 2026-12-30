@@ -26,7 +26,7 @@
 import "./ListTile.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type BoolProps, type TextProps } from "../lib/element";
 
 interface ListTileParts {
   dot: HTMLSpanElement;
@@ -39,11 +39,23 @@ export class ListTile extends SbElement {
   static readonly observedAttributes = ["title", "meta", "status", "action", "status-busy"];
   static override readonly booleanAttributes = ["status-busy"];
 
-  #title = t("components.listTile.title");
-  #meta = t("components.listTile.meta");
-  #status = t("components.listTile.status");
-  #action = "";
-  #statusBusy = false;
+  static override readonly textProps: TextProps = {
+    title: t("components.listTile.title"),
+    meta: t("components.listTile.meta"),
+    status: t("components.listTile.status"),
+    action: { initial: "", reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    statusBusy: false
+  };
+
+  declare action: string;
+  declare meta: string;
+  declare status: string;
+  declare statusBusy: boolean;
+  declare title: string;
+
   #parts: ListTileParts | null = null;
 
   constructor() {
@@ -52,75 +64,14 @@ export class ListTile extends SbElement {
     this.addEventListener("keydown", this.onKeydown);
   }
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get status(): string {
-    return this.#status;
-  }
-
-  set status(value: string) {
-    const next = value ?? "";
-    if (next === this.#status) return;
-    this.#status = next;
-    this.reflectString("status", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  get statusBusy(): boolean {
-    return this.#statusBusy;
-  }
-
-  set statusBusy(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#statusBusy) return;
-    this.#statusBusy = next;
-    this.reflectBoolean("status-busy", next);
-    this.requestRender();
-  }
-
-  set action(value: string) {
-    const next = value ?? "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
-
   /** Title actually rendered: the prop or the master sample. */
   get displayTitle(): string {
-    return this.#title || t("components.listTile.title");
+    return this.title || t("components.listTile.title");
   }
 
   /** True when the tile carries an action and is therefore a button. */
   get activatable(): boolean {
-    return this.#action !== "";
+    return this.action !== "";
   }
 
   protected render(): void {
@@ -129,11 +80,9 @@ export class ListTile extends SbElement {
 
     parts.title.textContent = this.displayTitle;
 
-    const metaHidden = this.#meta === "";
-    parts.meta.hidden = metaHidden;
-    parts.meta.textContent = metaHidden ? "" : this.#meta;
+    setSlotText(parts.meta, this.meta);
 
-    const statusHidden = this.#status === "";
+    const statusHidden = this.status === "";
     parts.status.hidden = statusHidden;
     if (statusHidden) {
       parts.status.replaceChildren();
@@ -141,7 +90,7 @@ export class ListTile extends SbElement {
       // The shared status line (word + busy ring while the status is in
       // progress; ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
       parts.status.replaceChildren(
-        createDeviceStatus({ word: this.#status, busy: this.#statusBusy })
+        createDeviceStatus({ word: this.status, busy: this.statusBusy })
       );
     }
     parts.dot.hidden = statusHidden;
@@ -178,7 +127,7 @@ export class ListTile extends SbElement {
 
   private readonly onClick = (): void => {
     if (!this.activatable) return;
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
@@ -187,7 +136,7 @@ export class ListTile extends SbElement {
       return;
     }
     event.preventDefault();
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 }
 

@@ -39,7 +39,7 @@
 
 import "./NoticeBadge.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 /** The four tone variants of `cmp / notice-badge` (contract property Tone). */
 export type NoticeTone = "danger" | "info" | "success" | "warning";
@@ -73,12 +73,21 @@ export class NoticeBadge extends SbElement {
   static readonly observedAttributes = ["tone", "count", "cleared", "cleared-count", "action", "label"];
   static override readonly booleanAttributes = ["cleared"];
 
+  static override readonly textProps: TextProps = {
+    action: { initial: DEFAULT_ACTION, trimmed: true, blank: DEFAULT_ACTION },
+    label: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    cleared: { mode: "attribute" }
+  };
+
+  declare action: string;
+  declare label: string;
+
   #tone: NoticeTone = "warning";
   #count: number | null = null;
-  #cleared = false;
   #clearedCount: number | null = null;
-  #action = DEFAULT_ACTION;
-  #label = "";
   #parts: NoticeBadgeParts | null = null;
 
   get tone(): NoticeTone {
@@ -106,18 +115,6 @@ export class NoticeBadge extends SbElement {
     this.requestRender();
   }
 
-  get cleared(): boolean {
-    return this.#cleared;
-  }
-
-  set cleared(input: boolean | string | null) {
-    const next = input === true || input === "" || input === "true" || input === "cleared";
-    if (next === this.#cleared) return;
-    this.#cleared = next;
-    this.reflectBoolean("cleared", next);
-    this.requestRender();
-  }
-
   get clearedCount(): number | null {
     return this.#clearedCount;
   }
@@ -131,33 +128,9 @@ export class NoticeBadge extends SbElement {
     this.requestRender();
   }
 
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION;
-    if (next === this.#action) return;
-    this.#action = next;
-    this.reflectString("action", next);
-    this.requestRender();
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
   /** The accessible name: the label prop or the catalogue default. */
   get displayLabel(): string {
-    return this.#label || t("components.noticeBadge.label");
+    return this.label || t("components.noticeBadge.label");
   }
 
   /** The number the cleared token shows: the prop or the master sample `1`. */
@@ -170,15 +143,15 @@ export class NoticeBadge extends SbElement {
   protected render(): void {
     this.classList.add("sb-notice-badge");
     this.dataset.tone = this.#tone;
-    this.dataset.state = this.#cleared ? "cleared" : "active";
+    this.dataset.state = this.cleared ? "cleared" : "active";
     const parts = this.ensureParts();
 
     parts.button.setAttribute("aria-label", this.displayLabel);
     parts.mark.textContent = t("components.noticeBadge.mark");
 
-    parts.icon.hidden = this.#cleared;
+    parts.icon.hidden = this.cleared;
 
-    const clearedHidden = !this.#cleared;
+    const clearedHidden = !this.cleared;
     parts.cleared.hidden = clearedHidden;
     parts.cleared.textContent = clearedHidden ? "" : this.displayClearedCount;
 
@@ -194,7 +167,7 @@ export class NoticeBadge extends SbElement {
     button.type = "button";
     button.className = "sb-notice-badge__button";
     button.addEventListener("click", () => {
-      this.emit("sb-action", { name: this.#action });
+      this.emit("sb-action", { name: this.action });
     });
 
     const icon = document.createElement("span");
@@ -229,6 +202,12 @@ export class NoticeBadge extends SbElement {
     this.#parts = { button, icon, mark, count, cleared };
     return this.#parts;
   }
+}
+
+/** `cleared` also takes the untyped attribute strings (a markup-written flag). */
+export interface NoticeBadge {
+  get cleared(): boolean;
+  set cleared(value: boolean | string | null);
 }
 
 if (!customElements.get("sb-notice-badge")) {

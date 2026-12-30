@@ -24,7 +24,7 @@
 
 import "./switch.css";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, type BoolProps, type TextProps } from "./element";
 
 const DEFAULT_ACTION_NAME = "toggle";
 
@@ -38,9 +38,20 @@ export class SbSwitch extends SbElement {
   static readonly observedAttributes = ["checked", "label", "name"];
   static override readonly booleanAttributes = ["checked"];
 
-  #checked = false;
-  #label = t("components.switch.label");
-  #actionName = "";
+  static override readonly textProps: TextProps = {
+    label: t("components.switch.label"),
+    /** The sb-action name of a press; `""` falls back to `toggle`. */
+    name: { initial: "", fallback: DEFAULT_ACTION_NAME, reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    checked: false
+  };
+
+  declare checked: boolean;
+  declare label: string;
+  declare name: string;
+
   #parts: SwitchParts | null = null;
 
   constructor() {
@@ -48,50 +59,12 @@ export class SbSwitch extends SbElement {
     this.addEventListener("click", this.onClick);
   }
 
-  get checked(): boolean {
-    return this.#checked;
-  }
-
-  set checked(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#checked) return;
-    this.#checked = next;
-    this.reflectBoolean("checked", next);
-    this.requestRender();
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name of a press; `""` falls back to `toggle`. */
-  get name(): string {
-    return this.#actionName || DEFAULT_ACTION_NAME;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    if (next === "") this.removeAttribute("name");
-    else this.reflectString("name", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-switch");
     const parts = this.ensureParts();
-    parts.control.setAttribute("aria-checked", this.#checked ? "true" : "false");
-    parts.control.setAttribute("aria-label", this.#label);
-    parts.control.dataset.state = this.#checked ? "on" : "off";
+    parts.control.setAttribute("aria-checked", this.checked ? "true" : "false");
+    parts.control.setAttribute("aria-label", this.label);
+    parts.control.dataset.state = this.checked ? "on" : "off";
   }
 
   private ensureParts(): SwitchParts {
@@ -118,7 +91,7 @@ export class SbSwitch extends SbElement {
   }
 
   private readonly onClick = (): void => {
-    this.emit("sb-action", { name: this.name, checked: !this.#checked });
+    this.emit("sb-action", { name: this.name, checked: !this.checked });
   };
 }
 

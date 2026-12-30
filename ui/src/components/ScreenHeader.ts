@@ -37,7 +37,7 @@
 
 import "./ScreenHeader.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { createIconButton, type IconButton } from "../lib/iconButton";
 import { MenuButton } from "./MenuButton";
 
@@ -69,107 +69,37 @@ export class ScreenHeader extends SbElement {
   ];
   static readonly booleanAttributes = ["back"];
 
-  #title = "";
-  #subtitle = "";
-  #back = false;
-  #linkLabel = "";
-  #linkName = DEFAULT_LINK_NAME;
-  #actionLabel = "";
-  #actionName = DEFAULT_ACTION_NAME;
+  static override readonly textProps: TextProps = {
+    title: "",
+    subtitle: "",
+    /** The secondary text action's word (`Details ›`; "" leaves it unattached). */
+    linkLabel: "",
+    /** The sb-action name the link action emits. */
+    linkName: { initial: DEFAULT_LINK_NAME, trimmed: true, blank: DEFAULT_LINK_NAME },
+    /** The wide header text action's word ("" hides the action). */
+    actionLabel: "",
+    /** The sb-action name the header's text action emits. */
+    actionName: { initial: DEFAULT_ACTION_NAME, trimmed: true, blank: DEFAULT_ACTION_NAME }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    back: false
+  };
+
+  declare actionLabel: string;
+  declare actionName: string;
+  declare back: boolean;
+  declare linkLabel: string;
+  declare linkName: string;
+  declare subtitle: string;
+  declare title: string;
+
   #menu = true;
   #parts: ScreenHeaderParts | null = null;
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get subtitle(): string {
-    return this.#subtitle;
-  }
-
-  set subtitle(value: string) {
-    const next = value ?? "";
-    if (next === this.#subtitle) return;
-    this.#subtitle = next;
-    this.reflectString("subtitle", next);
-    this.requestRender();
-  }
-
-  get back(): boolean {
-    return this.#back;
-  }
-
-  set back(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#back) return;
-    this.#back = next;
-    this.reflectBoolean("back", next);
-    this.requestRender();
-  }
-
   /** The title actually rendered: the prop or the master sample. */
   get displayTitle(): string {
-    return this.#title || t("components.screenHeader.title");
-  }
-
-  /** The secondary text action's word (`Details ›`; "" leaves it unattached). */
-  get linkLabel(): string {
-    return this.#linkLabel;
-  }
-
-  set linkLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#linkLabel) return;
-    this.#linkLabel = next;
-    this.reflectString("link-label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name the link action emits. */
-  get linkName(): string {
-    return this.#linkName;
-  }
-
-  set linkName(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_LINK_NAME;
-    if (next === this.#linkName) return;
-    this.#linkName = next;
-    this.reflectString("link-name", next);
-    this.requestRender();
-  }
-
-  /** The wide header text action's word ("" hides the action). */
-  get actionLabel(): string {
-    return this.#actionLabel;
-  }
-
-  set actionLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionLabel) return;
-    this.#actionLabel = next;
-    this.reflectString("action-label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name the header's text action emits. */
-  get actionName(): string {
-    return this.#actionName;
-  }
-
-  set actionName(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION_NAME;
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    this.reflectString("action-name", next);
-    this.requestRender();
+    return this.title || t("components.screenHeader.title");
   }
 
   /** Whether the nested `cmp / menu` (⋯) is drawn; default true (the master). */
@@ -199,22 +129,22 @@ export class ScreenHeader extends SbElement {
       parts.menuSlot.remove();
     }
 
-    parts.back.button.hidden = !this.#back;
+    parts.back.button.hidden = !this.back;
     parts.title.textContent = this.displayTitle;
-    parts.subtitle.textContent = this.#subtitle;
-    parts.subtitle.hidden = this.#subtitle === "";
+    parts.subtitle.textContent = this.subtitle;
+    parts.subtitle.hidden = this.subtitle === "";
 
-    parts.action.button.hidden = this.#actionLabel === "";
-    parts.action.button.setAttribute("aria-label", this.#actionLabel);
-    parts.action.glyph.textContent = this.#actionLabel;
+    parts.action.button.hidden = this.actionLabel === "";
+    parts.action.button.setAttribute("aria-label", this.actionLabel);
+    parts.action.glyph.textContent = this.actionLabel;
 
     // The secondary text action is attached only while it has a word: a
     // header without one keeps the four-slot anatomy of the master.
-    if (this.#linkLabel === "") {
+    if (this.linkLabel === "") {
       parts.link.remove();
     } else {
-      parts.link.textContent = this.#linkLabel;
-      parts.link.setAttribute("aria-label", this.#linkLabel);
+      parts.link.textContent = this.linkLabel;
+      parts.link.setAttribute("aria-label", this.linkLabel);
       if (parts.link.parentElement !== this) this.insertBefore(parts.link, parts.action.button);
     }
   }
@@ -266,11 +196,11 @@ export class ScreenHeader extends SbElement {
   };
 
   private readonly onLink = (): void => {
-    this.emit("sb-action", { name: this.#linkName });
+    this.emit("sb-action", { name: this.linkName });
   };
 
   private readonly onAction = (): void => {
-    this.emit("sb-action", { name: this.#actionName });
+    this.emit("sb-action", { name: this.actionName });
   };
 }
 

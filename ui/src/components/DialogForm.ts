@@ -45,7 +45,7 @@ import "./DialogForm.css";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 const DEFAULT_PRIMARY_NAME = "primary";
 const DEFAULT_SECONDARY_NAME = "secondary";
@@ -80,16 +80,33 @@ export class DialogForm extends SbElement {
   ];
   static override readonly booleanAttributes = ["closable", "primary-disabled"];
 
-  #title = t("components.dialogForm.title");
-  #body = t("components.dialogForm.body");
-  #closable = true;
-  #closeLabel = t("components.dialogForm.closeLabel");
-  #closeName = "";
-  #primaryLabel = t("components.dialogForm.primary");
-  #primaryName = "";
-  #primaryDisabled = false;
-  #secondaryLabel = t("components.dialogForm.secondary");
-  #secondaryName = "";
+  static override readonly textProps: TextProps = {
+    title: t("components.dialogForm.title"),
+    body: t("components.dialogForm.body"),
+    closeLabel: t("components.dialogForm.closeLabel"),
+    closeName: { initial: "", fallback: DEFAULT_CLOSE_NAME, trimmed: true, reflect: "non-empty" },
+    primaryLabel: t("components.dialogForm.primary"),
+    primaryName: { initial: "", fallback: DEFAULT_PRIMARY_NAME, trimmed: true, reflect: "non-empty" },
+    secondaryLabel: t("components.dialogForm.secondary"),
+    secondaryName: { initial: "", fallback: DEFAULT_SECONDARY_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    closable: { initial: true },
+    primaryDisabled: false
+  };
+
+  declare body: string;
+  declare closable: boolean;
+  declare closeLabel: string;
+  declare closeName: string;
+  declare primaryDisabled: boolean;
+  declare primaryLabel: string;
+  declare primaryName: string;
+  declare secondaryLabel: string;
+  declare secondaryName: string;
+  declare title: string;
+
   #titleId = `sb-dialog-form-title-${++titleSequence}`;
   #parts: DialogFormParts | null = null;
 
@@ -98,105 +115,7 @@ export class DialogForm extends SbElement {
     this.addEventListener("click", this.onClick);
   }
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
-    this.requestRender();
-  }
-
-  get closable(): boolean {
-    return this.#closable;
-  }
-
-  set closable(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#closable) return;
-    this.#closable = next;
-    this.reflectBoolean("closable", next);
-    this.requestRender();
-  }
-
-  get closeLabel(): string {
-    return this.#closeLabel;
-  }
-
-  set closeLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#closeLabel) return;
-    this.#closeLabel = next;
-    this.reflectString("close-label", next);
-    this.requestRender();
-  }
-
-  get closeName(): string {
-    return this.#closeName || DEFAULT_CLOSE_NAME;
-  }
-
-  set closeName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#closeName) return;
-    this.#closeName = next;
-    if (next === "") this.removeAttribute("close-name");
-    else this.reflectString("close-name", next);
-    this.requestRender();
-  }
-
-  get primaryLabel(): string {
-    return this.#primaryLabel;
-  }
-
-  set primaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#primaryLabel) return;
-    this.#primaryLabel = next;
-    this.reflectString("primary-label", next);
-    this.requestRender();
-  }
-
-  get primaryName(): string {
-    return this.#primaryName || DEFAULT_PRIMARY_NAME;
-  }
-
-  set primaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#primaryName) return;
-    this.#primaryName = next;
-    if (next === "") this.removeAttribute("primary-name");
-    else this.reflectString("primary-name", next);
-    this.requestRender();
-  }
-
   /** The primary action rendered disabled (the DSN-14 `Resuming in 3` slot). */
-  get primaryDisabled(): boolean {
-    return this.#primaryDisabled;
-  }
-
-  set primaryDisabled(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#primaryDisabled) return;
-    this.#primaryDisabled = next;
-    this.reflectBoolean("primary-disabled", next);
-    this.requestRender();
-  }
-
   /**
    * The master's body slot: a region under the text body line the calling
    * screen fills with its own board (DSN-14's frozen ELAPSED figure and
@@ -207,34 +126,9 @@ export class DialogForm extends SbElement {
     return this.ensureParts().slot;
   }
 
-  get secondaryLabel(): string {
-    return this.#secondaryLabel;
-  }
-
-  set secondaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#secondaryLabel) return;
-    this.#secondaryLabel = next;
-    this.reflectString("secondary-label", next);
-    this.requestRender();
-  }
-
-  get secondaryName(): string {
-    return this.#secondaryName || DEFAULT_SECONDARY_NAME;
-  }
-
-  set secondaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#secondaryName) return;
-    this.#secondaryName = next;
-    if (next === "") this.removeAttribute("secondary-name");
-    else this.reflectString("secondary-name", next);
-    this.requestRender();
-  }
-
   /** True when a secondary action is rendered beside the primary (row-split). */
   get hasSecondary(): boolean {
-    return this.#secondaryLabel !== "";
+    return this.secondaryLabel !== "";
   }
 
   protected render(): void {
@@ -245,26 +139,26 @@ export class DialogForm extends SbElement {
     const parts = this.ensureParts();
 
     parts.title.id = this.#titleId;
-    parts.title.textContent = this.#title;
-    parts.title.hidden = this.#title === "";
+    parts.title.textContent = this.title;
+    parts.title.hidden = this.title === "";
 
-    parts.close.hidden = !this.#closable;
-    parts.close.setAttribute("aria-label", this.#closeLabel);
+    parts.close.hidden = !this.closable;
+    parts.close.setAttribute("aria-label", this.closeLabel);
     parts.closeGlyph.textContent = t("components.dialogForm.closeGlyph");
 
-    parts.body.hidden = this.#body === "";
-    parts.body.textContent = this.#body === "" ? "" : this.#body;
+    parts.body.hidden = this.body === "";
+    parts.body.textContent = this.body === "" ? "" : this.body;
 
-    const hasPrimary = this.#primaryLabel !== "";
+    const hasPrimary = this.primaryLabel !== "";
     const hasSecondary = this.hasSecondary;
     parts.primary.hidden = !hasPrimary;
     parts.primary.applyProps({
-      label: this.#primaryLabel,
+      label: this.primaryLabel,
       action: this.primaryName,
-      disabled: this.#primaryDisabled
+      disabled: this.primaryDisabled
     });
     parts.secondary.hidden = !hasSecondary;
-    parts.secondary.applyProps({ label: this.#secondaryLabel, action: this.secondaryName });
+    parts.secondary.applyProps({ label: this.secondaryLabel, action: this.secondaryName });
     parts.actions.hidden = !hasPrimary && !hasSecondary;
   }
 
@@ -314,7 +208,7 @@ export class DialogForm extends SbElement {
     const target = event.target as Node | null;
     if (target === null) return;
     if (parts.close.contains(target)) {
-      if (!this.#closable) return;
+      if (!this.closable) return;
       this.emit("sb-action", { name: this.closeName });
     }
   };

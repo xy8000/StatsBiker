@@ -12,45 +12,14 @@
 // Props: label (string, defaults to the master sample `Synced`).
 
 import "./StatusChip.css";
-import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { type StringKey } from "../copy/strings";
+import { DotLabelChip } from "../lib/labelChip";
 
-export class StatusChip extends SbElement {
+export class StatusChip extends DotLabelChip {
   static readonly observedAttributes = ["label"];
 
-  #label = "";
-  #text: HTMLSpanElement | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  /** The label actually rendered: the prop or the master sample. */
-  get displayLabel(): string {
-    return this.#label || t("components.statusChip.label");
-  }
-
-  protected render(): void {
-    this.classList.add("sb-status-chip");
-    if (!this.#text) {
-      const dot = document.createElement("span");
-      dot.className = "sb-status-chip__dot";
-      dot.setAttribute("aria-hidden", "true");
-      const text = document.createElement("span");
-      text.className = "sb-status-chip__label";
-      this.replaceChildren(dot, text);
-      this.#text = text;
-    }
-    this.#text.textContent = this.displayLabel;
-  }
+  protected readonly hostClass = "sb-status-chip";
+  protected readonly sampleKey: StringKey = "components.statusChip.label";
 }
 
 if (!customElements.get("sb-status-chip")) {
