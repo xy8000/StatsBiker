@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- StatsBiker adaptive-icon foreground: the mark from
      docs/brand/statsbiker-icon.svg, centred in the 66 dp adaptive safe-zone
-     circle of the 108 dp canvas (scale 0.14215, i.e. the glyph's outermost
-     pixel sits at radius 33.00 of 108 units). Same geometry as the
-     mipmap-*/ic_launcher_foreground.png renders. -->
+     circle of the 108 dp canvas (scale 0.142147, translate 17.0773,17.9657,
+     i.e. the glyph's outermost pixel sits at radius 33.00 of 108 units). Same
+     geometry as the mipmap-*/ic_launcher_foreground.png renders; the mark
+     paths are unchanged from the circular master, only the background tile
+     changed (issue 655, docs/brand/README.md). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
