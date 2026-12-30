@@ -8,6 +8,67 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.28 — 2026-12-30
+
+### Features
+
+- **cluster**: three-bar link indicator, no Connect/Disconnect, no not reachable (CLU-19, NFR-55, issue 633) (`bb96924b`)
+- **cluster**: one Devices table, captions and state words (issues 632-638) (`5e2001b0`)
+- **cluster**: CS-11 — foreign peripheral use: proxied readings, routed commands, provenance (`7bdd4206`)
+- **ui**: CS-13 — ride surfaces: role slot, every control, notices, chips (CLU-10/12/19, PLT-03) (`d1a09dd4`)
+- **cluster**: CS-12 — Cluster screen: MEMBERS, QUORUM, LEASES, KNOWN and the notice band (`11d2a4da`)
+- **cluster**: CS-10 — actions and the acknowledgement rule, the shadow log, finalise once (`75c5d9ac`)
+- **diagnostics**: the read-only cluster log in Diagnostics (PLT-20, CLU-01, #639) (`ca765ec3`)
+- **cluster**: CS-08 — inventory publish, refresh, leave, record-only, late trainer and the KNOWN section (`420b99a4`)
+- **cluster**: BE — cluster link auto-connect, stable presence and link level in the snapshot (CLU-01, CLU-04, CLU-19, CLU-23) (`13a72648`)
+- **cluster**: CS-07 — link measurement, score, reach and eligibility (`58402a12`)
+- **cluster**: CS-09 — replicated session state (loro) and the late-joiner snapshot (`f0cad6e6`)
+- **cluster**: CS-06 — per-peripheral on-demand permit, fencing and write authority (`a33f3dfc`)
+- **cluster**: CS-05 — the replicated membership table, the quorum per N, the pair rule and the session fence (`4f0c8c76`)
+- **cluster**: CS-04 — session transport and Raft plumbing (proto 4) (`4396d159`)
+- **cluster**: CS-03 — session contract: ports, migration 40, DTO, fixtures (CLU-03/06/07/10/15/19) (`eb7d53fe`)
+- **cluster**: CS-02 — domain session rules (§8.7.1–§8.7.3) in sb-domain (CLU-04/05/06/07/11) (`e3b2fbbf`)
+- **cluster**: drop the replaced-value message (CLU-21/CLU-23, plan §10.12) (`61ab90f6`)
+
+### Fixes
+
+- **cluster**: keep deviceKindWord for the ride's device chips (CS-13) (`c47d895a`)
+- **cluster**: CS-09 — never advance the peer's known document version on receive (`1628bd90`)
+- **cluster**: CS-07 loopback rig waits for the converged table before comparing it (`f238448c`)
+- **cluster**: CS-07 clippy — is_multiple_of in the scripted-profile test helper (`5753f096`)
+- **ui**: clear the new-code findings the structural batch introduced (`90e4e676`)
+
+### Refactoring
+
+- **ui**: flatten the last two nested ternaries (typescript:S3358) (`f8c63781`)
+- **ui**: declare the string and boolean props on SbElement (typescript:S7760) (`744f1ce9`)
+
+### Tests
+
+- **ui**: cover the resolved-notice helper's branches (CS-14) (`cabc9e07`)
+- **ui**: CS-14 — browser proof of the cluster session surfaces (CLU-10/12/19, NFR-50, NFR-55) (`6ca488ea`)
+- **cluster**: wait for the reach diagnostics to settle before comparing them (CS-07 rig flake) (`a918eb98`)
+- **diagnostics**: cluster-log sweep skips clusterLog; manual-disconnect test injects the advert after the block (PLT-20, CLU-01, #639) (`9deb4076`)
+- **cluster**: the laptop lane test asserts discovery refresh; auto-connect is the service's (CLU-01) (`d0a822b9`)
+- **cluster**: CS-03 — rewind the library-upgrade and migration-journal fixtures past migration 40 (`9929ea96`)
+- **cluster**: CS-03 — bump the laptop rehearsal schema-version constants to 40 (`507b3534`)
+- **shell**: pin CURRENT_VERSION to migration 39 in the shell schema tests (`4dfc8d60`)
+- **ui**: use the dedicated assertion matchers Sonar names (typescript:S5906) (`871fba68`)
+
+### Chores
+
+- **ui**: flatten the nested promise chains into async/await (typescript:S9381) (`c1dc83c6`)
+- **ui**: reject command failures with a real Error carrying the ErrorDto (typescript:S6671) (`e036b157`)
+- **ui**: extract the nested ternaries into independent statements (typescript:S3358) (`3f3a3782`)
+- **ui**: read text props through a nullish-safe helper (typescript:S7760) (`bd0097c6`)
+
+### Reverts
+
+- **ui**: withdraw the S7760 text-prop helper until the component boilerplate is de-duplicated (`1f1a098f`)
+
+### Other changes
+
+- CS-01: dependency gate — openraft 0.10, loro 1.21, tokio behind sb-cluster/session (`ea0ccc86`)
 ## v0.1.27 — 2026-12-30
 
 ### Features
