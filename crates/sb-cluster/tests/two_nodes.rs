@@ -1384,6 +1384,7 @@ fn replication_a_tie_breaks_on_the_smaller_device_and_both_sides_converge() {
     rep_write(&joiner, EntityKind::Setting, "ftp_w", b"292", same);
 
     host.service.connect(&joiner_id);
+    joiner.service.connect(&host_id);
     assert!(
         wait_current(&host, &joiner),
         "both converge after the reconnect"
@@ -1517,6 +1518,7 @@ fn replication_offline_changes_on_both_sides_converge_on_return() {
     );
 
     host.service.connect(&joiner_id);
+    joiner.service.connect(&host_id);
     assert!(wait_current(&host, &joiner), "both back to current");
     for (kind, entity_id, payload) in [
         (EntityKind::Setting, "max_hr_bpm", b"190".to_vec()),
@@ -1546,7 +1548,10 @@ fn replication_a_restart_keeps_the_pending_set_and_resumes_from_the_cursor() {
     let host_id = host.device_id();
     let joiner_id = joiner.device_id();
     host.service.disconnect(&joiner_id);
-    assert!(wait_until(2_000, || !host.snapshot().link_of(&joiner_id).0));
+    joiner.service.disconnect(&host_id);
+    assert!(wait_until(2_000, || {
+        !host.snapshot().link_of(&joiner_id).0 && !joiner.snapshot().link_of(&host_id).0
+    }));
 
     rep_write(&host, EntityKind::Setting, "ftp_w", b"300", 65_001_000);
     rep_write(
@@ -1578,6 +1583,7 @@ fn replication_a_restart_keeps_the_pending_set_and_resumes_from_the_cursor() {
     }
     drop(host);
     restarted.service.connect(&joiner_id);
+    joiner.service.connect(&host_id);
     assert!(
         wait_current(&restarted, &joiner),
         "the restarted node converges"

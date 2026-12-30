@@ -80,11 +80,11 @@ pub use backup::{
     restore_report_from_document, restore_target_rides, suggested_backup_file_name,
 };
 pub use cluster::{
-    ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterStateView,
-    PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, build_view, cancel_pairing, cluster_state,
-    connect, disconnect, ensure_identity, link_class_word, link_of, pair_with_code,
-    pairing_is_live, platform_word, refresh_discovery, scan_discovery, short_id, start_pairing,
-    unpair,
+    ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterStateView, ClusterStateWord,
+    PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, aggregate_cluster_state, build_view,
+    cancel_pairing, cluster_state, connect, disconnect, ensure_identity, link_class_word, link_of,
+    pair_with_code, pairing_is_live, peer_cluster_state, platform_word, refresh_discovery,
+    scan_discovery, short_id, start_pairing, unpair,
 };
 pub use cluster_replication::{
     ClusterHlcView, ClusterReplicationView, ReplicationState, peer_replication_view,

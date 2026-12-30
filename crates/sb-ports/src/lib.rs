@@ -60,10 +60,10 @@ pub use cluster::{
     CLUSTER_PROTOCOL_VERSION, CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterError, ClusterIdentityPort, ClusterLinkPort, ClusterPeerLink, ClusterPlatform,
     ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert, LinkOutcome, PAIRING_CODE_LEN,
-    PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS, PAIRING_VALID_ROLLS, PairingCode,
-    PairingFailure, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice,
-    TrustedPeer, is_pairing_code, pairing_view, short_id,
+    DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert, LINK_LOST_SILENCE_MS, LinkOutcome,
+    PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS,
+    PAIRING_VALID_ROLLS, PairingCode, PairingFailure, PairingOutcome, PeerAdvert, RefusalReason,
+    RefusedPeer, ThisDevice, TrustedPeer, is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
