@@ -451,6 +451,48 @@ PLAN_FIXTURE = """# plan
 """
 
 
+# Issue 684: the adaptive launcher icon fixtures (API 26+) — the two
+# mipmap-anydpi-v26 adaptive-icon XMLs, the full-bleed background layer and
+# the mark-only foreground layer.
+ADAPTIVE_ICON_FIXTURE = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+"""
+
+ICON_BACKGROUND_FIXTURE = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0E1116"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+</vector>
+"""
+
+ICON_FOREGROUND_FIXTURE = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="17.0773"
+        android:translateY="17.9657"
+        android:scaleX="0.142147"
+        android:scaleY="0.142147">
+        <path
+            android:pathData="M 218,196 A 104,104 0 1,0 264,330"
+            android:strokeColor="#1F5EFF"
+            android:strokeWidth="44" />
+    </group>
+</vector>
+"""
+
+
 def gen_tracked_files() -> list[str]:
     """The committed gen/android project files (manifest, gradle, wrapper, activity, resources)."""
     return [
@@ -477,6 +519,12 @@ def gen_tracked_files() -> list[str]:
         CLUSTER_KT_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
+        # Issue 684: the adaptive launcher icon files are part of the committed
+        # gen/android source tree too.
+        ADAPTIVE_ICON_LAUNCHER_REL,
+        ADAPTIVE_ICON_ROUND_REL,
+        ICON_BACKGROUND_REL,
+        ICON_FOREGROUND_REL,
         f"{GEN_REL}/buildSrc/build.gradle.kts",
     ]
 
@@ -555,6 +603,12 @@ def valid_sources() -> dict[str, Any]:
         "tracked_android": gen_tracked_files(),
         "tracked_secret_files": [],
         "manifest": VALID_MANIFEST,
+        "adaptive_icon": {
+            "ic_launcher": ADAPTIVE_ICON_FIXTURE,
+            "ic_launcher_round": ADAPTIVE_ICON_FIXTURE,
+            "background": ICON_BACKGROUND_FIXTURE,
+            "foreground": ICON_FOREGROUND_FIXTURE,
+        },
         "proguard": VALID_PROGUARD,
         "gradle": VALID_GRADLE,
         "verification_metadata": VALID_VERIFICATION_METADATA,

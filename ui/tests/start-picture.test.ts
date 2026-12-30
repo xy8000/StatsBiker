@@ -38,7 +38,8 @@ describe("issue 660 the start picture in the delivered document", () => {
     expect(svg?.[1]).toContain('width="96"');
     expect(svg?.[1]).toContain('height="96"');
     expect(svg?.[1]).toContain('aria-hidden="true"');
-    // Circle background and both mark paths: the master as it is (issue 655).
+    // Rounded-square background and both mark paths: the master as it is
+    // (issue 684 — the rx=116 tile that fills the slot; issue 655's circle is gone).
     expect(normalise(svg?.[2] ?? "")).toBe(normalise(masterInner));
     expect(svg?.[2]).toContain('fill="#0E1116"');
     expect(svg?.[2]?.match(/stroke="#1F5EFF"/g)).toHaveLength(2);

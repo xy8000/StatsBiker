@@ -1033,6 +1033,10 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         SAFE_AREA_KT_REL,
         CLUSTER_KT_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
+        ADAPTIVE_ICON_LAUNCHER_REL,
+        ADAPTIVE_ICON_ROUND_REL,
+        ICON_BACKGROUND_REL,
+        ICON_FOREGROUND_REL,
         f"{GEN_REL}/buildSrc/build.gradle.kts",
         f"{GEN_REL}/.gitignore",
         f"{GEN_REL}/app/.gitignore",
@@ -1809,6 +1813,116 @@ def check_dependency_verification(metadata: str | None, errors: list[str]) -> No
             )
 
 
+def check_launcher_icon(sources: dict[str, Any], errors: list[str]) -> None:
+    """Issue 684: the Android adaptive launcher icon (API 26+).
+
+    Without a `mipmap-anydpi-v26` `<adaptive-icon>` the launcher renders the
+    legacy bitmap smaller inside a launcher-chosen shape, leaving a ring around
+    the tile. The adaptive icon needs the two layers: a full-bleed #0E1116
+    background (the launcher owns the mask) and the mark-only foreground.
+    """
+    adaptive = sources.get("adaptive_icon") or {}
+    for key in ("ic_launcher", "ic_launcher_round"):
+        label = f"res/mipmap-anydpi-v26/{key}.xml"
+        text = adaptive.get(key)
+        if text is None:
+            errors.append(
+                f"{label} is missing — without an <adaptive-icon> the Android 26+ launcher "
+                "renders the legacy mipmap bitmap inside its own shape and rings it "
+                "(issue 684, docs/brand/README.md)"
+            )
+            continue
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as error:
+            errors.append(f"{label}: not well-formed XML ({error})")
+            continue
+        if root.tag != "adaptive-icon":
+            errors.append(
+                f"{label}: the root element must be <adaptive-icon> (got {root.tag!r}) — "
+                "an adaptive icon is what makes the launcher mask the two 108 dp layers "
+                "(issue 684)"
+            )
+            continue
+        for layer, ref in (
+            ("background", ICON_BACKGROUND_REF),
+            ("foreground", ICON_FOREGROUND_REF),
+        ):
+            element = root.find(layer)
+            if element is None:
+                errors.append(
+                    f"{label}: missing the <{layer}> layer — an adaptive icon needs "
+                    f'<{layer} android:drawable="{ref}" /> (issue 684)'
+                )
+                continue
+            drawable = element.get(A + "drawable")
+            if drawable != ref:
+                errors.append(
+                    f'{label}: <{layer} android:drawable> must be "{ref}" '
+                    f"(got {drawable!r}) — the layer must reference the committed vector "
+                    "drawable (issue 684)"
+                )
+
+    background_label = "res/drawable/ic_launcher_background.xml"
+    background = adaptive.get("background")
+    if background is None:
+        errors.append(
+            f"{background_label} is missing — the adaptive background layer must be the "
+            f'full-bleed #0E1116 rect ("{ICON_BACKGROUND_PATH}") on the 108 x 108 dp '
+            "viewport (issue 684)"
+        )
+    else:
+        try:
+            root = ET.fromstring(background)
+        except ET.ParseError as error:
+            errors.append(f"{background_label}: not well-formed XML ({error})")
+        else:
+            if root.tag != "vector":
+                errors.append(
+                    f"{background_label}: the root element must be <vector> (got {root.tag!r})"
+                )
+            else:
+                viewport = (root.get(A + "viewportWidth"), root.get(A + "viewportHeight"))
+                if viewport != (ICON_LAYER_VIEWPORT, ICON_LAYER_VIEWPORT):
+                    errors.append(
+                        f"{background_label}: the viewport must be "
+                        f"{ICON_LAYER_VIEWPORT} x {ICON_LAYER_VIEWPORT} dp (got "
+                        f"{viewport[0]!r} x {viewport[1]!r}) — the adaptive layers are "
+                        "108 x 108 dp (issue 684)"
+                    )
+                expected_path = "".join(ICON_BACKGROUND_PATH.split()).upper()
+                full_bleed = any(
+                    (path.get(A + "fillColor") or "").upper() == "#0E1116"
+                    and "".join((path.get(A + "pathData") or "").split()).upper() == expected_path
+                    for path in root.findall("path")
+                )
+                if not full_bleed:
+                    errors.append(
+                        f"{background_label}: the background layer must be the full-bleed "
+                        f'#0E1116 rect ("{ICON_BACKGROUND_PATH}") with no mask of its own — '
+                        "the launcher clips the layer to the device's icon shape, so a "
+                        "circle or rounded tile inside the layer leaves a ring (issue 684)"
+                    )
+
+    foreground_label = "res/drawable-v24/ic_launcher_foreground.xml"
+    foreground = adaptive.get("foreground")
+    if foreground is None:
+        errors.append(
+            f"{foreground_label} is missing — the mipmap-anydpi-v26 adaptive icons "
+            f'reference "{ICON_FOREGROUND_REF}" (issue 684)'
+        )
+    else:
+        try:
+            root = ET.fromstring(foreground)
+        except ET.ParseError as error:
+            errors.append(f"{foreground_label}: not well-formed XML ({error})")
+        else:
+            if root.tag != "vector":
+                errors.append(
+                    f"{foreground_label}: the root element must be <vector> (got {root.tag!r})"
+                )
+
+
 def check_all(sources: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     check_config(sources["conf"], errors)
@@ -1821,6 +1935,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_gitignore(sources["gitignore"], sources["git_ignore"], errors)
     check_tracked_secrets(sources["tracked_secret_files"], errors)
     check_manifest(sources["manifest"], errors)
+    check_launcher_icon(sources, errors)
     check_proguard(sources["proguard"], errors)
     check_no_location_api(sources["app_sources"], errors)
     check_ble_wiring(sources["app_sources"], errors)

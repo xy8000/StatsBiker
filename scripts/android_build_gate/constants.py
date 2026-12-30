@@ -11,6 +11,19 @@ CONF = ROOT / SRC_TAURI_REL / "tauri.conf.json"
 GEN_REL = f"{SRC_TAURI_REL}/gen/android"
 MANIFEST_REL = f"{GEN_REL}/app/src/main/AndroidManifest.xml"
 PROGUARD_REL = f"{GEN_REL}/app/proguard-rules.pro"
+# Issue 684: the adaptive launcher icon (API 26+). The launcher clips a
+# full-bleed 108 x 108 dp background layer to its own icon shape (circle,
+# squircle, rounded square, ...) behind the mark; the legacy
+# mipmap-*/ic_launcher*.png renders stay the API 24/25 fallback and the
+# recording notification's small icon.
+ADAPTIVE_ICON_LAUNCHER_REL = f"{GEN_REL}/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"
+ADAPTIVE_ICON_ROUND_REL = f"{GEN_REL}/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml"
+ICON_BACKGROUND_REL = f"{GEN_REL}/app/src/main/res/drawable/ic_launcher_background.xml"
+ICON_FOREGROUND_REL = f"{GEN_REL}/app/src/main/res/drawable-v24/ic_launcher_foreground.xml"
+ICON_BACKGROUND_REF = "@drawable/ic_launcher_background"
+ICON_FOREGROUND_REF = "@drawable/ic_launcher_foreground"
+ICON_BACKGROUND_PATH = "M0,0 H108 V108 H0 Z"
+ICON_LAYER_VIEWPORT = "108"
 PLATFORMS = ROOT / ".github" / "workflows" / "platforms.yml"
 ARCH = ROOT / ".github" / "workflows" / "architecture.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"

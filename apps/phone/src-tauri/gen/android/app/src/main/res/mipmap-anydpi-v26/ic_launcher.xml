@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- StatsBiker adaptive launcher icon (API 26+), issue 684: the launcher clips
+     a full-bleed 108 x 108 dp background layer with its own mask (circle,
+     squircle, rounded square, ...). The background is the brand canvas colour
+     #0E1116 edge to edge, the foreground holds the mark in the 66 dp safe
+     zone. The legacy mipmap-*/ic_launcher.png renders stay as the API 24/25
+     fallback and for the recording notification. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

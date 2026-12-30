@@ -669,6 +669,115 @@ def self_test() -> list[str]:
         'android:roundIcon="@mipmap/ic_launcher"',
         '<application android:roundIcon> must be "@mipmap/ic_launcher_round"',
     )
+
+    # Issue 684: the adaptive launcher icon (mipmap-anydpi-v26 XMLs, the two
+    # drawable references and the full-bleed #0E1116 background layer).
+    plant(
+        "adaptive ic_launcher.xml missing",
+        lambda s: s["adaptive_icon"].__setitem__("ic_launcher", None),
+        "res/mipmap-anydpi-v26/ic_launcher.xml is missing",
+    )
+    plant(
+        "adaptive ic_launcher_round.xml missing",
+        lambda s: s["adaptive_icon"].__setitem__("ic_launcher_round", None),
+        "res/mipmap-anydpi-v26/ic_launcher_round.xml is missing",
+    )
+    plant(
+        "adaptive icon root is not <adaptive-icon>",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher",
+            s["adaptive_icon"]["ic_launcher"]
+            .replace("<adaptive-icon xmlns", "<layer-list xmlns")
+            .replace("</adaptive-icon>", "</layer-list>"),
+        ),
+        "the root element must be <adaptive-icon>",
+    )
+    plant(
+        "adaptive icon is not well-formed XML",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher_round",
+            s["adaptive_icon"]["ic_launcher_round"].replace("<adaptive-icon", "<<adaptive-icon"),
+        ),
+        "res/mipmap-anydpi-v26/ic_launcher_round.xml: not well-formed XML",
+    )
+    plant(
+        "adaptive background layer dropped",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher",
+            s["adaptive_icon"]["ic_launcher"].replace(
+                '    <background android:drawable="@drawable/ic_launcher_background" />\n', ""
+            ),
+        ),
+        "res/mipmap-anydpi-v26/ic_launcher.xml: missing the <background> layer",
+    )
+    plant(
+        "adaptive foreground layer dropped",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher_round",
+            s["adaptive_icon"]["ic_launcher_round"].replace(
+                '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n', ""
+            ),
+        ),
+        "res/mipmap-anydpi-v26/ic_launcher_round.xml: missing the <foreground> layer",
+    )
+    plant(
+        "adaptive background reference lost",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher",
+            s["adaptive_icon"]["ic_launcher"].replace(
+                "@drawable/ic_launcher_background", "@drawable/ic_launcher_bg"
+            ),
+        ),
+        '<background android:drawable> must be "@drawable/ic_launcher_background"',
+    )
+    plant(
+        "adaptive foreground reference lost",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "ic_launcher_round",
+            s["adaptive_icon"]["ic_launcher_round"].replace(
+                "@drawable/ic_launcher_foreground", "@drawable/ic_launcher_mark"
+            ),
+        ),
+        '<foreground android:drawable> must be "@drawable/ic_launcher_foreground"',
+    )
+    plant(
+        "adaptive background drawable missing",
+        lambda s: s["adaptive_icon"].__setitem__("background", None),
+        "res/drawable/ic_launcher_background.xml is missing",
+    )
+    plant(
+        "adaptive background drawable is a masked circle again",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "background",
+            s["adaptive_icon"]["background"].replace(
+                "M0,0 H108 V108 H0 Z", "M54,0 A54,54 0 1,0 54,108 A54,54 0 1,0 54,0 Z"
+            ),
+        ),
+        "res/drawable/ic_launcher_background.xml: the background layer must be the full-bleed",
+    )
+    plant(
+        "adaptive background drawable loses the brand colour",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "background",
+            s["adaptive_icon"]["background"].replace("#0E1116", "#0E1117"),
+        ),
+        "res/drawable/ic_launcher_background.xml: the background layer must be the full-bleed",
+    )
+    plant(
+        "adaptive background drawable viewport not 108",
+        lambda s: s["adaptive_icon"].__setitem__(
+            "background",
+            s["adaptive_icon"]["background"].replace(
+                'android:viewportWidth="108"', 'android:viewportWidth="512"'
+            ),
+        ),
+        "the viewport must be 108 x 108 dp",
+    )
+    plant(
+        "adaptive foreground drawable missing",
+        lambda s: s["adaptive_icon"].__setitem__("foreground", None),
+        "res/drawable-v24/ic_launcher_foreground.xml is missing",
+    )
     manifest_plant(
         "bluetooth_le required true",
         '<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />',
