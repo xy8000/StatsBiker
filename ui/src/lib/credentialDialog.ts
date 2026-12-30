@@ -343,11 +343,8 @@ export class CredentialDialog extends SbElement {
     parts.rejectedBody.textContent = rejectedShown ? copy.rejectedBody : "";
 
     parts.purpose.hidden = rejectedShown;
-    parts.purpose.textContent = rejectedShown
-      ? ""
-      : takeover
-        ? clusterTakeoverPurpose(this.#ownerName)
-        : copy.purpose;
+    const purpose = takeover ? clusterTakeoverPurpose(this.#ownerName) : copy.purpose;
+    parts.purpose.textContent = rejectedShown ? "" : purpose;
 
     parts.input.hidden = !entry;
     parts.input.disabled = this.#saving;
