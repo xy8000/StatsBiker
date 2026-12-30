@@ -13,5 +13,6 @@
   "pairingOutcome": null,
   "protocolVersion": 2,
   "dataVersion": 36,
-  "discovery": "settled"
+  "discovery": "settled",
+  "session": null
 }

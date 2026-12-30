@@ -31,6 +31,7 @@ use sb_ports::{
 };
 
 use crate::cluster_replication::{ClusterReplicationView, peer_replication_view};
+use crate::cluster_session::{ClusterSessionView, session_view};
 use crate::error::AppError;
 
 /// One discovered device as the use case aggregates it: the advert plus the
@@ -84,6 +85,9 @@ pub struct ClusterStateView {
     /// younger than the core's refresh interval, `settled` when the look has
     /// not been refreshed for an interval (issue 509).
     pub discovery: ClusterDiscoveryState,
+    /// The session block (Cluster-Session plan §4.6): `Some` whenever the
+    /// snapshot carries a session.
+    pub session: Option<ClusterSessionView>,
 }
 
 /// Load this device's identity, or create and persist it on first start (plan
@@ -258,6 +262,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
             valid_for_ms,
             rolls_in_ms,
         });
+    let now_ms = clock.epoch_millis() as i64;
     ClusterStateView {
         this_device: snapshot.this_device.clone(),
         nearby,
@@ -272,6 +277,10 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         },
         data_version: snapshot.data_version,
         discovery: snapshot.discovery,
+        session: snapshot
+            .session
+            .as_ref()
+            .map(|state| session_view(state, now_ms)),
     }
 }
 
@@ -605,6 +614,7 @@ mod tests {
             data_version: 37,
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Settled,
+            session: None,
         };
         assert_eq!(link_class_word(&wired_snapshot), "wired");
         assert!(pairing_is_live(&wired_snapshot, 2_030_000));
@@ -657,6 +667,7 @@ mod tests {
             data_version: 37,
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Scanning,
+            session: None,
         };
         assert_eq!(link_class_word(&snapshot), "wifi");
         assert_eq!(platform_word(&snapshot), "phone");

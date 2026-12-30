@@ -281,6 +281,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0039_drop_cluster_replication_replaced.sql"),
         backfill: None,
     },
+    Migration {
+        version: 40,
+        sql: include_str!("../migrations/0040_cluster_session.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -288,7 +293,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 39;
+pub const CURRENT_SCHEMA_VERSION: u32 = 40;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -882,7 +887,7 @@ mod tests {
         {
             let raw = Connection::open(&path).unwrap();
             raw.execute_batch(
-                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
+                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_session_permits; DROP TABLE cluster_session_members; DROP TABLE cluster_session_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
             )
             .unwrap();
         }
@@ -919,8 +924,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            12,
-            "the twelve pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39) ran"
+            13,
+            "the thirteen pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
@@ -1016,6 +1021,14 @@ mod tests {
         assert_eq!(*version, 39);
         assert_eq!(*recorded, 38, "migration 38 committed before 39 runs");
         assert_eq!(*tables, 1, "migration 28's table exists when 39 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
+        // The thirteenth pending migration (40, the cluster-session restart
+        // cache — the three session tables, CS-03) runs after 39 committed:
+        // still the one backup of the run.
+        let (version, files, recorded, tables) = &seen[12];
+        assert_eq!(*version, 40);
+        assert_eq!(*recorded, 39, "migration 39 committed before 40 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 40 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());

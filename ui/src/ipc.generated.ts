@@ -2532,6 +2532,90 @@ export type ClusterPairingDto = { code: string, validForMs: number, rollsInMs: n
 
 export type ClusterPairingOutcomeDto = { state: string, attemptsLeft: number | null, reason: string | null, };
 
+export type ClusterSessionQuorumDto = { members: number, quorum: number, held: boolean, 
+/**
+ * The N = 2 pair rule: one voter (the Main), the Mirror a learner.
+ */
+pair: boolean, };
+
+export type ClusterSessionMemberDto = { deviceId: string, name: string, platform: string, 
+/**
+ * `main` | `mirrored` | `joining` | `lost` | `displayOnly`.
+ */
+role: string, 
+/**
+ * `current` | `silent` | `lost`.
+ */
+presence: string, 
+/**
+ * `wired` | `wifi` | `unknown`.
+ */
+transport: string, 
+/**
+ * The peripheral kinds this member currently owns.
+ */
+owns: Array<string>, 
+/**
+ * CLU-13: a display-only member (no radio, owns nothing, counts toward
+ * quorum).
+ */
+displayOnly: boolean, };
+
+export type ClusterSessionPermitDto = { holderDeviceId: string, fence: number, expiresInMs: number, };
+
+export type ClusterSessionLeaseDto = { peripheralId: string, name: string, kind: string, ownerDeviceId: string, ownerDeviceName: string, 
+/**
+ * `control` | `read`.
+ */
+capability: string, 
+/**
+ * The link score 1–3 (three bars).
+ */
+score: number, rssiDbm: number | null, rttP95Ms: number | null, lossPermille: number | null, 
+/**
+ * `null` while nothing is written (on-demand permit, CLU-07).
+ */
+activePermit: ClusterSessionPermitDto | null, 
+/**
+ * `permit` | `lost` | `halted` | `stale`.
+ */
+state: string, viaDeviceId: string | null, viaDeviceName: string | null, receivedAgeMs: number | null, };
+
+export type ClusterSessionNoticeDto = { 
+/**
+ * `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
+ * `controller_change` | `peripheral_lost` | `claim_conflict` |
+ * `no_eligible_main` | `pairing_request`.
+ */
+kind: string, 
+/**
+ * `info` | `warning`.
+ */
+severity: string, atMs: number, };
+
+export type ClusterSessionDto = { 
+/**
+ * 32 hex; equals `rideId` only once the ride started.
+ */
+sessionId: string, 
+/**
+ * `null` before Start.
+ */
+rideId: string | null, 
+/**
+ * `main` | `mirrored` | `joining` | `lost` | `displayOnly`.
+ */
+role: string, fence: number, quorum: ClusterSessionQuorumDto, members: Array<ClusterSessionMemberDto>, leases: Array<ClusterSessionLeaseDto>, 
+/**
+ * The drop rule (Q19/Q20): `true` while the overview states
+ * `reconnecting cluster`.
+ */
+reconnecting: boolean, 
+/**
+ * The newest notice, or `null`.
+ */
+notice: ClusterSessionNoticeDto | null, };
+
 export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, 
 /**
  * How the last pairing attempt ended (issue 515, issue 542); `null`
@@ -2541,4 +2625,9 @@ export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<
  * `no answer`, `bad reply`, `refused`, `link dropped`, `unknown` (see
  * `ClusterPairingOutcomeDto`).
  */
-pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVersion: number, discovery: string, };
+pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVersion: number, discovery: string, 
+/**
+ * The session block (Cluster-Session plan §4.6): `null` when no session
+ * runs. It carries no weight and no reach (NFR-55 by construction).
+ */
+session: ClusterSessionDto | null, };

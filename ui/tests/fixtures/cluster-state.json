@@ -52,5 +52,64 @@
   "pairingOutcome": null,
   "protocolVersion": 2,
   "dataVersion": 36,
-  "discovery": "settled"
+  "discovery": "settled",
+  "session": {
+    "sessionId": "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+    "rideId": null,
+    "role": "main",
+    "fence": 7,
+    "quorum": {
+      "members": 2,
+      "quorum": 1,
+      "held": true,
+      "pair": true
+    },
+    "members": [
+      {
+        "deviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "name": "LP-XPS 15",
+        "platform": "laptop",
+        "role": "main",
+        "presence": "current",
+        "transport": "wired",
+        "owns": [
+          "trainer"
+        ],
+        "displayOnly": false
+      },
+      {
+        "deviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+        "name": "Pixel 8",
+        "platform": "phone",
+        "role": "mirrored",
+        "presence": "current",
+        "transport": "wifi",
+        "owns": [
+          "heart_rate"
+        ],
+        "displayOnly": false
+      }
+    ],
+    "leases": [
+      {
+        "peripheralId": "tacx-neo-2t",
+        "name": "Tacx NEO 2T",
+        "kind": "trainer",
+        "ownerDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "ownerDeviceName": "LP-XPS 15",
+        "capability": "control",
+        "score": 3,
+        "rssiDbm": -52,
+        "rttP95Ms": 18,
+        "lossPermille": 2,
+        "activePermit": null,
+        "state": "permit",
+        "viaDeviceId": null,
+        "viaDeviceName": null,
+        "receivedAgeMs": null
+      }
+    ],
+    "reconnecting": false,
+    "notice": null
+  }
 }

@@ -118,8 +118,8 @@ fn temp(directory: &TempDir, tag: &str) -> (SqliteStore, TemplateFolder) {
 fn migration_36_creates_the_replication_tables_and_migration_39_drops_the_replaced_one() {
     let dir = TempDir::new("migration");
     let (mut store, _folder) = temp(&dir, "data");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 39);
-    assert_eq!(store_version(&store), 39);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 40);
+    assert_eq!(store_version(&store), 40);
     // Migration 39 dropped the device-local replaced-value table: a newer
     // scalar applies silently (plan §10.12).
     let raw = raw_connection(&dir, "data");

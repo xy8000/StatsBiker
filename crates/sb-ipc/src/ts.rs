@@ -48,8 +48,9 @@ use crate::{
 };
 use crate::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
-    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterStateDto,
-    ClusterThisDeviceDto,
+    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterSessionDto,
+    ClusterSessionLeaseDto, ClusterSessionMemberDto, ClusterSessionNoticeDto,
+    ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto, ClusterThisDeviceDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -210,6 +211,12 @@ pub fn typescript() -> String {
         ClusterRefusedPeerDto::decl(&cfg),
         ClusterPairingDto::decl(&cfg),
         ClusterPairingOutcomeDto::decl(&cfg),
+        ClusterSessionQuorumDto::decl(&cfg),
+        ClusterSessionMemberDto::decl(&cfg),
+        ClusterSessionPermitDto::decl(&cfg),
+        ClusterSessionLeaseDto::decl(&cfg),
+        ClusterSessionNoticeDto::decl(&cfg),
+        ClusterSessionDto::decl(&cfg),
         ClusterStateDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
