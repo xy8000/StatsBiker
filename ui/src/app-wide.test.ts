@@ -22,6 +22,7 @@ import {
 import { LaptopShell } from "./components/LaptopShell";
 import { NavRail } from "./components/NavRail";
 import { createFixtureTransport } from "./fixtures/transport";
+import { destinationLabel } from "./lib/syncWords";
 import { ScreenChooseWorkout } from "./screens/ChooseWorkout";
 import { setTransport } from "./ipc";
 
@@ -889,7 +890,11 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.route).toBe("sync");
     const laptop = shell.querySelector("sb-laptop-shell");
     expect(laptop?.querySelector("sb-screen-sync")).not.toBeNull();
-    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Sync");
+    // Issue 657: the Settings row opens the shared page scoped to its
+    // connection — the wide header names it rather than `Sync`.
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe(
+      destinationLabel("intervals")
+    );
     // The rail keeps the Settings item lit while the sync surface is open.
     expect(
       laptop?.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")
@@ -1604,7 +1609,14 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
     expect(shell.route).toBe("sync");
-    expect(shell.querySelector("sb-laptop-shell sb-screen-sync")).not.toBeNull();
+    const scoped = shell.querySelector("sb-laptop-shell sb-screen-sync");
+    expect(scoped).not.toBeNull();
+    // Issue 657: the Settings row opened the shared Sync page scoped to its
+    // connection — the wide header names it and the other sections stay hidden.
+    expect(scoped?.getAttribute("provider")).toBe("intervals");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      destinationLabel("intervals")
+    );
     // A route change resets the content scroll after the new screen mounted.
     expect(content.scrollTop).toBe(0);
 
@@ -1617,17 +1629,59 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-laptop-shell sb-screen-audit-log")).not.toBeNull();
     expect(content.scrollTop).toBe(0);
 
-    // Audit → Back lands on Sync, whose origin is still Settings (no loop).
+    // Audit → Back lands on the same connection-scoped Sync page, whose origin
+    // is still Settings (no loop).
     click(shell.querySelector("sb-laptop-shell .sb-screen-header__back"));
     await flush();
     await flush();
     expect(shell.route).toBe("sync");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-sync")?.getAttribute("provider")).toBe(
+      "intervals"
+    );
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      destinationLabel("intervals")
+    );
     click(shell.querySelector("sb-laptop-shell .sb-screen-header__back"));
     await flush();
     await flush();
     expect(shell.route).toBe("settings");
     expect(shell.querySelector("sb-laptop-shell sb-screen-settings")).not.toBeNull();
     expect(content.scrollTop).toBe(0);
+  });
+
+  it("draws the wide Sync page scoped to each Settings SYNC row's connection (issue 657)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    const providers = ["intervals", "strava", "garmin"] as const;
+    for (const provider of providers) {
+      click(
+        shell.querySelector(
+          `.sb-screen-settings__sync-row[data-destination="${provider}"]`
+        )
+      );
+      await flush();
+      await flush();
+      expect(shell.route).toBe("sync");
+      const screen = shell.querySelector("sb-laptop-shell sb-screen-sync");
+      expect(screen).not.toBeNull();
+      // The wide LaptopShell header names the connection, not `Sync`.
+      expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+        destinationLabel(provider)
+      );
+      for (const other of providers) {
+        const section = screen?.querySelector<HTMLElement>(
+          `section.sb-screen-sync__provider[data-destination="${other}"]`
+        );
+        expect(section?.hidden).toBe(other !== provider);
+      }
+      click(shell.querySelector("sb-laptop-shell sb-screen-header .sb-screen-header__back"));
+      await flush();
+      await flush();
+      expect(shell.route).toBe("settings");
+      expect(shell.querySelector("sb-laptop-shell sb-screen-settings")).not.toBeNull();
+    }
   });
 
   it("returns from the audit log to the same historical ride on the wide layout (issue 409)", async () => {

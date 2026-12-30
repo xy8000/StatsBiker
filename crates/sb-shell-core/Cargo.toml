@@ -14,7 +14,7 @@ default = []
 # workspace builds on a machine with no webkit2gtk; CI builds it on the desktop
 # job (ADR-0001). The app root still owns `tauri::generate_context!()` and
 # passes its own context in.
-shell = ["dep:tauri", "dep:tauri-plugin-dialog", "cluster"]
+shell = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:zbus", "cluster"]
 # The LAN cluster adapter (Cluster-Sync-MVP, plan §5.6): the window/APK build
 # enables it through `shell`. A feature of its own so the wiring of
 # `wire::open_cluster` compiles and is tested without the webview stack
@@ -82,6 +82,16 @@ tauri-plugin-dialog = { workspace = true, optional = true }
 # SimProbe, NoProbe) and no Android crate enters the graph.
 [target.'cfg(target_os = "android")'.dependencies]
 sb-adapter-android = { workspace = true }
+
+# The Linux laptop's screen-awake inhibition (issue 659, BE-101, PLT-22):
+# `screen_awake.rs` asks the desktop session's idle-inhibition service over
+# D-Bus (`org.freedesktop.ScreenSaver`, then `org.gnome.SessionManager`) in
+# the laptop shell build (`--features shell`, the build that ships). Linux
+# target only: the phone has its JNI bridge in `sb-adapter-android` and the
+# other desktops keep `NoScreenAwake`. zbus is already in the Linux graph as
+# `keyring`'s Secret Service store, so no new crate ships.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The shell's own unit tests use ManualClock (and the port doubles) so ride

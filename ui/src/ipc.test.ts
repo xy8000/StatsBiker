@@ -40,6 +40,7 @@ import {
   setBackBridge,
   setDeviceRole,
   setFreeTarget,
+  setFullscreen,
   setRepeats,
   setGear,
   setScreenAwake,
@@ -420,6 +421,24 @@ describe("screen-awake wrapper (BE-102, PLT-22)", () => {
     expect(calls).toEqual([
       { command: "set_screen_awake", args: { awake: true } },
       { command: "set_screen_awake", args: { awake: false } }
+    ]);
+  });
+});
+
+describe("fullscreen wrapper (issue 658)", () => {
+  it("sends set_fullscreen with the fullscreen flag in both directions", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await setFullscreen(true);
+    await setFullscreen(false);
+
+    expect(calls).toEqual([
+      { command: "set_fullscreen", args: { fullscreen: true } },
+      { command: "set_fullscreen", args: { fullscreen: false } }
     ]);
   });
 });

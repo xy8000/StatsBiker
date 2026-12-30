@@ -7035,3 +7035,79 @@ comment on issue #660 (read-only design card: the comment on
   #508 comment on issue 508 and this design comment. The design's
   `docs/style-guide.md` sentence landed in §11 rule 6 (one sentence, no new
   value, no new token).
+## Laptop ride fullscreen toggle (issue #658)
+
+Operator finding 4 on v0.1.27: „Please add a fullscreen button while riding on a
+laptop". The shell half landed in PR #664 (`set_fullscreen { fullscreen }` → `()`,
+registered in the shell's handler list); this is the UI half.
+
+- **Wrapper and fixture** — `setFullscreen(fullscreen)` in `ui/src/ipc.ts`
+  (`invoke<void>("set_fullscreen", { fullscreen })`), a stateless fixture answer
+  `set_fullscreen: null` in `ui/src/fixtures/transport.ts` and the command entry in
+  `transport.test.ts`'s wrapped-command list. `ipc.generated.ts` is unchanged (the
+  command answers no DTO).
+- **The control** — one screen-level glyph button `.sb-screen-workout__fullscreen`
+  in the wide ride's own top row (`.sb-screen-workout__wide-top`, beside the
+  contract `RideTopbar`, after it and before the absolute cluster role slot). It is
+  built with the shared `createIconButton` (44 px target through
+  `--density-target-min` at analysis density), has `type="button"`, `aria-pressed`
+  (`false` → `true`), and its accessible name comes from the catalogue
+  `screens.workout.fullscreen` (`Fullscreen` / `Exit fullscreen`; glyphs `⤢` / `⤡`).
+  Pressed carries `--color-bg-raised`, the glyph `--color-text-primary` — tokens only.
+- **State** — the screen flips `#fullscreen` only after `set_fullscreen` resolves;
+  a refusal (the Android phone's non-retryable `ErrorDto`, no desktop window) is
+  swallowed like `set_screen_awake` and leaves the button and the screen unchanged.
+  The compact phone composition does not render the button.
+- **Recorded conflict** — the contract `RideTopbar` has no fullscreen slot: its
+  trailing slot is the nested `ScaleStepper` (hidden on this screen since v0.1.6).
+  The contract component, its test and its baseline entry stay untouched; the
+  button is a screen-level sibling, and the cluster role/state slot moves left by
+  the button's width (`inset-inline-end: calc(var(--space-5) + var(--density-target-min) + var(--space-3))`)
+  so the word never overlaps the glyph. No Penpot master draws the control; the
+  glyph pair follows the topbar's text-glyph convention.
+- **Tests** — `ui/src/ipc.test.ts` (wrapper payload both ways),
+  `ui/src/fixtures/transport.test.ts` (wrapped command + stateless ack),
+  `ui/src/screens/workout/wide.test.ts` (toggle over the fixture transport, refused
+  call leaves the screen unchanged, no button in the compact composition),
+  `ui/tests/wide-ride-css.test.ts` (top-row rule, pressed fill, 44 px icon-button
+  box, role inset) and `ui/e2e/wide.spec.ts` (the button on the L03 ride: label,
+  `aria-pressed`, click toggles both ways). The six-width gate (`e2e/smoke.spec.ts`,
+  `e2e/workout-paused.spec.ts`) measures the button at 1200/1440/1920.
+
+## One Sync page per connection (issue 657, 2026-12-30)
+
+Operator finding in v0.1.27: clicking a connection in Settings showed every provider. Each
+Settings SYNC row now opens the shared Sync screen scoped to its connection.
+
+- **Decision — the provider rides the route context, not route names.** A Settings SYNC row's
+  action carries the word beside the route: `{ name: "openSync", route: "sync", provider:
+  "intervals" | "strava" | "garmin" }` (`Settings.ts::openSyncSurface`, read from the clicked
+  row's `data-destination`). The shell stores it (`#syncProvider`) and hands it to the mounted
+  screen as `ScreenContext.provider` — the same pattern as the `summary` route's
+  `rideId`/`mergedFrom` context. There is still ONE `sync` route, ONE `SCREENS.sync` module and
+  no per-provider route names in `ROUTE_TABLE` / `SCREENS` / `WIDE_ROUTES` /
+  `WIDE_NAV_BY_ROUTE` / `WIDE_TITLE_KEYS` (three routes would have tripled every pinned map and
+  the six-width smoke list for one shared screen, and the back edge, the `#syncOrigin` memory,
+  the audit detour and the settings rail highlight already key on `sync`). The word is validated
+  with `isSyncProvider()`; an unknown word is treated as absent.
+- **What a scoped page draws.** Title = the connection's catalogue name (`Intervals.icu` /
+  `Strava` / `Garmin Connect`) in the phone `ScreenHeaderPhone` and in the wide LaptopShell
+  header; only that provider's `section.sb-screen-sync__provider[data-destination]` is visible —
+  the other two stay in the DOM but `hidden`, their options inside them; the `DESTINATIONS`
+  overline is hidden (no list to name); the state line (phone) and wide subtitle is that
+  connection's own state word; the `QUEUE` rows are the ones whose `destination` matches, and the
+  Garmin import row shows on the Garmin page only. `Sync now`, the credential surface, Field
+  mapping, ATHLETE VALUES, the disconnect sheet and the wide `Audit log ›` link are shared and
+  unchanged — one `makeProvider()` builder, one `renderProvider()` renderer, no copied screens.
+- **Back returns to Settings** (the existing `#syncOrigin` rule). The audit detour keeps the
+  provider context as well as the origin: Settings → Intervals.icu → Audit log → Back lands on
+  the same scoped page.
+- **Direct mount = the unscoped page.** `?route=sync` (dev harness, e2e), `navigate("sync")`, or
+  the audit log's back edge with no known origin mounts `sync` without a provider: the page then
+  draws every connection in `SYNC_PROVIDERS` order with the aggregate state line and the full
+  queue — the behaviour before issue 657. `app.test.ts` and `Sync.test.ts` pin both shapes.
+- **Tests** — `ui/src/screens/Settings.test.ts` (each row's action carries its own provider),
+  `ui/src/screens/Sync.test.ts` (`one Sync page per connection`), `ui/src/app.test.ts` (three
+  Settings rows, unknown word, direct mount), `ui/src/app-wide.test.ts` (wide header title, audit
+  detour), `ui/e2e/routes.spec.ts` (Settings entry + audit detour titles), `ui/e2e/sync.spec.ts`
+  (the new test: each Settings row opens only its own connection, compact 390 + wide 1440).

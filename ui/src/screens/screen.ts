@@ -10,6 +10,7 @@
 // ctx.navigate(route) for flow logic it owns itself.
 
 import type { LaptopFooterAction } from "../components/LaptopShell";
+import type { SyncProvider } from "../lib/syncWords";
 
 export type { LaptopFooterAction } from "../components/LaptopShell";
 
@@ -119,6 +120,18 @@ export interface ScreenContext {
    * pair returns to the check). Absent on a direct boot or another origin.
    */
   readonly origin?: RouteName;
+  /**
+   * The Sync connection the shared `sync` route was opened for (issue 657):
+   * the shell stores the `provider` word a Settings SYNC row's action carried
+   * (`intervals`, `strava`, `garmin`) and hands it to the mounted Sync screen,
+   * which then draws only that connection's section. Absent on a direct `sync`
+   * mount (deep link, tests, the audit log's back edge) — the unscoped page
+   * draws every connection in `SYNC_PROVIDERS` order, the behaviour before
+   * issue 657. The provider rides the route context, not a route name of its
+   * own: one route, one shared screen module (the `summary` route's ride
+   * context is the precedent).
+   */
+  readonly provider?: SyncProvider;
   /**
    * Set the wide shell footer (ISSUE-249, issue 416): the LaptopShell owns the
    * footer bar, the screen owns its words, their sb-action names and whether

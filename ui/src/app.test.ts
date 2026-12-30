@@ -348,6 +348,20 @@ describe("app shell routes", () => {
     expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
       t("screens.sync.title")
     );
+    // A direct mount carries no provider context (issue 657): the unscoped
+    // page draws every connection in SYNC_PROVIDERS order under the
+    // DESTINATIONS overline.
+    expect(screen?.hasAttribute("provider")).toBe(false);
+    for (const destination of ["intervals", "strava", "garmin"]) {
+      const section = screen?.querySelector<HTMLElement>(
+        `section.sb-screen-sync__provider[data-destination="${destination}"]`
+      );
+      expect(section).not.toBeNull();
+      expect(section?.hidden).toBe(false);
+    }
+    expect(
+      screen?.querySelector<HTMLElement>(".sb-screen-sync__destinations-label")?.hidden
+    ).toBe(false);
     // The compact header carries the back control; the placeholder mounts no
     // control and calls no sync command.
     const back = screen?.querySelector<HTMLElement>(
@@ -355,6 +369,89 @@ describe("app shell routes", () => {
     );
     expect(back).not.toBeNull();
     expect(back?.hidden).toBe(false);
+  });
+
+  it("opens the shared Sync page scoped to each Settings SYNC row's connection (issue 657)", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+
+    const providers = ["intervals", "strava", "garmin"] as const;
+    const labels = {
+      intervals: t("screens.sync.destination.intervals"),
+      strava: t("screens.sync.destination.strava"),
+      garmin: t("screens.sync.destination.garmin")
+    };
+    for (const provider of providers) {
+      const row = shell.querySelector(
+        `sb-screen-settings .sb-screen-settings__sync-row[data-destination="${provider}"]`
+      );
+      expect(row).not.toBeNull();
+      click(row);
+      await flush();
+      await flush();
+      expect(shell.route).toBe("sync");
+      const screen = shell.querySelector("sb-screen-sync");
+      expect(screen).not.toBeNull();
+      expect(screen?.getAttribute("provider")).toBe(provider);
+      // The title names the connection; the DESTINATIONS overline is gone.
+      expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(labels[provider]);
+      expect(
+        screen?.querySelector<HTMLElement>(".sb-screen-sync__destinations-label")?.hidden
+      ).toBe(true);
+      // Only that connection's section is drawn; the other two stay hidden.
+      for (const other of providers) {
+        const section = screen?.querySelector<HTMLElement>(
+          `section.sb-screen-sync__provider[data-destination="${other}"]`
+        );
+        expect(section).not.toBeNull();
+        expect(section?.hidden).toBe(other !== provider);
+      }
+      // The state line is that connection's own state word.
+      const sectionState = screen?.querySelector(
+        `section.sb-screen-sync__provider[data-destination="${provider}"] .sb-screen-sync__destination-state`
+      )?.textContent;
+      expect(screen?.querySelector(".sb-screen-sync__state-line")?.textContent).toBe(sectionState);
+      // The queue is that connection's own: the queued Intervals.icu ride on
+      // the Intervals.icu page, the Garmin import row on the Garmin page.
+      expect(screen?.querySelectorAll("sb-queue-row[data-ride-id]")).toHaveLength(
+        provider === "intervals" ? 1 : 0
+      );
+      expect(screen?.querySelectorAll("sb-queue-row.sb-screen-sync__garmin-row")).toHaveLength(
+        provider === "garmin" ? 1 : 0
+      );
+      // Back returns to Settings.
+      click(screen?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);
+      await flush();
+      await flush();
+      expect(shell.route).toBe("settings");
+    }
+  });
+
+  it("treats an unknown provider word on the sync action as the unscoped page (issue 657)", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "openSync", route: "sync", provider: "bogus" },
+        bubbles: true
+      })
+    );
+    await flush();
+    await flush();
+    expect(shell.route).toBe("sync");
+    const screen = shell.querySelector("sb-screen-sync");
+    expect(screen?.hasAttribute("provider")).toBe(false);
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.sync.title")
+    );
+    for (const destination of ["intervals", "strava", "garmin"]) {
+      const section = screen?.querySelector<HTMLElement>(
+        `section.sb-screen-sync__provider[data-destination="${destination}"]`
+      );
+      expect(section?.hidden).toBe(false);
+    }
   });
 
   it("walks the 3 + 1 entry: pre-ride check → pair → back to the re-read check (UI-33)", async () => {
@@ -1169,8 +1266,9 @@ describe("app shell routes", () => {
     expect(shell.route).toBe("settings");
     expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
 
-    // The Sync card is the real entry into the sync surface: its action
-    // carries the routed `{ name: "openSync", route: "sync" }`.
+    // The Sync card is the real entry into the sync surface: each SYNC row's
+    // action carries the routed `{ name: "openSync", route: "sync", provider }`
+    // (issue 657), so the shared Sync page opens scoped to that connection.
     const syncCardAction = shell.querySelector(
       "sb-screen-settings .sb-screen-settings__sync-row"
     );
@@ -1182,8 +1280,9 @@ describe("app shell routes", () => {
     const sync = shell.querySelector("sb-screen-sync");
     expect(sync).not.toBeNull();
     expect(sync?.getAttribute("data-route")).toBe("sync");
+    expect(sync?.getAttribute("provider")).toBe("intervals");
     expect(sync?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
-      t("screens.sync.title")
+      t("screens.sync.destination.intervals")
     );
 
     // Back returns to the route sync was entered from — settings.

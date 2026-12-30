@@ -28,9 +28,17 @@ pub mod error_hook;
 pub mod error_store;
 pub mod io;
 mod lane_runtime;
+/// The Linux laptop's screen-awake control behind `ScreenAwakePort` (BE-101,
+/// PLT-22, issue 659): the desktop session's D-Bus inhibition. Linux only —
+/// the phone has its own bridge in `sb-adapter-android` and every other
+/// desktop target keeps `NoScreenAwake` in `wire.rs`.
+#[cfg(target_os = "linux")]
+mod screen_awake;
 pub mod service;
 pub mod startup;
 mod sync_runtime;
+#[cfg(feature = "shell")]
+pub mod window;
 pub mod wire;
 
 /// The one Tauri application every app shell shows (BE-89, D-APK-2/D-APK-3):
@@ -201,6 +209,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::complete_setup,
             commands::set_screen_awake,
             commands::leave_app,
+            commands::set_fullscreen,
             commands::cluster_state,
             commands::cluster_scan,
             commands::cluster_start_pairing,

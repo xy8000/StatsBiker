@@ -1603,8 +1603,10 @@ pub async fn complete_setup(
 /// Keep the display awake while the workout screen is visible (BE-101,
 /// PLT-22, D-APK-12 (4)): the JS payload is `{ awake }`. On the Android phone
 /// the shell's bridge sets or clears `FLAG_KEEP_SCREEN_ON` on the running
-/// activity's window; on the laptop the command is a no-op success (the
-/// screen-awake clause is the phone's). No DTO: the answer is `()`. `async`
+/// activity's window; on the Linux laptop the desktop session's D-Bus
+/// inhibition holds the display awake (issue 659: `org.freedesktop.ScreenSaver`,
+/// then `org.gnome.SessionManager`), and every other desktop target changes
+/// nothing. No DTO: the answer is `()`. `async`
 /// behind `run_blocking` like `stop_scan`; the call holds no shell state and
 /// never waits on a device.
 #[tauri::command]
@@ -1638,6 +1640,42 @@ pub async fn leave_app(state: State<'_, AppState>) -> Result<(), ErrorDto> {
                 reason: None,
                 copy_key: None,
                 message: "this platform has no Android system back to leave from".to_owned(),
+                retryable: false,
+            })
+        }
+    })
+    .await
+}
+
+/// Toggle OS fullscreen on the desktop window (issue 658): the laptop ride
+/// screen's fullscreen button; the JS payload is `{ fullscreen }` (Tauri maps
+/// it to the `fullscreen` parameter) and `window` is the calling webview window
+/// Tauri injects. No DTO: the answer is `()` when the window accepted the state
+/// change. The shell owns no window — the calling window arrives as the
+/// `sb_ports::FullscreenPort` seam (`crate::window::TauriWindow`, Tauri's own
+/// `WebviewWindow::set_fullscreen`), so host tests drive the same shell method
+/// over a double. A platform with no desktop window (the Android phone) has
+/// nothing to toggle and refuses with a non-retryable `ErrorDto`, the way
+/// `leave_app` does; the phone never calls it. `async` behind `run_blocking`
+/// like `set_screen_awake`; the call holds no shell state and never waits on a
+/// device.
+#[tauri::command]
+pub async fn set_fullscreen<R: tauri::Runtime>(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow<R>,
+    fullscreen: bool,
+) -> Result<(), ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        let window = crate::window::TauriWindow::new(window);
+        if shell.set_fullscreen(&window, fullscreen) {
+            Ok(())
+        } else {
+            Err(ErrorDto {
+                reason: None,
+                copy_key: None,
+                message: "this platform has no desktop window to go fullscreen".to_owned(),
                 retryable: false,
             })
         }

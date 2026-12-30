@@ -76,11 +76,11 @@ use sb_ipc::{
 };
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
-    HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, KnownDevice, OsRadioSignal,
-    PortError, ProxiedReading, PublishedPeripheral, RememberedDevice, RememberedDevicesPort,
-    RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SessionCommand,
-    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
-    TrainerGearWattsPort, UploadPort, UploadReport,
+    FullscreenPort, HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, KnownDevice,
+    OsRadioSignal, PortError, ProxiedReading, PublishedPeripheral, RememberedDevice,
+    RememberedDevicesPort, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
+    SessionCommand, SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind,
+    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -4639,11 +4639,14 @@ impl Shell {
     /// platform to keep the display awake while the workout screen is visible
     /// (`true`) or let the display turn off normally again (`false`). Not
     /// through the session lane (like [`Shell::stop_scan`]): it holds no
-    /// shell state and touches neither the trainer nor the store. On the
-    /// laptop there is no window flag and the call is a no-op success (the
-    /// screen-awake clause of PLT-22 is the phone's); the shell clears nothing
-    /// on background — the flag holds as long as the window is visible and the
-    /// system lets the screen turn off normally once the app is left
+    /// shell state and touches neither the trainer nor the store. On the phone
+    /// the activity window's `FLAG_KEEP_SCREEN_ON` is set or cleared; on the
+    /// Linux laptop the desktop session's D-Bus inhibition holds the display
+    /// (issue 659: `org.freedesktop.ScreenSaver`, then
+    /// `org.gnome.SessionManager`, released on `awake = false` and on drop);
+    /// every other desktop target changes nothing. The shell clears nothing
+    /// on background — the phone's flag holds as long as the window is visible
+    /// and the system lets the screen turn off normally once the app is left
     /// (D-APK-12 (4)). The ride never depends on the answer.
     pub fn set_screen_awake(&self, awake: bool) {
         let _ = self.screen_awake.set_screen_awake(awake);
@@ -4659,6 +4662,20 @@ impl Shell {
     /// and the next press asks again.
     pub fn leave_app(&self) -> bool {
         self.app_exit.leave_app()
+    }
+
+    /// `set_fullscreen { fullscreen }` (issue 658): the laptop ride screen's
+    /// fullscreen toggle. The window the command was invoked on is the caller's
+    /// and arrives as a [`FullscreenPort`] (`crate::window::TauriWindow` on the
+    /// laptop: Tauri's own `WebviewWindow::set_fullscreen`); the shell owns no
+    /// window and holds no state here, so the call is not on the session lane
+    /// (like [`Shell::leave_app`]). `true` when the window accepted the state
+    /// change; a platform with no desktop window (the Android phone) answers
+    /// `false` and the command reports it the way `leave_app` does. The ride
+    /// never depends on the answer — a refused toggle leaves everything as it
+    /// was and the next tap asks again.
+    pub fn set_fullscreen(&self, window: &dyn FullscreenPort, fullscreen: bool) -> bool {
+        window.set_fullscreen(fullscreen)
     }
 
     /// `pair_device { deviceId }` (BE-48, DEV-01, DEV-02, DEV-11, device report
@@ -5362,8 +5379,9 @@ mod tests {
         OsRadioSignal, PortError, RememberedDevice, RememberedDevicesPort, SampleTick, TrainerPort,
     };
     use sb_testkit::{
-        FakeAppExit, FakeClusterService, FakeProbe, FakeRideRecording, FakeScreenAwake,
-        FakeTrainer, InMemorySecrets, ManualClock, RecordingCall, fake_this_device,
+        FakeAppExit, FakeClusterService, FakeFullscreen, FakeProbe, FakeRideRecording,
+        FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock, RecordingCall,
+        fake_this_device,
     };
 
     /// The testkit trainer behind an `Arc`, so the test can queue the next
@@ -6179,11 +6197,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BE-101 (PLT-22): on a platform with no window flag (the laptop) the
-    /// command is a no-op success — the shell answers both calls without a
-    /// device, a store write or an error.
+    /// BE-101 (PLT-22, issue 659): the platform's screen-awake control — the
+    /// shell's own wiring for this platform — answers both calls without a
+    /// device, a store write or an error. The phone's window flag, the Linux
+    /// laptop's session-bus inhibition and a desktop with no bridge at all
+    /// (Windows, macOS) all leave the shell serving commands; a fresh control
+    /// holds nothing, and the release answers the hold the `true` request took.
     #[test]
-    fn the_non_android_path_answers_ok_without_a_window_flag() {
+    fn the_screen_awake_command_answers_ok_on_every_platform() {
         let dir = std::env::temp_dir().join(format!("sb-screen-noop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let clock = Arc::new(ManualClock::new(1_766_100_010_000));
@@ -6194,13 +6215,22 @@ mod tests {
         shell.set_screen_awake(false);
         assert!(
             shell.home_state().is_ok(),
-            "the no-op screen flag leaves the shell serving commands"
+            "the screen-awake call leaves the shell serving commands"
         );
         #[cfg(not(target_os = "android"))]
-        assert!(
-            !crate::wire::select_screen_awake().set_screen_awake(true),
-            "the laptop has no window flag: the port changes nothing"
-        );
+        {
+            let control = crate::wire::select_screen_awake();
+            assert!(
+                !control.set_screen_awake(false),
+                "a fresh control holds nothing to release"
+            );
+            let held = control.set_screen_awake(true);
+            assert_eq!(
+                control.set_screen_awake(false),
+                held,
+                "the release answers the hold the true request took"
+            );
+        }
         shell.shutdown();
         drop(shell);
         let _ = std::fs::remove_dir_all(&dir);
@@ -6250,6 +6280,60 @@ mod tests {
             !crate::wire::select_app_exit().leave_app(),
             "the laptop has no Android system back: the port changes nothing"
         );
+    }
+
+    /// Issue 658: `set_fullscreen { fullscreen }` — the laptop ride screen's
+    /// fullscreen toggle — forwards the requested state to the calling window
+    /// over the fullscreen seam (`sb_testkit::FakeFullscreen` stands in for the
+    /// webview the host tests have not). The shell owns no window and keeps no
+    /// state: a refusal is the answer `false`, changes nothing else and the
+    /// next toggle asks again.
+    #[test]
+    fn set_fullscreen_forwards_the_request_to_the_calling_window() {
+        let dir = std::env::temp_dir().join(format!("sb-fullscreen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_100_030_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        let window = FakeFullscreen::new();
+        assert!(window.calls().is_empty(), "no request at open");
+
+        assert!(
+            shell.set_fullscreen(&window, true),
+            "the window accepts the fullscreen request"
+        );
+        assert!(
+            window.is_fullscreen(),
+            "issue 658: the calling window goes fullscreen"
+        );
+        assert!(
+            shell.set_fullscreen(&window, false),
+            "the window accepts leaving fullscreen"
+        );
+        assert!(
+            !window.is_fullscreen(),
+            "issue 658: the calling window is back in the windowed state"
+        );
+        assert_eq!(
+            window.calls(),
+            [true, false],
+            "issue 658: the fullscreen argument is forwarded exactly as given"
+        );
+
+        // A refusal is the answer `false` — never a panic, no shell state
+        // touched, and the next toggle asks again.
+        window.refuse();
+        assert!(!shell.set_fullscreen(&window, true));
+        assert_eq!(window.calls(), [true, false, true]);
+        assert!(!window.is_fullscreen(), "a refused request changes nothing");
+        assert!(
+            shell.home_state().is_ok(),
+            "a refused fullscreen toggle leaves the shell serving commands"
+        );
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// BE-104 (PLT-22, DEV-06, D-APK-12 (7)): the shell forwards the OS radio

@@ -1332,12 +1332,25 @@ export const openPermissionSettings = (row: string) =>
  * BE-101, BE-102): `true` on the workout screen's mount, `false` on its
  * unmount, so the flag is set exactly while the screen is on show. On the
  * phone the shell sets `FLAG_KEEP_SCREEN_ON` on the activity window; on the
- * laptop the command is a no-op success. No answer is read and a refusal is
- * the caller's to swallow — the ride never depends on the screen flag.
+ * Linux laptop it holds the desktop session's D-Bus inhibition (issue 659).
+ * No answer is read and a refusal is the caller's to swallow — the ride never
+ * depends on the screen flag.
  * Payload `{ awake }`.
  */
 export const setScreenAwake = (awake: boolean) =>
   invoke<void>("set_screen_awake", { awake });
+
+// ---- Fullscreen wrapper (issue 658) ----------------------------------------
+
+/**
+ * Switch the laptop ride window to and from OS fullscreen (issue 658). The
+ * shell's `set_fullscreen` command takes the calling window from Tauri and
+ * answers `()`; a platform without a desktop window (the Android phone)
+ * refuses with a non-retryable `ErrorDto`, which the caller swallows like
+ * `set_screen_awake` — the button keeps its state. Payload `{ fullscreen }`.
+ */
+export const setFullscreen = (fullscreen: boolean) =>
+  invoke<void>("set_fullscreen", { fullscreen });
 
 // ---- System back (Android hardware key / gesture; issue 437) --------------
 

@@ -4318,6 +4318,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-plugin-dialog",
+ "zbus",
 ]
 
 [[package]]

@@ -83,6 +83,22 @@ describe("wide L03 Ride — Workout.css", () => {
       /\.sb-screen-workout__wide-graph \.sb-ride-graph__plot\s*\{[^}]*flex:\s*1 1 0/
     );
   });
+
+  it("keeps the fullscreen toggle in the wide top row at the 44 px analysis target (#658)", () => {
+    expect(css).toMatch(/\.sb-screen-workout__fullscreen\s*\{[^}]*align-self:\s*center/);
+    expect(css).toMatch(
+      /\.sb-screen-workout__fullscreen\[aria-pressed="true"\]\s*\{[^}]*background-color:\s*var\(--color-bg-raised\)/
+    );
+    // The shared icon-button box carries --density-target-min (44 px at
+    // analysis density), so the glyph button meets the NFR-63 floor.
+    const iconCss = stripComments(readCss("src/lib/iconButton.css"));
+    expect(iconCss).toMatch(/\.sb-icon-button\s*\{[^}]*block-size:\s*var\(--density-target-min\)/);
+    expect(iconCss).toMatch(/\.sb-icon-button\s*\{[^}]*inline-size:\s*var\(--density-target-min\)/);
+    // The cluster role/state slot keeps its distance from the new glyph.
+    expect(css).toMatch(
+      /\.sb-screen-workout__role\s*\{[^}]*inset-inline-end:\s*calc\(var\(--space-5\)\s*\+\s*var\(--density-target-min\)\s*\+\s*var\(--space-3\)\)/
+    );
+  });
 });
 
 describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {

@@ -30,9 +30,10 @@ pub(crate) trait ScreenAwakeBridge {
 }
 
 /// The Android screen-awake flag behind [`ScreenAwakePort`] (BE-101, PLT-22).
-/// `sb-shell-core` selects it under `cfg(target_os = "android")` only; on
-/// every other target there is no window flag and the laptop path is
-/// untouched.
+/// `sb-shell-core` selects it under `cfg(target_os = "android")` only; the
+/// Linux laptop has its own control over the desktop session's D-Bus
+/// inhibition (`sb-shell-core`'s `screen_awake.rs`, issue 659) and every other
+/// target keeps the no-op.
 pub struct AndroidScreenAwake {
     bridge: Box<dyn ScreenAwakeBridge + Send + Sync>,
 }
