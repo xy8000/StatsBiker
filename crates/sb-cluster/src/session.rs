@@ -1,5 +1,5 @@
 //! The cluster session lane (Cluster-Session plan §4.1/§4.2/§4.3/§4.8; CS-01,
-//! CS-04).
+//! CS-04, CS-05).
 //!
 //! The lane is the `sb-cluster` side of the session: one [`SessionLane`] per
 //! `ClusterService`, its own thread with a private current-thread `tokio`
@@ -13,21 +13,50 @@
 //! Group formation (plan §4.8): a session forms by itself as soon as two
 //! paired devices hold an `Accepted` trust channel. Both sides send
 //! `SessHello { sess: SESSION_PROTO, session_id }` when the link comes up; the
-//! **smaller device id** is the creator — it keeps its own `session_id`,
-//! initialises the Raft group with itself and adds every peer that said hello
-//! as a learner, then changes the membership to itself plus its peers. The
-//! larger device id adopts the creator's `session_id` and waits for the
-//! creator's entries. A peer whose `SessHello.sess` is not `SESSION_PROTO` is
-//! refused with `Refuse { reason: "protocol version" }` before the lane sees
-//! it (see `protocol::check_session_version` and the link lane in `service`).
+//! **smaller device id** is the creator — it initialises the Raft group with
+//! itself, commits a `Join` row for itself and for every peer that said hello
+//! and reconciles the openraft membership against the **voter plan** of
+//! [`membership::voter_plan`] (the pair rule: one voter and a learner Mirror
+//! at N = 2, every member a voter from N = 3). The larger device id adopts the
+//! creator's `session_id` and waits for the creator's entries. A peer whose
+//! `SessHello.sess` is not `SESSION_PROTO` is refused with
+//! `Refuse { reason: "protocol version" }` before the lane sees it (see
+//! `protocol::check_session_version` and the link lane in `service`).
 //!
-//! CS-04 fills in the transport and the Raft plumbing: the frames of protocol
-//! 4, the openraft node with its in-memory log store and state machine
-//! ([`raft`]) and the JSON messages in `SessMsg { kind: "raft" }` chunks. The
-//! replicated session document (`session/state.rs`, `kind: "crdt"`) and the
-//! other kinds land with CS-09/CS-10; until then an inbound message of another
-//! kind is ignored.
+//! CS-05 adds the replicated **membership table** ([`membership`]) and what
+//! hangs on it:
+//!
+//! * the **session fence** — the leader proposes a `Leader` entry whenever it
+//!   takes the fence in a new Raft term, and the log index of that committed
+//!   entry is the fence every member sees (CLU-06, §8.7.1 rule 7);
+//! * the **quorum per N and the pair rule** — the voter plan above, the
+//!   `no quorum` state derived on every tick from the heartbeat of §8.7.2 and
+//!   the recovery without a click when a quorum is held again;
+//! * the **heartbeat** — the Raft append RPCs of the 500 ms beat are the
+//!   heartbeat: every frame heard from a peer stamps its presence, and three
+//!   missed beats (≈ 1.5 s) make it `lost` (CLU-11, `presence_of`);
+//! * the **clean leave** — [`SessionLaneHandle::leave`] proposes the `Leave`
+//!   entry, the row (and its peripherals) leave the table and the leader
+//!   reconfigures N, so the survivors continue under the next row of the
+//!   §8.7.2 table (3 → 2 pair, 2 → 1 single device);
+//! * the **owner-loss fallback (Q22 = b)** — when the Main owns nothing and an
+//!   owner left, the Main designates the best remaining eligible owner with a
+//!   `Leader { basis: owner_loss_fallback }` entry; the voter plan makes that
+//!   member the single voter, it takes the fence and is not preempted while it
+//!   is healthy;
+//! * the **election trigger ladder** (CLU-11) — while there is no leader and a
+//!   majority is alive, the preferred eligible candidate calls
+//!   `trigger().elect(false)` at once, the next-ranked one beat later, the
+//!   third two beats later; openraft's own election timeout stays the backstop.
+//!
+//! A member that is not the Raft leader forwards a membership entry to the
+//! leader over its trust link as `SessMsg { kind: "raft" }` `Propose` (the
+//! leader commits it and answers the outcome). The replicated session
+//! document (`session/state.rs`, `kind: "crdt"`), the permit entries and the
+//! other kinds land with CS-06/CS-09/CS-10; until then an inbound message of
+//! another kind is ignored.
 
+pub mod membership;
 pub mod raft;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,22 +64,53 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openraft::async_runtime::WatchReceiver;
-use sb_domain::cluster_session::SESSION_PROTO;
+use openraft::metrics::RaftMetrics;
+use sb_domain::cluster_session::{
+    MemberKind, Presence, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole,
+};
+use sb_ports::cluster_session::{
+    ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
+    ClusterSessionQuorum, ClusterSessionState, NoticeSeverity, PeripheralCapability,
+    PeripheralState, PublishedPeripheral, SessionMemberRole, SessionNoticeKind,
+};
+use sb_ports::{ClusterPlatform, ClusterTransportKind, ThisDevice};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
+use crate::session::membership::{
+    LeaderBasis, MemberRow, MembershipTable, MembershipView, PeripheralRow, SessionRequest,
+    VoterPlan, fallback_holder, view, voter_plan,
+};
 use crate::session::raft::{
     AppendReply, SessionLogStore, SessionNetworkFactory, SessionOutbound, SessionRaftNode,
-    SessionRequest, SessionResponse, SessionRpc, SessionStateMachine,
+    SessionResponse, SessionRpc, SessionStateMachine, SessionTypeConfig,
 };
 use crate::trust::{hex_encode, sha256_hex};
 
-/// How often the lane copies openraft's metrics into the published status and
-/// looks at its stop flag while no event arrives.
+/// How often the lane publishes the session state, copies openraft's metrics
+/// and looks at its stop flag.
 pub const SESSION_LANE_TICK_MS: u64 = 25;
+/// How often the lane proposes the entries it queued, reconciles the openraft
+/// membership against the voter plan and evaluates the owner-loss fallback.
+pub const SESSION_LANE_DRIVE_MS: u64 = 100;
+/// How often the lane sends its `Ping` heartbeat to every linked peer: half of
+/// `SESSION_HEARTBEAT_MS`, so a live peer stays inside the one-beat `current`
+/// window of `presence_from_heartbeat` even with scheduling jitter.
+pub const SESSION_LANE_BEAT_MS: u64 = 250;
+/// The shortest gap between two election triggers of one member (CLU-11: one
+/// dropped packet changes nothing, NFR-53). A rejected pre-vote (the peers
+/// still hold the leader lease) bumps no term, so the ladder retries on this
+/// cadence until a leader is back.
+pub const ELECTION_TRIGGER_AGAIN_MS: i64 = 250;
+
+/// CLU-11: a leader whose heartbeat missed `SESSION_LOST_AFTER_BEATS` beats is
+/// lost — the election ladder starts there (§8.7.5: "heartbeat misses reach
+/// three at ≈ 1.5 s, the survivors re-elect in ≤ 1 s").
+pub const LEADER_LOST_MS: i64 =
+    sb_domain::cluster_session::SESSION_LOST_AFTER_BEATS as i64 * SESSION_HEARTBEAT_MS;
 
 /// The deterministic node id of a device in the session group: the first 64
 /// bits of the SHA-256 of its device id (never 0), so every member derives the
@@ -68,10 +128,34 @@ pub fn fresh_session_id() -> String {
     hex_encode(&bytes)
 }
 
+/// This member's own identity for the membership row (CLU-03) and the join
+/// entry the creator commits for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSelf {
+    pub device_id: String,
+    pub name: String,
+    pub platform: ClusterPlatform,
+}
+
+impl SessionSelf {
+    /// The row of this member at the given join instant.
+    pub fn row(&self, at_ms: i64) -> MemberRow {
+        MemberRow {
+            device_id: self.device_id.clone(),
+            name: self.name.clone(),
+            // the platform contract word (`laptop` | `phone`)
+            platform: self.platform.word().to_string(),
+            display_only: false,
+            reach_points: sb_domain::cluster_session::Reach::UNMEASURED.points(),
+            joined_at_ms: at_ms,
+        }
+    }
+}
+
 /// What the lane publishes for its service: identity, the peers that said
-/// hello and what openraft reports (leader, voters). Read by CS-05 for the
-/// `ClusterSnapshot.session` block.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// hello, what openraft reports (leader, voters, learners) and the derived
+/// session state the `ClusterSnapshot.session` block carries (CLU-03).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLaneStatus {
     /// This member's device id.
     pub device_id: String,
@@ -85,8 +169,47 @@ pub struct SessionLaneStatus {
     pub leader: Option<u64>,
     /// The voters of the committed membership.
     pub members: Vec<u64>,
+    /// `true` while the openraft membership is a joint configuration (a
+    /// membership change is in flight): a joint group elects nobody, so a
+    /// change must settle before a Main loss can heal.
+    pub joint: bool,
+    /// The non-voting learners of the committed membership (the Mirror of the
+    /// N = 2 pair rule).
+    pub learners: Vec<u64>,
+    /// This member's derived role.
+    pub role: SessionRole,
+    /// The committed session fence (the leader-change log index).
+    pub fence: u64,
+    /// The committed fence holder, `None` before the first leader change.
+    pub main_device_id: Option<String>,
+    /// The quorum of N and whether it is held right now.
+    pub quorum: Option<ClusterSessionQuorum>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
+    /// The session block for `ClusterSnapshot.session`: `None` while no
+    /// session exists (nothing joined yet).
+    pub state: Option<ClusterSessionState>,
+}
+
+impl Default for SessionLaneStatus {
+    fn default() -> Self {
+        Self {
+            device_id: String::new(),
+            node_id: 0,
+            session_id: String::new(),
+            peers: BTreeMap::new(),
+            leader: None,
+            members: Vec::new(),
+            joint: false,
+            learners: Vec::new(),
+            role: SessionRole::Joining,
+            fence: 0,
+            main_device_id: None,
+            quorum: None,
+            error: None,
+            state: None,
+        }
+    }
 }
 
 /// The outcome of one proposed entry.
@@ -100,7 +223,13 @@ pub enum ProposeOutcome {
 
 /// One thing that wakes the lane's loop.
 enum LaneEvent {
-    /// The link to a peer went down: its reassembly buffer goes.
+    /// A link to a peer came up: its identity for the membership row.
+    LinkUp {
+        device_id: String,
+        name: String,
+        platform: ClusterPlatform,
+    },
+    /// The link to a peer went down.
     LinkDown { device_id: String },
     /// A frame arrived from a peer on its trust link.
     Frame { from: String, frame: Frame },
@@ -110,6 +239,22 @@ enum LaneEvent {
         value: String,
         reply: Sender<ProposeOutcome>,
     },
+    /// The device registry's peripherals of this member (CLU-15).
+    Peripherals {
+        peripherals: Vec<PublishedPeripheral>,
+    },
+    /// This member's own reach points (CLU-04).
+    Reach { points: u8 },
+    /// The one ride id of the session (CLU-08).
+    Ride { ride_id: String },
+    /// This member leaves the session cleanly (§8.7.2 rule 4).
+    Leave,
+    /// A queued proposal committed: its queue entry can go.
+    Committed { key: String },
+    /// A queued proposal did not commit (retried on the next drive tick).
+    Failed { key: String, error: String },
+    /// A membership reconciliation finished.
+    Reconciled { result: Result<(), String> },
 }
 
 /// The synchronous side of the lane: every method returns at once (a channel
@@ -124,10 +269,22 @@ pub struct SessionLaneHandle {
 }
 
 impl SessionLaneHandle {
-    /// A link to `device_id` came up: register its outbox and send our
-    /// `SessHello` (the first session frame of the channel).
-    pub fn link_up(&self, device_id: &str, outbox: std::sync::mpsc::Sender<Frame>) {
+    /// A link to `device_id` came up: register its outbox, remember its
+    /// identity for the membership row and send our `SessHello` (the first
+    /// session frame of the channel).
+    pub fn link_up(
+        &self,
+        device_id: &str,
+        name: &str,
+        platform: ClusterPlatform,
+        outbox: Sender<Frame>,
+    ) {
         self.outbound.link_up(device_id, outbox);
+        let _ = self.events.send(LaneEvent::LinkUp {
+            device_id: device_id.to_string(),
+            name: name.to_string(),
+            platform,
+        });
         let session_id = self
             .status
             .lock()
@@ -171,7 +328,36 @@ impl SessionLaneHandle {
         rx
     }
 
-    /// What the lane published last: identity, peers, leader, voters.
+    /// Publish this member's live peripherals into the inventory (CLU-15):
+    /// every peripheral of the list is owned by this member. A peripheral that
+    /// is no longer in the list leaves the inventory (CLU-18).
+    pub fn publish_peripherals(&self, peripherals: &[PublishedPeripheral]) {
+        let _ = self.events.send(LaneEvent::Peripherals {
+            peripherals: peripherals.to_vec(),
+        });
+    }
+
+    /// Publish this member's own reach points (CLU-04): `0` not yet measured,
+    /// `1` marginal, `2` usable, `4` good, `6` wired.
+    pub fn publish_reach(&self, points: u8) {
+        let _ = self.events.send(LaneEvent::Reach { points });
+    }
+
+    /// The one ride id of the session, created at Start (CLU-08).
+    pub fn set_ride(&self, ride_id: &str) {
+        let _ = self.events.send(LaneEvent::Ride {
+            ride_id: ride_id.to_string(),
+        });
+    }
+
+    /// Leave the session cleanly (§8.7.2 rule 4, CLU-06): the `Leave` entry
+    /// goes to the leader, the row leaves the table and N shrinks by one.
+    pub fn leave(&self) {
+        let _ = self.events.send(LaneEvent::Leave);
+    }
+
+    /// What the lane published last: identity, peers, leader, voters and the
+    /// derived session state.
     pub fn status(&self) -> SessionLaneStatus {
         self.status
             .lock()
@@ -179,9 +365,23 @@ impl SessionLaneHandle {
             .unwrap_or_default()
     }
 
+    /// The session block of `ClusterSnapshot.session` (CLU-03): `None` while no
+    /// session exists.
+    pub fn session_state(&self) -> Option<ClusterSessionState> {
+        self.status
+            .lock()
+            .ok()
+            .and_then(|status| status.state.clone())
+    }
+
     /// The applied value of one key, `None` while nothing was applied for it.
     pub fn applied_value(&self, key: &str) -> Option<String> {
         self.state.value(key)
+    }
+
+    /// The replicated membership table the committed entries produced.
+    pub fn membership(&self) -> MembershipTable {
+        self.state.membership()
     }
 
     /// The last applied log index (`None` before the first entry).
@@ -209,18 +409,32 @@ pub struct SessionLane {
 }
 
 impl SessionLane {
-    /// Start the lane of `device_id` with the node id derived from it.
-    pub fn start(device_id: &str) -> Self {
-        Self::start_with(device_id, session_node_id(device_id))
+    /// Start the lane of `device` with the node id derived from its device id.
+    pub fn start(device: &ThisDevice, epoch_ms: i64) -> Self {
+        let own = SessionSelf {
+            device_id: device.id.clone(),
+            name: device.name.clone(),
+            platform: device.platform,
+        };
+        Self::start_full(own, session_node_id(&device.id), epoch_ms)
     }
 
-    /// Start the lane with an explicit node id (tests and the cluster tests
-    /// that want readable ids).
+    /// Start the lane of a bare device id with an explicit node id (the unit
+    /// tests of this module).
     pub fn start_with(device_id: &str, node_id: u64) -> Self {
+        let own = SessionSelf {
+            device_id: device_id.to_string(),
+            name: device_id.to_string(),
+            platform: ClusterPlatform::Laptop,
+        };
+        Self::start_full(own, node_id, 0)
+    }
+
+    fn start_full(own: SessionSelf, node_id: u64, epoch_ms: i64) -> Self {
         let (events_tx, events_rx) = tokio_mpsc::unbounded_channel::<LaneEvent>();
         let outbound = Arc::new(SessionOutbound::new());
         let status = Arc::new(Mutex::new(SessionLaneStatus {
-            device_id: device_id.to_string(),
+            device_id: own.device_id.clone(),
             node_id,
             session_id: fresh_session_id(),
             ..SessionLaneStatus::default()
@@ -229,15 +443,14 @@ impl SessionLane {
         let state = SessionStateMachine::default();
         let stop = Arc::new(AtomicBool::new(false));
         let handle = SessionLaneHandle {
-            events: events_tx,
+            events: events_tx.clone(),
             outbound: outbound.clone(),
             status: status.clone(),
             state: state.clone(),
             stop: stop.clone(),
         };
-        let own_device = device_id.to_string();
         let thread = std::thread::Builder::new()
-            .name(format!("sb-session-{device_id}"))
+            .name(format!("sb-session-{}", own.device_id))
             .spawn(move || {
                 let runtime = match session_runtime() {
                     Ok(runtime) => runtime,
@@ -253,7 +466,7 @@ impl SessionLane {
                         Arc::new(raft::session_config()),
                         factory,
                         log_store,
-                        state,
+                        state.clone(),
                     )
                     .await
                     {
@@ -263,7 +476,37 @@ impl SessionLane {
                             return;
                         }
                     };
-                    lane_loop(raft, events_rx, outbound, status, stop, own_device, node_id).await;
+                    let mut lane = Lane {
+                        raft,
+                        outbound: outbound.clone(),
+                        events: events_tx,
+                        status: status.clone(),
+                        machine: state,
+                        own,
+                        own_node: node_id,
+                        started: Instant::now(),
+                        epoch_ms,
+                        stop,
+                        assemblies: BTreeMap::new(),
+                        identities: BTreeMap::new(),
+                        last_heard: BTreeMap::new(),
+                        pending: Vec::new(),
+                        in_flight: BTreeSet::new(),
+                        join_requests: BTreeSet::new(),
+                        creator: false,
+                        formed: false,
+                        leader_term: None,
+                        leader_seen_ms: None,
+                        no_leader_since: None,
+                        last_trigger_ms: None,
+                        last_held: None,
+                        last_role: None,
+                        last_main: None,
+                        notice: None,
+                        left: false,
+                        published_peripherals: BTreeMap::new(),
+                    };
+                    lane.run(events_rx).await;
                 });
             })
             .ok();
@@ -307,186 +550,1011 @@ pub fn session_document() -> loro::LoroDoc {
     loro::LoroDoc::new()
 }
 
-/// The body of the lane thread: receive events, apply them, copy the metrics.
-async fn lane_loop(
+/// CLU-11's election ladder: the preferred eligible candidate calls an
+/// election at once, the next-ranked after one beat (500 ms), the third after
+/// two; openraft's own election timeout stays as the backstop. `rank` is the
+/// member's position in the `sb-domain` ranking of the table's candidates.
+pub fn election_delay_ms(rank: usize) -> i64 {
+    rank as i64 * SESSION_HEARTBEAT_MS
+}
+
+/// The queue key of one entry: entries of the same key replace each other, so
+/// a member never queues two proposals of the same row or the same session
+/// step (one `Leader`, one `Leave`, one row per peripheral or member).
+fn pending_key(request: &SessionRequest) -> String {
+    match request {
+        SessionRequest::Set { key, .. } => format!("set:{key}"),
+        SessionRequest::Join { member, .. } => format!("join:{}", member.device_id),
+        SessionRequest::Leave { .. } => "leave".to_string(),
+        SessionRequest::Peripheral(row) => format!("peripheral:{}", row.peripheral_id),
+        SessionRequest::PeripheralGone { peripheral_id } => format!("peripheral:{peripheral_id}"),
+        SessionRequest::Leader { .. } => "leader".to_string(),
+        SessionRequest::Reach { .. } => "reach".to_string(),
+        SessionRequest::Ride { .. } => "ride".to_string(),
+    }
+}
+
+/// One queued entry waiting for a leader to commit it.
+struct Pending {
+    key: String,
+    request: SessionRequest,
+}
+
+/// The lane's own state, owned by the lane thread: nothing here is shared
+/// except through the published [`SessionLaneStatus`].
+struct Lane {
     raft: Arc<SessionRaftNode>,
-    mut events: tokio_mpsc::UnboundedReceiver<LaneEvent>,
     outbound: Arc<SessionOutbound>,
+    events: tokio_mpsc::UnboundedSender<LaneEvent>,
     status: Arc<Mutex<SessionLaneStatus>>,
-    stop: Arc<AtomicBool>,
-    own_device: String,
+    machine: SessionStateMachine,
+    own: SessionSelf,
     own_node: u64,
-) {
-    let mut assemblies: BTreeMap<String, SessionAssembly> = BTreeMap::new();
-    let joined: Arc<Mutex<BTreeMap<String, u64>>> = Arc::new(Mutex::new(BTreeMap::new()));
-    let formation = Arc::new(tokio::sync::Mutex::new(()));
-    let mut tick = tokio::time::interval(Duration::from_millis(SESSION_LANE_TICK_MS));
-    loop {
-        let event = tokio::select! {
-            event = events.recv() => match event {
-                Some(event) => event,
-                // Every sender is gone: the lane is over.
-                None => break,
-            },
-            _ = tick.tick() => {
-                if stop.load(Ordering::SeqCst) {
-                    break;
+    started: Instant,
+    epoch_ms: i64,
+    stop: Arc<AtomicBool>,
+    assemblies: BTreeMap<String, SessionAssembly>,
+    /// device id → (name, platform) of a link that came up.
+    identities: BTreeMap<String, (String, ClusterPlatform)>,
+    /// device id → lane-relative ms of the last heartbeat heard from it.
+    last_heard: BTreeMap<String, i64>,
+    pending: Vec<Pending>,
+    in_flight: BTreeSet<String>,
+    /// The members the creator still has to commit a `Join` row for: itself
+    /// after the group is formed and every peer that said hello (a fresh hello
+    /// of a member that left cleanly re-joins it, CLU-06).
+    join_requests: BTreeSet<String>,
+    /// This member is the creator of the group (the smallest known device id).
+    creator: bool,
+    /// The group of this member is initialised (it may propose entries).
+    formed: bool,
+    /// The Raft term of the last leader-change entry this member queued.
+    leader_term: Option<u64>,
+    /// The last tick at which a leader was present (its heartbeat was not lost).
+    leader_seen_ms: Option<i64>,
+    no_leader_since: Option<i64>,
+    last_trigger_ms: Option<i64>,
+    last_held: Option<bool>,
+    last_role: Option<SessionRole>,
+    last_main: Option<String>,
+    notice: Option<ClusterSessionNotice>,
+    left: bool,
+    published_peripherals: BTreeMap<String, PeripheralRow>,
+}
+
+impl Lane {
+    /// Lane-relative milliseconds since the lane started.
+    fn uptime_ms(&self) -> i64 {
+        self.started.elapsed().as_millis() as i64
+    }
+
+    /// The epoch milliseconds of an instant on the lane's clock (the service
+    /// clock's epoch at start plus the lane's uptime).
+    fn epoch_at(&self, uptime_ms: i64) -> i64 {
+        self.epoch_ms + uptime_ms
+    }
+
+    /// The body of the lane thread: receive events, publish, drive the
+    /// membership.
+    async fn run(&mut self, mut events: tokio_mpsc::UnboundedReceiver<LaneEvent>) {
+        let mut fast = tokio::time::interval(Duration::from_millis(SESSION_LANE_TICK_MS));
+        let mut slow = tokio::time::interval(Duration::from_millis(SESSION_LANE_DRIVE_MS));
+        let mut beat = tokio::time::interval(Duration::from_millis(SESSION_LANE_BEAT_MS));
+        loop {
+            tokio::select! {
+                event = events.recv() => match event {
+                    Some(event) => self.on_event(event),
+                    None => break,
+                },
+                _ = fast.tick() => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    self.tick().await;
                 }
-                publish_metrics(&raft, &status);
-                continue;
+                _ = slow.tick() => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    self.drive().await;
+                }
+                _ = beat.tick() => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    self.beat();
+                }
             }
-        };
+        }
+    }
+
+    /// The 500 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
+    /// Raft append RPCs only flow between the leader and its followers, so the
+    /// beat is what lets two followers hear each other; every frame heard
+    /// stamps the sender's presence (`presence_from_heartbeat`, three missed
+    /// beats = lost).
+    fn beat(&self) {
+        for peer in self.outbound.link_ids() {
+            let _ = self.outbound.send_frame(&peer, &Frame::Ping);
+        }
+    }
+
+    /// One wake-up event: frames, link identities, the synchronous handle's
+    /// calls and the completion of a spawned proposal.
+    fn on_event(&mut self, event: LaneEvent) {
         match event {
+            LaneEvent::LinkUp {
+                device_id,
+                name,
+                platform,
+            } => {
+                self.identities.insert(device_id, (name, platform));
+            }
             LaneEvent::LinkDown { device_id } => {
-                assemblies.remove(&device_id);
-                if let Ok(mut joined) = joined.lock() {
-                    joined.remove(&device_id);
-                }
+                self.assemblies.remove(&device_id);
             }
             LaneEvent::Propose { key, value, reply } => {
-                let raft = raft.clone();
-                tokio::spawn(async move {
-                    let outcome = match raft.client_write(SessionRequest { key, value }).await {
-                        Ok(response) => ProposeOutcome::Committed(response.data),
-                        Err(error) => ProposeOutcome::Failed(error.to_string()),
-                    };
-                    let _ = reply.send(outcome);
+                self.spawn_propose(SessionRequest::Set { key, value }, reply);
+            }
+            LaneEvent::Peripherals { peripherals } => {
+                self.publish_peripherals(&peripherals);
+            }
+            LaneEvent::Reach { points } => {
+                self.queue(SessionRequest::Reach {
+                    device_id: self.own.device_id.clone(),
+                    points,
                 });
             }
-            LaneEvent::Frame { from, frame } => match frame {
-                Frame::SessHello { session_id, .. } => {
-                    on_peer_hello(
-                        &raft,
-                        &status,
-                        &joined,
-                        &formation,
-                        &own_device,
-                        own_node,
-                        from,
-                        session_id,
-                    );
+            LaneEvent::Ride { ride_id } => {
+                self.queue(SessionRequest::Ride { ride_id });
+            }
+            LaneEvent::Leave => {
+                self.left = true;
+                self.join_requests.clear();
+                self.queue(SessionRequest::Leave {
+                    device_id: self.own.device_id.clone(),
+                });
+            }
+            LaneEvent::Committed { key } => {
+                self.pending.retain(|entry| entry.key != key);
+                self.in_flight.remove(&key);
+            }
+            LaneEvent::Failed { key, error } => {
+                self.in_flight.remove(&key);
+                if key == "leave" || key == "leader" {
+                    // A membership step that cannot reach a leader is a fact
+                    // about the session, not a fatal lane error; keep it.
+                    let _ = error;
                 }
-                Frame::SessMsg {
-                    kind,
-                    index,
-                    total,
-                    hex,
-                } => {
-                    let assembly = assemblies.entry(from.clone()).or_default();
-                    match assembly.push(kind, index, total, &hex) {
-                        Ok(Some(message)) => {
-                            dispatch_message(&raft, &outbound, &from, kind, message);
+            }
+            LaneEvent::Reconciled { result } => {
+                self.in_flight.remove("reconcile");
+                if let Err(message) = result {
+                    set_error(&self.status, message);
+                }
+            }
+            LaneEvent::Frame { from, frame } => self.on_frame(from, frame),
+        }
+    }
+
+    /// One session frame from `from`. Every frame is a heartbeat.
+    fn on_frame(&mut self, from: String, frame: Frame) {
+        let now = self.uptime_ms();
+        self.last_heard.insert(from.clone(), now);
+        match frame {
+            Frame::SessHello { session_id, .. } => self.on_peer_hello(from, session_id),
+            Frame::SessMsg {
+                kind,
+                index,
+                total,
+                hex,
+            } => {
+                let assembly = self.assemblies.entry(from.clone()).or_default();
+                match assembly.push(kind, index, total, &hex) {
+                    Ok(Some(message)) => {
+                        dispatch_message(&self.raft, &self.outbound, &from, kind, message);
+                    }
+                    Ok(None) => {}
+                    // A malformed or oversized message drops its buffer and
+                    // nothing else: the link stays up.
+                    Err(_) => assembly.discard(kind),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A peer's `SessHello`: record it (the status keeps device id → session
+    /// id) and decide whether this member is the creator of the group — the
+    /// smallest device id of the members it accepted (plan §4.8). A member
+    /// that learns of a smaller peer adopts its session id and never forms.
+    fn on_peer_hello(&mut self, from: String, session_id: String) {
+        if let Ok(mut status) = self.status.lock() {
+            status.peers.insert(from.clone(), session_id.clone());
+            if let Some((smallest, smallest_session)) = status.peers.iter().next()
+                && smallest.as_str() < self.own.device_id.as_str()
+            {
+                status.session_id = smallest_session.clone();
+            }
+        }
+        let smallest_peer_is_smaller = self
+            .status
+            .lock()
+            .map(|status| {
+                status
+                    .peers
+                    .keys()
+                    .next()
+                    .is_some_and(|smallest| smallest.as_str() < self.own.device_id.as_str())
+            })
+            .unwrap_or(true);
+        self.creator = !smallest_peer_is_smaller;
+        if self.creator {
+            self.join_requests.insert(from);
+        }
+    }
+
+    /// The creator commits one `Join` row per member it knows about: itself
+    /// once the group is formed and every peer that said hello. A member that
+    /// is already in the table is dropped from the requests; an entry still
+    /// waiting or in flight is not queued twice.
+    fn queue_joins(&mut self) {
+        if !self.creator || !self.formed || self.left {
+            return;
+        }
+        let table = self.machine.membership();
+        let session_id = if table.session_id.is_empty() {
+            self.status
+                .lock()
+                .map(|status| status.session_id.clone())
+                .unwrap_or_default()
+        } else {
+            table.session_id.clone()
+        };
+        let now = self.epoch_at(self.uptime_ms());
+        let requests: Vec<String> = self.join_requests.iter().cloned().collect();
+        for device_id in requests {
+            if table.members.contains_key(&device_id) {
+                self.join_requests.remove(&device_id);
+                continue;
+            }
+            let key = format!("join:{device_id}");
+            if self.pending.iter().any(|entry| entry.key == key) || self.in_flight.contains(&key) {
+                continue;
+            }
+            let member = if device_id == self.own.device_id {
+                self.own.row(now)
+            } else {
+                let (name, platform) = self
+                    .identities
+                    .get(&device_id)
+                    .cloned()
+                    .unwrap_or_else(|| (device_id.clone(), ClusterPlatform::Laptop));
+                MemberRow {
+                    device_id: device_id.clone(),
+                    name,
+                    platform: platform.word().to_string(),
+                    display_only: false,
+                    reach_points: sb_domain::cluster_session::Reach::UNMEASURED.points(),
+                    joined_at_ms: now,
+                }
+            };
+            self.pending.push(Pending {
+                key,
+                request: SessionRequest::Join {
+                    session_id: session_id.clone(),
+                    member,
+                },
+            });
+        }
+    }
+
+    /// Queue one entry, replacing any queued entry of the same key.
+    fn queue(&mut self, request: SessionRequest) {
+        let key = pending_key(&request);
+        self.pending.retain(|entry| entry.key != key);
+        self.in_flight.remove(&key);
+        self.pending.push(Pending { key, request });
+    }
+
+    /// Diff this member's live peripherals against what it published: new and
+    /// changed rows enter the inventory owned by this member, vanished rows
+    /// leave it (CLU-15, CLU-18).
+    fn publish_peripherals(&mut self, peripherals: &[PublishedPeripheral]) {
+        let mut live: BTreeMap<String, PeripheralRow> = BTreeMap::new();
+        for peripheral in peripherals {
+            live.insert(
+                peripheral.peripheral_id.clone(),
+                PeripheralRow {
+                    peripheral_id: peripheral.peripheral_id.clone(),
+                    name: peripheral.name.clone(),
+                    kind: peripheral.kind.clone(),
+                    protocol: peripheral.protocol.clone(),
+                    capability: peripheral.capability.word().to_string(),
+                    owner_device_id: self.own.device_id.clone(),
+                    score: peripheral.score.value(),
+                    rssi_dbm: peripheral.rssi_dbm,
+                    rtt_p95_ms: peripheral.rtt_p95_ms,
+                    loss_permille: peripheral.loss_permille,
+                    active_permit: None,
+                },
+            );
+        }
+        let vanished: Vec<String> = self
+            .published_peripherals
+            .keys()
+            .filter(|id| !live.contains_key(*id))
+            .cloned()
+            .collect();
+        for peripheral_id in vanished {
+            self.queue(SessionRequest::PeripheralGone { peripheral_id });
+        }
+        for (peripheral_id, row) in live {
+            if self.published_peripherals.get(&peripheral_id) != Some(&row) {
+                self.queue(SessionRequest::Peripheral(row));
+            }
+        }
+        self.published_peripherals = peripherals
+            .iter()
+            .map(|peripheral| {
+                (
+                    peripheral.peripheral_id.clone(),
+                    PeripheralRow {
+                        peripheral_id: peripheral.peripheral_id.clone(),
+                        name: peripheral.name.clone(),
+                        kind: peripheral.kind.clone(),
+                        protocol: peripheral.protocol.clone(),
+                        capability: peripheral.capability.word().to_string(),
+                        owner_device_id: self.own.device_id.clone(),
+                        score: peripheral.score.value(),
+                        rssi_dbm: peripheral.rssi_dbm,
+                        rtt_p95_ms: peripheral.rtt_p95_ms,
+                        loss_permille: peripheral.loss_permille,
+                        active_permit: None,
+                    },
+                )
+            })
+            .collect();
+    }
+
+    /// Spawn one proposal of the synchronous handle: `client_write` on the
+    /// leader, the answer travels back over the reply channel.
+    fn spawn_propose(&self, request: SessionRequest, reply: Sender<ProposeOutcome>) {
+        let raft = self.raft.clone();
+        let outbound = self.outbound.clone();
+        let leader_device = self.leader_device();
+        tokio::spawn(async move {
+            let outcome =
+                match propose_one(&raft, &outbound, leader_device.as_deref(), request).await {
+                    Ok(response) => ProposeOutcome::Committed(response),
+                    Err(error) => ProposeOutcome::Failed(error),
+                };
+            let _ = reply.send(outcome);
+        });
+    }
+
+    /// The device id of the current Raft leader (the `BasicNode.addr` of the
+    /// leader's node id), `None` while there is none.
+    fn leader_device(&self) -> Option<String> {
+        let metrics = self.raft.metrics().borrow_watched().clone();
+        metrics.current_leader.and_then(|leader| {
+            metrics
+                .membership_config
+                .membership()
+                .get_node(&leader)
+                .map(|node| node.addr.clone())
+        })
+    }
+
+    /// The fast tick: publish what the table says, propose the leader-change
+    /// entry when this member leads in a new term and call an election when
+    /// the preferred candidate ladder is due.
+    async fn tick(&mut self) {
+        let metrics = self.raft.metrics().borrow_watched().clone();
+        self.publish(&metrics);
+        let now = self.uptime_ms();
+        // The last instant the leader's heartbeat was on time: the three-beat
+        // loss window of CLU-11 counts from here.
+        if self.leader_heard_now(&metrics, now) {
+            self.leader_seen_ms = Some(now);
+        }
+        if metrics.current_leader == Some(self.own_node) && !self.left {
+            self.no_leader_since = None;
+            if self.leader_term != Some(metrics.current_term) {
+                self.leader_term = Some(metrics.current_term);
+                let table = self.machine.membership();
+                // The basis of §8.7.1 rule 10 is kept only while the same
+                // member holds the fence: a fresh election is a weight election.
+                let basis = if table.main_device_id.as_deref() == Some(self.own.device_id.as_str())
+                {
+                    table.basis.unwrap_or(LeaderBasis::WeightElection)
+                } else {
+                    LeaderBasis::WeightElection
+                };
+                self.queue(SessionRequest::Leader {
+                    device_id: self.own.device_id.clone(),
+                    basis,
+                    at_ms: self.epoch_at(self.uptime_ms()),
+                });
+            }
+        } else {
+            self.maybe_trigger_election(&metrics);
+        }
+    }
+
+    /// The slow tick: form the group, propose the queued entries, reconcile
+    /// the openraft membership against the voter plan and evaluate the
+    /// owner-loss fallback (Q22 = b).
+    async fn drive(&mut self) {
+        self.form_if_creator().await;
+        let metrics = self.raft.metrics().borrow_watched().clone();
+        let leader = metrics.current_leader == Some(self.own_node);
+        if leader {
+            let table = self.machine.membership();
+            let now = self.uptime_ms();
+            let main = table.main_device_id.clone();
+            // A member that left cleanly never designates a successor, but it
+            // still reconciles the membership it is handing over (the pair's
+            // single voter moving to the survivor, §8.7.2 clean-leave row).
+            if !self.left
+                && main.as_deref() == Some(self.own.device_id.as_str())
+                && !table.owns_any(&self.own.device_id)
+                && table.an_owner_left()
+                && table.basis != Some(LeaderBasis::OwnerLossFallback)
+                && let Some(holder) = fallback_holder(&table, &self.own.device_id)
+            {
+                self.queue(SessionRequest::Leader {
+                    device_id: holder,
+                    basis: LeaderBasis::OwnerLossFallback,
+                    at_ms: self.epoch_at(now),
+                });
+            }
+            self.spawn_reconcile(&table, &metrics);
+        }
+        self.spawn_pending(&metrics);
+    }
+
+    /// The creator initialises the group with itself once it knows a peer;
+    /// every member queues the join rows it is missing afterwards.
+    async fn form_if_creator(&mut self) {
+        if !self.formed {
+            match self.raft.is_initialized().await {
+                Ok(true) => self.formed = true,
+                Ok(false) => {
+                    let creator = self.creator;
+                    let has_peer = self
+                        .status
+                        .lock()
+                        .map(|status| !status.peers.is_empty())
+                        .unwrap_or(false);
+                    if creator && has_peer {
+                        let own = openraft::BasicNode {
+                            addr: self.own.device_id.clone(),
+                        };
+                        match self
+                            .raft
+                            .initialize(BTreeMap::from([(self.own_node, own)]))
+                            .await
+                        {
+                            Ok(()) => {
+                                self.formed = true;
+                                self.join_requests.insert(self.own.device_id.clone());
+                            }
+                            Err(error) => set_error(
+                                &self.status,
+                                format!("session group initialize: {error}"),
+                            ),
                         }
-                        Ok(None) => {}
-                        // A malformed or oversized message drops its buffer and
-                        // nothing else: the link stays up.
-                        Err(_) => assembly.discard(kind),
+                    } else {
+                        return;
                     }
                 }
-                _ => {}
-            },
-        }
-    }
-}
-
-/// A peer's `SessHello`: record it, and either form the group (this member has
-/// the smaller device id — the creator) or adopt the peer's session id.
-#[allow(clippy::too_many_arguments)]
-fn on_peer_hello(
-    raft: &Arc<SessionRaftNode>,
-    status: &Arc<Mutex<SessionLaneStatus>>,
-    joined: &Arc<Mutex<BTreeMap<String, u64>>>,
-    formation: &Arc<tokio::sync::Mutex<()>>,
-    own_device: &str,
-    own_node: u64,
-    from: String,
-    session_id: String,
-) {
-    let mut creator = true;
-    if let Ok(mut status) = status.lock() {
-        status.peers.insert(from.clone(), session_id);
-        // The creator is the smallest device id of the members this node has
-        // accepted (plan §4.8). A peer with a smaller id wins: this member
-        // adopts its session id and waits for its entries instead of forming
-        // a group of its own. A member that knows a smaller peer never forms.
-        if let Some((smallest, smallest_session)) = status.peers.iter().next()
-            && smallest.as_str() < own_device
-        {
-            creator = false;
-            status.session_id = smallest_session.clone();
-        }
-    }
-    if !creator {
-        return;
-    }
-    if let Ok(mut joined) = joined.lock() {
-        joined.insert(from.clone(), session_node_id(&from));
-    }
-    let raft = raft.clone();
-    let joined = joined.clone();
-    let formation = formation.clone();
-    let status = status.clone();
-    let own_device = own_device.to_string();
-    tokio::spawn(async move {
-        let _guard = formation.lock().await;
-        let peers = joined
-            .lock()
-            .map(|joined| joined.clone())
-            .unwrap_or_default();
-        if let Err(message) = form_group(&raft, own_node, &own_device, &peers).await {
-            set_error(&status, message);
-        }
-    });
-}
-
-/// Bring the Raft group to this member plus `peers`: initialise it with itself
-/// (the creator), add every peer as a learner and change the membership to the
-/// voters it should have. Idempotent: a peer that is already a voter or
-/// learner is skipped and an unchanged membership writes nothing.
-async fn form_group(
-    raft: &SessionRaftNode,
-    own_node: u64,
-    own_device: &str,
-    peers: &BTreeMap<String, u64>,
-) -> Result<(), String> {
-    let initialized = raft
-        .is_initialized()
-        .await
-        .map_err(|error| format!("session group state: {error}"))?;
-    let own = openraft::BasicNode {
-        addr: own_device.to_string(),
-    };
-    if !initialized {
-        raft.initialize(BTreeMap::from([(own_node, own.clone())]))
-            .await
-            .map_err(|error| format!("session group initialize: {error}"))?;
-    }
-    // The creator starts as the single voter of its group and elects itself
-    // leader within one election window; a step that arrives before the
-    // leadership (or while another member leads for a moment) is retried for
-    // a bounded time instead of failing the formation.
-    let mut last_error = String::new();
-    for attempt in 0..25u32 {
-        match reconcile_members(raft, own_node, &own, peers).await {
-            Ok(()) => return Ok(()),
-            Err(message) => {
-                last_error = message;
-                if attempt < 24 {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                Err(error) => {
+                    set_error(&self.status, format!("session group state: {error}"));
+                    return;
                 }
             }
         }
+        if self.creator {
+            self.queue_joins();
+        }
     }
-    Err(last_error)
+
+    /// Reconcile the openraft membership with the voter plan of the table (the
+    /// leader only, one reconciliation in flight at a time).
+    fn spawn_reconcile(
+        &mut self,
+        table: &MembershipTable,
+        metrics: &RaftMetrics<SessionTypeConfig>,
+    ) {
+        if self.in_flight.contains("reconcile") || table.members.is_empty() {
+            return;
+        }
+        let now = self.uptime_ms();
+        let live: BTreeSet<String> = table
+            .members
+            .keys()
+            .filter(|id| {
+                membership::presence_of(id, &self.own.device_id, &self.last_heard, now)
+                    != Presence::Lost
+            })
+            .cloned()
+            .collect();
+        let plan = voter_plan(table, &live, session_node_id);
+        let voters: BTreeSet<u64> = metrics.membership_config.membership().voter_ids().collect();
+        let learners: BTreeSet<u64> = metrics
+            .membership_config
+            .membership()
+            .non_write_voter_ids()
+            .collect();
+        let stale_learner = learners
+            .iter()
+            .any(|node| !plan.voters.contains(node) && !plan.learners.contains(node));
+        let missing = plan
+            .nodes()
+            .iter()
+            .any(|node| !voters.contains(node) && !learners.contains(node));
+        if plan.voters == voters && !stale_learner && !missing {
+            return;
+        }
+        let nodes: BTreeMap<u64, String> = table
+            .members
+            .keys()
+            .map(|id| (session_node_id(id), id.clone()))
+            .collect();
+        self.in_flight.insert("reconcile".to_string());
+        let raft = self.raft.clone();
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let result = reconcile_membership(&raft, &plan, &nodes).await;
+            let _ = events.send(LaneEvent::Reconciled { result });
+        });
+    }
+
+    /// Spawn one proposal per queued entry that is not in flight yet.
+    fn spawn_pending(&mut self, metrics: &RaftMetrics<SessionTypeConfig>) {
+        if !self.formed {
+            return;
+        }
+        let leader_device = metrics.current_leader.and_then(|leader| {
+            metrics
+                .membership_config
+                .membership()
+                .get_node(&leader)
+                .map(|node| node.addr.clone())
+        });
+        let queued: Vec<(String, SessionRequest)> = self
+            .pending
+            .iter()
+            .filter(|entry| !self.in_flight.contains(&entry.key))
+            .map(|entry| (entry.key.clone(), entry.request.clone()))
+            .collect();
+        for (key, request) in queued {
+            if self.membership_has(&request) {
+                self.pending.retain(|entry| entry.key != key);
+                continue;
+            }
+            self.in_flight.insert(key.clone());
+            let raft = self.raft.clone();
+            let outbound = self.outbound.clone();
+            let events = self.events.clone();
+            let leader = leader_device.clone();
+            tokio::spawn(async move {
+                match propose_one(&raft, &outbound, leader.as_deref(), request).await {
+                    Ok(_) => {
+                        let _ = events.send(LaneEvent::Committed { key });
+                    }
+                    Err(error) => {
+                        let _ = events.send(LaneEvent::Failed { key, error });
+                    }
+                }
+            });
+        }
+    }
+
+    /// Whether the table already holds what this entry would write (a
+    /// re-queued join row of a member that is in the table).
+    fn membership_has(&self, request: &SessionRequest) -> bool {
+        let table = self.machine.membership();
+        match request {
+            SessionRequest::Join { member, .. } => table.members.contains_key(&member.device_id),
+            SessionRequest::Leave { device_id } => !table.members.contains_key(device_id),
+            SessionRequest::Ride { ride_id } => table.ride_id.as_deref() == Some(ride_id.as_str()),
+            SessionRequest::Leader {
+                device_id, basis, ..
+            } => {
+                table.main_device_id.as_deref() == Some(device_id.as_str())
+                    && table.basis == Some(*basis)
+                    && table.fence > 0
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the leader's heartbeat is on time right now (presence
+    /// `current`): the anchor of the three-beat loss window.
+    fn leader_heard_now(&self, metrics: &RaftMetrics<SessionTypeConfig>, now: i64) -> bool {
+        let Some(leader) = metrics.current_leader else {
+            return false;
+        };
+        let Some(device) = metrics
+            .membership_config
+            .membership()
+            .get_node(&leader)
+            .map(|node| node.addr.clone())
+        else {
+            return false;
+        };
+        membership::presence_of(&device, &self.own.device_id, &self.last_heard, now)
+            == Presence::Current
+    }
+
+    /// Whether a leader is present: openraft knows one and its heartbeat is
+    /// not lost (three missed beats, `LEADER_LOST_MS`).
+    fn leader_present(&self, metrics: &RaftMetrics<SessionTypeConfig>, now: i64) -> bool {
+        let Some(leader) = metrics.current_leader else {
+            return false;
+        };
+        let Some(device) = metrics
+            .membership_config
+            .membership()
+            .get_node(&leader)
+            .map(|node| node.addr.clone())
+        else {
+            return false;
+        };
+        membership::presence_of(&device, &self.own.device_id, &self.last_heard, now)
+            != Presence::Lost
+    }
+
+    /// CLU-11's election ladder: while there is no leader and a majority of
+    /// the set is alive, the preferred eligible candidate of the table calls
+    /// an election at once, the next-ranked one beat later, the third two
+    /// beats later. Learners never campaign (the pair rule's Mirror).
+    fn maybe_trigger_election(&mut self, metrics: &RaftMetrics<SessionTypeConfig>) {
+        if self.left {
+            return;
+        }
+        let now = self.uptime_ms();
+        if self.leader_present(metrics, now) {
+            self.no_leader_since = None;
+            return;
+        }
+        let since = match self.no_leader_since {
+            Some(since) => since,
+            None => {
+                // The ladder starts when the leader's heartbeat missed three
+                // beats (CLU-11, §8.7.5); a member that never saw a leader at
+                // all starts counting from now.
+                let since = self.leader_seen_ms.unwrap_or(now) + LEADER_LOST_MS;
+                self.no_leader_since = Some(since);
+                since
+            }
+        };
+        let table = self.machine.membership();
+        if table.members.is_empty() {
+            return;
+        }
+        let voters: BTreeSet<u64> = metrics.membership_config.membership().voter_ids().collect();
+        if !voters.contains(&self.own_node) {
+            return;
+        }
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        if derived.alive < derived.quorum.quorum {
+            return;
+        }
+        // The preferred live candidate of the table initiates: the ranking is
+        // the domain's (§8.7.1 rule 3), a lost member cannot campaign and —
+        // once any member publishes a measured reach (CS-07) — a member below
+        // reach 2 is no candidate at all (rule 2, `no eligible Main`).
+        let live: Vec<_> = membership::candidates(&table, "")
+            .into_iter()
+            .filter(|candidate| {
+                membership::presence_of(
+                    candidate.device_id.as_str(),
+                    &self.own.device_id,
+                    &self.last_heard,
+                    now,
+                ) != Presence::Lost
+            })
+            .collect();
+        let measured = live
+            .iter()
+            .any(|candidate| candidate.reach != sb_domain::cluster_session::Reach::UNMEASURED);
+        let eligible: Vec<_> = live
+            .into_iter()
+            .filter(|candidate| !measured || candidate.eligible())
+            .collect();
+        let ranked = sb_domain::cluster_session::rank_candidates(&eligible);
+        let Some(rank) = ranked
+            .iter()
+            .position(|candidate| candidate.device_id.as_str() == self.own.device_id.as_str())
+        else {
+            return;
+        };
+        if now - since < election_delay_ms(rank) {
+            return;
+        }
+        if self
+            .last_trigger_ms
+            .is_some_and(|at| now - at < ELECTION_TRIGGER_AGAIN_MS)
+        {
+            return;
+        }
+        self.last_trigger_ms = Some(now);
+        let raft = self.raft.clone();
+        tokio::spawn(async move {
+            // Pre-vote first: a candidate that cannot win a quorum does not
+            // bump the term of the group (NFR-53: no noise elections).
+            let _ = raft.trigger().elect(true).await;
+        });
+    }
+
+    /// Derive and publish the session state of the table (CLU-03, CLU-06,
+    /// CLU-11): role, presence, quorum of N, fence, inventory rows and the
+    /// newest notice.
+    fn publish(&mut self, metrics: &RaftMetrics<SessionTypeConfig>) {
+        let now = self.uptime_ms();
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        let epoch = self.epoch_at(now);
+        self.record_notice(&derived, epoch);
+        let own_session_id = self
+            .status
+            .lock()
+            .map(|status| status.session_id.clone())
+            .unwrap_or_default();
+        let session_id = if table.session_id.is_empty() {
+            own_session_id.clone()
+        } else {
+            table.session_id.clone()
+        };
+        let state = build_state(
+            &table,
+            &derived,
+            &self.own.device_id,
+            &session_id,
+            self.left,
+            self.notice.clone(),
+        );
+        let Ok(mut status) = self.status.lock() else {
+            return;
+        };
+        status.session_id = session_id;
+        status.leader = metrics.current_leader;
+        status.members = metrics.membership_config.membership().voter_ids().collect();
+        status.joint = metrics
+            .membership_config
+            .membership()
+            .get_joint_config()
+            .len()
+            > 1;
+        status.learners = metrics
+            .membership_config
+            .membership()
+            .non_write_voter_ids()
+            .collect();
+        status.role = if self.left {
+            SessionRole::Lost
+        } else {
+            derived.own_role
+        };
+        status.fence = table.fence;
+        status.main_device_id = derived.main_device_id.clone();
+        status.quorum = Some(ClusterSessionQuorum {
+            members: derived.quorum.members,
+            quorum: derived.quorum.quorum,
+            held: derived.held,
+            pair: derived.quorum.pair,
+        });
+        status.state = state;
+    }
+
+    /// The newest notice of the session (CLU-12): quorum loss and restoration
+    /// take the rail first, then a role or Main change. The first published
+    /// state raises no notice.
+    fn record_notice(&mut self, view: &MembershipView, epoch_ms: i64) {
+        let held_changed = self.last_held.map(|held| (held, view.held));
+        let role_changed = self
+            .last_role
+            .is_some_and(|role| role != view.own_role || self.last_main != view.main_device_id);
+        if let Some((was, now)) = held_changed
+            && was != now
+        {
+            let kind = if now {
+                SessionNoticeKind::QuorumRestored
+            } else {
+                SessionNoticeKind::QuorumLoss
+            };
+            let severity = if now {
+                NoticeSeverity::Info
+            } else {
+                NoticeSeverity::Warning
+            };
+            self.notice = Some(ClusterSessionNotice {
+                kind,
+                severity,
+                at_ms: epoch_ms,
+            });
+        } else if role_changed {
+            self.notice = Some(ClusterSessionNotice {
+                kind: SessionNoticeKind::RoleChange,
+                severity: NoticeSeverity::Info,
+                at_ms: epoch_ms,
+            });
+        }
+        self.last_role = Some(view.own_role);
+        self.last_main = view.main_device_id.clone();
+        self.last_held = Some(view.held);
+    }
 }
 
-/// One idempotent membership step of the creator: add every unknown peer as a
-/// learner, then change the voters to `own` plus `peers`.
-async fn reconcile_members(
+/// The session block of the snapshot from the table and its view: the members
+/// with role, presence, kind and owned peripherals, the inventory rows with
+/// owner and active permit, the quorum of N and the newest notice.
+fn build_state(
+    table: &MembershipTable,
+    view: &MembershipView,
+    own_device: &str,
+    session_id: &str,
+    own_left: bool,
+    notice: Option<ClusterSessionNotice>,
+) -> Option<ClusterSessionState> {
+    if table.members.is_empty() {
+        return None;
+    }
+    let members: Vec<ClusterSessionMember> = view
+        .members
+        .iter()
+        .map(|member| {
+            let kind = if member.display_only {
+                MemberKind::DisplayOnly
+            } else {
+                MemberKind::Standard
+            };
+            ClusterSessionMember {
+                device_id: member.device_id.clone(),
+                name: member.name.clone(),
+                platform: ClusterPlatform::parse(&member.platform)
+                    .unwrap_or(ClusterPlatform::Laptop),
+                role: SessionMemberRole::from_parts(member.role, kind),
+                presence: member.presence,
+                // The transport of a member's mesh link lands with CS-07.
+                transport: ClusterTransportKind::Unknown,
+                owns: member.owns.clone(),
+                display_only: member.display_only,
+            }
+        })
+        .collect();
+    let leases: Vec<ClusterSessionLease> = table
+        .peripherals
+        .values()
+        .map(|row| {
+            let owner = view
+                .members
+                .iter()
+                .find(|member| member.device_id == row.owner_device_id);
+            let owner_lost = owner.is_none_or(|member| member.presence == Presence::Lost);
+            let state = if owner_lost {
+                PeripheralState::Lost
+            } else if !view.held {
+                PeripheralState::Halted
+            } else {
+                // The owner may request a permit; `active_permit` stays `None`
+                // until a grant commits (CS-06).
+                PeripheralState::Permit
+            };
+            ClusterSessionLease {
+                peripheral_id: row.peripheral_id.clone(),
+                name: row.name.clone(),
+                kind: row.kind.clone(),
+                owner_device_id: row.owner_device_id.clone(),
+                owner_device_name: owner.map(|member| member.name.clone()).unwrap_or_default(),
+                capability: PeripheralCapability::parse(&row.capability)
+                    .unwrap_or(PeripheralCapability::Read),
+                score: row.link_score(),
+                rssi_dbm: row.rssi_dbm,
+                rtt_p95_ms: row.rtt_p95_ms,
+                loss_permille: row.loss_permille,
+                active_permit: row
+                    .active_permit
+                    .as_ref()
+                    .map(|permit| ClusterSessionPermit {
+                        holder_device_id: permit.holder_device_id.clone(),
+                        fence: permit.fence,
+                        expires_at_ms: permit.expires_at_ms,
+                    }),
+                state,
+                via_device_id: None,
+                via_device_name: None,
+                received_age_ms: None,
+            }
+        })
+        .collect();
+    let own_role = if own_left {
+        SessionRole::Lost
+    } else {
+        view.own_role
+    };
+    let kind = table
+        .members
+        .get(own_device)
+        .map(MemberRow::kind)
+        .unwrap_or(MemberKind::Standard);
+    Some(ClusterSessionState {
+        session_id: session_id.to_string(),
+        ride_id: table.ride_id.clone(),
+        role: SessionMemberRole::from_parts(own_role, kind),
+        fence: table.fence,
+        quorum: ClusterSessionQuorum {
+            members: view.quorum.members,
+            quorum: view.quorum.quorum,
+            held: view.held,
+            pair: view.quorum.pair,
+        },
+        members,
+        leases,
+        // The drop rule of the replicated document lands with CS-09.
+        reconnecting: false,
+        notice,
+    })
+}
+
+/// Commit one entry: `client_write` when this member is the Raft leader,
+/// otherwise one `Propose` RPC to `leader_device` over the trust link.
+async fn propose_one(
     raft: &SessionRaftNode,
-    own_node: u64,
-    own: &openraft::BasicNode,
-    peers: &BTreeMap<String, u64>,
+    outbound: &SessionOutbound,
+    leader_device: Option<&str>,
+    request: SessionRequest,
+) -> Result<SessionResponse, String> {
+    if raft.is_leader() {
+        return match raft.client_write(request).await {
+            Ok(response) => Ok(response.data),
+            Err(error) => Err(error.to_string()),
+        };
+    }
+    let Some(leader) = leader_device else {
+        return Err("no session leader".to_string());
+    };
+    let id = outbound.next_id();
+    let Some(waiter) = outbound.register(id) else {
+        return Err(format!("duplicate session rpc id {id}"));
+    };
+    let message = SessionRpc::Propose { id, request };
+    let payload = match serde_json::to_vec(&message) {
+        Ok(payload) => payload,
+        Err(error) => {
+            outbound.forget(id);
+            return Err(format!("session rpc could not be encoded: {error}"));
+        }
+    };
+    if let Err(reason) = outbound.send_message(leader, SessKind::Raft, &payload) {
+        outbound.forget(id);
+        return Err(reason);
+    }
+    match tokio::time::timeout(Duration::from_millis(raft::SESSION_RPC_TIMEOUT_MS), waiter).await {
+        Ok(Ok(SessionRpc::ProposeReply { result, .. })) => result,
+        Ok(Ok(_)) => Err("unexpected propose reply".to_string()),
+        Ok(Err(_)) => {
+            outbound.forget(id);
+            Err(format!("session reply from {leader} dropped"))
+        }
+        Err(_) => {
+            outbound.forget(id);
+            Err(format!("no propose reply from {leader}"))
+        }
+    }
+}
+
+/// Bring the openraft membership to the voter plan: add every planned node
+/// that is not in the membership yet as a learner, then change the voters when
+/// they differ (a planned learner that is a voter becomes a learner, and a
+/// learner no longer in the plan is dropped).
+async fn reconcile_membership(
+    raft: &SessionRaftNode,
+    plan: &VoterPlan,
+    nodes: &BTreeMap<u64, String>,
 ) -> Result<(), String> {
     let metrics = raft.metrics().borrow_watched().clone();
     let voters: BTreeSet<u64> = metrics.membership_config.membership().voter_ids().collect();
@@ -495,27 +1563,46 @@ async fn reconcile_members(
         .membership()
         .non_write_voter_ids()
         .collect();
-    let mut desired: BTreeMap<u64, openraft::BasicNode> = BTreeMap::new();
-    desired.insert(own_node, own.clone());
-    for (device, node) in peers {
-        desired.insert(
-            *node,
+    for node in plan.nodes() {
+        if voters.contains(&node) || learners.contains(&node) {
+            continue;
+        }
+        let Some(device) = nodes.get(&node) else {
+            continue;
+        };
+        raft.add_learner(
+            node,
             openraft::BasicNode {
                 addr: device.clone(),
             },
-        );
+            true,
+        )
+        .await
+        .map_err(|error| format!("session group add learner {node}: {error}"))?;
     }
-    for (node, addr) in &desired {
-        if voters.contains(node) || learners.contains(node) {
-            continue;
+    let demoting = plan.learners.iter().any(|node| voters.contains(node));
+    // A member that left the table cleanly must not linger in the openraft
+    // membership: `retain` keeps demoted voters as learners, so a node the plan
+    // no longer names is removed explicitly in the same edit.
+    let stale: BTreeSet<u64> = learners
+        .iter()
+        .filter(|node| !plan.voters.contains(node) && !plan.learners.contains(node))
+        .copied()
+        .collect();
+    if plan.voters != voters || !stale.is_empty() {
+        let mut edits: Vec<openraft::ChangeMembers<u64, openraft::BasicNode>> =
+            vec![openraft::ChangeMembers::ReplaceAllVoters(
+                plan.voters.clone(),
+            )];
+        if !stale.is_empty() {
+            edits.push(openraft::ChangeMembers::RemoveNodes(stale));
         }
-        raft.add_learner(*node, addr.clone(), true)
-            .await
-            .map_err(|error| format!("session group add learner {node}: {error}"))?;
-    }
-    let wanted: BTreeSet<u64> = desired.keys().copied().collect();
-    if wanted != voters {
-        raft.change_membership(wanted.clone(), false)
+        let edit = if edits.len() == 1 {
+            edits.remove(0)
+        } else {
+            openraft::ChangeMembers::Batch(edits)
+        };
+        raft.change_membership(edit, demoting)
             .await
             .map_err(|error| format!("session group membership: {error}"))?;
     }
@@ -523,8 +1610,8 @@ async fn reconcile_members(
 }
 
 /// One complete session message of `kind` from `from`: Raft RPCs are answered
-/// (a vote, a pre-vote, an append), replies wake their waiter, and every other
-/// kind is ignored until its card lands.
+/// (a vote, a pre-vote, an append, a forwarded proposal), replies wake their
+/// waiter, and every other kind is ignored until its card lands.
 fn dispatch_message(
     raft: &Arc<SessionRaftNode>,
     outbound: &Arc<SessionOutbound>,
@@ -587,8 +1674,25 @@ fn dispatch_message(
                 send_rpc(&outbound, &peer, &reply);
             });
         }
+        SessionRpc::Propose { id, request } => {
+            let raft = raft.clone();
+            let outbound = outbound.clone();
+            let peer = from.to_string();
+            tokio::spawn(async move {
+                let result = if raft.is_leader() {
+                    match raft.client_write(request).await {
+                        Ok(response) => Ok(response.data),
+                        Err(error) => Err(error.to_string()),
+                    }
+                } else {
+                    Err("not the session leader".to_string())
+                };
+                send_rpc(&outbound, &peer, &SessionRpc::ProposeReply { id, result });
+            });
+        }
         reply @ (SessionRpc::VoteReply { .. }
         | SessionRpc::AppendReply { .. }
+        | SessionRpc::ProposeReply { .. }
         | SessionRpc::Failed { .. }) => {
             outbound.deliver(reply);
         }
@@ -602,24 +1706,68 @@ fn send_rpc(outbound: &SessionOutbound, peer: &str, message: &SessionRpc) {
     }
 }
 
-/// Copy openraft's view (leader, voters) into the published status.
-fn publish_metrics(raft: &SessionRaftNode, status: &Arc<Mutex<SessionLaneStatus>>) {
-    let metrics = raft.metrics().borrow_watched().clone();
-    let Ok(mut status) = status.lock() else {
-        return;
-    };
-    status.leader = metrics.current_leader;
-    status.members = metrics
-        .membership_config
-        .membership()
-        .voter_ids()
-        .collect::<Vec<_>>();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::membership::PeripheralRow;
     use std::time::Instant;
+
+    const A: &str = "0000000000000000000000000000000a";
+    const B: &str = "0000000000000000000000000000000b";
+
+    fn row(id: &str, name: &str) -> MemberRow {
+        MemberRow {
+            device_id: id.to_string(),
+            name: name.to_string(),
+            platform: "laptop".to_string(),
+            display_only: false,
+            reach_points: 4,
+            joined_at_ms: 1,
+        }
+    }
+
+    fn table_of_two() -> MembershipTable {
+        let mut table = MembershipTable::default();
+        table.apply(
+            1,
+            &SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: row(A, "LP-XPS 15"),
+            },
+        );
+        table.apply(
+            2,
+            &SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: row(B, "Pixel 8"),
+            },
+        );
+        table.apply(
+            3,
+            &SessionRequest::Leader {
+                device_id: A.to_string(),
+                basis: LeaderBasis::WeightElection,
+                at_ms: 10,
+            },
+        );
+        table
+    }
+
+    fn peripheral(id: &str, owner: &str, capability: &str, score: u8) -> PeripheralRow {
+        PeripheralRow {
+            peripheral_id: id.to_string(),
+            name: "Tacx NEO 2T".to_string(),
+            kind: "trainer".to_string(),
+            protocol: "ble".to_string(),
+            capability: capability.to_string(),
+            owner_device_id: owner.to_string(),
+            score,
+            rssi_dbm: Some(-52),
+            rtt_p95_ms: Some(18),
+            loss_permille: Some(2),
+            active_permit: None,
+        }
+    }
 
     #[test]
     fn the_session_skeleton_names_one_openraft_and_one_loro_type() {
@@ -649,7 +1797,7 @@ mod tests {
 
     #[test]
     fn the_session_request_is_the_key_value_entry_of_the_group() {
-        let request = SessionRequest {
+        let request = SessionRequest::Set {
             key: "plan".to_string(),
             value: "ride".to_string(),
         };
@@ -657,6 +1805,198 @@ mod tests {
         let response = SessionResponse { applied: true };
         let json = serde_json::to_string(&response).unwrap();
         assert_eq!(json, "{\"applied\":true}");
+        // Every entry of the membership table round-trips through JSON.
+        for entry in [
+            SessionRequest::Leader {
+                device_id: A.to_string(),
+                basis: LeaderBasis::OwnerLossFallback,
+                at_ms: 5,
+            },
+            SessionRequest::Ride {
+                ride_id: "8f3c".to_string(),
+            },
+            SessionRequest::Leave {
+                device_id: B.to_string(),
+            },
+            SessionRequest::PeripheralGone {
+                peripheral_id: "t1".to_string(),
+            },
+            SessionRequest::Peripheral(peripheral("t1", B, "control", 3)),
+            SessionRequest::Reach {
+                device_id: A.to_string(),
+                points: 4,
+            },
+            SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: row(A, "LP-XPS 15"),
+            },
+        ] {
+            let json = serde_json::to_string(&entry).unwrap();
+            let back: SessionRequest = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, entry);
+        }
+    }
+
+    #[test]
+    fn the_own_row_carries_the_identity_and_the_unmeasured_reach() {
+        let own = SessionSelf {
+            device_id: A.to_string(),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+        };
+        let row = own.row(42);
+        assert_eq!(row.platform, "laptop");
+        assert_eq!(row.reach().points(), 0, "reach is 0 until measured");
+        assert_eq!(row.kind(), MemberKind::Standard);
+        let phone = SessionSelf {
+            platform: ClusterPlatform::Phone,
+            ..own
+        };
+        assert_eq!(phone.row(1).platform, "phone");
+    }
+
+    #[test]
+    fn clu11_the_election_ladder_waits_one_beat_per_rank() {
+        assert_eq!(election_delay_ms(0), 0);
+        assert_eq!(election_delay_ms(1), SESSION_HEARTBEAT_MS);
+        assert_eq!(election_delay_ms(2), 2 * SESSION_HEARTBEAT_MS);
+    }
+
+    #[test]
+    fn clu03_build_state_carries_members_quorum_and_the_notice() {
+        let mut table = table_of_two();
+        table.apply(
+            4,
+            &SessionRequest::Peripheral(peripheral("t1", B, "control", 3)),
+        );
+        table.apply(
+            5,
+            &SessionRequest::Ride {
+                ride_id: "8f3c".to_string(),
+            },
+        );
+        let now = 100;
+        let heard = BTreeMap::from([(A.to_string(), 0i64), (B.to_string(), 0i64)]);
+        let derived = view(&table, B, &heard, now);
+        let state = build_state(&table, &derived, B, "b41c", false, None).expect("a session");
+        assert_eq!(state.session_id, "b41c");
+        assert_eq!(state.ride_id.as_deref(), Some("8f3c"));
+        assert_eq!(state.role, SessionMemberRole::Mirrored);
+        assert_eq!(state.fence, 3);
+        assert_eq!(state.quorum.members, 2);
+        assert_eq!(state.quorum.quorum, 1);
+        assert!(state.quorum.pair && state.quorum.held);
+        assert_eq!(state.members.len(), 2);
+        assert_eq!(state.members[0].role, SessionMemberRole::Main);
+        assert_eq!(state.members[1].presence, Presence::Current);
+        assert_eq!(state.members[1].owns, vec!["trainer".to_string()]);
+        assert!(!state.reconnecting);
+        let lease = &state.leases[0];
+        assert_eq!(lease.owner_device_id, B);
+        assert_eq!(lease.owner_device_name, "Pixel 8");
+        assert_eq!(lease.capability, PeripheralCapability::Control);
+        assert_eq!(lease.score.value(), 3);
+        assert!(lease.active_permit.is_none());
+        assert_eq!(lease.state, PeripheralState::Permit);
+        assert!(lease.via_device_id.is_none());
+        // the Main lost: no quorum → the row is halted, and the notice rides along
+        let main_lost = view(&table, B, &BTreeMap::new(), 10_000);
+        let notice = ClusterSessionNotice {
+            kind: SessionNoticeKind::QuorumLoss,
+            severity: NoticeSeverity::Warning,
+            at_ms: 9_000,
+        };
+        let state = build_state(&table, &main_lost, B, "b41c", false, Some(notice)).unwrap();
+        assert!(!state.quorum.held);
+        assert_eq!(state.leases[0].state, PeripheralState::Halted);
+        assert_eq!(
+            state.members[0].role,
+            SessionMemberRole::Lost,
+            "the lost fence holder reads lost"
+        );
+        assert_eq!(
+            state.notice.map(|notice| notice.kind),
+            Some(SessionNoticeKind::QuorumLoss)
+        );
+        // the owner lost → lost; a left member reads `lost`; no table → no session
+        let mut table_lost_owner = table.clone();
+        table_lost_owner.apply(
+            6,
+            &SessionRequest::Peripheral(peripheral("h1", A, "read", 1)),
+        );
+        let own_side = view(&table_lost_owner, A, &BTreeMap::new(), 10_000);
+        let state = build_state(&table_lost_owner, &own_side, A, "b41c", false, None).unwrap();
+        assert_eq!(state.leases.len(), 2);
+        assert_eq!(
+            state.role,
+            SessionMemberRole::Main,
+            "the own device is current"
+        );
+        // the rows are ordered by peripheral id: h1 (own, read) then t1 (lost owner)
+        assert_eq!(state.leases[0].peripheral_id, "h1");
+        assert_eq!(state.leases[0].capability, PeripheralCapability::Read);
+        // the active-permit column reaches the lease row (CS-06 fills it)
+        let mut with_permit = table_lost_owner.clone();
+        let mut h1 = with_permit.peripherals["h1"].clone();
+        h1.active_permit = Some(crate::session::membership::PermitRow {
+            holder_device_id: A.to_string(),
+            fence: 9,
+            expires_at_ms: 3_000,
+        });
+        with_permit.apply(7, &SessionRequest::Peripheral(h1));
+        let verdict = view(&with_permit, A, &BTreeMap::new(), 10_000);
+        let state = build_state(&with_permit, &verdict, A, "b41c", false, None).unwrap();
+        let permit = state.leases[0]
+            .active_permit
+            .as_ref()
+            .expect("the row carries its active permit");
+        assert_eq!(permit.holder_device_id, A);
+        assert_eq!(permit.fence, 9);
+        assert_eq!(permit.expires_at_ms, 3_000);
+        assert_eq!(state.leases[0].state, PeripheralState::Permit);
+        assert_eq!(
+            state.leases[1].state,
+            PeripheralState::Lost,
+            "the peripheral of a lost owner reads lost"
+        );
+        let gone = build_state(
+            &MembershipTable::default(),
+            &view(&MembershipTable::default(), A, &BTreeMap::new(), 1),
+            A,
+            "b41c",
+            false,
+            None,
+        );
+        assert!(gone.is_none());
+        // a display-only member reads `displayOnly` and owns nothing
+        let mut display = table.clone();
+        let mut tv = row("0000000000000000000000000000000d", "TV");
+        tv.display_only = true;
+        display.apply(
+            7,
+            &SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: tv,
+            },
+        );
+        let verdict = view(&display, "0000000000000000000000000000000d", &heard, now);
+        let state = build_state(
+            &display,
+            &verdict,
+            "0000000000000000000000000000000d",
+            "b41c",
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(state.role, SessionMemberRole::DisplayOnly);
+        assert_eq!(state.quorum.members, 3);
+        assert_eq!(state.quorum.quorum, 2);
+        assert!(state.members[2].display_only);
+        // a leaving member stops reading as a member of the set
+        let state =
+            build_state(&table, &view(&table, A, &heard, now), A, "b41c", true, None).unwrap();
+        assert_eq!(state.role, SessionMemberRole::Lost);
     }
 
     #[test]
@@ -664,7 +2004,7 @@ mod tests {
         // PLT-05: the lane's outbox is never drained here, so nothing the lane
         // sends ever arrives and no entry can commit. The synchronous side must
         // still answer at once — a ride tick on another thread keeps counting.
-        let lane = SessionLane::start("dev-stall");
+        let lane = SessionLane::start_with("dev-stall", 7);
         let handle = lane.handle();
         let (outbox, _undrained) = std::sync::mpsc::channel::<Frame>();
         let ticked = Arc::new(AtomicBool::new(false));
@@ -680,7 +2020,21 @@ mod tests {
             beats
         });
         let started = Instant::now();
-        handle.link_up("dev-peer", outbox);
+        handle.link_up("dev-peer", "Peer", ClusterPlatform::Phone, outbox);
+        handle.publish_reach(4);
+        handle.set_ride("8f3c");
+        handle.publish_peripherals(&[PublishedPeripheral {
+            peripheral_id: "t1".to_string(),
+            name: "Tacx".to_string(),
+            kind: "trainer".to_string(),
+            protocol: "ble".to_string(),
+            capability: PeripheralCapability::Control,
+            score: sb_domain::cluster_session::LinkScore::THREE,
+            rssi_dbm: None,
+            rtt_p95_ms: None,
+            loss_permille: None,
+        }]);
+        handle.publish_peripherals(&[]);
         for round in 0..20 {
             let _pending = handle.propose("plan", &format!("round-{round}"));
             handle.inbound_frame(
@@ -706,6 +2060,9 @@ mod tests {
         let status = handle.status();
         assert_eq!(status.device_id, "dev-stall");
         assert_eq!(status.session_id.len(), 32);
+        assert!(handle.membership().members.is_empty(), "nothing committed");
+        assert!(handle.session_state().is_none(), "no session published yet");
+        handle.leave();
         handle.link_down("dev-peer");
         assert!(!handle.has_link("dev-peer"));
     }
@@ -743,7 +2100,12 @@ mod tests {
         let lane = SessionLane::start_with("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 7);
         let handle = lane.handle();
         let (outbox, _rx) = std::sync::mpsc::channel::<Frame>();
-        handle.link_up("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", outbox);
+        handle.link_up(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "LP-XPS 15",
+            ClusterPlatform::Laptop,
+            outbox,
+        );
         // A frame that is not a session frame, a partial chunk of a two-chunk
         // message and a malformed chunk: none ends the lane.
         handle.inbound_frame("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Frame::Ping);
@@ -795,6 +2157,10 @@ mod tests {
         let status = handle.status();
         assert_eq!(status.session_id, adopted_id);
         assert_eq!(status.peers.len(), 1);
+        assert!(
+            status.state.is_none(),
+            "a member that is not the creator never forms a group of its own"
+        );
         // An entry on an uninitialised group fails instead of hanging.
         let outcome = handle
             .propose("plan", "ride")
@@ -863,17 +2229,94 @@ mod tests {
                 SessKind::Raft,
                 serde_json::to_vec(&pre_vote).unwrap(),
             );
+            // A forwarded proposal on a member that is not the leader is
+            // answered with `not the session leader`.
+            let propose = SessionRpc::Propose {
+                id: 13,
+                request: SessionRequest::Ride {
+                    ride_id: "8f3c".to_string(),
+                },
+            };
+            dispatch_message(
+                &raft,
+                &outbound,
+                "peer",
+                SessKind::Raft,
+                serde_json::to_vec(&propose).unwrap(),
+            );
             tokio::time::sleep(Duration::from_millis(300)).await;
             let mut answered = 0usize;
+            let mut refused = false;
             while let Ok(frame) = rx.try_recv() {
                 if let Frame::SessMsg { kind, hex, .. } = frame {
                     assert_eq!(kind, SessKind::Raft);
-                    assert!(!hex.is_empty());
-                    answered += 1;
+                    let payload = unhex(&hex);
+                    let rpc: SessionRpc = serde_json::from_slice(&payload).unwrap();
+                    match rpc {
+                        SessionRpc::ProposeReply { result, .. } => {
+                            refused = result.is_err();
+                        }
+                        _ => answered += 1,
+                    }
                 }
             }
             assert!(answered >= 2, "the vote requests were answered: {answered}");
+            assert!(refused, "a proposal on a follower is refused");
             drop(raft);
         });
+    }
+
+    #[test]
+    fn clu03_the_queue_keys_of_the_membership_entries_are_distinct_per_row() {
+        let trainer = peripheral("t1", A, "control", 3);
+        let keys: Vec<String> = [
+            SessionRequest::Set {
+                key: "plan".to_string(),
+                value: "ride".to_string(),
+            },
+            SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: row(A, "LP-XPS 15"),
+            },
+            SessionRequest::Leave {
+                device_id: A.to_string(),
+            },
+            SessionRequest::Peripheral(trainer),
+            SessionRequest::PeripheralGone {
+                peripheral_id: "t1".to_string(),
+            },
+            SessionRequest::Leader {
+                device_id: A.to_string(),
+                basis: LeaderBasis::OwnerLossFallback,
+                at_ms: 3,
+            },
+            SessionRequest::Reach {
+                device_id: A.to_string(),
+                points: 4,
+            },
+            SessionRequest::Ride {
+                ride_id: "8f3c".to_string(),
+            },
+        ]
+        .iter()
+        .map(pending_key)
+        .collect();
+        assert_eq!(keys[0], "set:plan");
+        assert_eq!(keys[1], format!("join:{A}"));
+        assert_eq!(keys[2], "leave");
+        assert_eq!(
+            keys[3], "peripheral:t1",
+            "a row and its removal share one key"
+        );
+        assert_eq!(keys[4], "peripheral:t1");
+        assert_eq!(keys[5], "leader");
+        assert_eq!(keys[6], "reach");
+        assert_eq!(keys[7], "ride");
+    }
+
+    fn unhex(hex: &str) -> Vec<u8> {
+        (0..hex.len() / 2)
+            .map(|index| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap_or_default())
+            .collect()
     }
 }
