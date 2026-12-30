@@ -39,9 +39,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use sb_domain::DeviceId;
 use sb_domain::cluster_session::{
-    AuthorityBasis, ClusterDeviceId, ElectionCandidate, LinkScore, MemberKind, Presence, Quorum,
-    Reach, SessionRole, owner_loss_fallback, presence_from_heartbeat, quorum_held,
+    AuthorityBasis, ClusterDeviceId, ElectionCandidate, GrantAuthority, LinkScore, MemberKind,
+    PERMIT_TTL_MS, Permit, PermitTable, Presence, Quorum, Reach, SessionRole, WriteVerdict,
+    may_hold_permit, owner_loss_fallback, presence_from_heartbeat, quorum_held,
 };
 use serde::{Deserialize, Serialize};
 
@@ -130,14 +132,44 @@ impl LeaderBasis {
 }
 
 /// The active on-demand permit of one peripheral row (CLU-07, §8.7.3 permit
-/// table): the owner that holds it, its fence and the expiry from the Main's
-/// replicated monotonic clock. `None` while nothing is written; the grant and
-/// renewal entries that fill it land with CS-06.
+/// table): the owner that holds it, its fence — the log index of the
+/// committed grant entry, issued by the same quorum as the session fence —
+/// and the validity window from the Main's replicated clock. `None` while
+/// nothing is written: nobody holds write authority while nothing is written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermitRow {
     pub holder_device_id: String,
     pub fence: u64,
+    pub issued_at_ms: i64,
     pub expires_at_ms: i64,
+}
+
+impl PermitRow {
+    /// Valid from `issued_at_ms` (inclusive) to `expires_at_ms` (exclusive).
+    pub fn is_valid_at(&self, at_ms: i64) -> bool {
+        at_ms >= self.issued_at_ms && at_ms < self.expires_at_ms
+    }
+
+    /// The domain permit of this row: the fence and the window arrive from
+    /// the log, the verdict rule over them is the domain's.
+    pub fn domain(&self, peripheral_id: &str) -> Permit {
+        Permit {
+            peripheral: DeviceId::new(peripheral_id),
+            holder: ClusterDeviceId::new(self.holder_device_id.clone()),
+            fence: self.fence,
+            issued_at_ms: self.issued_at_ms,
+            expires_at_ms: self.expires_at_ms,
+        }
+    }
+}
+
+/// One pending permit request (CLU-07): the owner asked the quorum for a
+/// write permit on a peripheral it owns; the next `PermitGrant` entry of that
+/// peripheral consumes the request. One pending request per peripheral.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingPermit {
+    pub owner_device_id: String,
+    pub requested_at_ms: i64,
 }
 
 /// One peripheral row of the inventory: the owner column and the active permit
@@ -216,6 +248,44 @@ pub enum SessionRequest {
     Reach { device_id: String, points: u8 },
     /// The one ride id of the session, created at Start (CLU-08).
     Ride { ride_id: String },
+    /// CLU-07: the owner asks the quorum for a write permit on a peripheral
+    /// it owns, when it has something to write.
+    PermitRequest {
+        peripheral_id: String,
+        owner_device_id: String,
+        requested_at_ms: i64,
+    },
+    /// CLU-07: the quorum grants the permit for one peripheral to its owner at
+    /// the next fence — the log index of this entry — valid for
+    /// `PERMIT_TTL_MS`. A grant for a non-owner, a member that may not hold a
+    /// permit (a Mirror at N = 2, a display-only member) or without a pending
+    /// request is refused: the entry stays in the log, the table ignores it.
+    PermitGrant {
+        peripheral_id: String,
+        owner_device_id: String,
+        issued_at_ms: i64,
+    },
+    /// CLU-07: the owner renews its permit while values change. The fence
+    /// stays, the expiry moves; a renewal that does not change values is not
+    /// applied, and an entry that cannot commit is a failed renewal.
+    PermitRenew {
+        peripheral_id: String,
+        owner_device_id: String,
+        at_ms: i64,
+        values_changed: bool,
+    },
+    /// CLU-07: the owner releases its permit when writing stops.
+    PermitRelease {
+        peripheral_id: String,
+        owner_device_id: String,
+    },
+    /// CLU-07: the permit's validity window passed without a renewal: the
+    /// expiry is in the log and the row leaves the table.
+    PermitExpire {
+        peripheral_id: String,
+        owner_device_id: String,
+        at_ms: i64,
+    },
 }
 
 impl fmt::Display for SessionRequest {
@@ -241,6 +311,46 @@ impl fmt::Display for SessionRequest {
                 write!(f, "SessionReach({device_id}={points})")
             }
             SessionRequest::Ride { ride_id } => write!(f, "SessionRide({ride_id})"),
+            SessionRequest::PermitRequest {
+                peripheral_id,
+                owner_device_id,
+                ..
+            } => write!(
+                f,
+                "SessionPermitRequest({peripheral_id} by {owner_device_id})"
+            ),
+            SessionRequest::PermitGrant {
+                peripheral_id,
+                owner_device_id,
+                ..
+            } => write!(
+                f,
+                "SessionPermitGrant({peripheral_id} to {owner_device_id})"
+            ),
+            SessionRequest::PermitRenew {
+                peripheral_id,
+                owner_device_id,
+                values_changed,
+                ..
+            } => write!(
+                f,
+                "SessionPermitRenew({peripheral_id} by {owner_device_id}, changed={values_changed})"
+            ),
+            SessionRequest::PermitRelease {
+                peripheral_id,
+                owner_device_id,
+            } => write!(
+                f,
+                "SessionPermitRelease({peripheral_id} by {owner_device_id})"
+            ),
+            SessionRequest::PermitExpire {
+                peripheral_id,
+                owner_device_id,
+                ..
+            } => write!(
+                f,
+                "SessionPermitExpire({peripheral_id} of {owner_device_id})"
+            ),
         }
     }
 }
@@ -265,6 +375,10 @@ pub struct MembershipTable {
     pub members: BTreeMap<String, MemberRow>,
     pub peripherals: BTreeMap<String, PeripheralRow>,
     pub left: BTreeMap<String, LeftMember>,
+    /// The permit requests waiting for their grant (CLU-07): one per
+    /// peripheral at most, consumed by the `PermitGrant` entry.
+    #[serde(default)]
+    pub pending_permits: BTreeMap<String, PendingPermit>,
 }
 
 impl MembershipTable {
@@ -313,15 +427,34 @@ impl MembershipTable {
                 if self.main_device_id.as_deref() == Some(device_id.as_str()) {
                     self.main_device_id = None;
                 }
+                self.pending_permits
+                    .retain(|_, pending| pending.owner_device_id != *device_id);
                 was_member.is_some() || !was_left
             }
             SessionRequest::Peripheral(row) => {
-                self.peripherals
-                    .insert(row.peripheral_id.clone(), row.clone());
+                let previous = self.peripherals.get(&row.peripheral_id).cloned();
+                let mut row = row.clone();
+                let owner_unchanged = previous
+                    .as_ref()
+                    .is_some_and(|old| old.owner_device_id == row.owner_device_id);
+                let owner_changed = previous
+                    .as_ref()
+                    .is_some_and(|old| old.owner_device_id != row.owner_device_id);
+                // A refresh of the row keeps the active permit of the same
+                // owner (CLU-07); only an ownership change drops it and any
+                // request still pending for it.
+                if row.active_permit.is_none() && owner_unchanged {
+                    row.active_permit = previous.and_then(|old| old.active_permit);
+                }
+                if owner_changed {
+                    self.pending_permits.remove(&row.peripheral_id);
+                }
+                self.peripherals.insert(row.peripheral_id.clone(), row);
                 true
             }
             SessionRequest::PeripheralGone { peripheral_id } => {
-                self.peripherals.remove(peripheral_id).is_some()
+                let had_pending = self.pending_permits.remove(peripheral_id).is_some();
+                self.peripherals.remove(peripheral_id).is_some() || had_pending
             }
             SessionRequest::Leader {
                 device_id, basis, ..
@@ -343,7 +476,192 @@ impl MembershipTable {
                 self.ride_id = Some(ride_id.clone());
                 changed
             }
+            SessionRequest::PermitRequest {
+                peripheral_id,
+                owner_device_id,
+                requested_at_ms,
+            } => match self.peripherals.get(peripheral_id) {
+                // A permit is never granted to a non-owner (§8.7.3): a request
+                // for a peripheral this device does not own is ignored.
+                Some(row) if row.owner_device_id == *owner_device_id => {
+                    let pending = PendingPermit {
+                        owner_device_id: owner_device_id.clone(),
+                        requested_at_ms: *requested_at_ms,
+                    };
+                    let changed = self.pending_permits.get(peripheral_id) != Some(&pending);
+                    self.pending_permits.insert(peripheral_id.clone(), pending);
+                    changed
+                }
+                _ => false,
+            },
+            SessionRequest::PermitGrant {
+                peripheral_id,
+                owner_device_id,
+                issued_at_ms,
+            } => {
+                let pending_matches = self
+                    .pending_permits
+                    .get(peripheral_id)
+                    .is_some_and(|pending| pending.owner_device_id == *owner_device_id);
+                let row_owned = self
+                    .peripherals
+                    .get(peripheral_id)
+                    .is_some_and(|row| row.owner_device_id == *owner_device_id);
+                let authority = self.grant_authority(owner_device_id, true);
+                if !pending_matches
+                    || !row_owned
+                    || !may_hold_permit(authority.role, authority.kind, authority.members)
+                {
+                    return false;
+                }
+                self.pending_permits.remove(peripheral_id);
+                if let Some(row) = self.peripherals.get_mut(peripheral_id) {
+                    row.active_permit = Some(PermitRow {
+                        holder_device_id: owner_device_id.clone(),
+                        fence: index,
+                        issued_at_ms: *issued_at_ms,
+                        expires_at_ms: issued_at_ms + PERMIT_TTL_MS,
+                    });
+                }
+                true
+            }
+            SessionRequest::PermitRenew {
+                peripheral_id,
+                owner_device_id,
+                at_ms,
+                values_changed,
+            } => {
+                // Renewed only while values change (§8.7.3 permit table).
+                if !values_changed {
+                    return false;
+                }
+                let Some(permit) = self
+                    .peripherals
+                    .get_mut(peripheral_id)
+                    .and_then(|row| row.active_permit.as_mut())
+                else {
+                    return false;
+                };
+                if permit.holder_device_id != *owner_device_id || !permit.is_valid_at(*at_ms) {
+                    return false;
+                }
+                permit.expires_at_ms = at_ms + PERMIT_TTL_MS;
+                true
+            }
+            SessionRequest::PermitRelease {
+                peripheral_id,
+                owner_device_id,
+            } => {
+                let Some(row) = self.peripherals.get_mut(peripheral_id) else {
+                    return false;
+                };
+                let held = row
+                    .active_permit
+                    .as_ref()
+                    .is_some_and(|permit| permit.holder_device_id == *owner_device_id);
+                if !held {
+                    return false;
+                }
+                row.active_permit = None;
+                true
+            }
+            SessionRequest::PermitExpire {
+                peripheral_id,
+                owner_device_id,
+                at_ms,
+            } => {
+                let Some(row) = self.peripherals.get_mut(peripheral_id) else {
+                    return false;
+                };
+                let lapsed = row.active_permit.as_ref().is_some_and(|permit| {
+                    permit.holder_device_id == *owner_device_id && !permit.is_valid_at(*at_ms)
+                });
+                if !lapsed {
+                    return false;
+                }
+                row.active_permit = None;
+                true
+            }
         }
+    }
+
+    /// The active permit of one peripheral (`None` while nothing is written).
+    pub fn active_permit(&self, peripheral_id: &str) -> Option<&PermitRow> {
+        self.peripherals
+            .get(peripheral_id)
+            .and_then(|row| row.active_permit.as_ref())
+    }
+
+    /// The permit request of one peripheral still waiting for its grant.
+    pub fn pending_permit(&self, peripheral_id: &str) -> Option<&PendingPermit> {
+        self.pending_permits.get(peripheral_id)
+    }
+
+    /// The permits whose validity window has passed at `at_ms` (CLU-07): the
+    /// leader proposes one `PermitExpire` entry per row, so the expiry is in
+    /// the log on every member.
+    pub fn expired_permits(&self, at_ms: i64) -> Vec<(String, String)> {
+        self.peripherals
+            .values()
+            .filter_map(|row| {
+                row.active_permit.as_ref().and_then(|permit| {
+                    (!permit.is_valid_at(at_ms))
+                        .then(|| (row.peripheral_id.clone(), permit.holder_device_id.clone()))
+                })
+            })
+            .collect()
+    }
+
+    /// The domain grant authority of one owner in this table (CLU-06, CLU-13):
+    /// the holder's role, kind and N. Whether a quorum is held right now is
+    /// the caller's census (`MembershipView::held`); a device without a member
+    /// row is still joining and may not hold a permit.
+    pub fn grant_authority(&self, owner: &str, quorum_held: bool) -> GrantAuthority {
+        let (role, kind) = match self.members.get(owner) {
+            Some(row) => {
+                let role = if self.main_device_id.as_deref() == Some(owner) {
+                    SessionRole::Main
+                } else {
+                    SessionRole::Mirrored
+                };
+                (role, row.kind())
+            }
+            None => (SessionRole::Joining, MemberKind::Standard),
+        };
+        GrantAuthority {
+            quorum_held,
+            role,
+            kind,
+            members: self.member_count(),
+        }
+    }
+
+    /// CLU-07, §8.7.3 invariant 2 — the owner's door for one command: may
+    /// `writer` write `peripheral_id` with `fence` at `at_ms`? The rule is the
+    /// domain's `PermitTable::write_verdict` over the committed permit row:
+    /// only the owner, only at the current fence, only while the permit is
+    /// valid. Quorum loss is the lane's census (`MembershipView::held`).
+    pub fn write_verdict(
+        &self,
+        peripheral_id: &str,
+        writer: &str,
+        fence: u64,
+        at_ms: i64,
+    ) -> WriteVerdict {
+        let Some(row) = self.peripherals.get(peripheral_id) else {
+            return WriteVerdict::NoPermit;
+        };
+        let mut permits = PermitTable::new();
+        if let Some(permit) = row.active_permit.as_ref() {
+            permits.insert(permit.domain(peripheral_id));
+        }
+        permits.write_verdict(
+            &DeviceId::new(peripheral_id),
+            &ClusterDeviceId::new(row.owner_device_id.clone()),
+            &ClusterDeviceId::new(writer),
+            fence,
+            at_ms,
+        )
     }
 
     /// The number of devices in the set: N (§8.7.2). A clean leave shrinks it;
@@ -944,6 +1262,7 @@ mod tests {
         trainer.active_permit = Some(PermitRow {
             holder_device_id: B.to_string(),
             fence: 9,
+            issued_at_ms: 1_000,
             expires_at_ms: 3_000,
         });
         assert!(table.apply(3, &SessionRequest::Peripheral(trainer)));
@@ -1096,6 +1415,23 @@ mod tests {
             SessionRequest::Ride {
                 ride_id: "8f3c".to_string(),
             },
+            permit_request(A, 5),
+            permit_grant(A, 5),
+            SessionRequest::PermitRenew {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 6,
+                values_changed: true,
+            },
+            SessionRequest::PermitRelease {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+            },
+            SessionRequest::PermitExpire {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 7,
+            },
         ]
         .iter()
         .map(ToString::to_string)
@@ -1108,6 +1444,301 @@ mod tests {
         assert!(texts[5].starts_with("SessionLeader("));
         assert!(texts[6].starts_with("SessionReach("));
         assert!(texts[7].starts_with("SessionRide("));
+        assert!(texts[8].starts_with("SessionPermitRequest("));
+        assert!(texts[9].starts_with("SessionPermitGrant("));
+        assert!(texts[10].starts_with("SessionPermitRenew("));
+        assert!(texts[11].starts_with("SessionPermitRelease("));
+        assert!(texts[12].starts_with("SessionPermitExpire("));
+    }
+
+    // --- §8.7.3 on-demand permit in the session log (CLU-07) ----------------
+
+    /// A three-member table (A Main) whose trainer t1 `owner` owns.
+    fn table_with_trainer(owner: &str) -> MembershipTable {
+        let mut table = table_with(&[(A, "LP-XPS 15"), (B, "Pixel 8"), (C, "Pixel 9")]);
+        table.apply(4, &leader(A, LeaderBasis::WeightElection));
+        table.apply(
+            5,
+            &SessionRequest::Peripheral(peripheral("t1", "trainer", owner, 3)),
+        );
+        table
+    }
+
+    fn permit_request(owner: &str, at_ms: i64) -> SessionRequest {
+        SessionRequest::PermitRequest {
+            peripheral_id: "t1".to_string(),
+            owner_device_id: owner.to_string(),
+            requested_at_ms: at_ms,
+        }
+    }
+
+    fn permit_grant(owner: &str, at_ms: i64) -> SessionRequest {
+        SessionRequest::PermitGrant {
+            peripheral_id: "t1".to_string(),
+            owner_device_id: owner.to_string(),
+            issued_at_ms: at_ms,
+        }
+    }
+
+    #[test]
+    fn clu07_a_permit_is_requested_on_demand_and_granted_at_the_next_fence() {
+        let mut table = table_with_trainer(A);
+        assert!(
+            table.active_permit("t1").is_none(),
+            "nobody holds write authority while nothing is written"
+        );
+        // a request for a peripheral the requester does not own is ignored:
+        // a permit is never granted to a non-owner
+        assert!(!table.apply(6, &permit_request(B, 1_000)));
+        assert!(table.pending_permit("t1").is_none());
+        // a grant without a pending request is ignored too
+        assert!(!table.apply(7, &permit_grant(B, 1_000)));
+        assert!(table.active_permit("t1").is_none());
+        // the owner asks: the request is pending, still no permit
+        assert!(table.apply(8, &permit_request(A, 1_000)));
+        assert_eq!(
+            table
+                .pending_permit("t1")
+                .map(|p| p.owner_device_id.clone()),
+            Some(A.to_string())
+        );
+        assert!(table.active_permit("t1").is_none());
+        // a grant for another holder than the request is ignored
+        assert!(!table.apply(9, &permit_grant(B, 1_000)));
+        // the quorum grants at the next fence: the grant entry's log index
+        assert!(table.apply(11, &permit_grant(A, 1_000)));
+        let permit = table.active_permit("t1").cloned().expect("a permit");
+        assert_eq!(permit.holder_device_id, A);
+        assert_eq!(permit.fence, 11, "the fence is the grant entry's log index");
+        assert_eq!(permit.issued_at_ms, 1_000);
+        assert_eq!(permit.expires_at_ms, 4_000, "TTL 3 s");
+        assert!(
+            table.pending_permit("t1").is_none(),
+            "the grant consumes the request"
+        );
+        // one permit per peripheral: a fresh request and grant replaces the
+        // row at the next fence
+        assert!(table.apply(12, &permit_request(A, 2_000)));
+        assert!(table.apply(13, &permit_grant(A, 2_000)));
+        assert_eq!(table.active_permit("t1").map(|p| p.fence), Some(13));
+    }
+
+    #[test]
+    fn clu07_a_grant_is_refused_for_a_member_who_may_not_hold_a_permit() {
+        // N = 2 pair: the Mirror (B) may not hold a permit at all
+        let mut pair = table_with(&[(A, "LP-XPS 15"), (B, "Pixel 8")]);
+        pair.apply(3, &leader(A, LeaderBasis::WeightElection));
+        pair.apply(
+            4,
+            &SessionRequest::Peripheral(peripheral("t1", "trainer", B, 3)),
+        );
+        assert!(pair.apply(5, &permit_request(B, 1_000)));
+        assert!(
+            !pair.apply(6, &permit_grant(B, 1_000)),
+            "a Mirror is never a permit holder at N = 2"
+        );
+        assert!(pair.active_permit("t1").is_none());
+        // a display-only member holds no permit at any N
+        let mut display = table_with(&[(A, "LP-XPS 15"), (B, "Pixel 8"), (C, "TV")]);
+        let mut tv = row(C, "TV", "laptop");
+        tv.display_only = true;
+        display.apply(4, &join("b41c", tv));
+        display.apply(5, &leader(A, LeaderBasis::WeightElection));
+        display.apply(
+            6,
+            &SessionRequest::Peripheral(peripheral("t1", "trainer", C, 3)),
+        );
+        assert!(display.apply(7, &permit_request(C, 1_000)));
+        assert!(!display.apply(8, &permit_grant(C, 1_000)));
+        assert!(display.active_permit("t1").is_none());
+        // from N = 3 a present non-Main member may hold a permit
+        let mut three = table_with_trainer(B);
+        assert!(three.apply(6, &permit_request(B, 1_000)));
+        assert!(three.apply(7, &permit_grant(B, 1_000)));
+        assert_eq!(
+            three
+                .active_permit("t1")
+                .map(|p| p.holder_device_id.clone()),
+            Some(B.to_string())
+        );
+    }
+
+    #[test]
+    fn clu07_renewal_extends_only_while_values_change_release_and_expiry_clear_the_row() {
+        let mut table = table_with_trainer(A);
+        assert!(table.apply(6, &permit_request(A, 1_000)));
+        assert!(table.apply(7, &permit_grant(A, 1_000)));
+        let renew = |at_ms: i64, values_changed: bool| SessionRequest::PermitRenew {
+            peripheral_id: "t1".to_string(),
+            owner_device_id: A.to_string(),
+            at_ms,
+            values_changed,
+        };
+        // no change, no renewal
+        assert!(!table.apply(8, &renew(2_000, false)));
+        assert_eq!(
+            table.active_permit("t1").map(|p| p.expires_at_ms),
+            Some(4_000),
+            "no renewal while the values stand still"
+        );
+        // a value change renews: the fence stays, the expiry moves
+        assert!(table.apply(9, &renew(2_500, true)));
+        let permit = table.active_permit("t1").cloned().expect("a permit");
+        assert_eq!(permit.fence, 7, "the fence stays on renewal");
+        assert_eq!(permit.expires_at_ms, 5_500);
+        // a renewal after expiry is not applied; another owner cannot renew
+        assert!(!table.apply(10, &renew(5_500, true)));
+        assert!(!table.apply(
+            11,
+            &SessionRequest::PermitRenew {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: B.to_string(),
+                at_ms: 3_000,
+                values_changed: true,
+            }
+        ));
+        // the expiry is in the log: the row leaves the table at the expiry
+        assert_eq!(
+            table.expired_permits(5_499),
+            Vec::new(),
+            "valid until expires_at_ms (exclusive)"
+        );
+        assert_eq!(
+            table.expired_permits(5_500),
+            vec![("t1".to_string(), A.to_string())]
+        );
+        assert!(
+            !table.apply(
+                12,
+                &SessionRequest::PermitExpire {
+                    peripheral_id: "t1".to_string(),
+                    owner_device_id: A.to_string(),
+                    at_ms: 5_499,
+                }
+            ),
+            "an expire before the expiry is refused"
+        );
+        assert!(table.apply(
+            13,
+            &SessionRequest::PermitExpire {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 5_500,
+            }
+        ));
+        assert!(table.active_permit("t1").is_none());
+        // release: only the holder can, and there is no standing permit after
+        assert!(table.apply(14, &permit_request(A, 6_000)));
+        assert!(table.apply(15, &permit_grant(A, 6_000)));
+        assert!(!table.apply(
+            16,
+            &SessionRequest::PermitRelease {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: B.to_string(),
+            }
+        ));
+        assert!(table.apply(
+            17,
+            &SessionRequest::PermitRelease {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+            }
+        ));
+        assert!(table.active_permit("t1").is_none());
+        assert!(
+            !table.apply(
+                18,
+                &SessionRequest::PermitRelease {
+                    peripheral_id: "t1".to_string(),
+                    owner_device_id: A.to_string(),
+                }
+            ),
+            "no standing permit to release"
+        );
+    }
+
+    #[test]
+    fn clu07_a_row_refresh_keeps_the_active_permit_and_an_ownership_change_drops_it() {
+        let mut table = table_with_trainer(A);
+        assert!(table.apply(6, &permit_request(A, 1_000)));
+        assert!(table.apply(7, &permit_grant(A, 1_000)));
+        // a refresh of the same owner's row (a new link score) keeps the permit
+        let mut refreshed = peripheral("t1", "trainer", A, 2);
+        refreshed.rssi_dbm = Some(-70);
+        assert!(table.apply(8, &SessionRequest::Peripheral(refreshed)));
+        assert_eq!(table.active_permit("t1").map(|p| p.fence), Some(7));
+        assert_eq!(table.peripherals["t1"].score, 2);
+        // a competing claim moves the owner column and drops the permit, and
+        // the pending request of the old owner goes with it
+        assert!(table.apply(9, &permit_request(A, 1_500)));
+        assert!(table.apply(
+            10,
+            &SessionRequest::Peripheral(peripheral("t1", "trainer", B, 3))
+        ));
+        assert_eq!(table.peripherals["t1"].owner_device_id, B);
+        assert!(
+            table.active_permit("t1").is_none(),
+            "an ownership change drops the permit"
+        );
+        assert!(table.pending_permit("t1").is_none());
+        // the previous owner cannot be granted now; the new owner's grant
+        // takes a higher fence
+        assert!(!table.apply(11, &permit_request(A, 2_000)));
+        assert!(table.apply(12, &permit_request(B, 2_000)));
+        assert!(table.apply(13, &permit_grant(B, 2_000)));
+        assert!(
+            table
+                .active_permit("t1")
+                .is_some_and(|p| p.fence == 13 && p.holder_device_id == B)
+        );
+        // a clean leave takes the pending request with the leaver
+        assert!(table.apply(14, &permit_request(B, 3_000)));
+        assert!(table.apply(
+            15,
+            &SessionRequest::Leave {
+                device_id: B.to_string()
+            }
+        ));
+        assert!(table.pending_permit("t1").is_none());
+        assert!(!table.peripherals.contains_key("t1"));
+    }
+
+    #[test]
+    fn clu07_the_owners_door_rejects_a_stale_fence_and_a_write_that_is_not_the_owners() {
+        let mut table = table_with_trainer(A);
+        assert!(table.apply(6, &permit_request(A, 1_000)));
+        assert!(table.apply(7, &permit_grant(A, 1_000)));
+        // only the owner writes, at the current fence, while the permit is valid
+        assert_eq!(
+            table.write_verdict("t1", A, 7, 1_000),
+            WriteVerdict::Allowed
+        );
+        assert_eq!(
+            table.write_verdict("t1", A, 7, 3_999),
+            WriteVerdict::Allowed
+        );
+        assert_eq!(
+            table.write_verdict("t1", A, 6, 2_000),
+            WriteVerdict::FenceMismatch,
+            "a stale fence is refused at the owner's door"
+        );
+        assert_eq!(
+            table.write_verdict("t1", A, 8, 2_000),
+            WriteVerdict::FenceMismatch
+        );
+        assert_eq!(
+            table.write_verdict("t1", B, 7, 2_000),
+            WriteVerdict::NotOwner
+        );
+        assert_eq!(
+            table.write_verdict("t1", A, 7, 4_000),
+            WriteVerdict::Expired
+        );
+        // nothing held: no permit and no write
+        assert_eq!(
+            table.write_verdict("h1", A, 1, 2_000),
+            WriteVerdict::NoPermit
+        );
     }
 
     fn session_node(id: &str) -> u64 {
