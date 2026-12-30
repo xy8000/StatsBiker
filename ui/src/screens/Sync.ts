@@ -2095,9 +2095,10 @@ export class ScreenSync extends SbElement {
     const offered = visible && linkTakeoverOffered(link);
     parts.connectHere.hidden = !offered;
     parts.connectHere.disabled = takeoverPending;
-    parts.connectHere.textContent = offered
-      ? t(takeoverPending ? "screens.sync.link.connecting" : "screens.sync.link.connectHere")
-      : "";
+    const connectHereKey = takeoverPending
+      ? "screens.sync.link.connecting"
+      : "screens.sync.link.connectHere";
+    parts.connectHere.textContent = offered ? t(connectHereKey) : "";
     parts.connectHere.dataset.linkState = takeoverPending ? "pending" : "idle";
     parts.credentialAction.hidden = !visible;
     parts.credentialAction.disabled = through;
