@@ -16,23 +16,24 @@
 //!   (the same merge the ride graph does). Samples carrying no power are
 //!   skipped; a ride that recorded no power at all has **no curve** — an
 //!   empty list, never a zero point.
-//! * **Coverage.** A sample covers the ride time up to the next power sample,
-//!   the last one up to the ride's end — but never longer than the gap
-//!   horizon [`POWER_CURVE_GAP_HORIZON_MS`] (2 s, twice the 1 Hz sample
-//!   period, the same freshness horizon the ride graph uses). A source slower
-//!   than 1 Hz is still one continuous stretch as long as its sample spacing
-//!   stays within that horizon (the test for sample spacing > 1 s).
-//! * **Gap rule.** A silence longer than the gap horizon is a hole with no
-//!   power: the sample before it covers only up to the horizon, and **no
-//!   window ever extends across a gap** — a best-effort window must lie wholly
-//!   inside one gap-free stretch of the series. A duration with no gap-free
-//!   window of its length in the ride is not reported (the curve ends where
-//!   the continuous series ends); a window is never filled with a held value
-//!   to reach a longer duration.
-//! * **Average.** The half-up mean of the window, `Σ power × Δt / Δ` over the
-//!   covered time, the same rounding the summary's averages use
-//!   ([`crate::summary`]). The best effort of a duration is the highest such
-//!   mean over every gap-free window of that length the ride holds.
+//! * **Coverage.** One power reading stands for the ride time up to the next
+//!   power sample, the last one up to the ride's end — but never longer than
+//!   the gap horizon [`POWER_CURVE_GAP_HORIZON_MS`] (2 s, twice the 1 Hz
+//!   sample period, the same freshness horizon the ride graph uses, DEV-06's
+//!   gap threshold). A source slower than 1 Hz is covered as long as its
+//!   sample spacing stays within that horizon (the test for sample spacing
+//!   > 1 s).
+//! * **Gap rule.** Every other millisecond of the ride `[0, duration_ms)` —
+//!   before the first reading, inside a silence longer than the gap horizon,
+//!   after the last reading's covered horizon — weighs **0 W**. A window of a
+//!   standard duration slides over the whole ride, so a gap dilutes it like a
+//!   rest would; no duration is dropped because of a gap, and the curve
+//!   covers `min(ride length, 60 min)`.
+//! * **Average.** The half-up mean of the window, `Σ power × Δt / Δ` over
+//!   the window's full length with its zeros included — the same rounding
+//!   the summary's averages use ([`crate::summary`]). The best effort of a
+//!   duration is the highest such mean over every window of that length the
+//!   ride holds.
 
 use std::collections::BTreeMap;
 
@@ -46,10 +47,11 @@ pub const POWER_CURVE_DURATIONS_S: [u32; 13] = [
     1, 5, 10, 20, 30, 60, 120, 300, 600, 1_200, 1_800, 2_700, 3_600,
 ];
 
-/// The longest silence between two power samples a window may cover: twice
-/// the 1 Hz sample period (the same freshness horizon the ride graph uses,
-/// DEV-06's twice-the-expected-period gap rule). A longer silence is a hole
-/// and no window extends across it (DATA-15).
+/// How long one power reading stands, ms: twice the 1 Hz sample period (the
+/// same freshness horizon the ride graph uses, DEV-06's twice-the-expected-
+/// period gap rule). Covered time carries the reading's power; every other
+/// millisecond of the ride weighs 0 W. The horizon bounds sample coverage
+/// only — it never ends a window (DATA-15).
 pub const POWER_CURVE_GAP_HORIZON_MS: i64 = 2_000;
 
 /// One point of the ride's power curve (DATA-15): the best average power the
@@ -58,7 +60,7 @@ pub const POWER_CURVE_GAP_HORIZON_MS: i64 = 2_000;
 pub struct PowerCurvePoint {
     /// The effort's duration, seconds — one of [`POWER_CURVE_DURATIONS_S`].
     pub duration_s: u32,
-    /// The best average power over a gap-free window of that duration, watts.
+    /// The best average power over a window of that duration, watts.
     pub best_power_w: Watt,
 }
 
@@ -67,26 +69,20 @@ pub struct PowerCurvePoint {
 ///
 /// `duration_ms` is the ride's duration (its end marker, the same duration
 /// the summary uses); `samples` is the ride's raw stored series, not the
-/// decimated graph. Empty when the ride recorded no power at all — never a
-/// zero point.
+/// decimated graph. Covers every standard duration up to
+/// `min(duration_ms, 60 min)` with gap time weighing 0 W. Empty when the ride
+/// recorded no power at all — never a zero point.
 pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint> {
-    let stretches = power_stretches(samples, duration_ms);
-    if stretches.is_empty() {
+    let Some(timeline) = power_timeline(samples, duration_ms) else {
         return Vec::new();
-    }
+    };
     let mut curve = Vec::new();
     for duration_s in POWER_CURVE_DURATIONS_S {
         let length_ms = i64::from(duration_s) * 1_000;
         if length_ms > duration_ms {
             continue;
         }
-        let Some(best_watt_ms) = stretches
-            .iter()
-            .filter_map(|stretch| stretch.best_window(length_ms))
-            .max()
-        else {
-            continue;
-        };
+        let best_watt_ms = timeline.best_window(length_ms);
         // Half-up mean over the window's length, the summary's rounding.
         let length_ms = u64::try_from(length_ms).unwrap_or(u64::MAX);
         let watts = (best_watt_ms + length_ms / 2) / length_ms;
@@ -98,26 +94,27 @@ pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint>
     curve
 }
 
-/// One covered stretch of the ride's power series: consecutive power samples
-/// at most [`POWER_CURVE_GAP_HORIZON_MS`] apart, so no hole lies inside it.
-/// Its segments are contiguous and sorted: segment `k` covers
-/// `[starts[k], ends[k])` at `powers[k]` watts, and `ends[k] == starts[k + 1]`.
-struct PowerStretch {
-    start_ms: i64,
+/// The ride's whole timeline `[0, duration_ms)` as one contiguous power
+/// series: covered segments carry the sample's power, every uncovered
+/// millisecond (leading, inside a silence past the gap horizon, trailing)
+/// carries 0 W. Segment `k` covers `[ends[k - 1], ends[k])` (from 0 for the
+/// first) at `powers[k]` watts, so `ends` is strictly ascending and its last
+/// value is the ride's duration.
+struct PowerTimeline {
     ends: Vec<i64>,
     powers: Vec<u64>,
 }
 
-/// Split the ride's power series into its gap-free stretches (DATA-15).
+/// Build the ride's zero-filled power timeline (DATA-15).
 ///
 /// One value per distinct time, the later stored sample winning (the graph's
 /// own merge); each sample covers up to the next one, the last up to the
-/// ride's end, and never longer than the gap horizon. A silence longer than
-/// the horizon ends the stretch — the sample before it covers only up to the
-/// horizon and the hole after it holds no power.
-fn power_stretches(samples: &[Sample], duration_ms: i64) -> Vec<PowerStretch> {
+/// ride's end, and never longer than the gap horizon. Uncovered ride time
+/// weighs 0 W. `None` when the ride has no duration or recorded no power
+/// sample inside `[0, duration_ms)`.
+fn power_timeline(samples: &[Sample], duration_ms: i64) -> Option<PowerTimeline> {
     if duration_ms <= 0 {
-        return Vec::new();
+        return None;
     }
     let mut series: BTreeMap<i64, u64> = BTreeMap::new();
     for sample in samples {
@@ -130,49 +127,50 @@ fn power_stretches(samples: &[Sample], duration_ms: i64) -> Vec<PowerStretch> {
         }
         series.insert(t_ms, u64::from(power.value()));
     }
-    let mut stretches: Vec<PowerStretch> = Vec::new();
+    if series.is_empty() {
+        return None;
+    }
+    let mut ends = Vec::new();
+    let mut powers = Vec::new();
+    let mut covered_until = 0i64;
     let mut samples_iter = series.iter().peekable();
     while let Some((&t_ms, &power)) = samples_iter.next() {
-        let horizon_end = t_ms.saturating_add(POWER_CURVE_GAP_HORIZON_MS);
-        let end_ms = match samples_iter.peek() {
-            Some(&(&next_ms, _)) => next_ms.min(horizon_end),
-            None => duration_ms.min(horizon_end),
-        };
-        let end_ms = end_ms.min(duration_ms);
-        match stretches.last_mut() {
-            // Contiguous with the stretch's last segment: same stretch.
-            Some(stretch) if stretch.ends.last().copied() == Some(t_ms) => {
-                stretch.ends.push(end_ms);
-                stretch.powers.push(power);
-            }
-            _ => stretches.push(PowerStretch {
-                start_ms: t_ms,
-                ends: vec![end_ms],
-                powers: vec![power],
-            }),
+        if t_ms > covered_until {
+            // Uncovered time before this reading (ride start or a silence).
+            ends.push(t_ms);
+            powers.push(0);
         }
+        let horizon_end = t_ms.saturating_add(POWER_CURVE_GAP_HORIZON_MS);
+        let next_ms = match samples_iter.peek() {
+            Some(&(&next_ms, _)) => next_ms,
+            None => duration_ms,
+        };
+        let end_ms = next_ms.min(horizon_end).min(duration_ms);
+        ends.push(end_ms);
+        powers.push(power);
+        covered_until = end_ms;
     }
-    stretches
+    if covered_until < duration_ms {
+        // Uncovered time after the last reading's horizon.
+        ends.push(duration_ms);
+        powers.push(0);
+    }
+    Some(PowerTimeline { ends, powers })
 }
 
-impl PowerStretch {
+impl PowerTimeline {
     /// The highest `Σ power × Δt` (W·ms) over every window of `length_ms`
-    /// wholly inside this stretch; `None` when the stretch is shorter.
+    /// sliding across the whole ride; callers pass `length_ms <= duration_ms`.
     ///
     /// The window average of a piecewise-constant series is piecewise linear
     /// in the window's start, so its maximum sits on a boundary: either a
     /// window starting at a segment boundary or one ending at one.
-    fn best_window(&self, length_ms: i64) -> Option<u64> {
+    fn best_window(&self, length_ms: i64) -> u64 {
         let segments = self.powers.len();
         let mut boundaries = Vec::with_capacity(segments + 1);
-        boundaries.push(self.start_ms);
+        boundaries.push(0);
         boundaries.extend_from_slice(&self.ends);
-        let first_ms = boundaries[0];
-        let last_ms = boundaries[segments];
-        let last_start_ms = last_ms - length_ms;
-        if last_start_ms < first_ms {
-            return None;
-        }
+        let last_start_ms = self.ends[segments - 1] - length_ms;
         let mut prefix = Vec::with_capacity(segments + 1);
         prefix.push(0u64);
         for index in 0..segments {
@@ -191,11 +189,11 @@ impl PowerStretch {
         };
         let mut candidates: Vec<i64> = Vec::with_capacity(2 * segments + 2);
         for boundary in &boundaries {
-            if (first_ms..=last_start_ms).contains(boundary) {
+            if (0..=last_start_ms).contains(boundary) {
                 candidates.push(*boundary);
             }
             let shifted = boundary - length_ms;
-            if (first_ms..=last_start_ms).contains(&shifted) {
+            if (0..=last_start_ms).contains(&shifted) {
                 candidates.push(shifted);
             }
         }
@@ -205,6 +203,7 @@ impl PowerStretch {
             .iter()
             .map(|&start_ms| integral_to(start_ms + length_ms) - integral_to(start_ms))
             .max()
+            .unwrap_or(0)
     }
 }
 
@@ -312,40 +311,55 @@ mod tests {
         );
     }
 
-    /// DATA-15 gap rule: a silence longer than the gap horizon is a hole and
-    /// no window extends across it — a duration the continuous stretches do
-    /// not hold is not reported, though the ride itself is long enough.
+    /// DATA-15 gap rule: a silence beyond the gap horizon is not a hole that
+    /// ends the curve — the gap time weighs 0 W inside every window, so the
+    /// longer durations are diluted, never omitted.
     #[test]
-    fn data_15_a_gap_never_extends_a_window() {
-        // 0 … 19 s at 300 W, a 20 s silence, 40 … 59 s at 100 W: 60 s of ride
-        // in two stretches of 21 s and 20 s.
+    fn data_15_a_gap_weighs_zero_and_never_ends_the_curve() {
+        // 0 … 19 s at 300 W, a 20 s silence, 40 … 59 s at 100 W: 60 s of ride,
+        // 21 s covered at 300 W, 20 s at 100 W and 19 s at 0 W.
         let mut samples = hz_ride(&[300; 20]);
         samples.extend((40..60).map(|second| power_sample(second as u64 + 1, second * 1_000, 100)));
         let curve = curve_at_pairs(&samples, 60_000);
         assert_eq!(
             curve,
-            vec![(1, 300), (5, 300), (10, 300), (20, 300)],
-            "the 20 s window stays inside the first stretch; 30 s and 60 s \
-             have no gap-free window and are not reported"
-        );
-        assert!(
-            curve.iter().all(|(duration_s, _)| *duration_s <= 20),
-            "a window never spans the gap: a 30 s effort would need the held \
-             values across the 20 s silence"
+            vec![
+                (1, 300),
+                (5, 300),
+                (10, 300),
+                (20, 300),
+                // 21 s at 300 W + 9 s at 0 W over 30 s = 210 W.
+                (30, 210),
+                // 21 s at 300 W + 20 s at 100 W + 19 s at 0 W over 60 s =
+                // 8 300 W·s / 60 s = 138 W.
+                (60, 138),
+            ],
+            "the ride keeps every standard duration up to its length; the \
+             silence dilutes the window instead of truncating the curve"
         );
     }
 
-    /// DATA-15 gap rule: the sample before a silence is trusted only up to
-    /// the gap horizon (2 s), never up to the next sample or the ride's end.
+    /// DATA-15 coverage: one power reading stands for the gap horizon (2 s)
+    /// and no longer; the rest of the ride weighs 0 W, and the curve still
+    /// covers the ride's full length.
     #[test]
-    fn data_15_one_power_sample_is_trusted_no_longer_than_the_gap_horizon() {
+    fn data_15_one_power_sample_stands_only_for_the_gap_horizon() {
         let samples = vec![power_sample(1, 0, 500)];
         let curve = curve_at_pairs(&samples, 60_000);
         assert_eq!(
             curve,
-            vec![(1, 500)],
-            "one sample covers 2 s of the horizon, so only the 1 s effort is \
-             real — holding it for 60 s would fabricate the ride"
+            vec![
+                (1, 500),
+                // 2 s at 500 W = 1 000 W·s over each window.
+                (5, 200),
+                (10, 100),
+                (20, 50),
+                (30, 33),
+                (60, 17),
+            ],
+            "the reading stands 2 s; the rest of the 60 s ride weighs 0 W — \
+             the reading is never held longer than the horizon, and the \
+             curve still reaches 60 s"
         );
     }
 
@@ -386,18 +400,78 @@ mod tests {
         );
     }
 
-    /// DATA-15 coverage: spacing beyond the gap horizon leaves holes, so the
-    /// series falls apart into stretches no longer than the horizon.
+    /// DATA-15 coverage: spacing beyond the gap horizon leaves uncovered
+    /// time that weighs 0 W — the durations dilute, the curve still covers
+    /// the ride.
     #[test]
-    fn data_15_samples_spaced_beyond_the_gap_horizon_leave_holes() {
+    fn data_15_samples_spaced_beyond_the_gap_horizon_dilute_the_window() {
         let samples: Vec<Sample> = (0..4)
             .map(|index| power_sample(index as u64 + 1, index * 3_000, 200))
             .collect();
         assert_eq!(
             curve_at_pairs(&samples, 12_000),
-            vec![(1, 200)],
-            "3 s apart is past the 2 s horizon: 2 s stretches, holes between \
-             them — no 5 s window exists"
+            vec![
+                (1, 200),
+                // 4 s at 200 W over 5 s = 160 W.
+                (5, 160),
+                // 7 s at 200 W over 10 s = 140 W.
+                (10, 140),
+            ],
+            "3 s apart is past the 2 s horizon: every sample stands 2 s and \
+             the uncovered second weighs 0 W — 5 s and 10 s are diluted, not \
+             dropped"
+        );
+    }
+
+    /// DATA-15: the operator's symptom — a 50 min 1 Hz ride with a 4 s
+    /// silence every 2 min carries a point for every standard duration up to
+    /// its length (45 min included), diluted by the silences, and none
+    /// longer than the ride.
+    #[test]
+    fn data_15_a_ride_with_silences_covers_every_duration_up_to_its_length() {
+        // 25 blocks of 120 s: 116 s at 200 W (1 Hz), 4 s silence.
+        let mut samples = Vec::new();
+        let mut seq = 0u64;
+        for block in 0..25i64 {
+            for second in 0..116i64 {
+                seq += 1;
+                samples.push(power_sample(seq, (block * 120 + second) * 1_000, 200));
+            }
+        }
+        assert_eq!(
+            curve_at_pairs(&samples, 3_000_000),
+            vec![
+                (1, 200),
+                (5, 200),
+                (10, 200),
+                (20, 200),
+                (30, 200),
+                (60, 200),
+                (120, 195),
+                (300, 196),
+                (600, 195),
+                (1_200, 195),
+                (1_800, 195),
+                (2_700, 195),
+            ],
+            "50 min ride with 4 s silences every 2 min: every standard \
+             duration up to 45 min is reported, none above the ride's length"
+        );
+    }
+
+    /// DATA-15 gap rule: uncovered time before the first reading and after
+    /// the last reading's horizon also weighs 0 W — the curve starts at the
+    /// ride's start and reaches its end.
+    #[test]
+    fn data_15_leading_and_trailing_silence_weigh_zero() {
+        // A 10 s ride with one 500 W reading at 2 s: 0 … 2 s and 4 … 10 s are
+        // uncovered.
+        let samples = vec![power_sample(1, 2_000, 500)];
+        assert_eq!(
+            curve_at_pairs(&samples, 10_000),
+            vec![(1, 500), (5, 200), (10, 100)],
+            "the single reading stands 2 s; the 10 s ride's leading and \
+             trailing silence weigh 0 W, so 5 s and 10 s are reported"
         );
     }
 
