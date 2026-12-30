@@ -56,6 +56,10 @@ pub struct ClusterPeerDto {
     pub transport: String,
     pub paired: bool,
     pub connected: bool,
+    /// The device row's three-bar link level, 0–3 (CLU-19 amendment, issue
+    /// 633): `0` without a live paired link, `1..=3` on the CLU-04 scale of
+    /// the cluster link's own measurements.
+    pub link_level: u8,
     pub refused_reason: Option<String>,
 }
 
@@ -70,9 +74,16 @@ pub struct ClusterPairedPeerDto {
     pub paired_at_ms: i64,
     /// The trust-list invariant: the row carries a certificate pin.
     pub key_pinned: bool,
+    /// Debounced presence (CLU-01, issue 633): lost only after 5 s without an
+    /// answered keepalive.
     pub connected: bool,
     /// Milliseconds since the last keepalive frame; `null` when never seen.
     pub last_seen_age_ms: Option<u64>,
+    /// The device row's three-bar link level, 0–3 (CLU-19 amendment, issue
+    /// 633; 0 already through the lost rule).
+    pub link_level: u8,
+    /// `synced` | `syncing` | `degraded` | `error` (CLU-23, issue 635).
+    pub cluster_state: String,
     /// The replication status of this peer — always present.
     pub replication: ClusterReplicationDto,
 }
@@ -179,6 +190,10 @@ pub struct ClusterStateDto {
     pub protocol_version: u16,
     pub data_version: u32,
     pub discovery: String,
+    /// `synced` | `syncing` | `degraded` | `error` | `null` — the cluster word
+    /// (CLU-23, issue 635): the worst of the paired rows, `null` when nothing
+    /// is paired.
+    pub cluster_state: Option<String>,
     /// The session block (Cluster-Session plan §4.6): `null` when no session
     /// runs. It carries no weight and no reach (NFR-55 by construction).
     pub session: Option<ClusterSessionDto>,
@@ -384,6 +399,7 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
                 transport: peer.advert.transport.word().to_string(),
                 paired: peer.paired,
                 connected: peer.connected,
+                link_level: peer.link_level,
                 refused_reason: peer.refused_reason.map(|reason| reason.word().to_string()),
             })
             .collect(),
@@ -398,6 +414,8 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
                 key_pinned: peer.key_pinned,
                 connected: peer.connected,
                 last_seen_age_ms: peer.last_seen_age_ms,
+                link_level: peer.link_level,
+                cluster_state: peer.cluster_state.word().to_string(),
                 replication: ClusterReplicationDto {
                     state: peer.replication.state.word().to_string(),
                     pending_count: peer.replication.pending_count,
@@ -443,6 +461,7 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
         protocol_version: view.protocol_version,
         data_version: view.data_version,
         discovery: view.discovery.word().to_string(),
+        cluster_state: view.cluster_state.map(|state| state.word().to_string()),
         session: view.session.as_ref().map(cluster_session_dto),
     }
 }

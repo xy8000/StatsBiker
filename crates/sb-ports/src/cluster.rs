@@ -58,6 +58,11 @@ pub const PAIRING_CODE_VALID_MS: i64 = 120_000;
 /// `scanning` for the whole lifetime of the service.
 pub const DISCOVERY_REFRESH_INTERVAL_MS: i64 = 5_000;
 
+/// CLU-01 (issue 633): connected → lost only after 5 s without an answered
+/// keepalive. The rule lives in `sb_domain::cluster_link`; this is the
+/// contract constant beside the other cluster constants.
+pub use sb_domain::cluster_link::LINK_LOST_SILENCE_MS;
+
 /// The discovery state word of the cluster contract (`discovery`): `scanning`
 /// while the discovery look is younger than
 /// [`DISCOVERY_REFRESH_INTERVAL_MS`] (the always-on scan renews it on that
@@ -514,15 +519,23 @@ pub struct PairingCode {
     pub issued_at_ms: i64,
 }
 
-/// The live connection state of one peer (keepalive, plan §5.3.6): `Ping`
-/// every second, three seconds without one ⇒ not connected.
+/// The live connection state of one peer (keepalive, plan §5.3.6; CLU-01
+/// issue 633): `Ping` every second, connected until [`LINK_LOST_SILENCE_MS`]
+/// (5 s) without an answered keepalive, connected again on the first answered
+/// keepalive. `link_level` is the three-bar level of the device row (0 = no
+/// link, 1–3 = the CLU-04 thresholds on the cluster link's own measurements).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterPeerLink {
     pub device_id: String,
+    /// The debounced presence (CLU-01, issue 633): a single missed keepalive
+    /// window does not flip it.
     pub connected: bool,
     /// Milliseconds since the last frame of the peer; `None` when it was never
     /// seen in this process.
     pub last_seen_age_ms: Option<u64>,
+    /// The debounced three-bar link level: `0` while the link is not present,
+    /// `1..=3` from the cluster link's own measurements (CLU-19 amendment).
+    pub link_level: u8,
 }
 
 /// The port-internal state of the cluster service (plan §5.1). The use case
@@ -564,6 +577,15 @@ impl ClusterSnapshot {
             .find(|link| link.device_id == device_id)
             .map(|link| (link.connected, link.last_seen_age_ms))
             .unwrap_or((false, None))
+    }
+
+    /// The three-bar link level of one peer: `0` when it has no link entry.
+    pub fn link_level_of(&self, device_id: &str) -> u8 {
+        self.links
+            .iter()
+            .find(|link| link.device_id == device_id)
+            .map(|link| link.link_level)
+            .unwrap_or(0)
     }
 
     /// Whether the peer is in the trust list.
@@ -1016,6 +1038,7 @@ mod tests {
                 device_id: "p1".to_string(),
                 connected: true,
                 last_seen_age_ms: Some(400),
+                link_level: 3,
             }],
             pairing: Some(PairingCode {
                 code: "418907".to_string(),
@@ -1043,6 +1066,8 @@ mod tests {
         assert!(!snapshot.is_paired("p2"));
         assert_eq!(snapshot.link_of("p1"), (true, Some(400)));
         assert_eq!(snapshot.link_of("unknown"), (false, None));
+        assert_eq!(snapshot.link_level_of("p1"), 3);
+        assert_eq!(snapshot.link_level_of("unknown"), 0);
         assert_eq!(
             snapshot.refused_of("p2").map(|row| row.reason),
             Some(RefusalReason::DataVersion)

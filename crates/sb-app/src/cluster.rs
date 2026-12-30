@@ -35,27 +35,120 @@ use crate::cluster_session::{ClusterSessionView, session_view};
 use crate::error::AppError;
 
 /// One discovered device as the use case aggregates it: the advert plus the
-/// trust state (`paired`), the link state (`connected`) and the refusal
-/// reason when the peer has a refused row.
+/// trust state (`paired`), the link state (`connected`, debounced by the core)
+/// and the three-bar link level (CLU-19 amendment, issue 633: `0` on a row
+/// that is not a live paired link) and the refusal reason when the peer has a
+/// refused row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterPeerView {
     pub advert: PeerAdvert,
     pub paired: bool,
     pub connected: bool,
+    pub link_level: u8,
     pub refused_reason: Option<RefusalReason>,
 }
 
 /// One paired device as the use case aggregates it. `key_pinned` is the
 /// trust-list invariant: a paired row always carries a certificate pin.
+/// `link_level` is the debounced three-bar level of the cluster link (0 = no
+/// link, 1–3 = the CLU-04 thresholds on the link's own measurements) and
+/// `cluster_state` is the row's `STATE` word (CLU-23, issue 635: `synced`,
+/// `syncing`, `degraded`, `error`), derived here so the UI computes nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterPairedPeerView {
     pub peer: TrustedPeer,
     pub key_pinned: bool,
     pub connected: bool,
     pub last_seen_age_ms: Option<u64>,
+    pub link_level: u8,
+    pub cluster_state: ClusterStateWord,
     /// The replication status of this peer (always present; a peer without
     /// any exchange reads `stale`, `0 pending`).
     pub replication: ClusterReplicationView,
+}
+
+/// The cluster state words of CLU-23 (issue 635, design comment 2026-12-30):
+/// `synced`, `syncing`, `degraded`, `error` — one per paired device row and
+/// one aggregate cluster word beside the quorum chip. The replication engine's
+/// own `current` / `pending` / `stale` / `blocked` words never reach the
+/// screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClusterStateWord {
+    Synced,
+    Syncing,
+    Degraded,
+    Error,
+}
+
+impl ClusterStateWord {
+    /// Every state, from best to worst (the aggregate takes the worst).
+    pub const ALL: [ClusterStateWord; 4] = [
+        ClusterStateWord::Synced,
+        ClusterStateWord::Syncing,
+        ClusterStateWord::Degraded,
+        ClusterStateWord::Error,
+    ];
+
+    /// The contract word (`synced`, `syncing`, `degraded`, `error`).
+    pub fn word(self) -> &'static str {
+        match self {
+            ClusterStateWord::Synced => "synced",
+            ClusterStateWord::Syncing => "syncing",
+            ClusterStateWord::Degraded => "degraded",
+            ClusterStateWord::Error => "error",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|state| state.word() == word)
+    }
+
+    /// The severity rank of the aggregate: `error` > `degraded` > `syncing` >
+    /// `synced`.
+    pub fn severity(self) -> u8 {
+        match self {
+            ClusterStateWord::Synced => 0,
+            ClusterStateWord::Syncing => 1,
+            ClusterStateWord::Degraded => 2,
+            ClusterStateWord::Error => 3,
+        }
+    }
+}
+
+/// CLU-23: the state word of one paired device — evaluated in the design
+/// comment's order, first match wins:
+///
+/// 1. replication `blocked` → `error` (a share that cannot proceed is the
+///    actionable fault even when the peer has also gone quiet);
+/// 2. no link (`connected` false after the 5 s presence rule) → `degraded`;
+/// 3. replication `stale` → `degraded`;
+/// 4. replication `pending` or `pending_count > 0` → `syncing`;
+/// 5. replication `current` with no pending change and a live link → `synced`.
+pub fn peer_cluster_state(
+    connected: bool,
+    replication_state: sb_ports::ReplicationState,
+    pending_count: u32,
+) -> ClusterStateWord {
+    use sb_ports::ReplicationState;
+    if replication_state == ReplicationState::Blocked {
+        return ClusterStateWord::Error;
+    }
+    if !connected || replication_state == ReplicationState::Stale {
+        return ClusterStateWord::Degraded;
+    }
+    if replication_state == ReplicationState::Pending || pending_count > 0 {
+        return ClusterStateWord::Syncing;
+    }
+    ClusterStateWord::Synced
+}
+
+/// CLU-23: the cluster word — the worst of the paired rows; `None` when no
+/// device is paired (no cluster word on the screen).
+pub fn aggregate_cluster_state(
+    states: impl IntoIterator<Item = ClusterStateWord>,
+) -> Option<ClusterStateWord> {
+    states.into_iter().max_by_key(|state| state.severity())
 }
 
 /// The running pairing session with its DTO-near window numbers.
@@ -85,6 +178,9 @@ pub struct ClusterStateView {
     /// younger than the core's refresh interval, `settled` when the look has
     /// not been refreshed for an interval (issue 509).
     pub discovery: ClusterDiscoveryState,
+    /// CLU-23: the cluster state word — the worst of the paired rows; `None`
+    /// when nothing is paired.
+    pub cluster_state: Option<ClusterStateWord>,
     /// The session block (Cluster-Session plan §4.6): `Some` whenever the
     /// snapshot carries a session.
     pub session: Option<ClusterSessionView>,
@@ -230,10 +326,17 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         .iter()
         .map(|advert| {
             let (connected, _) = snapshot.link_of(&advert.id);
+            let paired = snapshot.is_paired(&advert.id);
+            let live = paired && connected;
             ClusterPeerView {
                 advert: advert.clone(),
-                paired: snapshot.is_paired(&advert.id),
-                connected: snapshot.is_paired(&advert.id) && connected,
+                paired,
+                connected: live,
+                link_level: if live {
+                    snapshot.link_level_of(&advert.id)
+                } else {
+                    0
+                },
                 refused_reason: snapshot.refused_of(&advert.id).map(|row| row.reason),
             }
         })
@@ -247,15 +350,20 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
                 Some(state) => peer_replication_view(state),
                 None => ClusterReplicationView::default(),
             };
+            let cluster_state =
+                peer_cluster_state(connected, replication.state, replication.pending_count);
             ClusterPairedPeerView {
                 peer: peer.clone(),
                 key_pinned: !peer.cert_fingerprint.trim().is_empty(),
                 connected,
                 last_seen_age_ms,
+                link_level: snapshot.link_level_of(&peer.device_id),
+                cluster_state,
                 replication,
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let cluster_state = aggregate_cluster_state(paired.iter().map(|peer| peer.cluster_state));
     let pairing =
         pairing_view(snapshot, clock).map(|(code, valid_for_ms, rolls_in_ms)| ClusterPairingView {
             code,
@@ -277,6 +385,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         },
         data_version: snapshot.data_version,
         discovery: snapshot.discovery,
+        cluster_state,
         session: snapshot
             .session
             .as_ref()
@@ -330,6 +439,7 @@ pub fn link_of(snapshot: &ClusterSnapshot, device_id: &str) -> ClusterPeerLink {
         device_id: device_id.to_string(),
         connected,
         last_seen_age_ms,
+        link_level: snapshot.link_level_of(device_id),
     }
 }
 
@@ -771,5 +881,130 @@ mod tests {
             "forgetting the refused peer removes its row"
         );
         assert!(state.paired.is_empty());
+    }
+
+    /// CLU-23 (issue 635): the mapping matrix `replication.state` × link state
+    /// → state word, in the design comment's order (blocked before lost).
+    #[test]
+    fn clu23_the_state_word_mapping_matrix_and_the_blocked_before_lost_precedence() {
+        use sb_ports::ReplicationState;
+        // blocked → error, even when the link is alive and even when it is gone.
+        assert_eq!(
+            peer_cluster_state(true, ReplicationState::Blocked, 0),
+            ClusterStateWord::Error
+        );
+        assert_eq!(
+            peer_cluster_state(false, ReplicationState::Blocked, 3),
+            ClusterStateWord::Error,
+            "blocked comes before the link test"
+        );
+        // No link → degraded, whatever the replication state says.
+        for state in [
+            ReplicationState::Current,
+            ReplicationState::Pending,
+            ReplicationState::Stale,
+        ] {
+            assert_eq!(
+                peer_cluster_state(false, state, 0),
+                ClusterStateWord::Degraded
+            );
+        }
+        // stale → degraded while the link is live.
+        assert_eq!(
+            peer_cluster_state(true, ReplicationState::Stale, 0),
+            ClusterStateWord::Degraded
+        );
+        // pending or a pending count → syncing.
+        assert_eq!(
+            peer_cluster_state(true, ReplicationState::Pending, 0),
+            ClusterStateWord::Syncing
+        );
+        assert_eq!(
+            peer_cluster_state(true, ReplicationState::Current, 2),
+            ClusterStateWord::Syncing
+        );
+        // current and nothing pending with a live link → synced.
+        assert_eq!(
+            peer_cluster_state(true, ReplicationState::Current, 0),
+            ClusterStateWord::Synced
+        );
+    }
+
+    /// CLU-23: the cluster word is the worst of the paired rows; nothing
+    /// paired means no cluster word.
+    #[test]
+    fn clu23_the_aggregate_word_takes_the_worst_and_is_null_when_nothing_is_paired() {
+        use ClusterStateWord::{Degraded, Error, Synced, Syncing};
+        assert_eq!(aggregate_cluster_state(Vec::new()), None);
+        assert_eq!(aggregate_cluster_state([Synced]), Some(Synced));
+        assert_eq!(aggregate_cluster_state([Synced, Syncing]), Some(Syncing));
+        assert_eq!(
+            aggregate_cluster_state([Synced, Syncing, Degraded]),
+            Some(Degraded)
+        );
+        assert_eq!(
+            aggregate_cluster_state([Degraded, Error, Syncing]),
+            Some(Error)
+        );
+        for state in ClusterStateWord::ALL {
+            assert_eq!(ClusterStateWord::parse(state.word()), Some(state));
+        }
+        assert_eq!(ClusterStateWord::parse("pending"), None);
+        assert_eq!(ClusterStateWord::parse("Synced"), None);
+    }
+
+    /// CLU-19 amendment / CLU-23: the view carries the debounced link level
+    /// (0 on a row that is not a live paired link) and the derived state word
+    /// from the same snapshot; the cluster word follows the paired rows.
+    #[test]
+    fn clu19_the_view_carries_the_link_level_and_derived_cluster_word() {
+        let clock = FakeClock::new(3_000_000);
+        let mut linked = peer();
+        linked.id = "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41".to_string();
+        let snapshot = ClusterSnapshot {
+            this_device: device(),
+            nearby: vec![linked.clone()],
+            paired: vec![TrustedPeer {
+                device_id: linked.id.clone(),
+                name: "Pixel 8".to_string(),
+                platform: ClusterPlatform::Phone,
+                cert_fingerprint: "ab".repeat(32),
+                cert_pem: "pem".to_string(),
+                paired_at_ms: 2_900_000,
+            }],
+            refused: Vec::new(),
+            links: vec![ClusterPeerLink {
+                device_id: linked.id.clone(),
+                connected: true,
+                last_seen_age_ms: Some(200),
+                link_level: 2,
+            }],
+            pairing: None,
+            pairing_outcome: None,
+            protocol_version: CLUSTER_PROTOCOL_VERSION,
+            data_version: 37,
+            replication: vec![sb_ports::PeerReplicationState {
+                device_id: linked.id.clone(),
+                state: sb_ports::ReplicationState::Current,
+                pending_count: 0,
+                last_converged_at_ms: Some(2_999_000),
+                last_hlc: None,
+            }],
+            discovery: ClusterDiscoveryState::Settled,
+            session: None,
+        };
+        let view = build_view(&snapshot, &clock);
+        assert_eq!(view.paired[0].link_level, 2);
+        assert_eq!(view.paired[0].cluster_state, ClusterStateWord::Synced);
+        assert_eq!(view.cluster_state, Some(ClusterStateWord::Synced));
+        assert_eq!(view.nearby[0].link_level, 2);
+
+        // A nearby-only device has no link to show: level 0.
+        let mut unpaired = snapshot.clone();
+        unpaired.paired.clear();
+        unpaired.replication.clear();
+        let view = build_view(&unpaired, &clock);
+        assert_eq!(view.nearby[0].link_level, 0);
+        assert_eq!(view.cluster_state, None);
     }
 }

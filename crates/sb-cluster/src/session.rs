@@ -105,9 +105,11 @@ use std::time::{Duration, Instant};
 
 use openraft::async_runtime::WatchReceiver;
 use openraft::metrics::RaftMetrics;
+use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
-    GrantRefusal, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach, ReachMeter,
-    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict, may_hold_permit,
+    GrantRefusal, LinkMeter, LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach,
+    ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict,
+    may_hold_permit,
 };
 use sb_ports::cluster_session::{
     ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
@@ -267,6 +269,10 @@ pub struct SessionLaneStatus {
     /// The measurements behind the reach of the current window (round-trip
     /// p95 and loss share, CS-07): diagnostics only, never shown (NFR-55).
     pub reach_measurements: Option<sb_domain::cluster_session::ReachMeasurements>,
+    /// CLU-19 amendment (issue 633): the debounced three-bar link level
+    /// (1–3) of every linked peer, keyed by device id. Level 0 comes from the
+    /// service's lost rule, never from this map.
+    pub link_levels: BTreeMap<String, u8>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
     /// The session block for `ClusterSnapshot.session`: `None` while no
@@ -292,6 +298,7 @@ impl Default for SessionLaneStatus {
             write_gates: Vec::new(),
             reach: Reach::UNMEASURED,
             reach_measurements: None,
+            link_levels: BTreeMap::new(),
             error: None,
             state: None,
         }
@@ -383,11 +390,13 @@ struct PermitWaiter {
 
 /// One thing that wakes the lane's loop.
 enum LaneEvent {
-    /// A link to a peer came up: its identity for the membership row.
+    /// A link to a peer came up: its identity for the membership row and the
+    /// peer's own link class for the cluster link level (CLU-19 amendment).
     LinkUp {
         device_id: String,
         name: String,
         platform: ClusterPlatform,
+        transport: ClusterTransportKind,
     },
     /// The link to a peer went down.
     LinkDown { device_id: String },
@@ -501,6 +510,7 @@ impl SessionLaneHandle {
         device_id: &str,
         name: &str,
         platform: ClusterPlatform,
+        transport: ClusterTransportKind,
         outbox: Sender<Frame>,
     ) {
         self.outbound.link_up(device_id, outbox);
@@ -508,6 +518,7 @@ impl SessionLaneHandle {
             device_id: device_id.to_string(),
             name: name.to_string(),
             platform,
+            transport,
         });
         let session_id = self
             .status
@@ -762,6 +773,15 @@ impl SessionLaneHandle {
             .and_then(|status| status.state.clone())
     }
 
+    /// The debounced three-bar link level of one linked peer (CLU-19
+    /// amendment, issue 633): `None` while no link quality is held for it.
+    pub fn link_level(&self, device_id: &str) -> Option<u8> {
+        self.status
+            .lock()
+            .ok()
+            .and_then(|status| status.link_levels.get(device_id).copied())
+    }
+
     /// The applied value of one key, `None` while nothing was applied for it.
     pub fn applied_value(&self, key: &str) -> Option<String> {
         self.state.value(key)
@@ -914,6 +934,7 @@ impl SessionLane {
                         transport: ClusterTransportKind::Unknown,
                         probes_in_flight: BTreeSet::new(),
                         last_no_eligible: None,
+                        link_quality: BTreeMap::new(),
                     };
                     lane.run(events_rx).await;
                 });
@@ -1145,6 +1166,33 @@ struct Lane {
     /// The `no eligible Main` state of the last published state (§8.7.1
     /// rule 9), so the warning notice is raised and cleared once.
     last_no_eligible: Option<bool>,
+    /// The cluster link quality of every linked peer (CLU-19 amendment, issue
+    /// 633): CS-07's probe round trips feed one `LinkMeter` per peer, the 2 s
+    /// recompute of the meter feeds the level hysteresis and the debounced
+    /// level is published into `SessionLaneStatus::link_levels`.
+    link_quality: BTreeMap<String, PeerLinkQuality>,
+}
+
+/// One linked peer's cluster link measurement: the CS-07 attempt window of
+/// the probe round trips (missed replies as loss, reconnects in 5 min), the
+/// peer's link class of its advert and the level hysteresis.
+struct PeerLinkQuality {
+    meter: LinkMeter,
+    hysteresis: LinkLevelHysteresis,
+    peer_transport: ClusterTransportKind,
+}
+
+impl PeerLinkQuality {
+    /// The link class of the cluster link: cable only when both ends use the
+    /// wired class (an IP link is wired end to end only then), else wireless.
+    fn link_transport(&self, own: ClusterTransportKind) -> LinkTransport {
+        if own == ClusterTransportKind::Wired && self.peer_transport == ClusterTransportKind::Wired
+        {
+            LinkTransport::Cable
+        } else {
+            LinkTransport::Wireless
+        }
+    }
 }
 
 impl Lane {
@@ -1258,11 +1306,16 @@ impl Lane {
     }
 
     /// One probe of `peer` settled: the peer is free for the next probe and
-    /// the round trip (or the loss) enters this member's reach window.
+    /// the round trip (or the loss) enters this member's reach window and the
+    /// peer's own cluster link meter (CLU-19 amendment: the same measurement,
+    /// no second probe path).
     fn on_probe_settled(&mut self, peer: String, rtt_ms: Option<u32>) {
         self.probes_in_flight.remove(&peer);
         let now = self.uptime_ms();
         self.reach.record_probe(now, rtt_ms);
+        if let Some(quality) = self.link_quality.get_mut(&peer) {
+            quality.meter.record_attempt(now, rtt_ms.is_some(), rtt_ms);
+        }
     }
 
     /// One wake-up event: frames, link identities, the synchronous handle's
@@ -1273,11 +1326,42 @@ impl Lane {
                 device_id,
                 name,
                 platform,
+                transport,
             } => {
-                self.identities.insert(device_id, (name, platform));
+                self.identities.insert(device_id.clone(), (name, platform));
+                let now = self.uptime_ms();
+                let class = if self.transport == ClusterTransportKind::Wired
+                    && transport == ClusterTransportKind::Wired
+                {
+                    LinkTransport::Cable
+                } else {
+                    LinkTransport::Wireless
+                };
+                if let Some(quality) = self.link_quality.get_mut(&device_id) {
+                    // The link came back: one reconnect in the 5 min window
+                    // and a fresh level baseline (no stale bars, CLU-19).
+                    quality.peer_transport = transport;
+                    quality.meter.set_transport(class);
+                    quality.meter.record_reconnect(now);
+                    quality.hysteresis.reset();
+                } else {
+                    self.link_quality.insert(
+                        device_id,
+                        PeerLinkQuality {
+                            meter: LinkMeter::new(class),
+                            hysteresis: LinkLevelHysteresis::new(),
+                            peer_transport: transport,
+                        },
+                    );
+                }
             }
             LaneEvent::LinkDown { device_id } => {
                 self.assemblies.remove(&device_id);
+                if let Some(quality) = self.link_quality.get_mut(&device_id) {
+                    // Keep the meter (its reconnect window spans the drop) and
+                    // reset the shown level to the fresh baseline.
+                    quality.hysteresis.reset();
+                }
             }
             LaneEvent::Propose { key, value, reply } => {
                 self.spawn_propose(SessionRequest::Set { key, value }, reply);
@@ -1300,6 +1384,11 @@ impl Lane {
             }
             LaneEvent::Transport { kind } => {
                 self.transport = kind;
+                let own = self.transport;
+                for quality in self.link_quality.values_mut() {
+                    let class = quality.link_transport(own);
+                    quality.meter.set_transport(class);
+                }
             }
             LaneEvent::Ride { ride_id } => {
                 self.queue(SessionRequest::Ride { ride_id });
@@ -2644,6 +2733,23 @@ impl Lane {
                 .any(|candidate| candidate.reach.is_eligible())
     }
 
+    /// CLU-19 amendment (issue 633): the 2 s recompute of every linked peer's
+    /// cluster link meter through the level hysteresis; answers the debounced
+    /// three-bar map the service publishes on the snapshot.
+    fn publish_link_levels(&mut self, now: i64) -> BTreeMap<String, u8> {
+        let own = self.transport;
+        let mut levels = BTreeMap::new();
+        for (device_id, quality) in self.link_quality.iter_mut() {
+            let class = quality.link_transport(own);
+            quality.meter.set_transport(class);
+            if let Some(raw) = quality.meter.recompute_with(now, cluster_link_score) {
+                quality.hysteresis.observe(raw);
+            }
+            levels.insert(device_id.clone(), quality.hysteresis.level());
+        }
+        levels
+    }
+
     /// Derive and publish the session state of the table (CLU-03, CLU-06,
     /// CLU-11): role, presence, quorum of N, fence, inventory rows and the
     /// newest notice.
@@ -2699,6 +2805,7 @@ impl Lane {
         let no_eligible = self.no_eligible_main(&table);
         self.record_notice(&derived, epoch, no_eligible);
         let gates = self.update_write_gates(&table, &derived, epoch);
+        let link_levels = self.publish_link_levels(now);
         let own_session_id = self
             .status
             .lock()
@@ -2740,6 +2847,7 @@ impl Lane {
         status.main_device_id = derived.main_device_id.clone();
         status.reach = self.reach.reach();
         status.reach_measurements = Some(self.reach.measurements(now, self.wired_mbps()));
+        status.link_levels = link_levels;
         status.quorum = Some(ClusterSessionQuorum {
             members: derived.quorum.members,
             quorum: derived.quorum.quorum,
@@ -3506,7 +3614,13 @@ mod tests {
             beats
         });
         let started = Instant::now();
-        handle.link_up("dev-peer", "Peer", ClusterPlatform::Phone, outbox);
+        handle.link_up(
+            "dev-peer",
+            "Peer",
+            ClusterPlatform::Phone,
+            ClusterTransportKind::Unknown,
+            outbox,
+        );
         handle.publish_reach(4);
         handle.set_ride("8f3c");
         handle.publish_peripherals(&[PublishedPeripheral {
@@ -3590,6 +3704,7 @@ mod tests {
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "LP-XPS 15",
             ClusterPlatform::Laptop,
+            ClusterTransportKind::Unknown,
             outbox,
         );
         // A frame that is not a session frame, a partial chunk of a two-chunk

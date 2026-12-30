@@ -6,10 +6,10 @@ use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
     ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterSessionLeaseView,
     ClusterSessionMemberView, ClusterSessionNoticeView, ClusterSessionPermitView,
-    ClusterSessionQuorumView, ClusterSessionView, ClusterStateView, ClusterTransportKind,
-    NoticeSeverity, PairingFailure, PairingOutcome, PeerAdvert, PeripheralCapability,
-    PeripheralState, RefusalReason, RefusedPeer, ReplicationState, SessionMemberRole,
-    SessionNoticeKind, ThisDevice, TrustedPeer,
+    ClusterSessionQuorumView, ClusterSessionView, ClusterStateView, ClusterStateWord,
+    ClusterTransportKind, NoticeSeverity, PairingFailure, PairingOutcome, PeerAdvert,
+    PeripheralCapability, PeripheralState, RefusalReason, RefusedPeer, ReplicationState,
+    SessionMemberRole, SessionNoticeKind, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -35,6 +35,7 @@ fn view_with_pairing() -> ClusterStateView {
             },
             paired: false,
             connected: false,
+            link_level: 0,
             refused_reason: None,
         }],
         paired: Vec::new(),
@@ -54,6 +55,7 @@ fn view_with_pairing() -> ClusterStateView {
         protocol_version: 2,
         data_version: 36,
         discovery: ClusterDiscoveryState::Settled,
+        cluster_state: None,
         session: None,
     }
 }
@@ -78,6 +80,7 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
             "transport": "wifi",
             "paired": false,
             "connected": false,
+            "linkLevel": 0,
             "refusedReason": null
         }],
         "paired": [],
@@ -93,6 +96,7 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
         "protocolVersion": 2,
         "dataVersion": 36,
         "discovery": "settled",
+        "clusterState": null,
         "session": null
     });
     assert_eq!(json, expected);
@@ -139,6 +143,8 @@ fn pairing_and_unknown_values_serialise_as_null() {
         key_pinned: true,
         connected: true,
         last_seen_age_ms: None,
+        link_level: 0,
+        cluster_state: ClusterStateWord::Degraded,
         replication: ClusterReplicationView::default(),
     }];
     let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
@@ -185,6 +191,8 @@ fn a_filled_replication_object_serialises_the_documented_camel_case_fields() {
         key_pinned: true,
         connected: true,
         last_seen_age_ms: Some(400),
+        link_level: 3,
+        cluster_state: ClusterStateWord::Synced,
         replication: ClusterReplicationView {
             state: ReplicationState::Current,
             pending_count: 0,
@@ -561,4 +569,67 @@ fn the_lease_state_words_and_notice_severity_words_are_the_contract_words() {
             serde_json::json!("quorum_loss")
         );
     }
+}
+
+/// CLU-19 amendment / CLU-23 (issue 633, issue 635): the new fields of the
+/// cluster DTO — `linkLevel` (0–3) on the nearby and the paired row,
+/// `clusterState` on the paired row and the aggregate cluster word — survive
+/// the JSON round trip with the exact camelCase names and state words.
+#[test]
+fn clu19_the_link_level_and_cluster_state_fields_round_trip_the_json_contract() {
+    let mut view = view_with_pairing();
+    view.nearby[0].paired = true;
+    view.nearby[0].connected = true;
+    view.nearby[0].link_level = 2;
+    view.paired = vec![ClusterPairedPeerView {
+        peer: TrustedPeer {
+            device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+            name: "Pixel 8".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: "ab".repeat(32),
+            cert_pem: "pem".to_string(),
+            paired_at_ms: 1_798_342_697_000,
+        },
+        key_pinned: true,
+        connected: true,
+        last_seen_age_ms: Some(400),
+        link_level: 2,
+        cluster_state: ClusterStateWord::Syncing,
+        replication: ClusterReplicationView {
+            state: ReplicationState::Pending,
+            pending_count: 2,
+            last_converged_at_ms: None,
+            last_hlc: None,
+        },
+    }];
+    view.cluster_state = Some(ClusterStateWord::Syncing);
+    let dto = cluster_state_dto(&view);
+    assert_eq!(dto.cluster_state.as_deref(), Some("syncing"));
+    assert_eq!(dto.paired[0].link_level, 2);
+    assert_eq!(dto.paired[0].cluster_state, "syncing");
+    assert_eq!(dto.nearby[0].link_level, 2);
+    let text = serde_json::to_string(&dto).unwrap();
+    let reparsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(reparsed["clusterState"], serde_json::json!("syncing"));
+    assert_eq!(reparsed["paired"][0]["linkLevel"], serde_json::json!(2));
+    assert_eq!(
+        reparsed["paired"][0]["clusterState"],
+        serde_json::json!("syncing")
+    );
+    assert_eq!(reparsed["nearby"][0]["linkLevel"], serde_json::json!(2));
+    // Every contract word reaches the wire unchanged; an unknown one never
+    // parses back into a state.
+    for (state, word) in [
+        (ClusterStateWord::Synced, "synced"),
+        (ClusterStateWord::Syncing, "syncing"),
+        (ClusterStateWord::Degraded, "degraded"),
+        (ClusterStateWord::Error, "error"),
+    ] {
+        let mut variant = view.clone();
+        variant.cluster_state = Some(state);
+        let json = serde_json::to_value(cluster_state_dto(&variant)).unwrap();
+        assert_eq!(json["clusterState"], serde_json::json!(word));
+        assert_eq!(ClusterStateWord::parse(word), Some(state));
+    }
+    assert_eq!(ClusterStateWord::parse("current"), None);
 }
