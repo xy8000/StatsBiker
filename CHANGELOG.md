@@ -8,6 +8,47 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.29 — 2026-12-30
+
+### Features
+
+- **ui**: Cluster screen — members vs not-in-cluster, big cluster status, link bars only (issue 668) (`64e46288`)
+- **cluster**: ClusterStateDto.clusterStatus with the core settle latch (issue 668) (`89a2f386`)
+- **diagnostics**: cluster log prints the cause and the new event kinds (#670) (`ea3ba430`)
+- **diagnostics**: cluster log names why links and sessions changed (#670) (`88f34c15`)
+- **shell**: the laptop holds the display awake on the ride screen (#659) (`59db6376`)
+- **ui**: laptop start picture before the first frame (#660) (`f4944df1`)
+- **shell**: set_fullscreen — the desktop window's fullscreen command (#658) (`4df93e26`)
+- **ui**: Sync — one page per connection, a Settings SYNC row opens its provider (issue 657) (`bc26b302`)
+- **brand**: round app icon — circle background master, re-rendered icons, roundIcon (#655) (`417baad4`)
+
+### Fixes
+
+- **brand**: rounded-square icon master and Android adaptive launcher icon (#684) (`894f549b`)
+- power curve covers the ride's full length across sample gaps (#680) (`bf092b0a`)
+- **cluster**: session lane survives openraft log reversion at rejoin and recovers from a dead lane (#676) (`dc33c34a`)
+- live readout and graph average all samples in one 1 s update window (#678) (`6bdf5453`)
+- **cluster**: bound catch-up batches and link writes; loop owns silent teardown; redial only absent links (#669) (`f7568bde`)
+- **export**: write Android SAF content:// destinations through the document provider (#671) (`0835a144`)
+- **ui**: drop the Estimate caption and shrink the Choose workout estimate card (#656) (`a1590635`)
+
+### Refactoring
+
+- **diagnostics**: catalogue lookups for the cluster log words (#670) (`4a7f6622`)
+
+### Documentation
+
+- regenerate the OpenProject work-package export for the DSN-09 record (#670) (`a893473c`)
+
+### Tests
+
+- **android**: keep Documents in R8 and list writeDocument in the JNI launch gate (#671) (`ec916c20`)
+
+### Other changes
+
+- Settings Backup & restore row and dialog (`0969e2d4`)
+- drop the no-answer contention hint from the device overview (`ec13b76c`)
+- fullscreen toggle button on the laptop ride screen (#658) (`47a18b34`)
 ## v0.1.28 — 2026-12-30
 
 ### Features
