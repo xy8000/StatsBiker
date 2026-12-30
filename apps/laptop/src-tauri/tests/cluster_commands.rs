@@ -163,7 +163,7 @@ fn the_seven_cluster_commands_answer_the_full_state() {
     assert!(state.refused.is_empty());
     assert!(state.pairing.is_none());
     assert_eq!(state.protocol_version, CLUSTER_PROTOCOL_VERSION);
-    assert_eq!(state.data_version, 37);
+    assert_eq!(state.data_version, 38);
 
     let started = shell
         .cluster_start_pairing()
