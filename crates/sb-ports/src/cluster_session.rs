@@ -373,9 +373,12 @@ pub struct ClusterSessionLease {
     pub received_age_ms: Option<u64>,
 }
 
-/// The nine announcement kinds of the reserved notice rail (CLU-12): the
-/// eight drawn kinds of DSN-10 plus the `no eligible Main` standing notice
-/// CLU-05 requires. The DTO carries the snake_case word.
+/// The eleven announcement kinds of the reserved notice rail (CLU-12): the
+/// eight drawn kinds of DSN-10, the `no eligible Main` standing notice CLU-05
+/// requires, the standing `record only` notice of CLU-15 (no trainer in the
+/// inventory) and the quiet `not applied` notice of CLU-10's acknowledgement
+/// rule (a control unacknowledged after ≈ 5 s, one notice, the screen
+/// unchanged). The DTO carries the snake_case word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionNoticeKind {
     RoleChange,
@@ -391,11 +394,12 @@ pub enum SessionNoticeKind {
     /// at Start (`No trainer · record only`), naming the missing trainer; it
     /// clears itself when a controllable trainer is published mid-ride.
     RecordOnly,
+    NotApplied,
 }
 
 impl SessionNoticeKind {
     /// Every kind, in the order of the contract words.
-    pub const ALL: [SessionNoticeKind; 10] = [
+    pub const ALL: [SessionNoticeKind; 11] = [
         SessionNoticeKind::RoleChange,
         SessionNoticeKind::LinkStep,
         SessionNoticeKind::QuorumLoss,
@@ -406,6 +410,7 @@ impl SessionNoticeKind {
         SessionNoticeKind::NoEligibleMain,
         SessionNoticeKind::PairingRequest,
         SessionNoticeKind::RecordOnly,
+        SessionNoticeKind::NotApplied,
     ];
 
     /// The contract word (`role_change`, `link_step`, …).
@@ -421,6 +426,7 @@ impl SessionNoticeKind {
             SessionNoticeKind::NoEligibleMain => "no_eligible_main",
             SessionNoticeKind::PairingRequest => "pairing_request",
             SessionNoticeKind::RecordOnly => "record_only",
+            SessionNoticeKind::NotApplied => "not_applied",
         }
     }
 
@@ -668,10 +674,14 @@ mod tests {
             .iter()
             .map(|kind| kind.word())
             .collect();
-        assert_eq!(kinds.len(), 10);
+        assert_eq!(kinds.len(), 11);
         assert_eq!(
             SessionNoticeKind::parse("record_only"),
             Some(SessionNoticeKind::RecordOnly)
+        );
+        assert_eq!(
+            SessionNoticeKind::parse("not_applied"),
+            Some(SessionNoticeKind::NotApplied)
         );
         let mut unique = kinds.clone();
         unique.sort_unstable();

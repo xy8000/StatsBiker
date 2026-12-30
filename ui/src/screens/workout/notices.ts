@@ -7,6 +7,7 @@ import type { LiveReadoutDto, NoticeDto } from "../../ipc";
 import { setHiddenIfChanged } from "../../lib/element";
 import type { RailState } from "../../ride/RideGraph";
 import { WORKOUT_ACTIONS } from "./actions";
+import type { ClusterNotice } from "./cluster";
 import type { WideParts, WorkoutParts } from "./parts";
 import type { ModeHint } from "./readouts";
 
@@ -320,10 +321,52 @@ export function showRailEmpty(wide: WideParts, list: ReadonlyArray<NoticeDto>): 
   return { state: hasResolved ? "resolved" : "empty", noticeId: null };
 }
 
-export function renderRailContent(wide: WideParts, list: ReadonlyArray<NoticeDto>, active: ReadonlyArray<NoticeDto>, hint: ModeHint | null): RailOutcome {
-  
+/** One cluster notice in the phone's reserved status row (CLU-12, CLU-19, CS-13). */
+export function showClusterNoticeRow(parts: WorkoutParts, notice: ClusterNotice): void {
+  parts.noticeRow.applyProps({
+    tone: notice.tone,
+    label: notice.label,
+    cause: notice.cause,
+    // CLU-12: a cluster notice carries no action; the row is a read-only
+    // status display, so a tap emits the inert `clusterNotice` word.
+    action: notice.action === "" ? WORKOUT_ACTIONS.clusterNotice : notice.action
+  });
+  attachNoticeRow(parts);
+}
+
+/**
+ * One cluster notice in the wide reserved rail (CLU-12, CLU-19, CS-13): no
+ * action slots — a cluster notice never carries one — and the rail keeps its
+ * 56 px, so nothing on the ride moves (NFR-27, NFR-50).
+ */
+export function showRailClusterNotice(wide: WideParts, notice: ClusterNotice): RailOutcome {
+  wide.railNotice.applyProps({
+    tone: notice.tone,
+    label: notice.label,
+    cause: notice.cause,
+    action: notice.action === "" ? WORKOUT_ACTIONS.clusterNotice : notice.action
+  });
+  setHiddenIfChanged(wide.railNotice, false);
+  setHiddenIfChanged(wide.railCount, true);
+  wide.railCount.textContent = "";
+  setHiddenIfChanged(wide.railPause, true);
+  setHiddenIfChanged(wide.railSim, true);
+  return { state: "recoverable", noticeId: null };
+}
+
+export function renderRailContent(
+  wide: WideParts,
+  list: ReadonlyArray<NoticeDto>,
+  active: ReadonlyArray<NoticeDto>,
+  hint: ModeHint | null,
+  cluster: ClusterNotice | null = null
+): RailOutcome {
   if (hint !== null) return showRailHint(wide, hint);
   if (active.length > 0) return showRailNotices(wide, active);
+  // CLU-12: a cluster notice queues behind an open core notice (the ERG
+  // setpoint notice) instead of replacing it — it takes the rail only while
+  // no core notice is open.
+  if (cluster !== null) return showRailClusterNotice(wide, cluster);
   return showRailEmpty(wide, list);
 }
 
@@ -338,9 +381,10 @@ export function renderRailContent(wide: WideParts, list: ReadonlyArray<NoticeDto
 export function renderRail(
   wide: WideParts,
   notices: ReadonlyArray<NoticeDto> | null | undefined,
-  hint: ModeHint | null
+  hint: ModeHint | null,
+  cluster: ClusterNotice | null = null
 ): RailOutcome {
   const list = Array.isArray(notices) ? notices : [];
   const active = list.filter(isActiveNotice);
-  return renderRailContent(wide, list, active, hint);
+  return renderRailContent(wide, list, active, hint, cluster);
 }
