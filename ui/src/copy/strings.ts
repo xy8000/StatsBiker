@@ -1194,18 +1194,39 @@ export const strings = {
         // (`screens.setup.sections.permissions`).
         permissions: "Permissions"
       },
+      // DSN-10 Devices table (2026-12-30, issue 632): one section for every
+      // device — this device, paired, nearby-only, refused-only, remembered.
       sections: {
-        thisDevice: "This device",
-        nearby: "Nearby",
-        paired: "Paired devices",
-        // CLU-23 / DSN-10 REPLICATION table (replication part only — the
-        // session frames MEMBERS/QUORUM/LEASES stay unbuilt, plan §6 point 6).
-        replication: "Replication",
-        refused: "Refused",
-        trust: "What trust means"
+        devices: "Devices"
+      },
+      // The wide table's caption row (issue 634): every printed column has a
+      // caption whose cell lies in the same grid track.
+      columns: {
+        device: "Device",
+        role: "Role",
+        connection: "Connection",
+        state: "State",
+        paired: "Paired"
+      },
+      // The session role word of the ROLE column (`roleWord`).
+      roles: {
+        main: "Main",
+        mirrored: "Mirrored",
+        joining: "joining",
+        lost: "lost",
+        displayOnly: "display only"
+      },
+      // CLU-23 (issue 635): one state word per paired row and one cluster word
+      // on the Devices line — never a wire word (`current`, `pending`, `stale`,
+      // `blocked`).
+      states: {
+        synced: "synced",
+        syncing: "syncing",
+        degraded: "degraded",
+        error: "error"
       },
       emptyNearby: "No other StatsBiker device on this local network yet.",
-      // The NEARBY status word while the core's always-on discovery look runs
+      // The discovery status word while the core's always-on look runs
       // (issue 499, issue 509; CLU-01): one state, one word — the same word Pair
       // uses for its scan window (`screens.pair.capability.scanning`).
       scanning: "Scanning",
@@ -1213,70 +1234,30 @@ export const strings = {
         thisDevice: "this device",
         connected: "connected",
         notReachable: "not reachable",
-        nearby: "nearby",
-        keyPinned: "key pinned",
         paired: "paired",
-        // CLU-02 (issue 544): the refusal note beside a paired row and the
-        // state word of a refusal; `asked <time>` stays meta beside it.
+        // The PAIRED cell of a discovered, unpaired device and of a
+        // remembered-only (KNOWN) row (issue 632).
+        notPaired: "not paired",
+        remembered: "remembered",
+        // CLU-02 (issue 544): the refusal cell `refused 03:53 · <reason>`.
         refused: "refused",
         asked: "asked",
         id: "id",
-        join: " · "
-      },
-      // CLU-23 / DSN-10 REPLICATION block (replication frames only; approved
-      // with DSN-10 on 2026-12-29). Every state word, count and clock is
-      // composed from these keys — the DTO supplies the machine words
-      // (`current` | `pending` | `stale` | `blocked`) and the numbers, never
-      // the prose.
-      replication: {
-        // DSN-10 REPLICATION captions.
-        lastConverged: "LAST CONVERGED",
-        // `<n> pending` — the count is the DTO's `pendingCount`, a number and
-        // never an error (PLT-05).
-        pending: "pending",
-        // No convergence recorded yet (`lastConvergedAtMs: null`, DSN-10 `—`).
-        never: "—",
-        // Honest empty state: replication runs only between paired devices
-        // (CLU-22); nothing else is paired yet.
-        empty: "No paired device yet — replication runs only between paired devices.",
-        states: {
-          current: "current",
-          pending: "pending",
-          stale: "stale",
-          blocked: "blocked"
-        },
-        // DSN-10's REPLICATION column caption (wide table; the compact meta
-        // line carries the same words inline).
-        caption: "LAST CONVERGED · PENDING · STATE",
+        join: " · ",
+        // The DSN-10 dash of an empty table cell.
+        none: "—"
       },
       // CS-12 (CLU-03, CLU-06, CLU-07, CLU-12, CLU-15, CLU-18, CLU-19,
       // CLU-20, NFR-55): the session block of the screen — the 56 px notice
-      // band and the MEMBERS / QUORUM / LEASES / KNOWN sections above
-      // REPLICATION in the DSN-10 order. The DTO supplies the machine words,
-      // the names and the numbers; every label is a catalogue string.
+      // band, the quorum chip on the Devices line and the LEASES table. The
+      // DTO supplies the machine words, the names and the numbers; every label
+      // is a catalogue string.
       session: {
         sections: {
-          members: "Members",
-          quorum: "Quorum",
-          leases: "Leases",
-          known: "Known"
+          leases: "Leases"
         },
         // Q66 = b: no session yet — it forms by itself (plan §4.8).
         empty: "No session yet — it forms by itself when a paired device is on the local network.",
-        // This device's own role word (`session.role`) in the QUORUM block.
-        roleLead: "This device",
-        roles: {
-          main: "Main",
-          mirrored: "Mirrored",
-          joining: "joining",
-          lost: "lost",
-          displayOnly: "display only"
-        },
-        presence: {
-          current: "current",
-          silent: "silent",
-          lost: "lost"
-        },
         // `Quorum 2 of 3` ("Quorum 1 of 2 · pair" at N = 2, CLU-06).
         quorum: {
           lead: "Quorum",
@@ -1294,6 +1275,14 @@ export const strings = {
         scoreLabel: "link score",
         scoreOutOf: "of 3",
         lease: {
+          // The LEASES table's wide caption row (issue 634); the score bars
+          // carry their own `link score N of 3` label.
+          columns: {
+            peripheral: "Peripheral",
+            owner: "Owner",
+            permit: "Permit",
+            state: "State"
+          },
           // CLU-15: record-only while no trainer is in the inventory.
           empty: "No peripheral in the inventory — a record-only ride until one connects.",
           owner: "owner",
@@ -1309,12 +1298,6 @@ export const strings = {
             halted: "halted",
             stale: "stale"
           }
-        },
-        known: {
-          empty: "No remembered device published yet.",
-          priority: "priority",
-          // The member whose remembered list carries the row (CS-08).
-          rememberedBy: "remembered by"
         },
         capability: {
           control: "control",
@@ -1339,11 +1322,6 @@ export const strings = {
           pairing_request: "Pairing request · a device wants to pair",
           record_only: "No trainer · record only"
         }
-      },
-      transport: {
-        wired: "Wired",
-        wifi: "Wi-Fi",
-        unknown: "Unknown"
       },
       actions: {
         pairDevice: "Pair a device",
@@ -1433,19 +1411,6 @@ export const strings = {
           codeCancelled:
             "The code is no longer valid — ask the other device for a new code."
         }
-      },
-      trust: {
-        grant: "Pairing grants trust · unpair revokes it.",
-        only: "Only paired devices may connect — everything else is refused with a reason.",
-        pin: "Both devices pin each other's key the first time a code is accepted.",
-        unpair: "Unpairing stops the connection; the other device keeps its own data.",
-        lan: "No server, no account, no internet — both devices are on the same local network.",
-        // CLU-23: the MVP sentence (`Rides and settings do not move yet — this
-        // is the trust and connection surface.`) is gone — DSN-10 is approved
-        // and replication carries the store. The wording is the trust block's
-        // own scope sentence (coverage-matrix CLU-20/PLT-06, DSN-13).
-        replication:
-          "Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone."
       }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):

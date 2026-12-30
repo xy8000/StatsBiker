@@ -4,36 +4,55 @@
 // tokens color.border.subtle, color.status.success, color.text.disabled,
 // color.text.primary, color.text.secondary).
 //
-// One six-fact cluster row for the wide cluster screen (DSN-10 decision 2/3,
-// CLU-01, CLU-22, MVP): the scan dot, then name, role, owns, controls, fence
-// and the state word over the full-width 1 px divider. "A role never rests on
-// hue": the dot is the scan aid and the state slot always carries the word.
-// Light DOM, class `.sb-cluster-row-wide` on the host; fluid width (NFR-63) —
-// 1152 is the master board, the row stretches to its column and a long value
-// wraps instead of truncating (style-guide §7 rule 1).
+// One cluster row for the wide cluster screen (DSN-10 decision 2/3, CLU-01,
+// CLU-22; DSN-10 2026-12-30 one Devices table, issue 632/634): the scan dot,
+// then name, role, owns, controls, fence and the action trail over the
+// full-width 1 px divider. "A role never rests on hue": the dot is the scan
+// aid and the state slot always carries the word. Light DOM, class
+// `.sb-cluster-row-wide` on the host; fluid width (NFR-63) — 1152 is the
+// master board, the row stretches to its column and a long value wraps instead
+// of truncating (style-guide §7 rule 1).
+//
+// Captioned columns (issue 632 §3, 2026-12-30): the row's grid tracks live once
+// in the layout custom property of ui/src/theme/base.css (`grid-template-
+// columns: var(...)`) and the screen's caption row reads the same definition.
+// On the Cluster screen the slots carry:
+//   name     DEVICE cell — `Pixel 8 · phone`, optional subline 12/400 below
+//            (`this device` / `id d47e`)
+//   role     ROLE cell    — the session role word (`Main`, `Mirrored`, …)
+//   owns     CONNECTION cell — the connection state / link indicator
+//   controls STATE cell   — the CLU-23 state word (`synced` …), 12/600 primary
+//   fence    PAIRED cell  — `paired 27 Dec 2026`, `remembered`, `refused …`
+//   trail    action slot  — the trailing action-only column (no caption)
+// The contract's sixth text layer `state` stays accepted (master sample, 12/600
+// in the trail) so the generated contract keeps its prop; the Cluster screen
+// moves the word into the captioned `controls` track per the design and
+// collapses the `state` slot with `""`.
 //
 // Props (each defaults to the master sample from the string catalogue; `""`
 // collapses that slot):
-//   name      [name]     16/600
-//   role      [role]     12/600
+//   name      [name]     16/600 (15/600 type.body, no 16 step)
+//   subline   [subline]  12/400 (code-side addition, issue 638: the DEVICE
+//                        cell's second line)
+//   role      [role]     12/600 (mirrored to data-role, never the ARIA role)
 //   owns      [owns]     13/400
-//   controls  [controls] 13/400
+//   controls  [controls] 12/600 (the STATE cell)
 //   fence     [fence]    12/400
-//   state     [state]    12/600
+//   state     [state]    12/600 (trail; `""` on the Cluster screen)
 //
 // Action slot (`actionSlot`, issue 513): the persistent
-// `<div class="sb-cluster-row-wide__action">` in the row's last trail (the
-// state column), beside the state word. The owning screen appends its action
-// buttons there (docs/planning/cluster-mvp-plan.md 4.1: the action sits on the
-// row, right — `Connect`/`Disconnect` in NEARBY, `Unpair` in PAIRED DEVICES);
-// `render()` never clears it and an empty slot collapses, so a row without an
-// action keeps the 56 px rhythm and the six-column geometry. The Penpot master
-// 1152 x 56 carries the dot and the six facts only and the contract is
-// generated from Penpot, so the slot is a code-side addition recorded in
+// `<div class="sb-cluster-row-wide__action">` in the row's trailing column. The
+// owning screen appends its action buttons there; `render()` never clears it
+// and an empty slot collapses, so a row without an action keeps the 56 px
+// rhythm and the six-column geometry. The Penpot master 1152 x 56 carries the
+// dot and the six facts only and the contract is generated from Penpot, so the
+// slot and the `subline` prop are code-side additions recorded in
 // docs/penpot/master-gaps.md.
 //
-// Display-only: no role, no tabindex, no action of its own, no hover —
-// [hidden] is honoured explicitly.
+// Table semantics (issue 634): the screen sets `role="row"` on the host and
+// the text slots carry `role="cell"`; the dot and the rule are aria-hidden.
+// Display-only: no tabindex, no action of its own, no hover — [hidden] is
+// honoured explicitly.
 
 import "./ClusterRowWide.css";
 import { t } from "../copy/strings";
@@ -42,6 +61,8 @@ import { SbElement, type TextProps } from "../lib/element";
 interface ClusterRowWideParts {
   dot: HTMLSpanElement;
   name: HTMLSpanElement;
+  nameText: HTMLSpanElement;
+  subline: HTMLSpanElement;
   role: HTMLSpanElement;
   owns: HTMLSpanElement;
   controls: HTMLSpanElement;
@@ -56,6 +77,7 @@ export class ClusterRowWide extends SbElement {
 
   static override readonly textProps: TextProps = {
     name: t("components.clusterRowWide.name"),
+    subline: "",
     role: { initial: t("components.clusterRowWide.role"), attr: "data-role" },
     owns: t("components.clusterRowWide.owns"),
     controls: t("components.clusterRowWide.controls"),
@@ -69,10 +91,13 @@ export class ClusterRowWide extends SbElement {
   declare owns: string;
   declare role: string;
   declare state: string;
+  declare subline: string;
   // `role` is deliberately not an observed/reflected ARIA attribute: the
-  // contract's `role` prop is the role word (e.g. the platform), mirrored to
-  // `data-role` instead so the host never carries a bogus `role="phone"`.
-  static readonly observedAttributes = ["name", "owns", "controls", "fence", "state"];
+  // contract's `role` prop is the role word, mirrored to `data-role` instead
+  // so the host never carries a bogus `role="phone"`. The screen sets the
+  // ARIA `role="row"` itself; `role` is not observed, so the property keeps
+  // the role word while the attribute names the row.
+  static readonly observedAttributes = ["name", "subline", "owns", "controls", "fence", "state"];
 
   #parts: ClusterRowWideParts | null = null;
 
@@ -87,10 +112,10 @@ export class ClusterRowWide extends SbElement {
   }
 
   /**
-   * The row's action slot: a persistent, empty `<div>` beside the state word
-   * in the row's trailing column. The owner appends its action buttons there;
-   * `render()` never clears it. An empty slot collapses (`:empty`), so an
-   * action-less row keeps its geometry.
+   * The row's action slot: a persistent, empty `<div>` in the row's trailing
+   * column. The owner appends its action buttons there; `render()` never
+   * clears it. An empty slot collapses (`:empty`), so an action-less row keeps
+   * its geometry.
    */
   get actionSlot(): HTMLDivElement {
     return this.ensureParts().action;
@@ -100,7 +125,22 @@ export class ClusterRowWide extends SbElement {
     this.classList.add("sb-cluster-row-wide");
     const parts = this.ensureParts();
 
-    this.writeSlots(parts, { name: this.name, role: this.role, owns: this.owns, controls: this.controls, fence: this.fence, state: this.state });
+    this.writeSlots(parts, {
+      role: this.role,
+      owns: this.owns,
+      controls: this.controls,
+      fence: this.fence,
+      state: this.state
+    });
+    // The DEVICE cell holds the name line and the optional second line
+    // (`this device` / `id d47e`, issue 638) — written as one text node plus
+    // the subline span, so `textContent` stays the name while the subline is
+    // empty.
+    parts.nameText.textContent = this.name;
+    parts.subline.hidden = this.subline === "";
+    parts.subline.textContent = this.subline;
+    parts.name.hidden = this.name === "" && this.subline === "";
+    parts.nameText.hidden = this.name === "";
   }
 
   private ensureParts(): ClusterRowWideParts {
@@ -112,20 +152,33 @@ export class ClusterRowWide extends SbElement {
 
     const name = document.createElement("span");
     name.className = "sb-cluster-row-wide__name";
+    name.setAttribute("role", "cell");
+    const nameText = document.createElement("span");
+    nameText.className = "sb-cluster-row-wide__name-text";
+    const subline = document.createElement("span");
+    subline.className = "sb-cluster-row-wide__subline";
+    subline.hidden = true;
+    name.append(nameText, subline);
+
     const role = document.createElement("span");
     role.className = "sb-cluster-row-wide__role";
+    role.setAttribute("role", "cell");
     const owns = document.createElement("span");
     owns.className = "sb-cluster-row-wide__owns";
+    owns.setAttribute("role", "cell");
     const controls = document.createElement("span");
     controls.className = "sb-cluster-row-wide__controls";
+    controls.setAttribute("role", "cell");
     const fence = document.createElement("span");
     fence.className = "sb-cluster-row-wide__fence";
+    fence.setAttribute("role", "cell");
     const state = document.createElement("span");
     state.className = "sb-cluster-row-wide__state";
     const action = document.createElement("div");
     action.className = "sb-cluster-row-wide__action";
     const trail = document.createElement("div");
     trail.className = "sb-cluster-row-wide__trail";
+    trail.setAttribute("role", "cell");
     trail.append(state, action);
 
     const rule = document.createElement("div");
@@ -133,7 +186,7 @@ export class ClusterRowWide extends SbElement {
     rule.setAttribute("aria-hidden", "true");
 
     this.replaceChildren(dot, name, role, owns, controls, fence, trail, rule);
-    this.#parts = { dot, name, role, owns, controls, fence, trail, state, action, rule };
+    this.#parts = { dot, name, nameText, subline, role, owns, controls, fence, trail, state, action, rule };
     return this.#parts;
   }
 }
