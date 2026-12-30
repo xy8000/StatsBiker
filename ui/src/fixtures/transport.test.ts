@@ -20,6 +20,7 @@ import {
   fixtureUnfinishedRideId,
   isFixtureSetName,
   nextBlockAnswer,
+  resolvedNoticeAnswer,
   withControlMode
 } from "./transport";
 import { capabilities, homeState, setTransport, startFresh, toErrorDto, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
@@ -193,6 +194,19 @@ describe("fixture transport", () => {
     const resolved = (await createFixtureTransport("cluster-resolved")("session_state")) as SessionStateDto;
     expect(resolved.live?.notices?.map((notice) => notice.state)).toEqual(["resolved"]);
     expect(resolved.live?.notices?.every((notice) => !notice.standing)).toBe(true);
+
+    // The helper's edges: no live readout, no notice list, and a snapshot
+    // whose notices are all cleared (the body copied, the answer marked).
+    const withoutLive = resolvedNoticeAnswer({ live: null, elapsedMs: 10 });
+    expect(withoutLive.live).toBeNull();
+    expect(withoutLive.elapsedMs).toBe(10);
+    const withoutNotices = resolvedNoticeAnswer({ live: { notices: null, powerW: 180 } });
+    expect(withoutNotices.live?.notices).toEqual([]);
+    expect(withoutNotices.live?.powerW).toBe(180);
+    const withStanding = resolvedNoticeAnswer({
+      live: { notices: [{ id: "n", standing: true, state: "raised" }] }
+    });
+    expect(withStanding.live?.notices).toEqual([{ id: "n", standing: false, state: "resolved" }]);
   });
 
   it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {
