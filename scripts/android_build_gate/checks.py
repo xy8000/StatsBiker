@@ -1330,6 +1330,24 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
     if application is None:
         errors.append("AndroidManifest.xml: missing <application>")
         return
+    # Issue 655: the launcher icon stays @mipmap/ic_launcher (it is also the
+    # recording notification's small icon, RideRecordingService.kt) and the
+    # circular launcher render is declared as android:roundIcon.
+    icon = application.get(A + "icon")
+    if icon != "@mipmap/ic_launcher":
+        errors.append(
+            'AndroidManifest.xml: <application android:icon> must be "@mipmap/ic_launcher" '
+            f"(got {icon!r}) — the launcher icon and the recording notification's small icon "
+            "(R.mipmap.ic_launcher, RideRecordingService, BE-99) resolve to it (issue 655)"
+        )
+    round_icon = application.get(A + "roundIcon")
+    if round_icon != "@mipmap/ic_launcher_round":
+        errors.append(
+            'AndroidManifest.xml: <application android:roundIcon> must be '
+            f'"@mipmap/ic_launcher_round" (got {round_icon!r}) — launchers that represent apps '
+            "with circular icons apply the circular mask to the round tile shipped in "
+            "mipmap-*/ic_launcher_round.png (issue 655)"
+        )
     # BE-99 (PLT-22; D-APK-12 (1)): exactly one <service> — .RideRecordingService,
     # android:foregroundServiceType="connectedDevice" (one type only), not
     # exported. No second <service>, no <receiver>.
