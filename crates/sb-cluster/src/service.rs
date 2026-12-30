@@ -35,12 +35,13 @@ use std::time::{Duration, Instant};
 
 use sb_domain::cluster_link::{link_present, redial_delay_ms};
 use sb_ports::{
-    CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
-    ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
-    ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PairingFailure, PairingOutcome,
-    PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer, ReplicationState,
-    SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
+    CLUSTER_LOG_LIMIT, CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort,
+    ClusterDiscoveryState, ClusterIdentityPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
+    ClusterPlatform, ClusterReplicationStorePort, ClusterServicePort, ClusterSnapshot,
+    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, EntityKind,
+    PairingCode, PairingFailure, PairingOutcome, PeerAdvert, PeerReplicationState, PortError,
+    RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
+    is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -206,6 +207,18 @@ struct ServiceState {
     /// The peers with an automatic dial running right now.
     dialing: HashSet<String>,
     frames: VecDeque<String>,
+    /// Issue 639 (PLT-20, CLU-01): the cluster event log — the newest
+    /// `CLUSTER_LOG_LIMIT` named events with their timestamps, newest last.
+    events: VecDeque<ClusterLogEntry>,
+    /// The display name of every device seen on this service, so an event
+    /// after the device left the trust list keeps its name.
+    names: HashMap<String, String>,
+    /// The debounced presence last observed per device (the snapshot records
+    /// one `linkRestored` / `linkLost` entry per change).
+    presence: HashMap<String, bool>,
+    /// The CLU-23 cluster-state word last observed per paired device; the
+    /// first observation only seeds, every later change records `syncState`.
+    sync_states: HashMap<String, &'static str>,
 }
 
 struct Inner {
@@ -243,7 +256,6 @@ impl Inner {
     fn now_ms(&self) -> i64 {
         self.clock.epoch_millis() as i64
     }
-
     /// The synchronous side of the session lane.
     #[cfg(feature = "session")]
     fn session(&self) -> crate::session::SessionLaneHandle {
@@ -289,6 +301,129 @@ impl Inner {
         }
     }
 
+    /// One cluster-log entry stamped with the injected clock (issue 639,
+    /// PLT-20, CLU-01).
+    fn log_entry(
+        &self,
+        kind: ClusterLogKind,
+        device_name: &str,
+        state_word: Option<&str>,
+        reason: Option<&str>,
+    ) -> ClusterLogEntry {
+        ClusterLogEntry {
+            at_ms: self.now_ms(),
+            kind,
+            device_name: device_name.to_string(),
+            state: state_word.map(str::to_owned),
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    /// Append one entry to the ring, dropping the oldest at
+    /// `CLUSTER_LOG_LIMIT` (issue 639, PLT-20).
+    fn push_event(state: &mut ServiceState, entry: ClusterLogEntry) {
+        while state.events.len() >= CLUSTER_LOG_LIMIT {
+            state.events.pop_front();
+        }
+        state.events.push_back(entry);
+    }
+
+    /// Record one named cluster event under the state lock (issue 639,
+    /// PLT-20, CLU-01). An empty device name records nothing (a pairing
+    /// failure before the peer had a name).
+    fn record_event(
+        &self,
+        kind: ClusterLogKind,
+        device_name: &str,
+        state_word: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        if device_name.is_empty() {
+            return;
+        }
+        let entry = self.log_entry(kind, device_name, state_word, reason);
+        if let Ok(mut state) = self.state.lock() {
+            Self::push_event(&mut state, entry);
+        }
+    }
+
+    /// Record one `linkRestored` / `linkLost` entry per debounced presence
+    /// change (issue 639, PLT-20, CLU-01): the first observation of a live
+    /// link is a restore, an offline peer that was never connected records
+    /// nothing.
+    fn note_link_transitions(state: &mut ServiceState, links: &[ClusterPeerLink], now_ms: i64) {
+        for link in links {
+            let previous = state
+                .presence
+                .get(&link.device_id)
+                .copied()
+                .unwrap_or(false);
+            if previous == link.connected {
+                continue;
+            }
+            state
+                .presence
+                .insert(link.device_id.clone(), link.connected);
+            let kind = if link.connected {
+                ClusterLogKind::LinkRestored
+            } else {
+                ClusterLogKind::LinkLost
+            };
+            let device_name = state
+                .names
+                .get(&link.device_id)
+                .cloned()
+                .unwrap_or_else(|| link.device_id.clone());
+            Self::push_event(
+                state,
+                ClusterLogEntry {
+                    at_ms: now_ms,
+                    kind,
+                    device_name,
+                    state: None,
+                    reason: None,
+                },
+            );
+        }
+    }
+
+    /// Record one `syncState` entry per CLU-23 word change of a paired peer
+    /// (issue 639, PLT-20, CLU-23): blocked → `error`, stale → `degraded`,
+    /// pending → `syncing`, current → `synced`. The first observation seeds
+    /// the word without an event.
+    fn note_sync_transitions(
+        state: &mut ServiceState,
+        replication: &[PeerReplicationState],
+        now_ms: i64,
+    ) {
+        for row in replication {
+            let word = sync_state_word(row.state);
+            let previous = state.sync_states.get(&row.device_id).copied();
+            if previous == Some(word) {
+                continue;
+            }
+            state.sync_states.insert(row.device_id.clone(), word);
+            if previous.is_none() {
+                continue;
+            }
+            let device_name = state
+                .names
+                .get(&row.device_id)
+                .cloned()
+                .unwrap_or_else(|| row.device_id.clone());
+            Self::push_event(
+                state,
+                ClusterLogEntry {
+                    at_ms: now_ms,
+                    kind: ClusterLogKind::SyncState,
+                    device_name,
+                    state: Some(word.to_string()),
+                    reason: None,
+                },
+            );
+        }
+    }
+
     fn send_frame(&self, conn: &mut TlsConn, frame: &Frame) -> bool {
         // Log before the write: the peer's frame log is read right after it
         // receives the frame, so the entry must exist by then.
@@ -316,11 +451,14 @@ impl Inner {
         // separately — the snapshot lists it beside the paired row, the trust
         // list is left untouched.
         if self.paired_peer(device_id).is_some() {
-            let _ = self
-                .state
-                .lock()
-                .map(|mut state| state.refusals.insert(device_id.to_string(), refused));
+            let _ = self.state.lock().map(|mut state| {
+                state.names.insert(device_id.to_string(), name.to_string());
+                state.refusals.insert(device_id.to_string(), refused)
+            });
             return;
+        }
+        if let Ok(mut state) = self.state.lock() {
+            state.names.insert(device_id.to_string(), name.to_string());
         }
         if let Ok(mut trust) = self.trust.lock() {
             let _ = trust.upsert_refused(&refused);
@@ -359,10 +497,31 @@ impl Inner {
     /// snapshot carries it as the contract's `pairing_outcome` — set by the
     /// joining side after a code attempt and by the admitting side while a
     /// session runs and when it ends.
-    fn note_pairing_outcome(&self, outcome: PairingOutcome) {
+    fn note_pairing_outcome(&self, outcome: PairingOutcome, device_name: &str) {
+        // Issue 639 (PLT-20, CLU-01): a pairing outcome is one of the named
+        // cluster-log events — `paired` on success, `pairing refused` with its
+        // reason word on a refusal or a failed attempt.
+        let event = match outcome {
+            PairingOutcome::Paired => Some((ClusterLogKind::Paired, None)),
+            PairingOutcome::Refused { reason } => {
+                Some((ClusterLogKind::PairingRefused, Some(reason.word())))
+            }
+            PairingOutcome::Failed { reason } => {
+                Some((ClusterLogKind::PairingRefused, Some(reason.word())))
+            }
+            PairingOutcome::WrongCode { .. }
+            | PairingOutcome::Expired
+            | PairingOutcome::Cancelled => None,
+        };
+        let entry = event
+            .filter(|_| !device_name.is_empty())
+            .map(|(kind, reason)| self.log_entry(kind, device_name, None, reason));
         if let Ok(mut state) = self.state.lock() {
             state.pairing_outcome = Some(outcome);
             state.pairing_failure_detail = None;
+            if let Some(entry) = entry {
+                Self::push_event(&mut state, entry);
+            }
         }
     }
 
@@ -370,10 +529,23 @@ impl Inner {
     /// honest diagnostic detail. The snapshot carries only the reason word;
     /// the detail is readable through [`ClusterService::pairing_failure_detail`]
     /// for the diagnostics report and never enters the contract.
-    fn note_pairing_failure(&self, reason: PairingFailure, detail: &str) {
+    fn note_pairing_failure(&self, reason: PairingFailure, detail: &str, device_name: &str) {
+        let entry = if device_name.is_empty() {
+            None
+        } else {
+            Some(self.log_entry(
+                ClusterLogKind::PairingRefused,
+                device_name,
+                None,
+                Some(reason.word()),
+            ))
+        };
         if let Ok(mut state) = self.state.lock() {
             state.pairing_outcome = Some(PairingOutcome::Failed { reason });
             state.pairing_failure_detail = Some(detail.to_string());
+            if let Some(entry) = entry {
+                Self::push_event(&mut state, entry);
+            }
         }
     }
 
@@ -512,7 +684,7 @@ impl Inner {
             ),
             Err(_) => (Vec::new(), Vec::new()),
         };
-        let Ok(state) = self.state.lock() else {
+        let Ok(mut state) = self.state.lock() else {
             return ClusterSnapshot {
                 this_device,
                 nearby,
@@ -556,6 +728,11 @@ impl Inner {
         } else {
             state.pairing_outcome
         };
+        for peer in &paired {
+            state
+                .names
+                .insert(peer.device_id.clone(), peer.name.clone());
+        }
         let mut device_ids: BTreeSet<String> = BTreeSet::new();
         for peer in &paired {
             device_ids.insert(peer.device_id.clone());
@@ -593,6 +770,11 @@ impl Inner {
             })
             .collect();
         let replication = self.replication_states(&paired, &links);
+        // Issue 639 (PLT-20, CLU-01): observe the debounced presence and the
+        // CLU-23 sync state of every peer and record the transitions as named
+        // cluster-log events.
+        Inner::note_link_transitions(&mut state, &links, now_ms);
+        Inner::note_sync_transitions(&mut state, &replication, now_ms);
         ClusterSnapshot {
             this_device,
             nearby,
@@ -779,6 +961,7 @@ impl Inner {
             // 544): the refusal carried beside the pairing goes away.
             state.refusals.remove(&device_id);
             state.last_seen.insert(device_id.clone(), now_ms);
+            state.names.insert(device_id.clone(), name.clone());
             let replaced = state.links.contains_key(&device_id);
             let previous = state.links.insert(
                 device_id.clone(),
@@ -1175,18 +1358,24 @@ impl Inner {
         };
         if peer.proto_version != self.config.proto_version {
             if intent == HelloIntent::Pair {
-                self.note_pairing_outcome(PairingOutcome::Refused {
-                    reason: RefusalReason::ProtocolVersion,
-                });
+                self.note_pairing_outcome(
+                    PairingOutcome::Refused {
+                        reason: RefusalReason::ProtocolVersion,
+                    },
+                    &peer.name,
+                );
             }
             self.refuse(&mut conn, &peer, RefusalReason::ProtocolVersion);
             return;
         }
         if peer.data_version != self.config.data_version {
             if intent == HelloIntent::Pair {
-                self.note_pairing_outcome(PairingOutcome::Refused {
-                    reason: RefusalReason::DataVersion,
-                });
+                self.note_pairing_outcome(
+                    PairingOutcome::Refused {
+                        reason: RefusalReason::DataVersion,
+                    },
+                    &peer.name,
+                );
             }
             self.refuse(&mut conn, &peer, RefusalReason::DataVersion);
             return;
@@ -1269,13 +1458,16 @@ impl Inner {
             // names (`not in the trust list`) and the admitting side notes it
             // too instead of returning silently.
             self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList);
-            self.note_pairing_outcome(PairingOutcome::Refused {
-                reason: RefusalReason::NotInTrustList,
-            });
+            self.note_pairing_outcome(
+                PairingOutcome::Refused {
+                    reason: RefusalReason::NotInTrustList,
+                },
+                &peer.name,
+            );
             return;
         };
         if session.is_expired(now_ms) {
-            self.note_pairing_outcome(PairingOutcome::Expired);
+            self.note_pairing_outcome(PairingOutcome::Expired, &peer.name);
             self.refuse(&mut conn, &peer, RefusalReason::CodeExpired);
             return;
         }
@@ -1294,7 +1486,11 @@ impl Inner {
             offers.push(hex_encode(&msg_a));
         }
         if !self.send_frame(&mut conn, &Frame::PairOffer { msgs: offers }) {
-            self.note_pairing_failure(PairingFailure::LinkDropped, "pair offer could not be sent");
+            self.note_pairing_failure(
+                PairingFailure::LinkDropped,
+                "pair offer could not be sent",
+                &peer.name,
+            );
             return;
         }
         let frame = match conn.read_frame() {
@@ -1304,12 +1500,16 @@ impl Inner {
             }
             Err(error) => {
                 let reason = Self::frame_failure(&error);
-                self.note_pairing_failure(reason, "no pair message from the joining device");
+                self.note_pairing_failure(
+                    reason,
+                    "no pair message from the joining device",
+                    &peer.name,
+                );
                 return;
             }
         };
         let Frame::PairMsg { responses } = frame else {
-            self.note_pairing_failure(PairingFailure::BadReply, "expected pair msg");
+            self.note_pairing_failure(PairingFailure::BadReply, "expected pair msg", &peer.name);
             return;
         };
         let confirmation = Confirmation {
@@ -1344,7 +1544,7 @@ impl Inner {
                 .and_then(|state| state.pairing.as_ref().map(|current| current.issued_at_ms()))
                 == Some(session.issued_at_ms());
             if !still_current {
-                self.note_pairing_outcome(PairingOutcome::Cancelled);
+                self.note_pairing_outcome(PairingOutcome::Cancelled, &peer.name);
                 self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
                 return;
             }
@@ -1371,6 +1571,7 @@ impl Inner {
                 self.note_pairing_failure(
                     PairingFailure::Unknown,
                     "trust store write failed (admitting)",
+                    &peer.name,
                 );
                 return;
             }
@@ -1392,6 +1593,7 @@ impl Inner {
                 self.note_pairing_failure(
                     PairingFailure::LinkDropped,
                     "pair confirm could not be sent",
+                    &peer.name,
                 );
                 return;
             }
@@ -1403,13 +1605,21 @@ impl Inner {
                 Err(error) => {
                     self.restore_pairing(&peer.id, previous.as_ref());
                     let reason = Self::frame_failure(&error);
-                    self.note_pairing_failure(reason, "no pair ack from the joining device");
+                    self.note_pairing_failure(
+                        reason,
+                        "no pair ack from the joining device",
+                        &peer.name,
+                    );
                     return;
                 }
             };
             if !matches!(frame, Frame::PairAck) {
                 self.restore_pairing(&peer.id, previous.as_ref());
-                self.note_pairing_failure(PairingFailure::BadReply, "expected pair ack");
+                self.note_pairing_failure(
+                    PairingFailure::BadReply,
+                    "expected pair ack",
+                    &peer.name,
+                );
                 return;
             }
             if !self.send_frame(&mut conn, &Frame::Accepted) {
@@ -1417,10 +1627,11 @@ impl Inner {
                 self.note_pairing_failure(
                     PairingFailure::LinkDropped,
                     "accepted could not be sent",
+                    &peer.name,
                 );
                 return;
             }
-            self.note_pairing_outcome(PairingOutcome::Paired);
+            self.note_pairing_outcome(PairingOutcome::Paired, &peer.name);
             let name = peer.name.clone();
             let platform = peer.platform;
             let transport = peer.transport;
@@ -1437,7 +1648,7 @@ impl Inner {
                 }
                 _ => {
                     drop(state);
-                    self.note_pairing_outcome(PairingOutcome::Cancelled);
+                    self.note_pairing_outcome(PairingOutcome::Cancelled, &peer.name);
                     self.refuse(&mut conn, &peer, RefusalReason::CodeCancelled);
                     return;
                 }
@@ -1445,7 +1656,7 @@ impl Inner {
         };
         // The admitting side reads the outcome too: `wrong code` with the
         // remaining attempts while the session runs, `cancelled` at zero.
-        self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left));
+        self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left), &peer.name);
         if attempts_left == 0 {
             if let Ok(mut state) = self.state.lock() {
                 state.pairing = None;
@@ -1521,17 +1732,25 @@ impl Inner {
 
     fn pair_with_code(self: &Arc<Self>, device_id: &str, code: &str) -> ClusterSnapshot {
         if !is_pairing_code(code) {
-            self.note_pairing_failure(PairingFailure::InvalidCode, "code is not six digits");
+            self.note_pairing_failure(PairingFailure::InvalidCode, "code is not six digits", "");
             return self.snapshot();
         }
         let Some(peer) = self.nearby_peer(device_id) else {
-            self.note_pairing_failure(PairingFailure::HostNotFound, "host not in the nearby list");
+            self.note_pairing_failure(
+                PairingFailure::HostNotFound,
+                "host not in the nearby list",
+                "",
+            );
             return self.snapshot();
         };
         let (mut conn, peer_der) = match self.dial_peer(&peer, HelloIntent::Pair, None) {
             Ok(pair) => pair,
             Err(error) => {
-                self.note_pairing_failure(PairingFailure::Unreachable, &error.to_string());
+                self.note_pairing_failure(
+                    PairingFailure::Unreachable,
+                    &error.to_string(),
+                    &peer.name,
+                );
                 return self.snapshot();
             }
         };
@@ -1543,11 +1762,11 @@ impl Inner {
                 let platform = peer.platform;
                 let transport = peer.transport;
                 self.install_link(peer.id.clone(), name, platform, transport, conn);
-                self.note_pairing_outcome(PairingOutcome::Paired);
+                self.note_pairing_outcome(PairingOutcome::Paired, &peer.name);
             }
             JoinerPair::Refused(reason) => {
                 self.record_refused(&peer.id, &peer.name, peer.platform, reason);
-                self.note_pairing_outcome(PairingOutcome::from_refusal(reason));
+                self.note_pairing_outcome(PairingOutcome::from_refusal(reason), &peer.name);
             }
             JoinerPair::WrongCode(attempts_left) => {
                 if attempts_left == 0 {
@@ -1558,9 +1777,11 @@ impl Inner {
                         RefusalReason::CodeCancelled,
                     );
                 }
-                self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left));
+                self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left), &peer.name);
             }
-            JoinerPair::Failed(reason, detail) => self.note_pairing_failure(reason, detail),
+            JoinerPair::Failed(reason, detail) => {
+                self.note_pairing_failure(reason, detail, &peer.name)
+            }
         }
         self.snapshot()
     }
@@ -1900,13 +2121,31 @@ impl Inner {
     }
 
     fn unpair(&self, device_id: &str) -> ClusterSnapshot {
+        // Issue 639 (PLT-20, CLU-01): the `unpaired` entry keeps the name the
+        // device had while it was known here.
+        let name = self
+            .paired_peer(device_id)
+            .map(|peer| peer.name)
+            .or_else(|| {
+                self.state
+                    .lock()
+                    .ok()
+                    .and_then(|state| state.names.get(device_id).cloned())
+            })
+            .unwrap_or_else(|| device_id.to_string());
         if let Ok(mut trust) = self.trust.lock() {
             let _ = trust.remove_peer(device_id);
         }
         if let Ok(mut state) = self.state.lock() {
             state.refusals.remove(device_id);
+            // The device is gone: drop its presence and sync word so the next
+            // snapshot records no link-lost / sync entry for it; its name stays
+            // in the log.
+            state.presence.remove(device_id);
+            state.sync_states.remove(device_id);
         }
         self.close_link(device_id, Some(RefusalReason::NotInTrustList));
+        self.record_event(ClusterLogKind::Unpaired, &name, None, None);
         self.snapshot()
     }
 
@@ -1946,12 +2185,36 @@ impl Inner {
             .map(|state| state.frames.iter().cloned().collect())
             .unwrap_or_default()
     }
+
+    /// The cluster event log, newest first (issue 639, PLT-20, CLU-01).
+    /// Reading it observes the current presence and sync state first, so the
+    /// transitions since the last snapshot are in the ring.
+    fn cluster_log(&self) -> Vec<ClusterLogEntry> {
+        let _ = self.snapshot();
+        self.state
+            .lock()
+            .map(|state| state.events.iter().rev().cloned().collect())
+            .unwrap_or_default()
+    }
 }
 
 enum LinkStep {
     Frame(Frame),
     Idle,
     Closed,
+}
+
+/// The CLU-23 cluster-state word of one replication row (issue 639): the
+/// service's `blocked` → `error` (a share that cannot proceed), `stale` →
+/// `degraded` (no live link or a stale cursor), `pending` → `syncing`,
+/// `current` → `synced`.
+fn sync_state_word(state: ReplicationState) -> &'static str {
+    match state {
+        ReplicationState::Blocked => "error",
+        ReplicationState::Stale => "degraded",
+        ReplicationState::Pending => "syncing",
+        ReplicationState::Current => "synced",
+    }
 }
 
 /// One read attempt on an established replication link: a frame (from the
@@ -2094,6 +2357,10 @@ impl ClusterService {
                 redial: HashMap::new(),
                 dialing: HashSet::new(),
                 frames: VecDeque::new(),
+                events: VecDeque::new(),
+                names: HashMap::new(),
+                presence: HashMap::new(),
+                sync_states: HashMap::new(),
             }),
             port,
             stop: AtomicBool::new(false),
@@ -2167,6 +2434,14 @@ impl ClusterService {
         self.inner.frame_log()
     }
 
+    /// The cluster event log, newest first (issue 639, PLT-20, CLU-01): the
+    /// named events with their timestamps (link restored/lost, paired, pairing
+    /// refused, unpaired, sync state), at most `CLUSTER_LOG_LIMIT` entries of
+    /// the in-memory ring. Read-only diagnostics, local only.
+    pub fn cluster_log(&self) -> Vec<ClusterLogEntry> {
+        self.inner.cluster_log()
+    }
+
     /// CLU-02 (issue 542): the honest diagnostic detail of the last failed
     /// pairing attempt (an OS error, a trust-store failure, …) for the
     /// diagnostics report. The contract carries the reason word only.
@@ -2229,6 +2504,10 @@ impl Drop for ClusterService {
 fn reconnect_loop(inner: Arc<Inner>, wake: Arc<DriverWake>) {
     while !inner.stop.load(Ordering::SeqCst) {
         inner.reconnect_pass();
+        // Issue 639 (PLT-20, CLU-01): one snapshot per tick observes the
+        // debounced presence and the sync state, so the cluster log records
+        // the transitions even when no screen reads the cluster.
+        let _ = inner.snapshot();
         wake.wait(RECONNECT_TICK);
     }
 }
@@ -2236,6 +2515,10 @@ fn reconnect_loop(inner: Arc<Inner>, wake: Arc<DriverWake>) {
 impl ClusterServicePort for ClusterService {
     fn snapshot(&self) -> ClusterSnapshot {
         self.inner.snapshot()
+    }
+
+    fn cluster_log(&self) -> Vec<ClusterLogEntry> {
+        self.inner.cluster_log()
     }
 
     fn refresh_discovery(&self) {
@@ -2374,6 +2657,53 @@ mod tests {
         let exact = bind_listener("127.0.0.1", preferred).unwrap();
         assert_eq!(exact.local_addr().unwrap().port(), preferred);
         assert!(bind_listener("not-an-ip", 0).is_err());
+    }
+
+    /// PLT-20, CLU-01 (issue 639): the cluster log ring keeps the newest 256
+    /// events, drops the oldest, answers newest first and records nothing for
+    /// an entry without a device name.
+    #[test]
+    fn plt20_clu01_the_cluster_log_ring_keeps_the_newest_256_events() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(50_000));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(sb_testkit::InMemorySecrets::new()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        assert!(
+            service.cluster_log().is_empty(),
+            "an empty ring answers empty"
+        );
+        for index in 0..300 {
+            service.inner.record_event(
+                ClusterLogKind::SyncState,
+                "Pixel 8",
+                Some("synced"),
+                Some(&format!("event-{index}")),
+            );
+        }
+        let log = service.cluster_log();
+        assert_eq!(log.len(), CLUSTER_LOG_LIMIT);
+        assert_eq!(log.len(), 256);
+        assert_eq!(log[0].reason.as_deref(), Some("event-299"));
+        assert_eq!(log[255].reason.as_deref(), Some("event-44"));
+        assert_eq!(log[0].device_name, "Pixel 8");
+        assert_eq!(log[0].kind, ClusterLogKind::SyncState);
+        assert_eq!(log[0].state.as_deref(), Some("synced"));
+        assert_eq!(log[0].at_ms, 50_000);
+        // An empty device name records nothing (a failure before a name).
+        service
+            .inner
+            .record_event(ClusterLogKind::Paired, "", None, None);
+        assert_eq!(service.cluster_log().len(), CLUSTER_LOG_LIMIT);
     }
 
     /// CLU-01, issue 514: the adverts the discovery adapter dropped, with the

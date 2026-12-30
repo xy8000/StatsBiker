@@ -93,7 +93,8 @@
 }
 
 .sb-screen-diagnostics__row,
-.sb-screen-diagnostics__log-row {
+.sb-screen-diagnostics__log-row,
+.sb-screen-diagnostics__cluster-log-row {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -111,8 +112,19 @@
 }
 
 /* The connection-log entry is a control: the 56 px row of the phone frame
- * also clears the NFR-63 target floor. */
+ * also clears the NFR-63 target floor. The cluster-log entry (issue 639) has
+ * the same row shape and geometry. */
 .sb-screen-diagnostics__log-row {
+  min-block-size: var(--density-target-min);
+  border-inline: 0;
+  border-block-start: 0;
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sb-screen-diagnostics__cluster-log-row {
   min-block-size: var(--density-target-min);
   border-inline: 0;
   border-block-start: 0;
@@ -126,7 +138,8 @@
   cursor: default;
 }
 
-.sb-screen-diagnostics__log-row:focus-visible {
+.sb-screen-diagnostics__log-row:focus-visible,
+.sb-screen-diagnostics__cluster-log-row:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
@@ -510,6 +523,44 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- cluster-log dialog (read-only, issue 639) ---------------------------- */
+
+.sb-screen-diagnostics__cluster-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* Every line wraps (overflow-wrap: anywhere), so a long device name or reason
+ * never clips at any of the six widths. */
+.sb-screen-diagnostics__cluster-log-line {
+  margin: 0;
+  /* type.caption 11/400. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+
+.sb-screen-diagnostics__cluster-log-empty {
+  margin: 0;
+  /* type.small 13/400/19. */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__cluster-log-more,
+.sb-screen-diagnostics__cluster-log-hint,
+.sb-screen-diagnostics__cluster-log-restart {
+  overflow-wrap: anywhere;
+}
+
 /* ---- wide (≥ 1200 px) ----------------------------------------------------- */
 
 .sb-screen-diagnostics[data-layout="wide"] {
@@ -528,6 +579,7 @@
  * the 200 px right inset, the value box 184 px at the row end. */
 .sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__row,
 .sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__log-row,
+.sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cluster-log-row,
 .sb-screen-diagnostics[data-layout="wide"] .sb-screen-diagnostics__cap {
   min-block-size: 56px;
   padding-inline: var(--space-4);

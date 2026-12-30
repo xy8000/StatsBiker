@@ -2318,6 +2318,40 @@ row: string,
  */
 state: string, };
 
+export type ClusterLogEntryDto = { 
+/**
+ * The event instant, epoch milliseconds.
+ */
+atMs: number, 
+/**
+ * `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
+ * | `syncState`.
+ */
+kind: string, 
+/**
+ * The display name of the device the event is about.
+ */
+deviceName: string, 
+/**
+ * The cluster-state word of a `syncState` event (`synced` | `syncing` |
+ * `degraded` | `error`); `null` otherwise.
+ */
+state: string | null, 
+/**
+ * The reason word of a `pairingRefused` event; `null` otherwise.
+ */
+reason: string | null, };
+
+export type ClusterLogDto = { 
+/**
+ * The newest entries, newest first (at most 50).
+ */
+entries: Array<ClusterLogEntryDto>, 
+/**
+ * How many events the core ring holds (at most 256).
+ */
+total: number, };
+
 export type DiagnosticsDto = { 
 /**
  * The build version string (`env!("CARGO_PKG_VERSION")` at the shell
@@ -2348,7 +2382,14 @@ connectionLog: ConnectionLogPreviewDto,
  * The sync summary: the RC-11 [`SyncStatusDto`] while a destination is
  * configured, `null` otherwise — UI-45's sync section.
  */
-syncSummary: SyncStatusDto | null, };
+syncSummary: SyncStatusDto | null, 
+/**
+ * The cluster log (issue 639, PLT-20, CLU-01): the newest 50 named
+ * events of the in-memory ring, newest first, and the ring total —
+ * the Diagnostics LOGS cluster-log row and its read-only view. Local
+ * only, nothing uploaded.
+ */
+clusterLog: ClusterLogDto, };
 
 export type DiagnosticsReportDto = { 
 /**

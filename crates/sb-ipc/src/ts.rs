@@ -43,8 +43,8 @@ use crate::{
     ZoneShareDto,
 };
 use crate::{
-    BootFailureDto, BootPhaseDto, CapabilityRowDto, DiagnosticsDto, DiagnosticsReportDto,
-    ErrorReportDto, ErrorReportsDto, StorageDto,
+    BootFailureDto, BootPhaseDto, CapabilityRowDto, ClusterLogDto, ClusterLogEntryDto,
+    DiagnosticsDto, DiagnosticsReportDto, ErrorReportDto, ErrorReportsDto, StorageDto,
 };
 use crate::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
@@ -195,6 +195,8 @@ pub fn typescript() -> String {
         SchemaRollbackDto::decl(&cfg),
         StorageDto::decl(&cfg),
         CapabilityRowDto::decl(&cfg),
+        ClusterLogEntryDto::decl(&cfg),
+        ClusterLogDto::decl(&cfg),
         DiagnosticsDto::decl(&cfg),
         DiagnosticsReportDto::decl(&cfg),
         ErrorReportDto::decl(&cfg),

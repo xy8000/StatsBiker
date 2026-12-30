@@ -502,6 +502,17 @@ impl ClusterRuntime {
         }
     }
 
+    /// The cluster event log, newest first (issue 639, PLT-20, CLU-01): the
+    /// diagnostics cluster-log row and its read-only view read it. No service
+    /// wired answers empty — never an error.
+    pub fn cluster_log(&self) -> Vec<sb_ports::ClusterLogEntry> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.cluster_log(),
+            None => Vec::new(),
+        }
+    }
+
     /// `cluster_scan {}`: re-arm the always-on discovery look at once (the
     /// cluster page mounted or its Retry, issue 509) and answer the full state.
     pub fn scan_discovery(&self) -> Result<ClusterStateDto, ErrorDto> {
@@ -823,10 +834,14 @@ mod tests {
     fn the_runtime_answers_the_discovery_ignored_adverts() {
         let (_service, runtime) = runtime_over_fake();
         assert!(runtime.ignored_adverts().is_empty());
+        // Issue 639: the runtime answers the cluster event log the same way —
+        // empty when the service records none or none is wired.
+        assert!(runtime.cluster_log().is_empty());
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let unavailable = ClusterRuntime::unavailable("no cluster wired", clock);
         assert!(unavailable.ignored_adverts().is_empty());
         assert!(!unavailable.ignored_adverts().iter().any(|_| true));
+        assert!(unavailable.cluster_log().is_empty());
     }
 
     #[test]

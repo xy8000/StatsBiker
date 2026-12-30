@@ -127,6 +127,8 @@ fn every_dto_is_present() {
         "RestoreResultDto",
         "StorageDto",
         "CapabilityRowDto",
+        "ClusterLogEntryDto",
+        "ClusterLogDto",
         "DiagnosticsDto",
         "DiagnosticsReportDto",
         "ErrorReportDto",

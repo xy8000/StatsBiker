@@ -18,11 +18,15 @@
 //     (`Available` / `Not on this device` / `Allowed` / `Denied` / `Not
 //     asked`, DSN-09 decision 4) — the state never rests on hue alone;
 //   - the logs: the sync summary (`syncSummary`, `Not configured` when no
-//     destination is configured) and the connection-log entry
+//     destination is configured), the connection-log entry
 //     (`Connection log — last ride`: `<N> entries · last ride <date>` or
 //     `No ride logged yet` with what the log will hold — DSN-09 decision 6);
 //     the entry opens the existing connection-log export (BE-51 preview, the
-//     native save dialog, `export_connection_log`), choice JSON / text;
+//     native save dialog, `export_connection_log`), choice JSON / text; and
+//     the read-only cluster log (issue 639, PLT-20, CLU-01) between it and the
+//     error reports: `<N> entries · newest <HH:MM>` or `No cluster events
+//     yet`, opening a read-only dialog (newest first, local only, nothing
+//     uploaded, one `Close`);
 //   - the report export: `Export report` on the phone opens the format choice
 //     (a non-contract composite — no `cmp / sheet` master exists, plan §6
 //     item 20), the laptop draws both format buttons; either calls
@@ -62,6 +66,8 @@ import {
   pickExportDestination,
   toErrorDto,
   type CapabilityRowDto,
+  type ClusterLogDto,
+  type ClusterLogEntryDto,
   type ConnectionLogExportDto,
   type ConnectionLogPreviewDto,
   type DiagnosticsDto,
@@ -75,7 +81,7 @@ import {
   capabilityStateText
 } from "../lib/capabilities";
 import { SbElement } from "../lib/element";
-import { formatClockTime } from "../lib/format";
+import { formatClockTime, formatClockTimeSeconds } from "../lib/format";
 import { destinationLabel, stateWordLabel } from "../lib/syncWords";
 import type { ScreenContext } from "./screen";
 
@@ -91,9 +97,12 @@ export const DIAGNOSTICS_ACTIONS = {
   /** The connection-log dialog's actions (UI-35's existing export). */
   logRetry: "diagnosticsLogRetry",
   logClose: "diagnosticsLogClose",
+  /** The cluster-log dialog's actions (issue 639: read-only, Close only). */
+  clusterLogClose: "diagnosticsClusterLogClose",
   /** A scrim tap dismisses the open surface (phone format choice or log dialog). */
   dismissReport: "diagnosticsReportDismiss",
   dismissLog: "diagnosticsLogDismiss",
+  dismissClusterLog: "diagnosticsClusterLogDismiss",
   /** PLT-25: the `Error reports · <count>` row opens the Error reports screen. */
   openErrorReports: "openErrorReports"
 } as const;
@@ -258,6 +267,91 @@ export function diagnosticsConnectionLogText(preview: ConnectionLogPreviewDto): 
   return `${entries}${t("screens.diagnostics.logs.joined")}${t("screens.diagnostics.logs.lastRide")} ${date}`;
 }
 
+/** The newest entries the read-only cluster-log view prints. */
+export const CLUSTER_LOG_VISIBLE = 50;
+
+function clusterLogEntries(log: ClusterLogDto | null | undefined): ClusterLogEntryDto[] {
+  if (log === null || log === undefined) return [];
+  return Array.isArray(log.entries) ? log.entries : [];
+}
+
+/** How many events the cluster ring holds (the DTO's total, never the view cap). */
+export function clusterLogTotal(log: ClusterLogDto | null | undefined): number {
+  if (log === null || log === undefined) return 0;
+  const entries = clusterLogEntries(log);
+  return Number.isFinite(log.total) ? Math.max(0, Math.floor(log.total)) : entries.length;
+}
+
+/**
+ * The cluster-log row's value (issue 639, PLT-20, CLU-01): `<n> entries ·
+ * newest <HH:MM>` from the DTO's total and newest entry, or
+ * `No cluster events yet` when the ring is empty.
+ */
+export function diagnosticsClusterLogText(log: ClusterLogDto | null | undefined): string {
+  const total = clusterLogTotal(log);
+  if (total === 0) return t("screens.diagnostics.logs.clusterLogEmpty");
+  const count = diagnosticsConnectionLogEntries(total);
+  const newest = formatClockTime(clusterLogEntries(log)[0]?.atMs);
+  if (newest === "") return count;
+  return `${count}${t("screens.diagnostics.logs.joined")}${t("screens.diagnostics.logs.newest")} ${newest}`;
+}
+
+/** The closed event vocabulary word of one entry kind word. */
+export function clusterLogEventWord(kind: string): string {
+  switch (kind) {
+    case "linkRestored":
+      return t("screens.diagnostics.clusterLog.events.linkRestored");
+    case "linkLost":
+      return t("screens.diagnostics.clusterLog.events.linkLost");
+    case "paired":
+      return t("screens.diagnostics.clusterLog.events.paired");
+    case "pairingRefused":
+      return t("screens.diagnostics.clusterLog.events.pairingRefused");
+    case "unpaired":
+      return t("screens.diagnostics.clusterLog.events.unpaired");
+    case "syncState":
+      return t("screens.diagnostics.clusterLog.events.sync");
+    default:
+      return kind;
+  }
+}
+
+/** The CLU-23 cluster-state word of a `sync` line; an unknown word prints as-is. */
+function clusterLogStateWord(word: string | null): string {
+  switch (word) {
+    case "synced":
+      return t("screens.diagnostics.clusterLog.states.synced");
+    case "syncing":
+      return t("screens.diagnostics.clusterLog.states.syncing");
+    case "degraded":
+      return t("screens.diagnostics.clusterLog.states.degraded");
+    case "error":
+      return t("screens.diagnostics.clusterLog.states.error");
+    default:
+      return word ?? "";
+  }
+}
+
+/**
+ * One cluster-log line (issue 639): `HH:MM:SS · <event> · <device name>` plus
+ * ` · <detail>` where it applies (`synced`/`syncing`/`degraded`/`error` for a
+ * `sync` event, the reason word for `pairing refused`).
+ */
+export function clusterLogLineText(entry: ClusterLogEntryDto): string {
+  const joined = t("screens.diagnostics.logs.joined");
+  const clock = formatClockTimeSeconds(entry.atMs);
+  const kind = typeof entry.kind === "string" ? entry.kind : "";
+  const event = clusterLogEventWord(kind);
+  const device = typeof entry.deviceName === "string" ? entry.deviceName.trim() : "";
+  let detail = "";
+  if (kind === "syncState") {
+    detail = clusterLogStateWord(entry.state ?? null);
+  } else if (kind === "pairingRefused") {
+    detail = (entry.reason ?? "").trim();
+  }
+  return [clock, event, device, detail].filter((part) => part !== "").join(joined);
+}
+
 /**
  * True when the preview carries the ride id and the core's suggested file
  * name the existing connection-log export needs:
@@ -368,6 +462,13 @@ interface DiagnosticsParts {
   logMeta: HTMLParagraphElement;
   logPlace: HTMLParagraphElement;
   logError: HTMLParagraphElement;
+  clusterShell: DialogShell;
+  clusterForm: DialogForm;
+  clusterList: HTMLDivElement;
+  clusterMore: HTMLParagraphElement;
+  clusterRestart: HTMLParagraphElement;
+  clusterEmpty: HTMLParagraphElement;
+  clusterHint: HTMLParagraphElement;
 }
 
 let sheetSequence = 0;
@@ -400,6 +501,9 @@ export class ScreenDiagnostics extends SbElement {
   #logFormat: DiagnosticsFormat = "json";
   #logResult: ConnectionLogExportDto | null = null;
   #logError = "";
+
+  // The read-only cluster-log dialog (issue 639, PLT-20, CLU-01).
+  #clusterOpen = false;
 
   constructor() {
     super();
@@ -468,6 +572,11 @@ export class ScreenDiagnostics extends SbElement {
     return this.#logResult;
   }
 
+  /** True while the read-only cluster-log dialog is open (issue 639). */
+  get clusterOpen(): boolean {
+    return this.#clusterOpen;
+  }
+
   /** The failed connection-log export's one-line reason ("" while none). */
   get logError(): string {
     return this.#logError;
@@ -483,6 +592,7 @@ export class ScreenDiagnostics extends SbElement {
     this.#reportError = null;
     this.#sheetOpen = false;
     this.#logOpen = false;
+    this.#clusterOpen = false;
     this.#closeLogState();
     this.requestRender();
     this.load();
@@ -501,6 +611,7 @@ export class ScreenDiagnostics extends SbElement {
     this.renderReportStatus(parts);
     this.renderSheet(parts);
     this.renderLogDialog(parts);
+    this.renderClusterLogDialog(parts);
   }
 
   // ---- read -----------------------------------------------------------------
@@ -627,6 +738,20 @@ export class ScreenDiagnostics extends SbElement {
     this.#logState = "choice";
     this.#logResult = null;
     this.#logError = "";
+  }
+
+  // ---- cluster log (read-only, issue 639, PLT-20, CLU-01) --------------------
+
+  private openClusterLogDialog(): void {
+    if (this.#clusterOpen) return;
+    this.#clusterOpen = true;
+    this.requestRender();
+  }
+
+  private closeClusterLogDialog(): void {
+    if (!this.#clusterOpen) return;
+    this.#clusterOpen = false;
+    this.requestRender();
   }
 
   /** The save dialog with the preview's name, then `export_connection_log`. */
@@ -839,6 +964,29 @@ export class ScreenDiagnostics extends SbElement {
     entry.addEventListener("click", () => this.openLogDialog());
     nodes.push(entry);
 
+    // Issue 639 (PLT-20, CLU-01): the read-only cluster log row between the
+    // connection-log row and the error-reports row — local only, nothing
+    // uploaded, nothing to export. The row always opens the read-only view;
+    // the dialog carries the empty state.
+    const cluster = document.createElement("button");
+    cluster.type = "button";
+    cluster.className = "sb-screen-diagnostics__cluster-log-row";
+    cluster.dataset.kind = "clusterLog";
+    cluster.dataset.empty = String(clusterLogTotal(dto.clusterLog) === 0);
+    const clusterLabel = document.createElement("span");
+    clusterLabel.className = "sb-screen-diagnostics__row-label";
+    clusterLabel.textContent = t("screens.diagnostics.logs.clusterLog");
+    const clusterValue = document.createElement("span");
+    clusterValue.className = "sb-screen-diagnostics__row-value";
+    clusterValue.textContent = diagnosticsClusterLogText(dto.clusterLog);
+    const clusterChevron = document.createElement("span");
+    clusterChevron.className = "sb-screen-diagnostics__chevron";
+    clusterChevron.setAttribute("aria-hidden", "true");
+    clusterChevron.textContent = "›";
+    cluster.append(clusterLabel, clusterValue, clusterChevron);
+    cluster.addEventListener("click", () => this.openClusterLogDialog());
+    nodes.push(cluster);
+
     // PLT-25, DSN-09: the one entry into the Error reports screen, carrying
     // the report count. The row is always enabled: the Error reports screen
     // reads the error-report directory without the store.
@@ -947,6 +1095,47 @@ export class ScreenDiagnostics extends SbElement {
     parts.logError.hidden = !failed;
     parts.logError.textContent = failed ? this.#logError : "";
     if (parts.logShell.parentNode !== this) this.append(parts.logShell);
+  }
+
+  /** The read-only cluster-log dialog: attached only while `#clusterOpen`. */
+  private renderClusterLogDialog(parts: DiagnosticsParts): void {
+    if (!this.#clusterOpen) {
+      parts.clusterShell.remove();
+      return;
+    }
+    parts.clusterForm.applyProps({
+      title: t("screens.diagnostics.clusterLog.dialogTitle"),
+      body: t("screens.diagnostics.clusterLog.subtitle"),
+      closable: false,
+      primaryLabel: t("screens.diagnostics.clusterLog.close"),
+      primaryName: DIAGNOSTICS_ACTIONS.clusterLogClose,
+      secondaryLabel: "",
+      secondaryName: DIAGNOSTICS_ACTIONS.clusterLogClose
+    });
+    const log = this.#dto === null ? null : this.#dto.clusterLog;
+    const total = clusterLogTotal(log);
+    const entries = clusterLogEntries(log).slice(0, CLUSTER_LOG_VISIBLE);
+    const lines = entries.map((entry) => {
+      const line = document.createElement("p");
+      line.className = "sb-screen-diagnostics__cluster-log-line";
+      line.textContent = clusterLogLineText(entry);
+      return line;
+    });
+    parts.clusterList.replaceChildren(...lines);
+    parts.clusterList.hidden = entries.length === 0;
+    parts.clusterEmpty.hidden = entries.length !== 0;
+    parts.clusterHint.hidden = entries.length !== 0;
+    parts.clusterRestart.hidden = entries.length === 0;
+    parts.clusterRestart.textContent =
+      entries.length === 0 ? "" : t("screens.diagnostics.clusterLog.restartNote");
+    parts.clusterMore.hidden = total <= entries.length;
+    parts.clusterMore.textContent =
+      total <= entries.length
+        ? ""
+        : `${t("screens.diagnostics.clusterLog.more")} ${entries.length} ${t(
+            "screens.diagnostics.clusterLog.of"
+          )} ${total}`;
+    if (parts.clusterShell.parentNode !== this) this.append(parts.clusterShell);
   }
 
   private ensureParts(): DiagnosticsParts {
@@ -1130,6 +1319,37 @@ export class ScreenDiagnostics extends SbElement {
     logError.hidden = true;
     logForm.bodySlot.append(logOptions, logResult, logError);
 
+    // ---- the read-only cluster-log dialog (issue 639, PLT-20, CLU-01) -------
+    const clusterShell = document.createElement("sb-dialog-shell") as DialogShell;
+    clusterShell.classList.add("sb-screen-diagnostics__cluster-log-shell");
+    clusterShell.dismissName = DIAGNOSTICS_ACTIONS.dismissClusterLog;
+    const clusterForm = document.createElement("sb-dialog-form") as DialogForm;
+    clusterForm.classList.add("sb-screen-diagnostics__dialog-form");
+    clusterShell.cardSlot.append(clusterForm);
+    const clusterList = document.createElement("div");
+    clusterList.className = "sb-screen-diagnostics__cluster-log-list";
+    const clusterMore = document.createElement("p");
+    clusterMore.className = "sb-screen-diagnostics__note sb-screen-diagnostics__cluster-log-more";
+    clusterMore.hidden = true;
+    const clusterRestart = document.createElement("p");
+    clusterRestart.className = "sb-screen-diagnostics__note sb-screen-diagnostics__cluster-log-restart";
+    clusterRestart.hidden = true;
+    const clusterEmpty = document.createElement("p");
+    clusterEmpty.className = "sb-screen-diagnostics__cluster-log-empty";
+    clusterEmpty.textContent = t("screens.diagnostics.logs.clusterLogEmpty");
+    clusterEmpty.hidden = true;
+    const clusterHint = document.createElement("p");
+    clusterHint.className = "sb-screen-diagnostics__note sb-screen-diagnostics__cluster-log-hint";
+    clusterHint.textContent = t("screens.diagnostics.clusterLog.emptyHint");
+    clusterHint.hidden = true;
+    clusterForm.bodySlot.append(
+      clusterList,
+      clusterMore,
+      clusterEmpty,
+      clusterHint,
+      clusterRestart
+    );
+
     this.#parts = {
       header,
       body,
@@ -1174,7 +1394,14 @@ export class ScreenDiagnostics extends SbElement {
       logFile,
       logMeta,
       logPlace,
-      logError
+      logError,
+      clusterShell,
+      clusterForm,
+      clusterList,
+      clusterMore,
+      clusterRestart,
+      clusterEmpty,
+      clusterHint
     };
     return this.#parts;
   }
@@ -1226,6 +1453,10 @@ export class ScreenDiagnostics extends SbElement {
       case DIAGNOSTICS_ACTIONS.logClose:
       case DIAGNOSTICS_ACTIONS.dismissLog:
         this.closeLogDialog();
+        break;
+      case DIAGNOSTICS_ACTIONS.clusterLogClose:
+      case DIAGNOSTICS_ACTIONS.dismissClusterLog:
+        this.closeClusterLogDialog();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.

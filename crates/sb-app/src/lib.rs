@@ -163,7 +163,8 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, ClusterDiscoveryState,
+    AthleteValueProposal, AthleteValueRecord, BodyLocation, CLUSTER_LOG_LIMIT,
+    CLUSTER_LOG_VIEW_LIMIT, Capabilities, ClusterDiscoveryState, ClusterLogEntry, ClusterLogKind,
     ClusterPlatform, ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind,
     DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
     HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources,

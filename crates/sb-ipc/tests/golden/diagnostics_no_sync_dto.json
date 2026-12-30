@@ -35,5 +35,9 @@
     "entryCount": 0,
     "suggestedFileName": null
   },
-  "syncSummary": null
+  "syncSummary": null,
+  "clusterLog": {
+    "entries": [],
+    "total": 0
+  }
 }

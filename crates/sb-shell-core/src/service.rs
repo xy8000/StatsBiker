@@ -793,8 +793,11 @@ impl ShellInner {
     pub(crate) fn diagnostics(
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<DiagnosticsDto, ErrorDto> {
-        Ok(diagnostics_dto(&self.diagnostics_view(ignored_adverts)?))
+        Ok(diagnostics_dto(
+            &self.diagnostics_view(ignored_adverts, cluster_log)?,
+        ))
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read
@@ -829,6 +832,7 @@ impl ShellInner {
         format: &str,
         destination_path: &str,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
             .ok_or_else(|| {
@@ -839,7 +843,7 @@ impl ShellInner {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let view = self.diagnostics_view(ignored_adverts)?;
+        let view = self.diagnostics_view(ignored_adverts, cluster_log)?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written =
@@ -860,6 +864,7 @@ impl ShellInner {
     fn diagnostics_view(
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<sb_app::DiagnosticsView, ErrorDto> {
         let data_dir = self.store_data_dir()?;
         let storage = self.storage_health(&data_dir)?;
@@ -889,6 +894,7 @@ impl ShellInner {
             },
             error_reports.as_ref(),
             ignored_adverts,
+            cluster_log,
         )
         .map_err(|error| to_error(&error))
     }
@@ -3748,8 +3754,9 @@ impl Shell {
         // A dropped LAN-cluster advert travels with its reason into the
         // report export (CLU-01, issue 514) — never silently swallowed.
         let ignored_adverts = self.cluster.ignored_adverts();
+        let cluster_log = self.cluster.cluster_log();
         self.lane.call("diagnostics", move |inner| {
-            inner.diagnostics(&ignored_adverts)
+            inner.diagnostics(&ignored_adverts, &cluster_log)
         })?
     }
 
@@ -3782,8 +3789,9 @@ impl Shell {
         let format = format.to_owned();
         let destination_path = destination_path.to_owned();
         let ignored_adverts = self.cluster.ignored_adverts();
+        let cluster_log = self.cluster.cluster_log();
         self.lane.call("export_diagnostics", move |inner| {
-            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts)
+            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts, &cluster_log)
         })?
     }
 
