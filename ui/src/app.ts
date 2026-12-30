@@ -81,7 +81,7 @@ import {
   type SummaryDto,
   type Transport
 } from "./ipc";
-import { SbElement, textProp } from "./lib/element";
+import { SbElement } from "./lib/element";
 import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
@@ -572,7 +572,7 @@ export class SbAppShell extends SbElement {
   }
 
   set route(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === "" || next === this.#route) return;
     // A booted shell refuses an unknown route (navigate() only takes
     // RouteName); before boot the value is kept so boot can report it.
@@ -672,7 +672,7 @@ export class SbAppShell extends SbElement {
   }
 
   set fixture(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#fixture) return;
     this.#fixture = next;
     if (next === "") this.removeAttribute("fixture");

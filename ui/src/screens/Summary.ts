@@ -159,7 +159,7 @@ import {
   createDeleteRemoteOption,
   type DeleteRemoteOption
 } from "../lib/deleteRemoteOption";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import {
   formatCadence,
   formatDuration,
@@ -1204,7 +1204,7 @@ export class ScreenSummary extends SbElement {
   }
 
   set rideId(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#rideId) return;
     this.#rideId = next;
     if (next === "") delete this.dataset.rideId;

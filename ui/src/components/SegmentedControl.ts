@@ -34,8 +34,7 @@ import {
   SbElement,
   setAttributeIfChanged,
   setClassIfChanged,
-  setTextIfChanged,
-  textProp
+  setTextIfChanged
 } from "../lib/element";
 
 /** The two control modes of the segmented switch (WKT-17: ERG or SIM only). */
@@ -92,7 +91,7 @@ export class SegmentedControl extends SbElement {
   }
 
   set ergLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#ergLabel) return;
     this.#ergLabel = next;
     this.reflectString("erg-label", next);
@@ -104,7 +103,7 @@ export class SegmentedControl extends SbElement {
   }
 
   set simLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#simLabel) return;
     this.#simLabel = next;
     this.reflectString("sim-label", next);
@@ -129,7 +128,7 @@ export class SegmentedControl extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

@@ -130,19 +130,3 @@ export function setHiddenIfChanged(element: HTMLElement, hidden: boolean): void 
 export function setClassIfChanged(element: Element, name: string, on: boolean): void {
   if (element.classList.contains(name) !== on) element.classList.toggle(name, on);
 }
-
-/**
- * A text prop as an untyped caller writes it: a removed attribute or an
- * absent prop hands `null` / `undefined`, which reads as the empty string.
- */
-export function textProp(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-/**
- * A nullable text prop as an untyped caller writes it: anything that is not a
- * string reads as `null` (the "unset" word, e.g. `sb-hr-zone-row`'s `name`).
- */
-export function nullableTextProp(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}

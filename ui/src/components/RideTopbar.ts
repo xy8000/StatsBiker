@@ -35,7 +35,7 @@
 
 import "./RideTopbar.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import { ScaleStepper } from "./ScaleStepper";
 
 const DEFAULT_EXIT_NAME = "exit";
@@ -93,7 +93,7 @@ export class RideTopbar extends SbElement {
   }
 
   set name(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -105,7 +105,7 @@ export class RideTopbar extends SbElement {
   }
 
   set exitLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#exitLabel) return;
     this.#exitLabel = next;
     this.reflectString("exit-label", next);

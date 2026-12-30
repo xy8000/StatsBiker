@@ -22,7 +22,7 @@
 
 import "./PrefRow.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 interface PrefRowParts {
   label: HTMLSpanElement;
@@ -41,7 +41,7 @@ export class PrefRow extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -53,7 +53,7 @@ export class PrefRow extends SbElement {
   }
 
   set value(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#value) return;
     this.#value = next;
     this.reflectString("value", next);

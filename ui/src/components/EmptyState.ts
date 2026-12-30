@@ -23,7 +23,7 @@
 
 import "./EmptyState.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DEFAULT_ACTION_NAME = "action";
@@ -48,7 +48,7 @@ export class EmptyState extends SbElement {
   }
 
   set title(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -60,7 +60,7 @@ export class EmptyState extends SbElement {
   }
 
   set body(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#body) return;
     this.#body = next;
     this.reflectString("body", next);
@@ -72,7 +72,7 @@ export class EmptyState extends SbElement {
   }
 
   set actionLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#actionLabel) return;
     this.#actionLabel = next;
     this.reflectString("action-label", next);

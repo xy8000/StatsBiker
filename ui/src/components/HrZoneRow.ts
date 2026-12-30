@@ -38,7 +38,7 @@
 
 import "./HrZoneRow.css";
 import { t } from "../copy/strings";
-import { SbElement, nullableTextProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 /** The band's tag: `Z1` … `Z5` (the shared band definition of Q35 = b). */
 export function hrBandTag(index: number): string {
@@ -168,7 +168,7 @@ export class HrZoneRow extends SbElement {
   }
 
   set name(value: string | null) {
-    const next = nullableTextProp(value);
+    const next = value ?? null;
     if (next === this.#name) return;
     this.#name = next;
     if (next !== null) this.reflectString("name", next);
@@ -180,7 +180,7 @@ export class HrZoneRow extends SbElement {
   }
 
   set range(value: string | null) {
-    const next = nullableTextProp(value);
+    const next = value ?? null;
     if (next === this.#range) return;
     this.#range = next;
     if (next !== null) this.reflectString("range", next);
@@ -192,7 +192,7 @@ export class HrZoneRow extends SbElement {
   }
 
   set pct(value: string | null) {
-    const next = nullableTextProp(value);
+    const next = value ?? null;
     if (next === this.#pct) return;
     this.#pct = next;
     if (next !== null) this.reflectString("pct", next);

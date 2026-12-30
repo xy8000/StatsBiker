@@ -31,7 +31,7 @@
 // out of the flex gap.
 
 import { ButtonSecondary } from "../components/ButtonSecondary";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 interface SettingsCardParts {
   label: HTMLHeadingElement;
@@ -70,7 +70,7 @@ export class SettingsCard extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -82,7 +82,7 @@ export class SettingsCard extends SbElement {
   }
 
   set value(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#value) return;
     this.#value = next;
     this.reflectString("value", next);
@@ -94,7 +94,7 @@ export class SettingsCard extends SbElement {
   }
 
   set unit(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#unit) return;
     this.#unit = next;
     this.reflectString("unit", next);
@@ -106,7 +106,7 @@ export class SettingsCard extends SbElement {
   }
 
   set caption(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#caption) return;
     this.#caption = next;
     this.reflectString("caption", next);
@@ -130,7 +130,7 @@ export class SettingsCard extends SbElement {
   }
 
   set actionLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#actionLabel) return;
     this.#actionLabel = next;
     this.reflectString("action-label", next);

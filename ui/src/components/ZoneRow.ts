@@ -29,7 +29,7 @@
 
 import "./ZoneRow.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 const MAX_PERMILLE = 1000;
 
@@ -89,7 +89,7 @@ export class ZoneRow extends SbElement {
   }
 
   set name(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -101,7 +101,7 @@ export class ZoneRow extends SbElement {
   }
 
   set range(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#range) return;
     this.#range = next;
     this.reflectString("range", next);
@@ -113,7 +113,7 @@ export class ZoneRow extends SbElement {
   }
 
   set time(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#time) return;
     this.#time = next;
     this.reflectString("time", next);
@@ -125,7 +125,7 @@ export class ZoneRow extends SbElement {
   }
 
   set pct(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#pct) return;
     this.#pct = next;
     this.reflectString("pct", next);

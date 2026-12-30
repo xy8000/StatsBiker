@@ -53,7 +53,6 @@ import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { t } from "../copy/strings";
 import {
   SbElement,
-  nullableTextProp,
   setAttributeIfChanged,
   setHiddenIfChanged
 } from "../lib/element";
@@ -159,7 +158,7 @@ export class ScreenFreeRideStart extends SbElement {
   }
 
   set unfinishedRideId(value: string | null) {
-    const next = nullableTextProp(value);
+    const next = value ?? null;
     if (next === this.#unfinishedRideId) return;
     this.#unfinishedRideId = next;
     this.requestRender();

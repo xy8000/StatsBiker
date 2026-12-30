@@ -16,7 +16,7 @@
 
 import "./MenuButton.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 const DEFAULT_ACTION = "menu";
 const DOT_COUNT = 3;
@@ -38,7 +38,7 @@ export class MenuButton extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

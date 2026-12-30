@@ -53,7 +53,7 @@ import {
   type SyncAuditExportDto,
   type SyncAuditPreviewDto
 } from "../ipc";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { destinationLabel } from "../lib/syncWords";
 import type { ScreenContext } from "./screen";
@@ -281,7 +281,7 @@ export class ScreenAuditLog extends SbElement {
   }
 
   set rideId(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#rideId) return;
     this.#rideId = next;
     if (next === "") delete this.dataset.rideId;

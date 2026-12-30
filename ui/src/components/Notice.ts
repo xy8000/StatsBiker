@@ -38,7 +38,7 @@
 
 import "./Notice.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import type { NoticeTone } from "./NoticeBadge";
 
 const TONES: readonly NoticeTone[] = ["danger", "info", "success", "warning"];
@@ -83,7 +83,7 @@ export class Notice extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -95,7 +95,7 @@ export class Notice extends SbElement {
   }
 
   set cause(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#cause) return;
     this.#cause = next;
     this.reflectString("cause", next);

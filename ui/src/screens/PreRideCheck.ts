@@ -95,7 +95,7 @@ import {
   type PreRideDto,
   type SaveSettingsDto
 } from "../ipc";
-import { SbElement, nullableTextProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import {
   deviceRoleLabel,
@@ -322,7 +322,7 @@ export class ScreenPreRideCheck extends SbElement {
   }
 
   set unfinishedRideId(value: string | null) {
-    const next = nullableTextProp(value);
+    const next = value ?? null;
     if (next === this.#unfinishedRideId) return;
     this.#unfinishedRideId = next;
     this.requestRender();

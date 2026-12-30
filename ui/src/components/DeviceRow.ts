@@ -32,7 +32,7 @@
 import "./DeviceRow.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 export type DeviceTone = "brand" | "success" | "warning" | "danger";
 
@@ -66,7 +66,7 @@ export class DeviceRow extends SbElement {
   }
 
   set name(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#name) return;
     this.#name = next;
     this.reflectString("name", next);
@@ -78,7 +78,7 @@ export class DeviceRow extends SbElement {
   }
 
   set meta(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#meta) return;
     this.#meta = next;
     this.reflectString("meta", next);
@@ -90,7 +90,7 @@ export class DeviceRow extends SbElement {
   }
 
   set state(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#state) return;
     this.#state = next;
     this.reflectString("state", next);

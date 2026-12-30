@@ -61,7 +61,7 @@
 
 import "./NoticeDialog.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import type { NoticeTone } from "./NoticeBadge";
 
 /** `recoverable` renders no action group; `actionable` renders the slots `actions` names. */
@@ -167,7 +167,7 @@ export class NoticeDialog extends SbElement {
   }
 
   set title(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -179,7 +179,7 @@ export class NoticeDialog extends SbElement {
   }
 
   set body(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#body) return;
     this.#body = next;
     this.reflectString("body", next);

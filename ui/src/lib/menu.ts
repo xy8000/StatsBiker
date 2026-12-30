@@ -21,7 +21,7 @@
 // navigates and never reads a route.
 
 import "./menu.css";
-import { SbElement, textProp } from "./element";
+import { SbElement } from "./element";
 
 /** The sb-action a scrim tap or Escape emits (the owner closes the menu). */
 export const MENU_CLOSE_ACTION = "menuClose";
@@ -59,7 +59,7 @@ export class SbMenu extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.requestRender();

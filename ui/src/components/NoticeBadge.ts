@@ -39,7 +39,7 @@
 
 import "./NoticeBadge.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 /** The four tone variants of `cmp / notice-badge` (contract property Tone). */
 export type NoticeTone = "danger" | "info" | "success" | "warning";
@@ -148,7 +148,7 @@ export class NoticeBadge extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);

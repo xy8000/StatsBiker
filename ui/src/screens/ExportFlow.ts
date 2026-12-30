@@ -47,7 +47,7 @@ import {
   type ExportPreviewDto,
   type ExportResultDto
 } from "../ipc";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import { formatDuration } from "../lib/format";
 
 /** The actions the flow emits or answers internally. */
@@ -181,7 +181,7 @@ export class ExportFlow extends SbElement {
   }
 
   set rideId(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#rideId) return;
     this.#rideId = next;
     this.reflectString("ride-id", next);

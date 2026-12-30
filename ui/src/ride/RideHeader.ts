@@ -32,7 +32,7 @@
 
 import "./RideHeader.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 function toNumberOrNull(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
@@ -62,7 +62,7 @@ export class RideHeader extends SbElement {
   }
 
   set blockName(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#blockName) return;
     this.#blockName = next;
     this.reflectString("block-name", next);
@@ -100,7 +100,7 @@ export class RideHeader extends SbElement {
   }
 
   set subtitle(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#subtitle) return;
     this.#subtitle = next;
     this.reflectString("subtitle", next);

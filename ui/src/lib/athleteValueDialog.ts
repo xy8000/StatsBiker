@@ -74,14 +74,15 @@ export function proposalOverline(destination: string): string {
  * the value. Each part only when the DTO carries it.
  */
 export function proposalMetaText(proposal: AthleteValuesDto["proposal"]): string {
-  if (proposal === null) return "";
+  const p = proposal ?? null;
+  if (p === null) return "";
   const dot = t("screens.sync.line.separator");
   const dialog = "screens.sync.athleteValues.dialog";
   const sourceLabel = t(`${dialog}.source`);
-  const parts: string[] = [`${sourceLabel} ${athleteValueSourceLabel(proposal.source)}`];
-  const fetched = formatClockTime(proposal.fetchedAtEpochMs);
+  const parts: string[] = [`${sourceLabel} ${athleteValueSourceLabel(p.source)}`];
+  const fetched = formatClockTime(p.fetchedAtEpochMs);
   if (fetched !== "") parts.push(`${t(`${dialog}.fetched`)} ${fetched}`);
-  const updated = formatClockTime(proposal.remoteUpdatedAtEpochMs ?? null);
+  const updated = formatClockTime(p.remoteUpdatedAtEpochMs ?? null);
   if (updated !== "") parts.push(`${t(`${dialog}.updated`)} ${updated}`);
   return parts.join(dot);
 }

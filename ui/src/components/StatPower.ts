@@ -25,7 +25,7 @@
 
 import "./StatPower.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 
 interface StatPowerParts {
   label: HTMLSpanElement;
@@ -51,7 +51,7 @@ export class StatPower extends SbElement {
   }
 
   set label(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#label) return;
     this.#label = next;
     this.reflectString("label", next);
@@ -63,7 +63,7 @@ export class StatPower extends SbElement {
   }
 
   set value(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#value) return;
     this.#value = next;
     this.reflectString("value", next);
@@ -75,7 +75,7 @@ export class StatPower extends SbElement {
   }
 
   set unit(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#unit) return;
     this.#unit = next;
     this.reflectString("unit", next);
@@ -87,7 +87,7 @@ export class StatPower extends SbElement {
   }
 
   set delta(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#delta) return;
     this.#delta = next;
     this.reflectString("delta", next);

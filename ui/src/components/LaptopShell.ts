@@ -68,7 +68,7 @@
 import "./LaptopShell.css";
 import "../lib/wideActionBar.css";
 import { t } from "../copy/strings";
-import { SbElement, textProp } from "../lib/element";
+import { SbElement } from "../lib/element";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { NavRail, type NavRailDeviceRow } from "./NavRail";
@@ -155,7 +155,7 @@ export class LaptopShell extends SbElement {
   }
 
   set title(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#title) return;
     this.#title = next;
     this.reflectString("title", next);
@@ -167,7 +167,7 @@ export class LaptopShell extends SbElement {
   }
 
   set subtitle(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#subtitle) return;
     this.#subtitle = next;
     this.reflectString("subtitle", next);
@@ -179,7 +179,7 @@ export class LaptopShell extends SbElement {
   }
 
   set activeNav(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#activeNav) return;
     this.#activeNav = next;
     this.reflectString("active-nav", next);
@@ -191,7 +191,7 @@ export class LaptopShell extends SbElement {
   }
 
   set athlete(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#athlete) return;
     this.#athlete = next;
     this.reflectString("athlete", next);
@@ -217,7 +217,7 @@ export class LaptopShell extends SbElement {
   }
 
   set linkLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#linkLabel) return;
     this.#linkLabel = next;
     this.reflectString("link-label", next);
@@ -230,7 +230,7 @@ export class LaptopShell extends SbElement {
   }
 
   set linkName(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#linkName) return;
     this.#linkName = next;
     this.reflectString("link-name", next);
@@ -243,7 +243,7 @@ export class LaptopShell extends SbElement {
   }
 
   set actionLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#actionLabel) return;
     this.#actionLabel = next;
     this.reflectString("action-label", next);
@@ -256,7 +256,7 @@ export class LaptopShell extends SbElement {
   }
 
   set actionName(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#actionName) return;
     this.#actionName = next;
     this.reflectString("action-name", next);
@@ -293,7 +293,7 @@ export class LaptopShell extends SbElement {
   }
 
   set footerLabel(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#footerLabel) return;
     this.#footerLabel = next;
     this.reflectString("footer-label", next);
@@ -306,7 +306,7 @@ export class LaptopShell extends SbElement {
   }
 
   set footerAction(value: string) {
-    const next = textProp(value);
+    const next = value ?? "";
     if (next === this.#footerAction) return;
     this.#footerAction = next;
     this.reflectString("footer-action", next);
