@@ -2586,6 +2586,53 @@ impl ClusterServicePort for ClusterService {
         #[cfg(not(feature = "session"))]
         let _ = devices;
     }
+
+    /// Feed one live reading of a peripheral this device owns (CLU-16): the
+    /// session lane streams it to every consumer with the owner receipt
+    /// timestamp and the `via <device>` label.
+    fn publish_reading(&self, reading: &sb_ports::ProxiedReading) {
+        #[cfg(feature = "session")]
+        self.inner.session().publish_reading(reading);
+        #[cfg(not(feature = "session"))]
+        let _ = reading;
+    }
+
+    /// Send one command for a peripheral (CLU-16): routed to the owner,
+    /// written by the owner under its on-demand permit and acknowledged back
+    /// to this controller (`command_acks`).
+    fn send_command(&self, command: &sb_ports::SessionCommand) {
+        #[cfg(feature = "session")]
+        self.inner.session().send_command(command);
+        #[cfg(not(feature = "session"))]
+        let _ = command;
+    }
+
+    /// The fresh readings proxied from other members' peripherals (CLU-16,
+    /// LIVE-06).
+    #[cfg(feature = "session")]
+    fn proxied_readings(&self) -> Vec<sb_ports::ProxiedReading> {
+        self.inner.session().proxied_readings()
+    }
+
+    /// The fresh readings proxied from other members' peripherals (CLU-16,
+    /// LIVE-06); without the session feature there are none.
+    #[cfg(not(feature = "session"))]
+    fn proxied_readings(&self) -> Vec<sb_ports::ProxiedReading> {
+        Vec::new()
+    }
+
+    /// The recent acknowledgements of routed commands (CLU-16).
+    #[cfg(feature = "session")]
+    fn command_acks(&self) -> Vec<sb_ports::SessionCommandAck> {
+        self.inner.session().command_acks()
+    }
+
+    /// The recent acknowledgements of routed commands (CLU-16); without the
+    /// session feature there are none.
+    #[cfg(not(feature = "session"))]
+    fn command_acks(&self) -> Vec<sb_ports::SessionCommandAck> {
+        Vec::new()
+    }
 }
 
 impl ClusterIdentityPort for ClusterService {

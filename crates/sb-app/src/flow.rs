@@ -38,6 +38,8 @@
 //! preparation types), the [`WorkoutFlow`] facade and the re-exports of the
 //! public surface. The method bodies live in the capability submodules.
 
+use std::collections::BTreeMap;
+
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndRequirement, EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass,
@@ -734,6 +736,11 @@ pub struct SessionHost {
     /// How many rows of `connection_log` are already appended to the ride
     /// record through the log port.
     connection_persisted: usize,
+    /// CLU-16: the proxy path of every stream this device consumes from a
+    /// foreign owner — the peripheral and the owner device it is proxied
+    /// through; a path change (or a stale stream and its resume) writes one
+    /// `device` row with `event=proxy via=<device id>` into the connection log.
+    proxy_paths: BTreeMap<DeviceId, DeviceId>,
     /// Consecutive failed connect attempts per device (#286): the counter
     /// behind "repeated failures of a device that worked before".
     connect_failures: Vec<(DeviceId, u32)>,
@@ -834,6 +841,7 @@ impl SessionHost {
             connection_log: Vec::new(),
             connection_cursors: ConnectionCursors::default(),
             connection_persisted: 0,
+            proxy_paths: BTreeMap::new(),
             connect_failures: Vec::new(),
             worked_before: Vec::new(),
             remembered_retries: Vec::new(),

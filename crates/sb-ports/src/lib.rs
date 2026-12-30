@@ -78,7 +78,7 @@ pub use cluster_session::{
     ClusterSessionQuorum, ClusterSessionState, ClusterSessionStorePort, KnownDevice, LinkScore,
     NoticeSeverity, PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral,
     SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand,
-    SessionMemberRole, SessionNoticeKind, SessionPhase, session_contract_words,
+    SessionCommandAck, SessionMemberRole, SessionNoticeKind, SessionPhase, session_contract_words,
 };
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,

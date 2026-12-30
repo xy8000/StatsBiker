@@ -5,6 +5,7 @@
 //! Requirement ids in this module: BE-20, BE-48, BE-49, DEV-10, ERG-04
 
 use super::*;
+use std::collections::BTreeMap;
 
 impl SessionHost {
     /// The per-ride connection log of the current (or last finished) ride,
@@ -114,5 +115,47 @@ impl SessionHost {
     ) -> Result<(), AppError> {
         self.sync_connection_log_in_memory(clock);
         self.persist_connection_log(log)
+    }
+
+    /// CLU-16: the streams this device consumes from a foreign owner — the
+    /// peripheral and the owner device it is proxied through. At attach and
+    /// on every path change one `device` row with `event=proxy via=<device
+    /// id>` goes into the ride's connection log (no new ride table, no new
+    /// kind word); a stream that leaves the live list (stale or owner gone)
+    /// drops out of the map so its resume records the path again. The new
+    /// rows are persisted through the log port like every other row.
+    pub fn sync_proxy_paths(
+        &mut self,
+        paths: &[(DeviceId, DeviceId)],
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) {
+        let Some(at_ms) = self
+            .running
+            .as_ref()
+            .map(|running| running.ride.ride_time(clock).as_millis())
+        else {
+            return;
+        };
+        let live: BTreeMap<DeviceId, DeviceId> = paths
+            .iter()
+            .map(|(device, via)| (device.clone(), via.clone()))
+            .collect();
+        self.proxy_paths
+            .retain(|device, _| live.contains_key(device));
+        for (device, via) in &live {
+            if self.proxy_paths.get(device) == Some(via) {
+                continue;
+            }
+            self.connection_log.push(ConnectionLogEntry::proxy(
+                Millis::from_millis(at_ms),
+                device.clone(),
+                via.clone(),
+            ));
+            self.proxy_paths.insert(device.clone(), via.clone());
+        }
+        if let Err(error) = self.persist_connection_log(log) {
+            let _ = error;
+        }
     }
 }

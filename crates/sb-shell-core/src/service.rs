@@ -26,6 +26,7 @@
 //! clock restarts exactly 5 000 ms after `Continue` instead of up to a second
 //! later on the phase of a former tick (LIVE-12, 2026-12-20).
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -42,7 +43,7 @@ use sb_adapter_store::{
 use sb_app::{
     AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, ImportRunReport,
     Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState, Settings,
-    planned_from, preselect_workout, reconnect_order, record_last_ridden,
+    TargetTicket, planned_from, preselect_workout, reconnect_order, record_last_ridden,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceFailure, DeviceId, DeviceRole, ExportFormat, Metric,
@@ -76,10 +77,10 @@ use sb_ipc::{
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
     HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, KnownDevice, OsRadioSignal,
-    PortError, PublishedPeripheral, RememberedDevice, RememberedDevicesPort, RideLogPort,
-    RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination,
-    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
-    UploadReport,
+    PortError, ProxiedReading, PublishedPeripheral, RememberedDevice, RememberedDevicesPort,
+    RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SessionCommand,
+    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
+    TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -191,6 +192,21 @@ pub(super) struct ShellInner {
     published_peripherals: Vec<PublishedPeripheral>,
     /// The `KNOWN` device list published last (Q66 = b).
     published_known: Vec<KnownDevice>,
+    /// CLU-16: the live readings of this device's own peripherals published
+    /// last, keyed by (peripheral, metric), so only a change goes out.
+    published_readings: BTreeMap<(String, String), ProxiedReading>,
+    /// CLU-16: the target writes routed to another member's owner, waiting
+    /// for the acknowledgement back (`command_id` -> ticket).
+    routed_targets: BTreeMap<String, RoutedTarget>,
+    /// A monotonic counter that keeps the routed command ids unique.
+    routed_counter: u64,
+}
+
+/// One target write routed to the owner of the trainer (CLU-16): the ticket
+/// the acknowledgement completes and the ride instant it was prepared at.
+struct RoutedTarget {
+    ticket: TargetTicket,
+    at: sb_domain::Millis,
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
@@ -2726,8 +2742,132 @@ pub(super) enum SyncRunKind<'a> {
 impl ShellInner {
     fn publish(&mut self, snapshot: SessionStateDto) -> SessionStateDto {
         self.publish_cluster_inventory();
+        self.publish_cluster_proxy();
+        let snapshot = if self.poll_command_acks() {
+            let clock = Arc::clone(&self.runtime.clock);
+            session_state(&self.host.snapshot_for(clock.as_ref()))
+        } else {
+            snapshot
+        };
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
         snapshot
+    }
+
+    /// CLU-16: the live reading path at the shell boundary — this device's
+    /// own live readings go out through the cluster port with the owner
+    /// receipt timestamp (`now - age`), and the proxied streams it consumes
+    /// from other members record their proxy path in the ride's connection
+    /// log (`event=proxy via=<device id>`).
+    fn publish_cluster_proxy(&mut self) {
+        let clock = Arc::clone(&self.runtime.clock);
+        let now_ms = clock.epoch_millis() as i64;
+        let owned = {
+            let own_id = self.cluster.own_device_id();
+            let readings = self.host.device_readings(clock.as_ref());
+            sb_app::owned_proxied_readings(&readings, &self.published_peripherals, &own_id, now_ms)
+        };
+        for reading in owned {
+            let key = (reading.peripheral_id.clone(), reading.metric.clone());
+            if self.published_readings.get(&key) != Some(&reading) {
+                self.published_readings.insert(key, reading.clone());
+                self.cluster.publish_reading(&reading);
+            }
+        }
+        let paths: Vec<(DeviceId, DeviceId)> = self
+            .cluster
+            .proxied_readings()
+            .into_iter()
+            .map(|reading| {
+                (
+                    DeviceId::new(reading.peripheral_id),
+                    DeviceId::new(reading.via_device_id),
+                )
+            })
+            .collect();
+        let ShellInner { runtime, host, .. } = self;
+        host.sync_proxy_paths(&paths, &mut runtime.log, clock.as_ref());
+    }
+
+    /// CLU-16: a routed command's acknowledgement came back — the target
+    /// ticket completes with `Allowed` as an acknowledgement or with a
+    /// transient refusal so the owner's ladder asks again.
+    fn poll_command_acks(&mut self) -> bool {
+        let acks = self.cluster.command_acks();
+        let mut completed = false;
+        for ack in acks {
+            let Some(routed) = self.routed_targets.remove(&ack.command_id) else {
+                continue;
+            };
+            let outcome = if ack.verdict == sb_domain::cluster_session::WriteVerdict::Allowed {
+                Ok(sb_ports::Ack { at: routed.at })
+            } else {
+                // A refusal at the owner's door: transient (the ladder asks
+                // again) except a lost ownership, which is permanent.
+                Err(PortError::Rejected {
+                    code: 0,
+                    permanent: ack.verdict == sb_domain::cluster_session::WriteVerdict::NotOwner,
+                })
+            };
+            let clock = Arc::clone(&self.runtime.clock);
+            let ShellInner { runtime, host, .. } = self;
+            let _ = host.complete_target_write(
+                routed.ticket,
+                outcome,
+                routed.at,
+                &mut runtime.log,
+                clock.as_ref(),
+            );
+            completed = true;
+        }
+        completed
+    }
+
+    /// CLU-16: a target write for a peripheral another member owns is routed
+    /// to the owner as a `SessionCommand` instead of going to this device's
+    /// trainer link — the owner writes under its on-demand permit and the
+    /// ack completes the ticket (NFR-47). Answers `true` when the ticket was
+    /// routed.
+    fn route_target_command(&mut self, ticket: &TargetTicket) -> bool {
+        let Some(control) = self
+            .host
+            .devices()
+            .control_entry()
+            .map(|entry| entry.id.clone())
+        else {
+            return false;
+        };
+        let own_id = self.cluster.own_device_id();
+        let lease = self.cluster.session_leases().into_iter().find(|lease| {
+            lease.peripheral_id == control.as_str() && lease.owner_device_id != own_id
+        });
+        let Some(lease) = lease else {
+            return false;
+        };
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        self.routed_counter += 1;
+        let command_id = format!("cmd-{}-{}-{}", own_id, ticket.id, self.routed_counter);
+        let fence = lease
+            .active_permit
+            .as_ref()
+            .map(|permit| permit.fence)
+            .unwrap_or(0);
+        let command = SessionCommand {
+            command_id: command_id.clone(),
+            peripheral_id: lease.peripheral_id.clone(),
+            action: "set_target".to_string(),
+            value: Some(i64::from(ticket.target.value())),
+            fence,
+            requested_at_ms: now_ms,
+        };
+        self.routed_targets.insert(
+            command_id,
+            RoutedTarget {
+                ticket: *ticket,
+                at: ticket.at,
+            },
+        );
+        self.cluster.send_command(&command);
+        true
     }
 
     /// Feed the peripheral inventory and the read-only `KNOWN` section from
@@ -3026,7 +3166,9 @@ impl ShellInner {
             let snapshot = session_state(&host.snapshot_for(clock.as_ref()));
             (value, snapshot, ticket)
         };
-        if let Some(ticket) = ticket {
+        if let Some(ticket) = ticket
+            && !self.route_target_command(&ticket)
+        {
             self.io.submit_target(ticket);
         }
         Ok((value, self.publish(snapshot)))
@@ -3505,6 +3647,9 @@ impl Shell {
             link_meters: LinkMeters::new(),
             published_peripherals: Vec::new(),
             published_known: Vec::new(),
+            published_readings: BTreeMap::new(),
+            routed_targets: BTreeMap::new(),
+            routed_counter: 0,
         };
         // CLU-15 / Q66 = b: the first inventory and KNOWN publication at start,
         // before the lane takes the shell (a remembered device list exists

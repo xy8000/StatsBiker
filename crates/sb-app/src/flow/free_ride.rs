@@ -309,6 +309,7 @@ impl SessionHost {
         self.state = SessionState::Running;
         self.connection_log.clear();
         self.connection_persisted = 0;
+        self.proxy_paths.clear();
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
         let snapshot = self.snapshot_for(clock);

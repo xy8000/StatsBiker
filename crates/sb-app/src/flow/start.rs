@@ -357,6 +357,7 @@ impl SessionHost {
         self.recovered = None;
         self.connection_log.clear();
         self.connection_persisted = 0;
+        self.proxy_paths.clear();
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
         if let Some(ticket) = ticket {
@@ -663,6 +664,7 @@ impl SessionHost {
         self.settings.control_mode = prep.start_mode;
         self.connection_log.clear();
         self.connection_persisted = 0;
+        self.proxy_paths.clear();
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
         let snapshot = self.snapshot_for(clock);

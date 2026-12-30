@@ -88,7 +88,8 @@ pub use cluster::{
     scan_discovery, short_id, start_pairing, unpair,
 };
 pub use cluster_inventory::{
-    PERIPHERAL_PROTOCOL, known_devices, peripheral_kind_word, published_peripherals,
+    PERIPHERAL_PROTOCOL, known_devices, owned_proxied_readings, peripheral_kind_word,
+    published_peripherals,
 };
 pub use cluster_replication::{
     ClusterHlcView, ClusterReplicationView, ReplicationState, peer_replication_view,

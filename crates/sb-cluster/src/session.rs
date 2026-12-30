@@ -96,7 +96,7 @@ pub mod membership;
 pub mod raft;
 pub mod state;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -109,13 +109,13 @@ use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
     GrantRefusal, LinkMeter, LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach,
     ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict,
-    may_hold_permit, record_only,
+    may_hold_permit, proxied_reading_stale, record_only,
 };
 use sb_ports::cluster_session::{
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
     ClusterSessionPermit, ClusterSessionQuorum, ClusterSessionState, KnownDevice, NoticeSeverity,
-    PeripheralCapability, PeripheralState, PublishedPeripheral, SessionCommand, SessionMemberRole,
-    SessionNoticeKind,
+    PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral, SessionCommand,
+    SessionCommandAck, SessionMemberRole, SessionNoticeKind,
 };
 use sb_ports::{ClusterPlatform, ClusterTransportKind, ThisDevice};
 use tokio::sync::mpsc as tokio_mpsc;
@@ -186,6 +186,105 @@ pub enum SyncMessage {
 /// entry before the lane answers it as failed. A renewal that cannot reach
 /// the quorum is a failed renewal: the owner stops writing.
 pub const PERMIT_WAIT_MS: i64 = raft::SESSION_RPC_TIMEOUT_MS as i64;
+
+/// CLU-16: how many routed-command acknowledgements a member keeps for its
+/// controller to read back through the port (oldest dropped first).
+pub const COMMAND_ACK_LIMIT: usize = 64;
+
+/// CLU-16: one owner-published reading over `SessMsg { kind: "reading" }`:
+/// the metric word, the value, the **owner's receipt timestamp** and the
+/// owner device the reading was proxied through.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct ReadingWire {
+    peripheral_id: String,
+    metric: String,
+    value: i64,
+    owner_receipt_ms: i64,
+    via_device_id: String,
+}
+
+impl ReadingWire {
+    fn of(reading: &ProxiedReading) -> Self {
+        Self {
+            peripheral_id: reading.peripheral_id.clone(),
+            metric: reading.metric.clone(),
+            value: reading.value,
+            owner_receipt_ms: reading.owner_receipt_ms,
+            via_device_id: reading.via_device_id.clone(),
+        }
+    }
+
+    fn into_reading(self) -> ProxiedReading {
+        ProxiedReading {
+            peripheral_id: self.peripheral_id,
+            metric: self.metric,
+            value: self.value,
+            owner_receipt_ms: self.owner_receipt_ms,
+            via_device_id: self.via_device_id,
+        }
+    }
+}
+
+/// CLU-16: one routed command over `SessMsg { kind: "command" }` — the
+/// controller's command plus the controller's own device id so the owner
+/// knows who waits for the acknowledgement.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct CommandWire {
+    command_id: String,
+    peripheral_id: String,
+    action: String,
+    value: Option<i64>,
+    fence: u64,
+    requested_at_ms: i64,
+    controller_device_id: String,
+}
+
+impl CommandWire {
+    fn of(command: &SessionCommand, controller_device_id: &str) -> Self {
+        Self {
+            command_id: command.command_id.clone(),
+            peripheral_id: command.peripheral_id.clone(),
+            action: command.action.clone(),
+            value: command.value,
+            fence: command.fence,
+            requested_at_ms: command.requested_at_ms,
+            controller_device_id: controller_device_id.to_string(),
+        }
+    }
+
+    fn command(&self) -> SessionCommand {
+        SessionCommand {
+            command_id: self.command_id.clone(),
+            peripheral_id: self.peripheral_id.clone(),
+            action: self.action.clone(),
+            value: self.value,
+            fence: self.fence,
+            requested_at_ms: self.requested_at_ms,
+        }
+    }
+}
+
+/// CLU-16: the owner's acknowledgement of one routed command over
+/// `SessMsg { kind: "ack" }`: the command id, the owner's verdict at its
+/// door and the owner's acknowledgement instant.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct AckWire {
+    command_id: String,
+    peripheral_id: String,
+    owner_device_id: String,
+    fence: u64,
+    verdict: String,
+    at_ms: i64,
+}
+
+/// CLU-16: one proxied reading held on the consumer with the local epoch
+/// instant it arrived, so the stream can be marked stale after
+/// `PROXY_STALE_MS` (LIVE-06).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProxiedReadingEntry {
+    reading: ProxiedReading,
+    received_epoch_ms: i64,
+}
 
 /// The deterministic node id of a device in the session group: the first 64
 /// bits of the SHA-256 of its device id (never 0), so every member derives the
@@ -276,6 +375,12 @@ pub struct SessionLaneStatus {
     pub link_levels: BTreeMap<String, u8>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
+    /// CLU-16: the fresh readings proxied from other members' peripherals —
+    /// a stream whose last reading is stale (`PROXY_STALE_MS`, LIVE-06) is
+    /// left out.
+    pub proxied_readings: Vec<ProxiedReading>,
+    /// CLU-16: the recent acknowledgements of routed commands, oldest first.
+    pub command_acks: Vec<SessionCommandAck>,
     /// The session block for `ClusterSnapshot.session`: `None` while no
     /// session exists (nothing joined yet).
     pub state: Option<ClusterSessionState>,
@@ -301,6 +406,8 @@ impl Default for SessionLaneStatus {
             reach_measurements: None,
             link_levels: BTreeMap::new(),
             error: None,
+            proxied_readings: Vec::new(),
+            command_acks: Vec::new(),
             state: None,
         }
     }
@@ -485,6 +592,12 @@ enum LaneEvent {
         command: SessionCommand,
         reply: Sender<WriteVerdict>,
     },
+    /// CLU-16: one live reading of a peripheral this member owns, streamed
+    /// to every consumer with the owner's receipt timestamp.
+    Reading { reading: ProxiedReading },
+    /// CLU-16: one command this member's controller sends for a peripheral —
+    /// routed to the owner and acknowledged back.
+    SendCommand { command: SessionCommand },
     /// A queued proposal committed: its queue entry can go.
     Committed { key: String },
     /// A queued proposal did not commit (retried on the next drive tick).
@@ -584,6 +697,44 @@ impl SessionLaneHandle {
         let _ = self.events.send(LaneEvent::Known {
             devices: devices.to_vec(),
         });
+    }
+
+    /// CLU-16: publish one live reading of a peripheral this device owns —
+    /// the owner's receipt timestamp travels with the sample and every other
+    /// member receives it with the `via <device>` label. A reading for a
+    /// peripheral this member does not own is dropped (one radio writer per
+    /// peripheral).
+    pub fn publish_reading(&self, reading: &ProxiedReading) {
+        let _ = self.events.send(LaneEvent::Reading {
+            reading: reading.clone(),
+        });
+    }
+
+    /// CLU-16: send one command for a peripheral — routed to the owner,
+    /// written by the owner under its on-demand permit and acknowledged back
+    /// to this controller.
+    pub fn send_command(&self, command: &SessionCommand) {
+        let _ = self.events.send(LaneEvent::SendCommand {
+            command: command.clone(),
+        });
+    }
+
+    /// CLU-16 / LIVE-06: the fresh readings proxied from other members'
+    /// peripherals — a stream whose last reading is stale is left out.
+    pub fn proxied_readings(&self) -> Vec<ProxiedReading> {
+        self.status
+            .lock()
+            .map(|status| status.proxied_readings.clone())
+            .unwrap_or_default()
+    }
+
+    /// CLU-16: the recent acknowledgements of routed commands this member
+    /// received, oldest first.
+    pub fn command_acks(&self) -> Vec<SessionCommandAck> {
+        self.status
+            .lock()
+            .map(|status| status.command_acks.clone())
+            .unwrap_or_default()
     }
 
     /// Publish this member's own reach points (CLU-04): `0` not yet measured,
@@ -951,6 +1102,9 @@ impl SessionLane {
                         last_no_eligible: None,
                         link_quality: BTreeMap::new(),
                         last_record_only: None,
+                        proxied_readings: BTreeMap::new(),
+                        own_readings: BTreeMap::new(),
+                        command_acks: VecDeque::new(),
                     };
                     lane.run(events_rx).await;
                 });
@@ -1194,6 +1348,14 @@ struct Lane {
     /// record-only notice is raised at the transition and cleared once a
     /// controllable trainer is published.
     last_record_only: Option<bool>,
+    /// CLU-16: the live readings proxied from other members' owners, newest
+    /// per (peripheral, metric), with the local epoch instant each arrived.
+    proxied_readings: BTreeMap<(String, String), ProxiedReadingEntry>,
+    /// CLU-16: the latest reading this owner published per (peripheral,
+    /// metric), re-sent to a peer whose link comes up.
+    own_readings: BTreeMap<(String, String), ProxiedReading>,
+    /// CLU-16: the recent acknowledgements of routed commands, oldest first.
+    command_acks: VecDeque<SessionCommandAck>,
 }
 
 /// One linked peer's cluster link measurement: the CS-07 attempt window of
@@ -1352,6 +1514,7 @@ impl Lane {
                 transport,
             } => {
                 self.identities.insert(device_id.clone(), (name, platform));
+                self.resend_readings(&device_id);
                 let now = self.uptime_ms();
                 let class = if self.transport == ClusterTransportKind::Wired
                     && transport == ClusterTransportKind::Wired
@@ -1485,6 +1648,8 @@ impl Lane {
                 reply,
             } => self.release_permit(&peripheral_id, reply),
             LaneEvent::Command { command, reply } => self.answer_command(&command, reply),
+            LaneEvent::Reading { reading } => self.publish_reading(&reading),
+            LaneEvent::SendCommand { command } => self.send_command(&command),
             LaneEvent::Committed { key } => {
                 self.pending.retain(|entry| entry.key != key);
                 self.in_flight.remove(&key);
@@ -1542,10 +1707,17 @@ impl Lane {
                 if let Some(message) = complete {
                     match kind {
                         // The replicated document (CLU-08) and the joiner
-                        // handshake (CLU-09) belong to the lane.
+                        // handshake (CLU-09) belong to the lane; the live
+                        // reading (CLU-16), the routed command and its ack
+                        // travel as `reading` / `command` / `ack`.
                         SessKind::Crdt => self.on_crdt(&from, &message),
                         SessKind::Sync => self.on_sync(&from, &message),
-                        _ => dispatch_message(&self.raft, &self.outbound, &from, kind, message),
+                        SessKind::Reading => self.on_reading(&from, &message),
+                        SessKind::Command => self.on_command(&from, &message),
+                        SessKind::Ack => self.on_ack(&from, &message),
+                        SessKind::Raft => {
+                            dispatch_message(&self.raft, &self.outbound, &from, kind, message)
+                        }
                     }
                 }
             }
@@ -2109,10 +2281,154 @@ impl Lane {
         });
     }
 
-    /// CLU-07, §8.7.3 invariant 2: one command at this owner's door. The
-    /// verdict is the domain rule over the committed permit row at the lane's
-    /// clock; without quorum every permit lapses, so nothing is allowed.
-    fn answer_command(&mut self, command: &SessionCommand, reply: Sender<WriteVerdict>) {
+    /// CLU-16: publish one reading of a peripheral this member owns: the
+    /// owner receipt timestamp travels unchanged and every linked peer gets
+    /// one `SessMsg { kind: "reading" }`. A reading for a peripheral this
+    /// member does not own is dropped — one radio writer per peripheral.
+    fn publish_reading(&mut self, reading: &ProxiedReading) {
+        let table = self.machine.membership();
+        let owns = table
+            .peripherals
+            .get(&reading.peripheral_id)
+            .is_some_and(|row| row.owner_device_id == self.own.device_id);
+        if !owns {
+            return;
+        }
+        let mut wire = ReadingWire::of(reading);
+        wire.via_device_id = self.own.device_id.clone();
+        self.own_readings.insert(
+            (wire.peripheral_id.clone(), wire.metric.clone()),
+            wire.clone().into_reading(),
+        );
+        let Ok(payload) = serde_json::to_vec(&wire) else {
+            return;
+        };
+        for peer in self.outbound.link_ids() {
+            let _ = self
+                .outbound
+                .send_message(&peer, SessKind::Reading, &payload);
+        }
+    }
+
+    /// CLU-16: the latest own readings go to a peer whose link just came up
+    /// (a joiner sees the live stream without waiting for the next sample).
+    fn resend_readings(&self, peer: &str) {
+        for reading in self.own_readings.values() {
+            let wire = ReadingWire::of(reading);
+            if let Ok(payload) = serde_json::to_vec(&wire) {
+                let _ = self
+                    .outbound
+                    .send_message(peer, SessKind::Reading, &payload);
+            }
+        }
+    }
+
+    /// CLU-16: one reading arrived from its owner `from`: stored with the
+    /// local receipt instant so the consumer marks the stream stale after
+    /// `PROXY_STALE_MS` (LIVE-06). Only the peripheral's owner may publish
+    /// its stream; anything else is dropped.
+    fn on_reading(&mut self, from: &str, bytes: &[u8]) {
+        let table = self.machine.membership();
+        let Some(reading) = parse_reading_wire(from, &self.own.device_id, &table, bytes) else {
+            return;
+        };
+        let received_epoch_ms = self.epoch_at(self.uptime_ms());
+        self.proxied_readings.insert(
+            (reading.peripheral_id.clone(), reading.metric.clone()),
+            ProxiedReadingEntry {
+                reading,
+                received_epoch_ms,
+            },
+        );
+    }
+
+    /// CLU-16: one routed command arrived for a peripheral this member
+    /// owns: the verdict at the owner's door (CLU-07 — only the owner, only
+    /// a valid permit at the current fence, only with a quorum held) and
+    /// the acknowledgement back to the controller. The owner writes the
+    /// command under that permit.
+    fn on_command(&mut self, from: &str, bytes: &[u8]) {
+        let Some(command) = parse_command_wire(bytes) else {
+            return;
+        };
+        let verdict = self.owner_verdict(&command);
+        let at_ms = self.epoch_at(self.uptime_ms());
+        let ack = AckWire {
+            command_id: command.command_id.clone(),
+            peripheral_id: command.peripheral_id.clone(),
+            owner_device_id: self.own.device_id.clone(),
+            fence: command.fence,
+            verdict: verdict.word().to_string(),
+            at_ms,
+        };
+        if let Ok(payload) = serde_json::to_vec(&ack) {
+            let _ = self.outbound.send_message(from, SessKind::Ack, &payload);
+        }
+    }
+
+    /// CLU-16: the owner's acknowledgement came back to this controller:
+    /// recorded for `command_acks()` (bounded, oldest first).
+    fn on_ack(&mut self, from: &str, bytes: &[u8]) {
+        if let Some(ack) = parse_ack_wire(from, bytes) {
+            self.record_ack(ack);
+        }
+    }
+
+    /// Keep the last `COMMAND_ACK_LIMIT` acknowledgements, oldest first.
+    fn record_ack(&mut self, ack: SessionCommandAck) {
+        self.command_acks.push_back(ack);
+        while self.command_acks.len() > COMMAND_ACK_LIMIT {
+            self.command_acks.pop_front();
+        }
+    }
+
+    /// CLU-16: route one command — to the owner of the peripheral over
+    /// `SessMsg { kind: "command" }`, or at this member's own door with an
+    /// immediate local acknowledgement.
+    fn send_command(&mut self, command: &SessionCommand) {
+        let table = self.machine.membership();
+        let owner = table
+            .peripherals
+            .get(&command.peripheral_id)
+            .map(|row| row.owner_device_id.clone());
+        let Some(owner) = owner else {
+            let at_ms = self.epoch_at(self.uptime_ms());
+            self.record_ack(SessionCommandAck {
+                command_id: command.command_id.clone(),
+                peripheral_id: command.peripheral_id.clone(),
+                owner_device_id: String::new(),
+                fence: command.fence,
+                verdict: WriteVerdict::NotOwner,
+                at_ms,
+            });
+            return;
+        };
+        if owner == self.own.device_id {
+            let verdict = self.owner_verdict(command);
+            let at_ms = self.epoch_at(self.uptime_ms());
+            self.record_ack(SessionCommandAck {
+                command_id: command.command_id.clone(),
+                peripheral_id: command.peripheral_id.clone(),
+                owner_device_id: owner,
+                fence: command.fence,
+                verdict,
+                at_ms,
+            });
+            return;
+        }
+        let wire = CommandWire::of(command, &self.own.device_id);
+        if let Ok(payload) = serde_json::to_vec(&wire) {
+            let _ = self
+                .outbound
+                .send_message(&owner, SessKind::Command, &payload);
+        }
+    }
+
+    /// The verdict at this member's owner door for a command at the lane's
+    /// clock (CLU-07, §8.7.3 invariant 2): only the owner, only a valid
+    /// permit at the current fence and only with a quorum held — without
+    /// quorum every permit lapses, so nothing is allowed.
+    fn owner_verdict(&self, command: &SessionCommand) -> WriteVerdict {
         let now = self.uptime_ms();
         let epoch = self.epoch_at(now);
         let table = self.machine.membership();
@@ -2133,6 +2449,14 @@ impl Lane {
         {
             verdict = WriteVerdict::NoPermit;
         }
+        verdict
+    }
+
+    /// CLU-07, §8.7.3 invariant 2: one command at this owner's door. The
+    /// verdict is the domain rule over the committed permit row at the lane's
+    /// clock; without quorum every permit lapses, so nothing is allowed.
+    fn answer_command(&mut self, command: &SessionCommand, reply: Sender<WriteVerdict>) {
+        let verdict = self.owner_verdict(command);
         let _ = reply.send(verdict);
     }
 
@@ -2861,6 +3185,23 @@ impl Lane {
                     .map(|row| (row.kind.as_str(), row.capability.as_str())),
             );
         self.record_notice(&derived, epoch, no_eligible, record_only_now);
+        // CLU-16 / LIVE-06: the proxied readings held for other members'
+        // peripherals, aged against the clock — an entry of a peripheral that
+        // left the inventory is dropped; a stream older than `PROXY_STALE_MS`
+        // leaves the fresh list and reads `stale` on its lease row.
+        let own_id = self.own.device_id.clone();
+        self.proxied_readings.retain(|(peripheral_id, _), _| {
+            table
+                .peripherals
+                .get(peripheral_id)
+                .is_some_and(|row| row.owner_device_id != own_id)
+        });
+        let proxied_live: Vec<ProxiedReading> = self
+            .proxied_readings
+            .values()
+            .filter(|entry| !proxied_reading_stale(epoch - entry.received_epoch_ms))
+            .map(|entry| entry.reading.clone())
+            .collect();
         let gates = self.update_write_gates(&table, &derived, epoch);
         let link_levels = self.publish_link_levels(now);
         let own_session_id = self
@@ -2879,8 +3220,12 @@ impl Lane {
             &self.own.device_id,
             &session_id,
             own_role,
-            reconnecting,
-            self.notice.clone(),
+            StateExtras {
+                reconnecting,
+                notice: self.notice.clone(),
+                proxied: &self.proxied_readings,
+                now_epoch_ms: epoch,
+            },
         );
         let Ok(mut status) = self.status.lock() else {
             return;
@@ -2912,6 +3257,8 @@ impl Lane {
             pair: derived.quorum.pair,
         });
         status.write_gates = gates;
+        status.proxied_readings = proxied_live;
+        status.command_acks = self.command_acks.iter().cloned().collect();
         status.state = state;
     }
 
@@ -3002,14 +3349,38 @@ impl Lane {
 /// The session block of the snapshot from the table and its view: the members
 /// with role, presence, kind and owned peripherals, the inventory rows with
 /// owner and active permit, the quorum of N and the newest notice.
+/// The per-publication extras of the session state: the drop-rule reconnect
+/// flag (Q19/Q20), the newest notice and the proxied readings with the read
+/// instant (CLU-16, LIVE-06).
+struct StateExtras<'a> {
+    reconnecting: bool,
+    notice: Option<ClusterSessionNotice>,
+    proxied: &'a BTreeMap<(String, String), ProxiedReadingEntry>,
+    now_epoch_ms: i64,
+}
+
+#[cfg(test)]
+impl StateExtras<'static> {
+    /// No proxied readings and no reconnect: the plain state (unit tests).
+    fn plain() -> Self {
+        static EMPTY: std::sync::OnceLock<BTreeMap<(String, String), ProxiedReadingEntry>> =
+            std::sync::OnceLock::new();
+        Self {
+            reconnecting: false,
+            notice: None,
+            proxied: EMPTY.get_or_init(BTreeMap::new),
+            now_epoch_ms: 0,
+        }
+    }
+}
+
 fn build_state(
     table: &MembershipTable,
     view: &MembershipView,
     own_device: &str,
     session_id: &str,
     own_role: SessionRole,
-    reconnecting: bool,
-    notice: Option<ClusterSessionNotice>,
+    extras: StateExtras<'_>,
 ) -> Option<ClusterSessionState> {
     if table.members.is_empty() {
         return None;
@@ -3046,10 +3417,25 @@ fn build_state(
                 .iter()
                 .find(|member| member.device_id == row.owner_device_id);
             let owner_lost = owner.is_none_or(|member| member.presence == Presence::Lost);
+            // CLU-16 / LIVE-06: the freshest proxied reading of this
+            // peripheral held here, aged against the read instant. A stream
+            // whose last reading is `PROXY_STALE_MS` old reads `stale` and is
+            // no longer live; the first fresh reading clears it.
+            let proxied_entry = extras
+                .proxied
+                .iter()
+                .filter(|((peripheral_id, _), _)| peripheral_id == &row.peripheral_id)
+                .max_by_key(|(_, entry)| entry.received_epoch_ms)
+                .map(|(_, entry)| entry);
+            let proxied_age_ms =
+                proxied_entry.map(|entry| (extras.now_epoch_ms - entry.received_epoch_ms).max(0));
+            let proxied_stale = proxied_age_ms.is_some_and(proxied_reading_stale);
             let state = if owner_lost {
                 PeripheralState::Lost
             } else if !view.held {
                 PeripheralState::Halted
+            } else if proxied_stale {
+                PeripheralState::Stale
             } else {
                 // The owner may request a permit; `active_permit` stays `None`
                 // until a grant commits (CS-06).
@@ -3076,9 +3462,17 @@ fn build_state(
                         expires_at_ms: permit.expires_at_ms,
                     }),
                 state,
-                via_device_id: None,
-                via_device_name: None,
-                received_age_ms: None,
+                // CLU-16: `via <device>` — the owner device the stream is
+                // proxied through, with the age of the last reading received
+                // here. `None` until a reading of a foreign owner arrived.
+                via_device_id: proxied_entry.map(|entry| entry.reading.via_device_id.clone()),
+                via_device_name: proxied_entry.map(|entry| {
+                    owner.map_or_else(
+                        || entry.reading.via_device_id.clone(),
+                        |member| member.name.clone(),
+                    )
+                }),
+                received_age_ms: proxied_age_ms.map(|age| age as u64),
             }
         })
         .collect();
@@ -3134,11 +3528,56 @@ fn build_state(
         leases,
         // CLU-08 drop rule (Q19/Q20): `reconnecting cluster` while a non-Main
         // no longer receives the Main's updates.
-        reconnecting,
+        reconnecting: extras.reconnecting,
         record_only: record_only_now,
         known,
-        notice,
+        notice: extras.notice,
     })
+}
+
+/// CLU-16: one reading over `SessMsg { kind: "reading" }` is accepted only
+/// from the peripheral's owner on this member's table and only when the wire
+/// names that owner as its `via` device — one radio writer per peripheral.
+fn parse_reading_wire(
+    from: &str,
+    own_device: &str,
+    table: &MembershipTable,
+    bytes: &[u8],
+) -> Option<ProxiedReading> {
+    let wire: ReadingWire = serde_json::from_slice(bytes).ok()?;
+    if wire.via_device_id != from || from == own_device {
+        return None;
+    }
+    let owned_by_sender = table
+        .peripherals
+        .get(&wire.peripheral_id)
+        .is_some_and(|row| row.owner_device_id == from);
+    owned_by_sender.then(|| wire.into_reading())
+}
+
+/// CLU-16: the acknowledgement of a routed command is accepted only from the
+/// owner it names and only with a verdict word of the domain.
+fn parse_ack_wire(from: &str, bytes: &[u8]) -> Option<SessionCommandAck> {
+    let wire: AckWire = serde_json::from_slice(bytes).ok()?;
+    if wire.owner_device_id != from {
+        return None;
+    }
+    let verdict = WriteVerdict::parse(&wire.verdict)?;
+    Some(SessionCommandAck {
+        command_id: wire.command_id,
+        peripheral_id: wire.peripheral_id,
+        owner_device_id: wire.owner_device_id,
+        fence: wire.fence,
+        verdict,
+        at_ms: wire.at_ms,
+    })
+}
+
+/// CLU-16: the command payload of `SessMsg { kind: "command" }`.
+fn parse_command_wire(bytes: &[u8]) -> Option<SessionCommand> {
+    serde_json::from_slice::<CommandWire>(bytes)
+        .ok()
+        .map(|wire| wire.command())
 }
 
 /// Commit one entry: `client_write` when this member is the Raft leader,
@@ -3550,8 +3989,15 @@ mod tests {
         let now = 100;
         let heard = BTreeMap::from([(A.to_string(), 0i64), (B.to_string(), 0i64)]);
         let derived = view(&table, B, &heard, now);
-        let state = build_state(&table, &derived, B, "b41c", derived.own_role, false, None)
-            .expect("a session");
+        let state = build_state(
+            &table,
+            &derived,
+            B,
+            "b41c",
+            derived.own_role,
+            StateExtras::plain(),
+        )
+        .expect("a session");
         assert_eq!(state.session_id, "b41c");
         assert_eq!(state.ride_id.as_deref(), Some("8f3c"));
         assert_eq!(state.role, SessionMemberRole::Mirrored);
@@ -3585,8 +4031,11 @@ mod tests {
             B,
             "b41c",
             main_lost.own_role,
-            false,
-            Some(notice),
+            StateExtras {
+                reconnecting: false,
+                notice: Some(notice),
+                ..StateExtras::plain()
+            },
         )
         .unwrap();
         assert!(!state.quorum.held);
@@ -3613,8 +4062,7 @@ mod tests {
             A,
             "b41c",
             own_side.own_role,
-            false,
-            None,
+            StateExtras::plain(),
         )
         .unwrap();
         assert_eq!(state.leases.len(), 2);
@@ -3643,8 +4091,7 @@ mod tests {
             A,
             "b41c",
             verdict.own_role,
-            false,
-            None,
+            StateExtras::plain(),
         )
         .unwrap();
         let permit = state.leases[0]
@@ -3666,8 +4113,7 @@ mod tests {
             A,
             "b41c",
             SessionRole::Joining,
-            false,
-            None,
+            StateExtras::plain(),
         );
         assert!(gone.is_none());
         // a display-only member reads `displayOnly` and owns nothing
@@ -3688,8 +4134,7 @@ mod tests {
             "0000000000000000000000000000000d",
             "b41c",
             verdict.own_role,
-            false,
-            None,
+            StateExtras::plain(),
         )
         .unwrap();
         assert_eq!(state.role, SessionMemberRole::DisplayOnly);
@@ -3703,8 +4148,7 @@ mod tests {
             A,
             "b41c",
             SessionRole::Lost,
-            false,
-            None,
+            StateExtras::plain(),
         )
         .unwrap();
         assert_eq!(state.role, SessionMemberRole::Lost);
@@ -4190,5 +4634,194 @@ mod tests {
         (0..hex.len() / 2)
             .map(|index| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap_or_default())
             .collect()
+    }
+
+    // --- CLU-16: the reading / command / ack wires of the foreign use -----
+
+    fn reading_bytes(reading: &ProxiedReading) -> Vec<u8> {
+        serde_json::to_vec(&ReadingWire::of(reading)).expect("the reading wire encodes")
+    }
+
+    #[test]
+    fn clu16_a_reading_wire_round_trips_and_only_the_peripheral_owner_is_accepted() {
+        let mut table = table_of_two();
+        table.apply(
+            4,
+            &SessionRequest::Peripheral(peripheral("h1", B, "read", 3)),
+        );
+        let reading = ProxiedReading {
+            peripheral_id: "h1".to_string(),
+            metric: "heart_rate".to_string(),
+            value: 142,
+            owner_receipt_ms: 1_234_567,
+            via_device_id: B.to_string(),
+        };
+        let bytes = reading_bytes(&reading);
+        let wire: ReadingWire = serde_json::from_slice(&bytes).expect("the wire decodes");
+        assert_eq!(wire.clone().into_reading(), reading);
+        // The owner's reading is accepted with the receipt timestamp intact.
+        assert_eq!(
+            parse_reading_wire(B, A, &table, &bytes),
+            Some(reading.clone())
+        );
+        // A reading of a peripheral that is not this owner's is dropped.
+        assert_eq!(parse_reading_wire(A, A, &table, &bytes), None);
+        assert_eq!(parse_reading_wire(B, B, &table, &bytes), None);
+        // Ownership matters: a sender that is not the table owner is dropped.
+        let mut foreign = reading.clone();
+        foreign.via_device_id = A.to_string();
+        assert_eq!(
+            parse_reading_wire(A, B, &table, &reading_bytes(&foreign)),
+            None
+        );
+        // A peripheral that left the inventory takes its stream with it.
+        let gone = ProxiedReading {
+            peripheral_id: "gone".to_string(),
+            ..reading.clone()
+        };
+        assert_eq!(
+            parse_reading_wire(B, A, &table, &reading_bytes(&gone)),
+            None
+        );
+        // Malformed bytes never enter the lane.
+        assert_eq!(parse_reading_wire(B, A, &table, b"not json"), None);
+    }
+
+    #[test]
+    fn clu16_a_command_wire_round_trips_and_a_bad_ack_is_refused() {
+        let command = SessionCommand {
+            command_id: "cmd-7".to_string(),
+            peripheral_id: "t1".to_string(),
+            action: "set_target".to_string(),
+            value: Some(210),
+            fence: 9,
+            requested_at_ms: 1_700_000,
+        };
+        let wire = CommandWire::of(&command, A);
+        let bytes = serde_json::to_vec(&wire).expect("the command wire encodes");
+        assert_eq!(wire.clone().command(), command);
+        assert_eq!(parse_command_wire(&bytes), Some(command.clone()));
+        assert_eq!(parse_command_wire(b"{}"), None);
+        assert_eq!(parse_command_wire(b"not json"), None);
+
+        let ack = AckWire {
+            command_id: "cmd-7".to_string(),
+            peripheral_id: "t1".to_string(),
+            owner_device_id: B.to_string(),
+            fence: 9,
+            verdict: "allowed".to_string(),
+            at_ms: 1_700_010,
+        };
+        let bytes = serde_json::to_vec(&ack).expect("the ack wire encodes");
+        assert_eq!(
+            parse_ack_wire(B, &bytes),
+            Some(SessionCommandAck {
+                command_id: "cmd-7".to_string(),
+                peripheral_id: "t1".to_string(),
+                owner_device_id: B.to_string(),
+                fence: 9,
+                verdict: WriteVerdict::Allowed,
+                at_ms: 1_700_010,
+            })
+        );
+        // An ack that names another owner as its sender is dropped.
+        assert_eq!(parse_ack_wire(A, &bytes), None);
+        // An unknown verdict word is dropped.
+        let unknown = AckWire {
+            verdict: "maybe".to_string(),
+            ..ack
+        };
+        assert_eq!(
+            parse_ack_wire(
+                B,
+                &serde_json::to_vec(&unknown).expect("the ack wire encodes")
+            ),
+            None
+        );
+        assert_eq!(parse_ack_wire(B, b"not json"), None);
+    }
+
+    #[test]
+    fn clu16_build_state_carries_via_and_the_stale_fresh_rule() {
+        let mut table = table_of_two();
+        table.apply(
+            4,
+            &SessionRequest::Peripheral(peripheral("h1", B, "read", 3)),
+        );
+        let heard = BTreeMap::from([(A.to_string(), 1_000i64), (B.to_string(), 1_000i64)]);
+        let derived = view(&table, A, &heard, 1_000);
+        let reading = ProxiedReading {
+            peripheral_id: "h1".to_string(),
+            metric: "heart_rate".to_string(),
+            value: 140,
+            owner_receipt_ms: 9_990,
+            via_device_id: B.to_string(),
+        };
+        let mut proxied = BTreeMap::new();
+        proxied.insert(
+            ("h1".to_string(), "heart_rate".to_string()),
+            ProxiedReadingEntry {
+                reading,
+                received_epoch_ms: 10_000,
+            },
+        );
+        // A fresh reading (age 400 ms): `via Pixel 8` and a permit row.
+        let fresh = build_state(
+            &table,
+            &derived,
+            A,
+            "b41c",
+            SessionRole::Mirrored,
+            StateExtras {
+                reconnecting: false,
+                notice: None,
+                proxied: &proxied,
+                now_epoch_ms: 10_400,
+            },
+        )
+        .expect("the session exists");
+        let lease = &fresh.leases[0];
+        assert_eq!(lease.via_device_id.as_deref(), Some(B));
+        assert_eq!(lease.via_device_name.as_deref(), Some("Pixel 8"));
+        assert_eq!(lease.received_age_ms, Some(400));
+        assert_eq!(lease.state, PeripheralState::Permit);
+        // At 2 s the same reading reads stale and leaves the live stream.
+        let stale = build_state(
+            &table,
+            &derived,
+            A,
+            "b41c",
+            SessionRole::Mirrored,
+            StateExtras {
+                reconnecting: false,
+                notice: None,
+                proxied: &proxied,
+                now_epoch_ms: 12_000,
+            },
+        )
+        .expect("the session exists");
+        assert_eq!(stale.leases[0].state, PeripheralState::Stale);
+        assert_eq!(stale.leases[0].received_age_ms, Some(2_000));
+        assert_eq!(stale.leases[0].via_device_id.as_deref(), Some(B));
+        // Without a proxied reading there is no via path at all.
+        let empty = BTreeMap::new();
+        let none = build_state(
+            &table,
+            &derived,
+            A,
+            "b41c",
+            SessionRole::Mirrored,
+            StateExtras {
+                reconnecting: false,
+                notice: None,
+                proxied: &empty,
+                now_epoch_ms: 12_000,
+            },
+        )
+        .expect("the session exists");
+        assert_eq!(none.leases[0].via_device_id, None);
+        assert_eq!(none.leases[0].via_device_name, None);
+        assert_eq!(none.leases[0].received_age_ms, None);
+        assert_eq!(none.leases[0].state, PeripheralState::Permit);
     }
 }
