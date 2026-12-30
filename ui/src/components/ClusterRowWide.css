@@ -86,8 +86,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The CONNECTION cell (issue 633): the connection slot (three-bar link
+ * indicator of a paired row) and the text prop (`—` on unpaired rows). */
 .sb-cluster-row-wide__owns {
   grid-area: owns;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-inline-size: 0;
   /* type.body.small 13/400/18 (style-guide §3). */
   font-size: var(--type-small);
@@ -95,6 +100,16 @@
   line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__connection {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.sb-cluster-row-wide__connection:empty {
+  display: none;
 }
 
 /* The captioned STATE column (controls slot, issue 634): 12/600 primary — the

@@ -40,6 +40,7 @@ interface ClusterRowPhoneParts {
   name: HTMLSpanElement;
   meta: HTMLSpanElement;
   trail: HTMLDivElement;
+  connection: HTMLDivElement;
   state: HTMLSpanElement;
   action: HTMLDivElement;
   rule: HTMLDivElement;
@@ -80,6 +81,17 @@ export class ClusterRowPhone extends SbElement {
     return this.ensureParts().action;
   }
 
+  /**
+   * The connection slot of the trail (issue 633): a persistent `<div>` ahead
+   * of the state word that holds the three-bar link indicator of a paired row.
+   * Equal to the action slot in contract: a re-render never clears it and an
+   * empty slot collapses (`:empty`), so an unpaired row keeps the state word
+   * on the row edge.
+   */
+  get connectionSlot(): HTMLDivElement {
+    return this.ensureParts().connection;
+  }
+
   protected render(): void {
     this.classList.add("sb-cluster-row-phone");
     const parts = this.ensureParts();
@@ -102,16 +114,18 @@ export class ClusterRowPhone extends SbElement {
     state.className = "sb-cluster-row-phone__state";
     const action = document.createElement("div");
     action.className = "sb-cluster-row-phone__action";
+    const connection = document.createElement("div");
+    connection.className = "sb-cluster-row-phone__connection";
     const trail = document.createElement("div");
     trail.className = "sb-cluster-row-phone__trail";
-    trail.append(state, action);
+    trail.append(connection, state, action);
 
     const rule = document.createElement("div");
     rule.className = "sb-cluster-row-phone__rule";
     rule.setAttribute("aria-hidden", "true");
 
     this.replaceChildren(dot, name, meta, trail, rule);
-    this.#parts = { dot, name, meta, trail, state, action, rule };
+    this.#parts = { dot, name, meta, trail, connection, state, action, rule };
     return this.#parts;
   }
 }

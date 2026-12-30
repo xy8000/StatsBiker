@@ -92,6 +92,19 @@
   overflow-wrap: anywhere;
 }
 
+/* The connection slot (issue 633): the three-bar link indicator of a paired
+ * row ahead of the state word. `:empty` collapses so an unpaired row keeps the
+ * state word on the row edge (the trail's gap vanishes with it). */
+.sb-cluster-row-phone__connection {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.sb-cluster-row-phone__connection:empty {
+  display: none;
+}
+
 /* The action slot: `:empty` collapses so an action-less row keeps the state
  * word on the row edge (the trail's gap and the slot vanish together). */
 .sb-cluster-row-phone__action {
