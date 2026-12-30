@@ -159,6 +159,15 @@ fn wait_members(nodes: &[&Node], members: u32, timeout_ms: u64) -> bool {
     })
 }
 
+/// Both members read the same replicated membership table (every row of it,
+/// including the reach column of every member — the entries travel separately
+/// and converge).
+fn tables_equal(a: &Node, b: &Node) -> bool {
+    let left = a.service.session_handle().membership();
+    let right = b.service.session_handle().membership();
+    left.members == right.members && left.peripherals == right.peripherals
+}
+
 /// One peripheral published with a link score: the row the owner's measurement
 /// assembly (CS-07, sb-app) fills and the session lane commits.
 fn peripheral(id: &str, score: LinkScore) -> PublishedPeripheral {
@@ -206,7 +215,9 @@ fn clu04_the_measured_reach_lands_in_the_table_on_every_member_within_three_seco
     let started = Instant::now();
     assert!(
         wait_until(3_000, || {
-            is_measured_usable(hub.reach_points()) && is_measured_usable(phone.reach_points())
+            is_measured_usable(hub.reach_points())
+                && is_measured_usable(phone.reach_points())
+                && tables_equal(&hub, &phone)
         }),
         "both members measure and publish an eligible reach within 3 s: hub={:?} phone={:?} status={:?} measurements={:?} / {:?}",
         hub.reach_points(),
@@ -226,11 +237,6 @@ fn clu04_the_measured_reach_lands_in_the_table_on_every_member_within_three_seco
     assert_eq!(
         hub_table.members, phone_table.members,
         "one table on both members"
-    );
-    assert_eq!(
-        hub.reach_points(),
-        phone.reach_points(),
-        "both members measure the same value over the same link"
     );
     // The internal diagnostics carry the measured reach and its measurements;
     // the session state (the DTO side) carries neither reach nor weight
@@ -280,6 +286,7 @@ fn clu04_all_marginal_reach_raises_no_eligible_main_and_reach_two_resolves_it() 
         wait_until(3_000, || {
             hub.reach_points() == Some(Reach::MARGINAL.points())
                 && phone.reach_points() == Some(Reach::MARGINAL.points())
+                && tables_equal(&hub, &phone)
                 && hub.notice() == Some(SessionNoticeKind::NoEligibleMain)
                 && phone.notice() == Some(SessionNoticeKind::NoEligibleMain)
         }),
@@ -310,6 +317,7 @@ fn clu04_all_marginal_reach_raises_no_eligible_main_and_reach_two_resolves_it() 
     assert!(
         wait_until(3_000, || {
             hub.reach_points() == Some(Reach::USABLE.points())
+                && tables_equal(&hub, &phone)
                 && phone.notice() != Some(SessionNoticeKind::NoEligibleMain)
                 && hub.notice() != Some(SessionNoticeKind::NoEligibleMain)
         }),
