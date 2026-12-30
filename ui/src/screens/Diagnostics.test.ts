@@ -12,7 +12,7 @@
 // colour literal and no custom-property reference.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { t } from "../copy/strings";
+import { strings, t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
@@ -1189,6 +1189,49 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
     expect(line("pairingRefused", "code expired")).toBe(
       `${at} · pairing refused · Pixel 8 · code expired`
     );
+  });
+
+  it("names a catalogue reason row for every contract cause word (issue 670)", () => {
+    const words = [
+      "paired",
+      "dial",
+      "inbound",
+      "peer closed",
+      "read error",
+      "frame error",
+      "write error",
+      "keepalive silence",
+      "disconnect",
+      "replaced",
+      "not nearby",
+      "unreachable",
+      "tls error",
+      "hello failed",
+      "no reply",
+      "unexpected frame",
+      "weight_election",
+      "owner_loss_fallback",
+      "not in the trust list",
+      "protocol version",
+      "data version",
+      "code expired",
+      "code cancelled"
+    ];
+    const reasons = strings.screens.diagnostics.clusterLog.reasons as Record<string, string>;
+    const names = words.map((word) => {
+      const parts = word.toLowerCase().split(/[\s_]+/);
+      const tail = parts.slice(1).map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`);
+      return `${parts[0]!}${tail.join("")}`;
+    });
+    for (let index = 0; index < words.length; index += 1) {
+      const word = words[index]!;
+      const name = names[index]!;
+      // The helper prints the catalogue row of its word, never a silent raw fallback.
+      expect(reasons[name]).toBeDefined();
+      expect(clusterLogReasonWord(word)).toBe(reasons[name]);
+    }
+    // Every catalogue cause row is one of the contract words, beside `refused`.
+    expect(Object.keys(reasons).filter((key) => key !== "refused").sort()).toEqual([...names].sort());
   });
 
   it("renders the row between the connection log and the error reports with count and newest clock", async () => {
