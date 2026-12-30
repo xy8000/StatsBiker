@@ -15,6 +15,7 @@
       "transport": "wifi",
       "paired": true,
       "connected": true,
+      "linkLevel": 2,
       "refusedReason": null
     },
     {
@@ -25,6 +26,7 @@
       "transport": "wifi",
       "paired": true,
       "connected": false,
+      "linkLevel": 0,
       "refusedReason": null
     }
   ],
@@ -37,6 +39,8 @@
       "keyPinned": true,
       "connected": true,
       "lastSeenAgeMs": 400,
+      "linkLevel": 3,
+      "clusterState": "synced",
       "replication": {
         "state": "current",
         "pendingCount": 0,
@@ -56,6 +60,8 @@
       "keyPinned": false,
       "connected": false,
       "lastSeenAgeMs": 12400,
+      "linkLevel": 0,
+      "clusterState": "degraded",
       "replication": {
         "state": "stale",
         "pendingCount": 0,
@@ -74,6 +80,7 @@
   "protocolVersion": 2,
   "dataVersion": 36,
   "discovery": "settled",
+  "clusterState": "degraded",
   "session": {
     "sessionId": "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
     "rideId": null,

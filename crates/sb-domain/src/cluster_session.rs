@@ -1319,6 +1319,23 @@ impl LinkMeter {
     /// `SCORE_RECOMPUTE_MS` passed since the previous computation (or none
     /// happened yet) and `None` while the cadence is not due.
     pub fn recompute(&mut self, now_ms: i64, rssi_dbm: Option<i16>) -> Option<LinkScore> {
+        self.recompute_with(now_ms, |measurements| {
+            link_score(&LinkMeasurements {
+                rssi_dbm,
+                ..*measurements
+            })
+        })
+    }
+
+    /// The same 2 s recompute against another score rule over the same
+    /// window (CLU-19 amendment, issue 633: the cluster link's own
+    /// measurements go through `cluster_link::cluster_link_score`, which has
+    /// no RSSI row).
+    pub fn recompute_with(
+        &mut self,
+        now_ms: i64,
+        score_of: impl FnOnce(&LinkMeasurements) -> LinkScore,
+    ) -> Option<LinkScore> {
         if self
             .last_recompute_ms
             .is_some_and(|last| now_ms - last < SCORE_RECOMPUTE_MS)
@@ -1327,7 +1344,8 @@ impl LinkMeter {
         }
         self.last_recompute_ms = Some(now_ms);
         self.prune(now_ms);
-        self.score = link_score(&self.measurements(now_ms, rssi_dbm));
+        let measurements = self.measurements(now_ms, None);
+        self.score = score_of(&measurements);
         Some(self.score)
     }
 

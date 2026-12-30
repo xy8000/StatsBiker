@@ -16,6 +16,7 @@
 
 pub mod athlete_name;
 pub mod athlete_value;
+pub mod cluster_link;
 pub mod cluster_session;
 pub mod connection_limit;
 pub mod connection_log;

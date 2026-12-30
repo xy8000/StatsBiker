@@ -2498,17 +2498,37 @@ athlete: SetupAthleteDto, };
 
 export type ClusterThisDeviceDto = { id: string, shortId: string, name: string, platform: string, transport: string, };
 
-export type ClusterPeerDto = { deviceId: string, shortId: string, name: string, platform: string, transport: string, paired: boolean, connected: boolean, refusedReason: string | null, };
+export type ClusterPeerDto = { deviceId: string, shortId: string, name: string, platform: string, transport: string, paired: boolean, connected: boolean, 
+/**
+ * The device row's three-bar link level, 0–3 (CLU-19 amendment, issue
+ * 633): `0` without a live paired link, `1..=3` on the CLU-04 scale of
+ * the cluster link's own measurements.
+ */
+linkLevel: number, refusedReason: string | null, };
 
 export type ClusterPairedPeerDto = { deviceId: string, name: string, platform: string, pairedAtMs: number, 
 /**
  * The trust-list invariant: the row carries a certificate pin.
  */
-keyPinned: boolean, connected: boolean, 
+keyPinned: boolean, 
+/**
+ * Debounced presence (CLU-01, issue 633): lost only after 5 s without an
+ * answered keepalive.
+ */
+connected: boolean, 
 /**
  * Milliseconds since the last keepalive frame; `null` when never seen.
  */
 lastSeenAgeMs: number | null, 
+/**
+ * The device row's three-bar link level, 0–3 (CLU-19 amendment, issue
+ * 633; 0 already through the lost rule).
+ */
+linkLevel: number, 
+/**
+ * `synced` | `syncing` | `degraded` | `error` (CLU-23, issue 635).
+ */
+clusterState: string, 
 /**
  * The replication status of this peer — always present.
  */
@@ -2647,6 +2667,12 @@ export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<
  * `ClusterPairingOutcomeDto`).
  */
 pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVersion: number, discovery: string, 
+/**
+ * `synced` | `syncing` | `degraded` | `error` | `null` — the cluster word
+ * (CLU-23, issue 635): the worst of the paired rows, `null` when nothing
+ * is paired.
+ */
+clusterState: string | null, 
 /**
  * The session block (Cluster-Session plan §4.6): `null` when no session
  * runs. It carries no weight and no reach (NFR-55 by construction).

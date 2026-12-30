@@ -29,10 +29,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use sb_domain::cluster_link::{link_present, redial_delay_ms};
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort, ClusterDiscoveryState,
     ClusterIdentityPort, ClusterPeerLink, ClusterPlatform, ClusterReplicationStorePort,
@@ -70,6 +71,9 @@ const LINK_POLL: Duration = Duration::from_millis(200);
 const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// Three seconds without a `Ping` mark the link not connected.
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
+/// CLU-01 (issue 633): how often the reconnect driver looks at the paired
+/// peers — the existing 1 s lane cadence, never faster.
+const RECONNECT_TICK: Duration = Duration::from_secs(1);
 /// The frame log keeps the newest entries for tests and diagnostics.
 const FRAME_LOG_LIMIT: usize = 256;
 
@@ -138,8 +142,44 @@ struct LinkHandle {
     closed: Arc<AtomicBool>,
     name: String,
     platform: ClusterPlatform,
-    connected: bool,
     last_seen_ms: i64,
+}
+
+/// The redial backoff state of one paired peer (CLU-01, issue 633): the
+/// consecutive failed attempts since the last successful connection and the
+/// earliest instant of the next dial (`None` = dial at once).
+#[derive(Debug, Clone, Copy, Default)]
+struct RedialState {
+    failed_attempts: u32,
+    next_at: Option<Instant>,
+}
+
+/// The wake handshake of the reconnect driver: dropping the service ends the
+/// wait at once instead of after the next tick.
+#[derive(Default)]
+struct DriverWake {
+    stopped: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl DriverWake {
+    fn wait(&self, timeout: Duration) {
+        let Ok(guard) = self.stopped.lock() else {
+            std::thread::sleep(timeout);
+            return;
+        };
+        if *guard {
+            return;
+        }
+        let _ = self.wake.wait_timeout(guard, timeout);
+    }
+
+    fn stop(&self) {
+        if let Ok(mut stopped) = self.stopped.lock() {
+            *stopped = true;
+        }
+        self.wake.notify_all();
+    }
 }
 
 struct ServiceState {
@@ -160,6 +200,11 @@ struct ServiceState {
     links: HashMap<String, LinkHandle>,
     last_seen: HashMap<String, i64>,
     manual_blocks: HashSet<String>,
+    /// CLU-01 (issue 633): the redial backoff of every peer that is waiting
+    /// for its next automatic dial; cleared on a successful connection.
+    redial: HashMap<String, RedialState>,
+    /// The peers with an automatic dial running right now.
+    dialing: HashSet<String>,
     frames: VecDeque<String>,
 }
 
@@ -525,13 +570,25 @@ impl Inner {
             .into_iter()
             .map(|device_id| {
                 let (connected, last_seen_ms) = match state.links.get(&device_id) {
-                    Some(link) => (link.connected, Some(link.last_seen_ms)),
+                    Some(link) => {
+                        // CLU-01 (issue 633): the debounced presence — lost
+                        // only after 5 s without an answered keepalive, and
+                        // connected again on the first answered one.
+                        let age_ms = (now_ms - link.last_seen_ms).max(0) as u64;
+                        (link_present(Some(age_ms)), Some(link.last_seen_ms))
+                    }
                     None => (false, state.last_seen.get(&device_id).copied()),
+                };
+                let link_level = if connected {
+                    self.live_link_level(this_device.transport, &device_id, &nearby)
+                } else {
+                    0
                 };
                 ClusterPeerLink {
                     device_id,
                     connected,
                     last_seen_age_ms: last_seen_ms.map(|ms| (now_ms - ms).max(0) as u64),
+                    link_level,
                 }
             })
             .collect();
@@ -566,6 +623,116 @@ impl Inner {
         }
     }
 
+    /// CLU-19 amendment (issue 633): the debounced three-bar level of a live
+    /// link. The session lane's per-peer link meter (CS-07's probe round
+    /// trips, the 2 s recompute and the level hysteresis) is the one
+    /// measurement; without that lane (or before its first sample) the link
+    /// reads 1 — level 3 only for a wired link end to end.
+    fn live_link_level(
+        &self,
+        own_transport: ClusterTransportKind,
+        device_id: &str,
+        nearby: &[PeerAdvert],
+    ) -> u8 {
+        #[cfg(feature = "session")]
+        if let Some(level) = self.session().link_level(device_id) {
+            return level.clamp(1, 3);
+        }
+        #[cfg(not(feature = "session"))]
+        let _ = device_id;
+        let peer_wired = nearby
+            .iter()
+            .find(|peer| peer.id == device_id)
+            .is_some_and(|peer| peer.transport == ClusterTransportKind::Wired);
+        if own_transport == ClusterTransportKind::Wired && peer_wired {
+            3
+        } else {
+            1
+        }
+    }
+
+    /// CLU-01 (issue 633): one pass of the reconnect driver — dial every
+    /// paired peer that is on the local network right now, not present, not
+    /// held closed by a deliberate `disconnect` and not waiting out its
+    /// backoff, at most one dial in flight per peer. Each dial runs on its own
+    /// thread so the 1 s tick never blocks on an unreachable peer.
+    fn reconnect_pass(self: &Arc<Self>) {
+        let paired = self
+            .trust
+            .lock()
+            .map(|trust| trust.peers().unwrap_or_default())
+            .unwrap_or_default();
+        let nearby = self
+            .discovery
+            .lock()
+            .map(|discovery| discovery.peers())
+            .unwrap_or_default();
+        let now_ms = self.now_ms();
+        let now = Instant::now();
+        let mut to_dial: Vec<String> = Vec::new();
+        {
+            let Ok(mut state) = self.state.lock() else {
+                return;
+            };
+            for peer in &paired {
+                let device_id = &peer.device_id;
+                if state.manual_blocks.contains(device_id) {
+                    continue;
+                }
+                let present = state.links.get(device_id).is_some_and(|link| {
+                    let age_ms = (now_ms - link.last_seen_ms).max(0) as u64;
+                    link_present(Some(age_ms))
+                });
+                if present {
+                    // A live link resets the backoff.
+                    state.redial.remove(device_id);
+                    continue;
+                }
+                if state.dialing.contains(device_id) {
+                    continue;
+                }
+                if !nearby.iter().any(|nearby| &nearby.id == device_id) {
+                    continue;
+                }
+                let entry = state.redial.entry(device_id.clone()).or_default();
+                if let Some(next_at) = entry.next_at
+                    && now < next_at
+                {
+                    continue;
+                }
+                state.dialing.insert(device_id.clone());
+                to_dial.push(device_id.clone());
+            }
+        }
+        for device_id in to_dial {
+            let inner = Arc::clone(self);
+            std::thread::spawn(move || {
+                let connected = inner.dial_paired(&device_id);
+                inner.note_dial_finished(&device_id, connected);
+            });
+        }
+    }
+
+    /// One automatic dial finished. A failed dial counts one more backoff step
+    /// (1 s → 2 s → 4 s → 8 s → 15 s cap); a successful one was already reset
+    /// by `install_link`.
+    fn note_dial_finished(&self, device_id: &str, connected: bool) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if connected {
+            return;
+        }
+        state.dialing.remove(device_id);
+        if state.manual_blocks.contains(device_id) {
+            return;
+        }
+        let entry = state.redial.entry(device_id.to_string()).or_default();
+        entry.failed_attempts = entry.failed_attempts.saturating_add(1).max(1);
+        let delay = redial_delay_ms(entry.failed_attempts);
+        entry.next_at = Some(Instant::now() + Duration::from_millis(delay));
+    }
+
     fn nearby_peer(&self, device_id: &str) -> Option<PeerAdvert> {
         self.discovery
             .lock()
@@ -592,6 +759,7 @@ impl Inner {
         device_id: String,
         name: String,
         platform: ClusterPlatform,
+        transport: ClusterTransportKind,
         conn: TlsConn,
     ) {
         let conn = Arc::new(Mutex::new(conn));
@@ -603,6 +771,10 @@ impl Inner {
             };
             let now_ms = self.now_ms();
             state.manual_blocks.remove(&device_id);
+            // CLU-01 (issue 633): a successful connection resets the redial
+            // backoff of the peer.
+            state.redial.remove(&device_id);
+            state.dialing.remove(&device_id);
             // A successful link makes an earlier refusal stale (CLU-02, issue
             // 544): the refusal carried beside the pairing goes away.
             state.refusals.remove(&device_id);
@@ -616,7 +788,6 @@ impl Inner {
                     closed: closed.clone(),
                     name: name.clone(),
                     platform,
-                    connected: true,
                     last_seen_ms: now_ms,
                 },
             );
@@ -638,11 +809,11 @@ impl Inner {
                 self.session().link_down(&device_id);
             }
             self.session()
-                .link_up(&device_id, &name, platform, session_tx);
+                .link_up(&device_id, &name, platform, transport, session_tx);
         }
         #[cfg(not(feature = "session"))]
         {
-            let _ = (replaced, session_tx);
+            let _ = (replaced, session_tx, transport);
         }
         let inner = self.clone();
         std::thread::spawn(move || {
@@ -713,13 +884,10 @@ impl Inner {
             }
             #[cfg(feature = "session")]
             self.pump_session(&conn, &session_rx, &mut can_send);
-            if last_rx.elapsed() > PING_TIMEOUT {
-                self.note_link_silent(&device_id, link_id);
+            if last_rx.elapsed() > PING_TIMEOUT && !can_send {
                 // A reader that can no longer send gives the peer's `Refuse` a
                 // few seconds, then ends the lane.
-                if !can_send {
-                    break;
-                }
+                break;
             }
         }
         let was_current = {
@@ -732,6 +900,19 @@ impl Inner {
                     .unwrap_or(false)
             {
                 state.links.remove(&device_id);
+                // CLU-01 (issue 633): a dropped link is redialled after 1 s
+                // (the first step of the bounded backoff).
+                if !self.stop.load(Ordering::SeqCst) {
+                    state.redial.insert(
+                        device_id.clone(),
+                        RedialState {
+                            failed_attempts: 1,
+                            next_at: Some(
+                                Instant::now() + Duration::from_millis(redial_delay_ms(1)),
+                            ),
+                        },
+                    );
+                }
                 removed = true;
             }
             removed
@@ -934,16 +1115,9 @@ impl Inner {
         true
     }
 
-    /// Mark the link of this lane disconnected after a silent read window.
-    fn note_link_silent(&self, device_id: &str, link_id: u64) {
-        if let Ok(mut state) = self.state.lock()
-            && let Some(link) = state.links.get_mut(device_id)
-            && link.link_id == link_id
-        {
-            link.connected = false;
-        }
-    }
-
+    /// Record that a frame of this lane arrived: the instant of the last
+    /// answered keepalive (CLU-01, issue 633 — the snapshot derives the
+    /// debounced presence from it).
     fn note_link_seen(&self, device_id: &str, link_id: u64) {
         let now_ms = self.now_ms();
         if let Ok(mut state) = self.state.lock() {
@@ -951,7 +1125,6 @@ impl Inner {
             if let Some(link) = state.links.get_mut(device_id)
                 && link.link_id == link_id
             {
-                link.connected = true;
                 link.last_seen_ms = now_ms;
             }
         }
@@ -1047,12 +1220,25 @@ impl Inner {
             self.refuse(&mut conn, &peer, RefusalReason::NotInTrustList);
             return;
         }
+        // CLU-01 (issue 633): a deliberate `disconnect` holds the peer closed
+        // in both directions until `connect` or a restart — an inbound rejoin
+        // while blocked is dropped without `Accepted` (a dial failure on the
+        // other side, never a refusal row: the trust stays paired).
+        let blocked = self
+            .state
+            .lock()
+            .ok()
+            .is_some_and(|state| state.manual_blocks.contains(&peer.id));
+        if blocked {
+            return;
+        }
         if !self.send_frame(&mut conn, &Frame::Accepted) {
             return;
         }
         let name = peer.name.clone();
         let platform = peer.platform;
-        self.install_link(peer.id, name, platform, conn);
+        let transport = peer.transport;
+        self.install_link(peer.id, name, platform, transport, conn);
     }
 
     fn handle_pair(
@@ -1237,7 +1423,8 @@ impl Inner {
             self.note_pairing_outcome(PairingOutcome::Paired);
             let name = peer.name.clone();
             let platform = peer.platform;
-            self.install_link(peer.id, name, platform, conn);
+            let transport = peer.transport;
+            self.install_link(peer.id, name, platform, transport, conn);
             return;
         }
         let attempts_left = {
@@ -1354,7 +1541,8 @@ impl Inner {
             JoinerPair::Paired => {
                 let name = peer.name.clone();
                 let platform = peer.platform;
-                self.install_link(peer.id.clone(), name, platform, conn);
+                let transport = peer.transport;
+                self.install_link(peer.id.clone(), name, platform, transport, conn);
                 self.note_pairing_outcome(PairingOutcome::Paired);
             }
             JoinerPair::Refused(reason) => {
@@ -1630,11 +1818,20 @@ impl Inner {
         if let Ok(mut state) = self.state.lock() {
             state.manual_blocks.remove(device_id);
         }
+        let _ = self.dial_paired(device_id);
+        self.snapshot()
+    }
+
+    /// One rejoin dial to a paired peer over discovery (CLU-01, issue 633):
+    /// the same path the command and the automatic redial use. Answers whether
+    /// a link was installed; a failed dial installs nothing and invents no
+    /// refusal row.
+    fn dial_paired(self: &Arc<Self>, device_id: &str) -> bool {
         let Some(trusted) = self.paired_peer(device_id) else {
-            return self.snapshot();
+            return false;
         };
         let Some(peer) = self.nearby_peer(device_id) else {
-            return self.snapshot();
+            return false;
         };
         let pin = trusted.cert_fingerprint.clone();
         let (mut conn, _peer_der) = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
@@ -1643,7 +1840,7 @@ impl Inner {
                 // A dial that fails is not a refusal: the pairing stays and no
                 // refused row is invented for an unreachable peer (CLU-02,
                 // issue 544).
-                return self.snapshot();
+                return false;
             }
         };
         let frame = match conn.read_frame() {
@@ -1651,19 +1848,26 @@ impl Inner {
                 self.log_frame("rx", &frame);
                 frame
             }
-            Err(_) => return self.snapshot(),
+            Err(_) => return false,
         };
         match frame {
             Frame::Accepted => {
-                self.install_link(peer.id.clone(), peer.name.clone(), peer.platform, conn);
+                self.install_link(
+                    peer.id.clone(),
+                    peer.name.clone(),
+                    peer.platform,
+                    peer.transport,
+                    conn,
+                );
+                true
             }
             Frame::Refuse { reason } => {
                 let reason = RefusalReason::parse(&reason).unwrap_or(RefusalReason::NotInTrustList);
                 self.record_refused(&peer.id, &peer.name, peer.platform, reason);
+                false
             }
-            _ => {}
+            _ => false,
         }
-        self.snapshot()
     }
 
     fn close_link(&self, device_id: &str, refuse: Option<RefusalReason>) {
@@ -1823,6 +2027,11 @@ struct LinkLane<'a> {
 pub struct ClusterService {
     inner: Arc<Inner>,
     accept_thread: Option<JoinHandle<()>>,
+    /// The reconnect driver (CLU-01, issue 633): one pass per second dials
+    /// every paired peer that is on the network, not present, not manually
+    /// blocked and not waiting out its backoff.
+    reconnect_thread: Option<JoinHandle<()>>,
+    driver_wake: Arc<DriverWake>,
 }
 
 impl ClusterService {
@@ -1882,6 +2091,8 @@ impl ClusterService {
                 links: HashMap::new(),
                 last_seen: HashMap::new(),
                 manual_blocks: HashSet::new(),
+                redial: HashMap::new(),
+                dialing: HashSet::new(),
                 frames: VecDeque::new(),
             }),
             port,
@@ -1913,9 +2124,18 @@ impl ClusterService {
             .map_err(|error| PortError::Cluster(format!("listener nonblocking: {error}")))?;
         let accept_inner = inner.clone();
         let handle = std::thread::spawn(move || accept_loop(accept_inner, listener));
+        let driver_wake = Arc::new(DriverWake::default());
+        let driver_inner = inner.clone();
+        let driver_wake_thread = driver_wake.clone();
+        let reconnect_thread = std::thread::Builder::new()
+            .name("sb-cluster-reconnect".to_string())
+            .spawn(move || reconnect_loop(driver_inner, driver_wake_thread))
+            .ok();
         Ok(Self {
             inner,
             accept_thread: Some(handle),
+            reconnect_thread,
+            driver_wake,
         })
     }
 
@@ -1982,6 +2202,7 @@ impl ClusterService {
 impl Drop for ClusterService {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::SeqCst);
+        self.driver_wake.stop();
         if let Ok(mut state) = self.inner.state.lock() {
             for link in state.links.drain().map(|(_, link)| link) {
                 link.closed.store(true, Ordering::SeqCst);
@@ -1993,9 +2214,22 @@ impl Drop for ClusterService {
         if let Ok(mut discovery) = self.inner.discovery.lock() {
             discovery.stop();
         }
+        if let Some(handle) = self.reconnect_thread.take() {
+            let _ = handle.join();
+        }
         if let Some(handle) = self.accept_thread.take() {
             let _ = handle.join();
         }
+    }
+}
+
+/// The reconnect driver of the service (CLU-01, issue 633): the 1 s pass that
+/// dials paired peers on the local network, honours a deliberate `disconnect`
+/// and spaces failed redials with the bounded backoff.
+fn reconnect_loop(inner: Arc<Inner>, wake: Arc<DriverWake>) {
+    while !inner.stop.load(Ordering::SeqCst) {
+        inner.reconnect_pass();
+        wake.wait(RECONNECT_TICK);
     }
 }
 

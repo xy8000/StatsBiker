@@ -1206,6 +1206,7 @@ export function createFixtureTransport(name: string): Transport {
     if (nearby !== undefined) {
       nearby.paired = true;
       nearby.connected = true;
+      nearby.linkLevel = 2;
       nearby.refusedReason = null;
     }
     clusterSnapshot.refused = clusterSnapshot.refused.filter((entry) => entry.deviceId !== deviceId);
@@ -1218,6 +1219,8 @@ export function createFixtureTransport(name: string): Transport {
         keyPinned: true,
         connected: true,
         lastSeenAgeMs: 200,
+        linkLevel: 2,
+        clusterState: "synced",
         replication: {
           state: "current",
           pendingCount: 0,
@@ -1228,6 +1231,7 @@ export function createFixtureTransport(name: string): Transport {
     } else {
       clusterSetPaired(deviceId, true);
     }
+    clusterSnapshot.clusterState = "synced";
   };
   const clusterUnpair = (deviceId: string): void => {
     clusterSnapshot.paired = clusterSnapshot.paired.filter((entry) => entry.deviceId !== deviceId);

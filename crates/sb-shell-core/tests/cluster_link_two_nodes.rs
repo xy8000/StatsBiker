@@ -348,7 +348,10 @@ fn disconnect_both(a: &Node, b: &Node) {
 fn reconnect_and_converge(a: &Node, b: &Node) {
     let a_id = a.device_id();
     let b_id = b.device_id();
+    // Both sides hold a manual-disconnect block and both clear it again: a
+    // block is honoured in both directions (CLU-01, issue 633).
     a.service.connect(&b_id);
+    b.service.connect(&a_id);
     assert!(
         wait_until(8_000, || a.replication_state(&b_id)
             == Some(ReplicationState::Current)

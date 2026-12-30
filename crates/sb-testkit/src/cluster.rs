@@ -372,6 +372,8 @@ struct ServiceData {
     connect_calls: usize,
     connect_refused: bool,
     connect_delay: Option<std::time::Duration>,
+    refresh_delay: Option<std::time::Duration>,
+    refresh_calls: usize,
     /// The last inventory published (CLU-15) and how many calls came.
     published_peripherals: Vec<PublishedPeripheral>,
     peripheral_publish_calls: usize,
@@ -407,6 +409,8 @@ impl FakeClusterService {
                 connect_calls: 0,
                 connect_refused: false,
                 connect_delay: None,
+                refresh_delay: None,
+                refresh_calls: 0,
                 published_peripherals: Vec::new(),
                 peripheral_publish_calls: 0,
                 published_known: Vec::new(),
@@ -448,11 +452,24 @@ impl FakeClusterService {
     }
 
     /// Make every `connect` call block for `delay` first — a dial stuck in
-    /// the port timeout (the cluster lane shutdown grace test).
+    /// the port timeout.
     pub fn set_connect_delay(&self, delay: std::time::Duration) {
         if let Ok(mut data) = self.data.lock() {
             data.connect_delay = Some(delay);
         }
+    }
+
+    /// Make every `refresh_discovery` call block for `delay` first — a lane
+    /// stuck in a slow port call (the cluster lane shutdown grace test).
+    pub fn set_refresh_delay(&self, delay: std::time::Duration) {
+        if let Ok(mut data) = self.data.lock() {
+            data.refresh_delay = Some(delay);
+        }
+    }
+
+    /// How many times `refresh_discovery` was called (the shell lane pass).
+    pub fn refresh_calls(&self) -> usize {
+        self.data.lock().map(|data| data.refresh_calls).unwrap_or(0)
     }
 
     /// Seed the replication state of one paired peer (the snapshot's
@@ -616,8 +633,13 @@ impl ClusterServicePort for FakeClusterService {
     }
 
     fn refresh_discovery(&self) {
+        let delay = self.data.lock().ok().and_then(|data| data.refresh_delay);
+        if let Some(delay) = delay {
+            std::thread::sleep(delay);
+        }
         if let Ok(mut data) = self.data.lock() {
             data.snapshots += 1;
+            data.refresh_calls += 1;
             let now_ms = data.clock.now_ms();
             if now_ms - data.discovery_look_at_ms >= DISCOVERY_REFRESH_INTERVAL_MS {
                 data.discovery_look_at_ms = now_ms;
@@ -711,6 +733,7 @@ impl ClusterServicePort for FakeClusterService {
                     device_id: peer.id.clone(),
                     connected: true,
                     last_seen_age_ms: Some(0),
+                    link_level: 3,
                 },
             );
             return self.build(&mut data);
@@ -744,6 +767,7 @@ impl ClusterServicePort for FakeClusterService {
                         device_id: device_id.to_string(),
                         connected: true,
                         last_seen_age_ms: Some(0),
+                        link_level: 3,
                     },
                 );
             } else {

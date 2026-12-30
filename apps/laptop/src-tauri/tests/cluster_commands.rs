@@ -14,8 +14,8 @@
 //! `ClusterStateDto`, a wrong code keeps the session and a right code pins the
 //! peer, connect/disconnect/unpair change the trust state, malformed input is
 //! a non-retryable `ErrorDto`, identity and trust survive a shell restart
-//! (the same port reopened), the background `sb-cluster` lane rejoins a
-//! paired discovered peer and stops on `shutdown`, and a shell built without a
+//! (the same port reopened), the background `sb-cluster` lane refreshes
+//! discovery and stops on `shutdown`, and a shell built without a
 //! cluster port answers the labelled retryable reason. The persistent identity
 //! and trust rows themselves are proven by `sb-cluster` and `sb-adapter-store`
 //! at the port boundary; the real `sb-cluster` wiring of `wire::open_cluster`
@@ -370,10 +370,11 @@ fn an_unwired_shell_answers_the_not_wired_error() {
     shell.shutdown();
 }
 
-/// Plan §5.3.7: the `sb-cluster` lane rejoins a paired peer that is
-/// discovered and not connected, and stops with the shell.
+/// CLU-01 (issue 633): the `sb-cluster` lane refreshes discovery and never
+/// dials a paired peer (the service's own reconnect driver dials); shutdown
+/// stops the lane.
 #[test]
-fn the_cluster_lane_rejoins_a_paired_discovered_peer_and_stops_on_shutdown() {
+fn the_cluster_lane_refreshes_discovery_and_stops_on_shutdown() {
     let dir = DataDir::new("lane");
     let clock = Arc::new(StepClock::new(EPOCH_MS));
     let service = FakeClusterService::new(this_device(), EPOCH_MS as i64);
@@ -392,24 +393,29 @@ fn the_cluster_lane_rejoins_a_paired_discovered_peer_and_stops_on_shutdown() {
     shell.start_cluster_runner();
     assert!(shell.cluster_thread_running());
     let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let state = shell.cluster_state().expect("cluster_state answers");
-        if state.paired.first().is_some_and(|row| row.connected) {
-            break;
-        }
+    while service.refresh_calls() == 0 {
         assert!(
             Instant::now() < deadline,
-            "the cluster lane dials the paired peer"
+            "the cluster lane passes discovery"
         );
         std::thread::sleep(Duration::from_millis(25));
     }
+    assert_eq!(
+        service.connect_calls(),
+        0,
+        "the lane never dials a paired peer"
+    );
     shell.shutdown();
     assert!(
         !shell.cluster_thread_running(),
         "shutdown stops the sb-cluster lane"
     );
     let snapshot: ClusterSnapshot = service.snapshot();
-    assert_eq!(snapshot.linked_id(PEER_ID), Some(true));
+    assert_eq!(
+        snapshot.linked_id(PEER_ID),
+        Some(false),
+        "the fake service was never asked to connect the peer"
+    );
 }
 
 /// Small local helper so the test can assert the fake port's link state
