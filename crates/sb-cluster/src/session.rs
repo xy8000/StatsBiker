@@ -49,12 +49,33 @@
 //!   `trigger().elect(false)` at once, the next-ranked one beat later, the
 //!   third two beats later; openraft's own election timeout stays the backstop.
 //!
+//! CS-06 adds the **on-demand write permit, the fence and the write
+//! authority** on top of the table (CLU-07, §8.7.3):
+//!
+//! * the permit entries of the log — `PermitRequest` (the owner asks when it
+//!   has something to write), `PermitGrant` (the leader grants it at the next
+//!   fence: the grant entry's log index, TTL `PERMIT_TTL_MS` = 3 s),
+//!   `PermitRenew` (only while values change — the fence stays, the expiry
+//!   moves), `PermitRelease` (the owner stops writing) and `PermitExpire`
+//!   (the window passed without a renewal); one permit per peripheral, and
+//!   the active-permit column of the inventory row is the permit table of the
+//!   snapshot;
+//! * the **owner's door** ([`SessionLaneHandle::submit_command`]) — a command
+//!   is judged by the domain's `write_verdict` over the committed permit row:
+//!   only the owner, only at the current fence (a stale fence is refused), only
+//!   while the permit is valid and a quorum is held;
+//! * the **write gate** ([`PeripheralWriteGate`], one per owned or claimed
+//!   peripheral) — derived every tick: a failed renewal, quorum loss, expiry,
+//!   release or a lost ownership claim (a competing claim) turns `Allowed` off
+//!   and stamps `stopped_at_ms`, so a loser is a reader within 200 ms
+//!   (`STOP_WRITES_MS`); without quorum there is no permit and no write —
+//!   record only.
+//!
 //! A member that is not the Raft leader forwards a membership entry to the
 //! leader over its trust link as `SessMsg { kind: "raft" }` `Propose` (the
 //! leader commits it and answers the outcome). The replicated session
-//! document (`session/state.rs`, `kind: "crdt"`), the permit entries and the
-//! other kinds land with CS-06/CS-09/CS-10; until then an inbound message of
-//! another kind is ignored.
+//! document (`session/state.rs`, `kind: "crdt"`) and the other kinds land
+//! with CS-09/CS-10; until then an inbound message of another kind is ignored.
 
 pub mod membership;
 pub mod raft;
@@ -69,20 +90,21 @@ use std::time::{Duration, Instant};
 use openraft::async_runtime::WatchReceiver;
 use openraft::metrics::RaftMetrics;
 use sb_domain::cluster_session::{
-    MemberKind, Presence, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole,
+    GrantRefusal, MemberKind, Presence, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole,
+    WriteVerdict, may_hold_permit,
 };
 use sb_ports::cluster_session::{
     ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
     ClusterSessionQuorum, ClusterSessionState, NoticeSeverity, PeripheralCapability,
-    PeripheralState, PublishedPeripheral, SessionMemberRole, SessionNoticeKind,
+    PeripheralState, PublishedPeripheral, SessionCommand, SessionMemberRole, SessionNoticeKind,
 };
 use sb_ports::{ClusterPlatform, ClusterTransportKind, ThisDevice};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
 use crate::session::membership::{
-    LeaderBasis, MemberRow, MembershipTable, MembershipView, PeripheralRow, SessionRequest,
-    VoterPlan, fallback_holder, view, voter_plan,
+    LeaderBasis, MemberRow, MembershipTable, MembershipView, PeripheralRow, PermitRow,
+    SessionRequest, VoterPlan, fallback_holder, view, voter_plan,
 };
 use crate::session::raft::{
     AppendReply, SessionLogStore, SessionNetworkFactory, SessionOutbound, SessionRaftNode,
@@ -111,6 +133,11 @@ pub const ELECTION_TRIGGER_AGAIN_MS: i64 = 250;
 /// three at ≈ 1.5 s, the survivors re-elect in ≤ 1 s").
 pub const LEADER_LOST_MS: i64 =
     sb_domain::cluster_session::SESSION_LOST_AFTER_BEATS as i64 * SESSION_HEARTBEAT_MS;
+
+/// CLU-07: how long a permit request, renewal or release waits for its log
+/// entry before the lane answers it as failed. A renewal that cannot reach
+/// the quorum is a failed renewal: the owner stops writing.
+pub const PERMIT_WAIT_MS: i64 = raft::SESSION_RPC_TIMEOUT_MS as i64;
 
 /// The deterministic node id of a device in the session group: the first 64
 /// bits of the SHA-256 of its device id (never 0), so every member derives the
@@ -184,6 +211,10 @@ pub struct SessionLaneStatus {
     pub main_device_id: Option<String>,
     /// The quorum of N and whether it is held right now.
     pub quorum: Option<ClusterSessionQuorum>,
+    /// This member's write gates (CLU-07): one per peripheral it owns or
+    /// claims, with the owner verdict, the fence and whether a write may go
+    /// out right now.
+    pub write_gates: Vec<PeripheralWriteGate>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
     /// The session block for `ClusterSnapshot.session`: `None` while no
@@ -206,6 +237,7 @@ impl Default for SessionLaneStatus {
             fence: 0,
             main_device_id: None,
             quorum: None,
+            write_gates: Vec::new(),
             error: None,
             state: None,
         }
@@ -219,6 +251,80 @@ pub enum ProposeOutcome {
     Committed(SessionResponse),
     /// The entry did not commit (no leader, no quorum, a fatal error).
     Failed(String),
+}
+
+/// The answer to one permit operation (CLU-07, §8.7.3 permit table). Every
+/// answer except `Granted`/`Renewed` means the owner has no write authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PermitOutcome {
+    /// The quorum granted the permit: its fence is the grant entry's log index.
+    Granted(PermitRow),
+    /// The renewal reached the quorum: the fence stayed, the expiry moved.
+    Renewed(PermitRow),
+    /// Nothing changed — a renewal was not requested (values stood still).
+    Unchanged,
+    /// The renewal could not reach the quorum: a failed renewal; the owner
+    /// stops writing within `STOP_WRITES_MS`.
+    FailedRenewal(String),
+    /// Refused before any entry: no quorum (record only) or a member that may
+    /// not hold a permit (a Mirror at N = 2, a display-only member, a
+    /// non-owner).
+    Refused(GrantRefusal),
+    /// No valid permit for this owner and peripheral.
+    NoPermit,
+    /// The owner released its permit; there is no standing permit afterwards.
+    Released,
+    /// The entry did not commit.
+    Failed(String),
+}
+
+/// One peripheral's write gate on this member, derived on every tick from the
+/// replicated table and the quorum census (CLU-07: "the owner is the only
+/// writer; the owner refuses any write that does not carry the current
+/// fence"). `Allowed` is the only verdict under which a write may go out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeripheralWriteGate {
+    pub peripheral_id: String,
+    /// The domain verdict at the owner's door (`WriteVerdict::Allowed` while a
+    /// write may go out; `NotOwner` for the loser of a competing claim).
+    pub verdict: WriteVerdict,
+    /// The committed permit fence while one is held.
+    pub fence: Option<u64>,
+    /// The permit expiry (epoch ms) while one is held.
+    pub expires_at_ms: Option<i64>,
+    /// Whether a quorum is held right now: without quorum every permit lapses
+    /// and nothing is written (record only).
+    pub quorum_held: bool,
+    /// Epoch ms when this gate last fell from allowed to not allowed (a
+    /// failed renewal, quorum loss, expiry, release or lost ownership).
+    pub stopped_at_ms: Option<i64>,
+}
+
+impl PeripheralWriteGate {
+    /// Whether a write may go out right now.
+    pub fn allowed(&self) -> bool {
+        self.verdict == WriteVerdict::Allowed
+    }
+}
+
+/// Which permit operation a lane event waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PermitOp {
+    Request,
+    Renew,
+    Release,
+}
+
+/// One permit operation waiting for its log entry to commit (CLU-07): the
+/// reply channel and the facts that tell its completion in the table.
+struct PermitWaiter {
+    op: PermitOp,
+    /// Lane-relative ms the operation was queued.
+    queued_at_ms: i64,
+    /// For a renewal: the fence and the expiry before the entry.
+    fence: u64,
+    expires_at_ms: i64,
+    reply: Sender<PermitOutcome>,
 }
 
 /// One thing that wakes the lane's loop.
@@ -249,6 +355,27 @@ enum LaneEvent {
     Ride { ride_id: String },
     /// This member leaves the session cleanly (§8.7.2 rule 4).
     Leave,
+    /// CLU-07: the owner asks the quorum for a write permit.
+    PermitRequest {
+        peripheral_id: String,
+        reply: Sender<PermitOutcome>,
+    },
+    /// CLU-07: the owner renews its permit, only while values change.
+    PermitRenew {
+        peripheral_id: String,
+        values_changed: bool,
+        reply: Sender<PermitOutcome>,
+    },
+    /// CLU-07: the owner releases its permit when writing stops.
+    PermitRelease {
+        peripheral_id: String,
+        reply: Sender<PermitOutcome>,
+    },
+    /// CLU-07: one command at the owner's door.
+    Command {
+        command: SessionCommand,
+        reply: Sender<WriteVerdict>,
+    },
     /// A queued proposal committed: its queue entry can go.
     Committed { key: String },
     /// A queued proposal did not commit (retried on the next drive tick).
@@ -354,6 +481,87 @@ impl SessionLaneHandle {
     /// goes to the leader, the row leaves the table and N shrinks by one.
     pub fn leave(&self) {
         let _ = self.events.send(LaneEvent::Leave);
+    }
+
+    /// CLU-07: the owner asks the quorum for a write permit on a peripheral it
+    /// owns, when it has something to write. The answer is the grant (its
+    /// fence is the grant entry's log index), a refusal (`NoQuorum`: record
+    /// only; `NotPermitted`: not the owner, a Mirror at N = 2, display only)
+    /// or a failure of the entry.
+    pub fn request_permit(&self, peripheral_id: &str) -> Receiver<PermitOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::PermitRequest {
+            peripheral_id: peripheral_id.to_string(),
+            reply: tx,
+        });
+        rx
+    }
+
+    /// CLU-07: renew the permit — only while values change. A renewal that
+    /// cannot reach the quorum answers `FailedRenewal` and the owner stops
+    /// writing within `STOP_WRITES_MS`.
+    pub fn renew_permit(
+        &self,
+        peripheral_id: &str,
+        values_changed: bool,
+    ) -> Receiver<PermitOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::PermitRenew {
+            peripheral_id: peripheral_id.to_string(),
+            values_changed,
+            reply: tx,
+        });
+        rx
+    }
+
+    /// CLU-07: the owner releases its permit when it stops writing — nobody
+    /// holds write authority while nothing is written.
+    pub fn release_permit(&self, peripheral_id: &str) -> Receiver<PermitOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::PermitRelease {
+            peripheral_id: peripheral_id.to_string(),
+            reply: tx,
+        });
+        rx
+    }
+
+    /// CLU-07, §8.7.3 invariant 2: one command at this member's owner door.
+    /// The answer is the domain verdict at the lane's clock: only the owner,
+    /// only under a valid permit at the current fence (`FenceMismatch` for a
+    /// stale one) and only with a quorum held.
+    pub fn submit_command(&self, command: &SessionCommand) -> Receiver<WriteVerdict> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::Command {
+            command: command.clone(),
+            reply: tx,
+        });
+        rx
+    }
+
+    /// The committed active permit of one peripheral (the replicated row):
+    /// `None` while nothing is written or the permit expired.
+    pub fn permit(&self, peripheral_id: &str) -> Option<PermitRow> {
+        self.state
+            .membership()
+            .active_permit(peripheral_id)
+            .cloned()
+    }
+
+    /// This member's write gates (CLU-07): one per peripheral it owns or
+    /// claims, with the verdict, the fence and when a gate last stopped.
+    pub fn write_gates(&self) -> Vec<PeripheralWriteGate> {
+        self.status
+            .lock()
+            .map(|status| status.write_gates.clone())
+            .unwrap_or_default()
+    }
+
+    /// The write gate of one peripheral of this member, `None` when the
+    /// peripheral is neither owned nor claimed here.
+    pub fn write_gate(&self, peripheral_id: &str) -> Option<PeripheralWriteGate> {
+        self.write_gates()
+            .into_iter()
+            .find(|gate| gate.peripheral_id == peripheral_id)
     }
 
     /// What the lane published last: identity, peers, leader, voters and the
@@ -505,6 +713,10 @@ impl SessionLane {
                         notice: None,
                         left: false,
                         published_peripherals: BTreeMap::new(),
+                        permit_waiters: BTreeMap::new(),
+                        gate_allowed: BTreeMap::new(),
+                        gate_stopped: BTreeMap::new(),
+                        lapsed_permits: BTreeMap::new(),
                     };
                     lane.run(events_rx).await;
                 });
@@ -571,7 +783,76 @@ fn pending_key(request: &SessionRequest) -> String {
         SessionRequest::Leader { .. } => "leader".to_string(),
         SessionRequest::Reach { .. } => "reach".to_string(),
         SessionRequest::Ride { .. } => "ride".to_string(),
+        SessionRequest::PermitRequest { peripheral_id, .. } => {
+            format!("permit_request:{peripheral_id}")
+        }
+        SessionRequest::PermitGrant { peripheral_id, .. } => {
+            format!("permit_grant:{peripheral_id}")
+        }
+        SessionRequest::PermitRenew { peripheral_id, .. } => {
+            format!("permit_renew:{peripheral_id}")
+        }
+        SessionRequest::PermitRelease { peripheral_id, .. } => {
+            format!("permit_release:{peripheral_id}")
+        }
+        SessionRequest::PermitExpire { peripheral_id, .. } => {
+            format!("permit_expire:{peripheral_id}")
+        }
     }
+}
+
+/// The answer of a permit operation whose entry did not commit (CLU-07): a
+/// renewal is a failed renewal, a request or a release failed. `None` for the
+/// entries the leader drives itself (`permit_grant:`, `permit_expire:`), which
+/// are retried on the next drive tick.
+fn permit_failure(key: &str, error: String) -> Option<PermitOutcome> {
+    if key.starts_with("permit_renew:") {
+        Some(PermitOutcome::FailedRenewal(error))
+    } else if key.starts_with("permit_request:") || key.starts_with("permit_release:") {
+        Some(PermitOutcome::Failed(error))
+    } else {
+        None
+    }
+}
+
+/// The owner's write gates of one member (CLU-07): one gate per peripheral
+/// this member owns in the table or claims in its own live inventory. A gate
+/// is `Allowed` only while this member owns the peripheral, holds a valid
+/// permit at the current fence and a quorum is held; a competing claim (the
+/// row names another owner now) reads `NotOwner` — the loser becomes a reader.
+pub fn write_gates_of(
+    table: &MembershipTable,
+    view: &MembershipView,
+    own_device: &str,
+    claimed: &BTreeSet<String>,
+    at_ms: i64,
+) -> Vec<PeripheralWriteGate> {
+    let mut ids = claimed.clone();
+    for row in table.peripherals.values() {
+        if row.owner_device_id == own_device {
+            ids.insert(row.peripheral_id.clone());
+        }
+    }
+    ids.into_iter()
+        .map(|peripheral_id| {
+            let permit = table.active_permit(&peripheral_id);
+            let fence = permit.map(|permit| permit.fence);
+            let mut verdict =
+                table.write_verdict(&peripheral_id, own_device, fence.unwrap_or(0), at_ms);
+            if verdict == WriteVerdict::Allowed && !view.held {
+                // Quorum loss lapses every permit: the session records only.
+                verdict = WriteVerdict::NoPermit;
+            }
+            PeripheralWriteGate {
+                peripheral_id,
+                verdict,
+                fence,
+                expires_at_ms: permit.map(|permit| permit.expires_at_ms),
+                quorum_held: view.held,
+                stopped_at_ms: None,
+            }
+        })
+        .collect()
 }
 
 /// One queued entry waiting for a leader to commit it.
@@ -620,6 +901,18 @@ struct Lane {
     notice: Option<ClusterSessionNotice>,
     left: bool,
     published_peripherals: BTreeMap<String, PeripheralRow>,
+    /// The permit operations of this member still waiting for their entry
+    /// (CLU-07), one per peripheral.
+    permit_waiters: BTreeMap<String, PermitWaiter>,
+    /// Whether the write gate of a peripheral was allowed on the last tick.
+    gate_allowed: BTreeMap<String, bool>,
+    /// Epoch ms when the write gate of a peripheral last fell to not allowed.
+    gate_stopped: BTreeMap<String, i64>,
+    /// The grant fences that lapsed with a quorum loss (CLU-06: "on quorum
+    /// loss every permit lapses"): the row keeps its window in the log until
+    /// it expires, so the lane remembers which fence lapsed and keeps that
+    /// gate closed until a fresh grant takes a new fence.
+    lapsed_permits: BTreeMap<String, u64>,
 }
 
 impl Lane {
@@ -715,16 +1008,36 @@ impl Lane {
                     device_id: self.own.device_id.clone(),
                 });
             }
+            LaneEvent::PermitRequest {
+                peripheral_id,
+                reply,
+            } => self.request_permit(&peripheral_id, reply),
+            LaneEvent::PermitRenew {
+                peripheral_id,
+                values_changed,
+                reply,
+            } => self.renew_permit(&peripheral_id, values_changed, reply),
+            LaneEvent::PermitRelease {
+                peripheral_id,
+                reply,
+            } => self.release_permit(&peripheral_id, reply),
+            LaneEvent::Command { command, reply } => self.answer_command(&command, reply),
             LaneEvent::Committed { key } => {
                 self.pending.retain(|entry| entry.key != key);
                 self.in_flight.remove(&key);
             }
             LaneEvent::Failed { key, error } => {
                 self.in_flight.remove(&key);
-                if key == "leave" || key == "leader" {
-                    // A membership step that cannot reach a leader is a fact
-                    // about the session, not a fatal lane error; keep it.
-                    let _ = error;
+                // A permit operation whose entry did not commit answers its
+                // caller now and is not retried: a renewal that cannot reach
+                // the quorum is a failed renewal (CLU-07).
+                if let Some(outcome) = permit_failure(&key, error) {
+                    self.pending.retain(|entry| entry.key != key);
+                    if let Some(peripheral_id) = key.split_once(':').map(|(_, id)| id.to_string())
+                        && let Some(waiter) = self.permit_waiters.remove(&peripheral_id)
+                    {
+                        let _ = waiter.reply.send(outcome);
+                    }
                 }
             }
             LaneEvent::Reconciled { result } => {
@@ -917,6 +1230,348 @@ impl Lane {
             .collect();
     }
 
+    /// CLU-07: one permit request at this member's own lane. Checked against
+    /// the table and the quorum before anything is proposed: without quorum
+    /// there is no permit (record only), and a permit is never granted to a
+    /// non-owner or to a member that may not hold one. A valid permit already
+    /// held is answered as is — one permit per peripheral, no second fence.
+    fn request_permit(&mut self, peripheral_id: &str, reply: Sender<PermitOutcome>) {
+        let now = self.uptime_ms();
+        let epoch = self.epoch_at(now);
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        let Some(row) = table.peripherals.get(peripheral_id) else {
+            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            return;
+        };
+        if row.owner_device_id != self.own.device_id {
+            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            return;
+        }
+        if !derived.held {
+            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NoQuorum));
+            return;
+        }
+        let own_kind = table
+            .members
+            .get(&self.own.device_id)
+            .map(MemberRow::kind)
+            .unwrap_or(MemberKind::Standard);
+        if !may_hold_permit(derived.own_role, own_kind, derived.quorum.members) {
+            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            return;
+        }
+        if let Some(permit) = row.active_permit.as_ref().filter(|permit| {
+            permit.holder_device_id == self.own.device_id
+                && permit.is_valid_at(epoch)
+                && self.lapsed_permits.get(peripheral_id) != Some(&permit.fence)
+        }) {
+            let _ = reply.send(PermitOutcome::Granted(permit.clone()));
+            return;
+        }
+        self.permit_waiters.insert(
+            peripheral_id.to_string(),
+            PermitWaiter {
+                op: PermitOp::Request,
+                queued_at_ms: now,
+                fence: 0,
+                expires_at_ms: 0,
+                reply,
+            },
+        );
+        self.queue(SessionRequest::PermitRequest {
+            peripheral_id: peripheral_id.to_string(),
+            owner_device_id: self.own.device_id.clone(),
+            requested_at_ms: epoch,
+        });
+    }
+
+    /// CLU-07: one renewal at this member's own lane — renewed only while
+    /// values change, and only on a quorum acknowledgement; a renewal that
+    /// cannot reach the quorum is a failed renewal.
+    fn renew_permit(
+        &mut self,
+        peripheral_id: &str,
+        values_changed: bool,
+        reply: Sender<PermitOutcome>,
+    ) {
+        if !values_changed {
+            let _ = reply.send(PermitOutcome::Unchanged);
+            return;
+        }
+        let now = self.uptime_ms();
+        let epoch = self.epoch_at(now);
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        let Some(permit) = table
+            .active_permit(peripheral_id)
+            .cloned()
+            .filter(|permit| {
+                permit.holder_device_id == self.own.device_id && permit.is_valid_at(epoch)
+            })
+        else {
+            let _ = reply.send(PermitOutcome::NoPermit);
+            return;
+        };
+        if !derived.held || self.lapsed_permits.get(peripheral_id) == Some(&permit.fence) {
+            // A renewal that cannot reach the quorum is a failed renewal; a
+            // permit that lapsed with the quorum loss has nothing to renew.
+            let _ = reply.send(PermitOutcome::FailedRenewal("no quorum".to_string()));
+            return;
+        }
+        self.permit_waiters.insert(
+            peripheral_id.to_string(),
+            PermitWaiter {
+                op: PermitOp::Renew,
+                queued_at_ms: now,
+                fence: permit.fence,
+                expires_at_ms: permit.expires_at_ms,
+                reply,
+            },
+        );
+        self.queue(SessionRequest::PermitRenew {
+            peripheral_id: peripheral_id.to_string(),
+            owner_device_id: self.own.device_id.clone(),
+            at_ms: epoch,
+            values_changed: true,
+        });
+    }
+
+    /// CLU-07: the owner releases its permit when it stops writing. Nothing
+    /// held, nothing to release: the answer is `Released` at once.
+    fn release_permit(&mut self, peripheral_id: &str, reply: Sender<PermitOutcome>) {
+        let now = self.uptime_ms();
+        let table = self.machine.membership();
+        let held = table
+            .active_permit(peripheral_id)
+            .is_some_and(|permit| permit.holder_device_id == self.own.device_id);
+        if !held {
+            let _ = reply.send(PermitOutcome::Released);
+            return;
+        }
+        self.permit_waiters.insert(
+            peripheral_id.to_string(),
+            PermitWaiter {
+                op: PermitOp::Release,
+                queued_at_ms: now,
+                fence: 0,
+                expires_at_ms: 0,
+                reply,
+            },
+        );
+        self.queue(SessionRequest::PermitRelease {
+            peripheral_id: peripheral_id.to_string(),
+            owner_device_id: self.own.device_id.clone(),
+        });
+    }
+
+    /// CLU-07, §8.7.3 invariant 2: one command at this owner's door. The
+    /// verdict is the domain rule over the committed permit row at the lane's
+    /// clock; without quorum every permit lapses, so nothing is allowed.
+    fn answer_command(&mut self, command: &SessionCommand, reply: Sender<WriteVerdict>) {
+        let now = self.uptime_ms();
+        let epoch = self.epoch_at(now);
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        let mut verdict = table.write_verdict(
+            &command.peripheral_id,
+            &self.own.device_id,
+            command.fence,
+            epoch,
+        );
+        if verdict == WriteVerdict::Allowed
+            && (!derived.held
+                || table
+                    .active_permit(&command.peripheral_id)
+                    .is_some_and(|permit| {
+                        self.lapsed_permits.get(&command.peripheral_id) == Some(&permit.fence)
+                    }))
+        {
+            verdict = WriteVerdict::NoPermit;
+        }
+        let _ = reply.send(verdict);
+    }
+
+    /// Answer the permit operations whose entry committed: the table is the
+    /// evidence (the grant row of this owner, the moved expiry at the same
+    /// fence, the cleared row), or the wait budget of `PERMIT_WAIT_MS` ran
+    /// out (CLU-07).
+    fn resolve_permits(&mut self, table: &MembershipTable, now: i64, derived: &MembershipView) {
+        let ids: Vec<String> = self.permit_waiters.keys().cloned().collect();
+        for peripheral_id in ids {
+            let Some(waiter) = self.permit_waiters.get(&peripheral_id) else {
+                continue;
+            };
+            let permit = table.active_permit(&peripheral_id).cloned();
+            let held_by_own = permit
+                .as_ref()
+                .is_some_and(|permit| permit.holder_device_id == self.own.device_id);
+            let outcome = match waiter.op {
+                PermitOp::Request => permit
+                    .filter(|permit| {
+                        held_by_own
+                            && self.lapsed_permits.get(&peripheral_id) != Some(&permit.fence)
+                    })
+                    .map(PermitOutcome::Granted),
+                PermitOp::Renew => match permit {
+                    Some(permit)
+                        if held_by_own
+                            && permit.fence == waiter.fence
+                            && permit.expires_at_ms > waiter.expires_at_ms =>
+                    {
+                        Some(PermitOutcome::Renewed(permit))
+                    }
+                    Some(permit) if held_by_own && permit.fence == waiter.fence => None,
+                    _ => Some(PermitOutcome::NoPermit),
+                },
+                PermitOp::Release => (!held_by_own).then_some(PermitOutcome::Released),
+            };
+            let outcome = outcome.or_else(|| {
+                if now - waiter.queued_at_ms < PERMIT_WAIT_MS {
+                    return None;
+                }
+                Some(match waiter.op {
+                    PermitOp::Request => {
+                        PermitOutcome::Failed("no permit grant committed".to_string())
+                    }
+                    PermitOp::Renew => {
+                        PermitOutcome::FailedRenewal("no quorum acknowledgement".to_string())
+                    }
+                    PermitOp::Release => {
+                        PermitOutcome::Failed("no release entry committed".to_string())
+                    }
+                })
+            });
+            // Without quorum a pending renewal has failed whatever the budget:
+            // the owner stops writing on this tick (CLU-07, STOP_WRITES_MS).
+            if outcome.is_none()
+                && waiter.op == PermitOp::Renew
+                && !derived.held
+                && now - waiter.queued_at_ms >= sb_domain::cluster_session::STOP_WRITES_MS
+            {
+                if let Some(waiter) = self.permit_waiters.remove(&peripheral_id) {
+                    let _ = waiter
+                        .reply
+                        .send(PermitOutcome::FailedRenewal("no quorum".to_string()));
+                }
+                continue;
+            }
+            if let Some(outcome) = outcome
+                && let Some(waiter) = self.permit_waiters.remove(&peripheral_id)
+            {
+                let _ = waiter.reply.send(outcome);
+            }
+        }
+    }
+
+    /// CLU-07: the leader grants the pending permit requests of the table at
+    /// the next fence — the grant entry's log index. Without quorum nothing
+    /// is granted; a holder that may not hold a permit is left to the state
+    /// machine, which refuses its grant.
+    fn grant_pending_permits(
+        &mut self,
+        table: &MembershipTable,
+        derived: &MembershipView,
+        epoch: i64,
+    ) {
+        if !derived.held {
+            return;
+        }
+        for (peripheral_id, pending) in &table.pending_permits {
+            let authority = table.grant_authority(&pending.owner_device_id, derived.held);
+            if !may_hold_permit(authority.role, authority.kind, authority.members) {
+                continue;
+            }
+            let key = format!("permit_grant:{peripheral_id}");
+            if self.pending.iter().any(|entry| entry.key == key) || self.in_flight.contains(&key) {
+                continue;
+            }
+            self.queue(SessionRequest::PermitGrant {
+                peripheral_id: peripheral_id.clone(),
+                owner_device_id: pending.owner_device_id.clone(),
+                issued_at_ms: epoch,
+            });
+        }
+    }
+
+    /// CLU-07: a permit whose validity window passed leaves the table through
+    /// one `PermitExpire` entry, so the expiry is in the log on every member.
+    fn expire_lapsed_permits(&mut self, table: &MembershipTable, epoch: i64) {
+        for (peripheral_id, holder) in table.expired_permits(epoch) {
+            let key = format!("permit_expire:{peripheral_id}");
+            if self.pending.iter().any(|entry| entry.key == key) || self.in_flight.contains(&key) {
+                continue;
+            }
+            self.queue(SessionRequest::PermitExpire {
+                peripheral_id: peripheral_id.clone(),
+                owner_device_id: holder,
+                at_ms: epoch,
+            });
+        }
+    }
+
+    /// CLU-06/CLU-07: on quorum loss every permit lapses. The row keeps its
+    /// window in the log until the expiry entry commits, so the lane remembers
+    /// the fence that lapsed: the gate stays closed and only a fresh grant —
+    /// a new fence — reopens the write.
+    fn note_permit_lapse(&mut self, table: &MembershipTable, derived: &MembershipView) {
+        if !derived.held {
+            for row in table.peripherals.values() {
+                if let Some(permit) = row.active_permit.as_ref() {
+                    self.lapsed_permits
+                        .insert(row.peripheral_id.clone(), permit.fence);
+                }
+            }
+            return;
+        }
+        self.lapsed_permits.retain(|peripheral_id, fence| {
+            table
+                .active_permit(peripheral_id)
+                .is_some_and(|permit| permit.fence == *fence)
+        });
+    }
+
+    /// Derive the write gates of this member for the tick (CLU-07) and stamp
+    /// the instant a gate fell to not allowed (a failed renewal, quorum loss,
+    /// expiry, release or a lost ownership claim).
+    fn update_write_gates(
+        &mut self,
+        table: &MembershipTable,
+        derived: &MembershipView,
+        epoch: i64,
+    ) -> Vec<PeripheralWriteGate> {
+        self.note_permit_lapse(table, derived);
+        let claimed: BTreeSet<String> = self.published_peripherals.keys().cloned().collect();
+        let mut gates = write_gates_of(table, derived, &self.own.device_id, &claimed, epoch);
+        for gate in &mut gates {
+            // A permit that lapsed with a quorum loss is no permit: the row is
+            // the old fence until the expiry or a fresh grant replaces it.
+            if let Some(fence) = gate.fence
+                && self.lapsed_permits.get(&gate.peripheral_id) == Some(&fence)
+            {
+                gate.verdict = WriteVerdict::NoPermit;
+                gate.fence = None;
+                gate.expires_at_ms = None;
+            }
+            let was_allowed = self
+                .gate_allowed
+                .get(&gate.peripheral_id)
+                .copied()
+                .unwrap_or(false);
+            let allowed = gate.allowed();
+            if was_allowed && !allowed {
+                self.gate_stopped.insert(gate.peripheral_id.clone(), epoch);
+            }
+            if allowed {
+                self.gate_stopped.remove(&gate.peripheral_id);
+            }
+            self.gate_allowed
+                .insert(gate.peripheral_id.clone(), allowed);
+            gate.stopped_at_ms = self.gate_stopped.get(&gate.peripheral_id).copied();
+        }
+        gates
+    }
+
     /// Spawn one proposal of the synchronous handle: `client_write` on the
     /// leader, the answer travels back over the reply channel.
     fn spawn_propose(&self, request: SessionRequest, reply: Sender<ProposeOutcome>) {
@@ -953,6 +1608,10 @@ impl Lane {
         let metrics = self.raft.metrics().borrow_watched().clone();
         self.publish(&metrics);
         let now = self.uptime_ms();
+        // Answer the permit operations whose log entry committed (CLU-07).
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        self.resolve_permits(&table, now, &derived);
         // The last instant the leader's heartbeat was on time: the three-beat
         // loss window of CLU-11 counts from here.
         if self.leader_heard_now(&metrics, now) {
@@ -1010,6 +1669,12 @@ impl Lane {
                 });
             }
             self.spawn_reconcile(&table, &metrics);
+            // CLU-07: grant the pending permit requests at the next fence and
+            // put the expiry of a lapsed permit into the log.
+            let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+            let epoch = self.epoch_at(now);
+            self.grant_pending_permits(&table, &derived, epoch);
+            self.expire_lapsed_permits(&table, epoch);
         }
         self.spawn_pending(&metrics);
     }
@@ -1140,7 +1805,24 @@ impl Lane {
             let events = self.events.clone();
             let leader = leader_device.clone();
             tokio::spawn(async move {
-                match propose_one(&raft, &outbound, leader.as_deref(), request).await {
+                let proposed = propose_one(&raft, &outbound, leader.as_deref(), request);
+                let result = if key.starts_with("permit_") {
+                    // A permit entry that cannot commit (no quorum) is a
+                    // failed renewal / refused grant (CLU-07): it must not
+                    // hang the caller past its wait budget.
+                    match tokio::time::timeout(
+                        Duration::from_millis(raft::SESSION_RPC_TIMEOUT_MS),
+                        proposed,
+                    )
+                    .await
+                    {
+                        Ok(result) => result,
+                        Err(_) => Err("no quorum acknowledgement".to_string()),
+                    }
+                } else {
+                    proposed.await
+                };
+                match result {
                     Ok(_) => {
                         let _ = events.send(LaneEvent::Committed { key });
                     }
@@ -1167,6 +1849,22 @@ impl Lane {
                     && table.basis == Some(*basis)
                     && table.fence > 0
             }
+            // The grant already applied: its pending request is consumed.
+            SessionRequest::PermitGrant {
+                peripheral_id,
+                owner_device_id,
+                ..
+            } => table
+                .pending_permit(peripheral_id)
+                .is_none_or(|pending| pending.owner_device_id != *owner_device_id),
+            // The permit already lapsed or was replaced: nothing to expire.
+            SessionRequest::PermitExpire {
+                peripheral_id,
+                owner_device_id,
+                ..
+            } => table
+                .active_permit(peripheral_id)
+                .is_none_or(|permit| permit.holder_device_id != *owner_device_id),
             _ => false,
         }
     }
@@ -1299,6 +1997,7 @@ impl Lane {
         let derived = view(&table, &self.own.device_id, &self.last_heard, now);
         let epoch = self.epoch_at(now);
         self.record_notice(&derived, epoch);
+        let gates = self.update_write_gates(&table, &derived, epoch);
         let own_session_id = self
             .status
             .lock()
@@ -1347,6 +2046,7 @@ impl Lane {
             held: derived.held,
             pair: derived.quorum.pair,
         });
+        status.write_gates = gates;
         status.state = state;
     }
 
@@ -1830,6 +2530,31 @@ mod tests {
                 session_id: "b41c".to_string(),
                 member: row(A, "LP-XPS 15"),
             },
+            SessionRequest::PermitRequest {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                requested_at_ms: 1_000,
+            },
+            SessionRequest::PermitGrant {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                issued_at_ms: 1_000,
+            },
+            SessionRequest::PermitRenew {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 2_000,
+                values_changed: true,
+            },
+            SessionRequest::PermitRelease {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+            },
+            SessionRequest::PermitExpire {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 4_000,
+            },
         ] {
             let json = serde_json::to_string(&entry).unwrap();
             let back: SessionRequest = serde_json::from_str(&json).unwrap();
@@ -1935,12 +2660,13 @@ mod tests {
         // the rows are ordered by peripheral id: h1 (own, read) then t1 (lost owner)
         assert_eq!(state.leases[0].peripheral_id, "h1");
         assert_eq!(state.leases[0].capability, PeripheralCapability::Read);
-        // the active-permit column reaches the lease row (CS-06 fills it)
+        // the active-permit column of the table reaches the lease row (CLU-07)
         let mut with_permit = table_lost_owner.clone();
         let mut h1 = with_permit.peripherals["h1"].clone();
         h1.active_permit = Some(crate::session::membership::PermitRow {
             holder_device_id: A.to_string(),
             fence: 9,
+            issued_at_ms: 1_000,
             expires_at_ms: 3_000,
         });
         with_permit.apply(7, &SessionRequest::Peripheral(h1));
@@ -2297,6 +3023,31 @@ mod tests {
             SessionRequest::Ride {
                 ride_id: "8f3c".to_string(),
             },
+            SessionRequest::PermitRequest {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                requested_at_ms: 1,
+            },
+            SessionRequest::PermitGrant {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                issued_at_ms: 1,
+            },
+            SessionRequest::PermitRenew {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 2,
+                values_changed: true,
+            },
+            SessionRequest::PermitRelease {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+            },
+            SessionRequest::PermitExpire {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                at_ms: 3,
+            },
         ]
         .iter()
         .map(pending_key)
@@ -2312,6 +3063,135 @@ mod tests {
         assert_eq!(keys[5], "leader");
         assert_eq!(keys[6], "reach");
         assert_eq!(keys[7], "ride");
+        assert_eq!(
+            keys[8..],
+            [
+                "permit_request:t1",
+                "permit_grant:t1",
+                "permit_renew:t1",
+                "permit_release:t1",
+                "permit_expire:t1",
+            ],
+            "every permit step of one peripheral has its own queue key"
+        );
+    }
+
+    #[test]
+    fn clu07_a_failed_permit_entry_is_a_failed_renewal_or_a_failed_request() {
+        let error = || "no quorum acknowledgement".to_string();
+        assert_eq!(
+            permit_failure("permit_renew:t1", error()),
+            Some(PermitOutcome::FailedRenewal(error()))
+        );
+        assert_eq!(
+            permit_failure("permit_request:t1", error()),
+            Some(PermitOutcome::Failed(error()))
+        );
+        assert_eq!(
+            permit_failure("permit_release:t1", error()),
+            Some(PermitOutcome::Failed(error()))
+        );
+        // the leader's own bookkeeping entries are retried, never answered
+        assert_eq!(permit_failure("permit_grant:t1", error()), None);
+        assert_eq!(permit_failure("permit_expire:t1", error()), None);
+        assert_eq!(permit_failure("leader", error()), None);
+    }
+
+    #[test]
+    fn clu07_the_write_gate_follows_the_owner_the_permit_the_fence_and_the_quorum() {
+        let mut table = table_of_two();
+        table.apply(
+            4,
+            &SessionRequest::Peripheral(peripheral("t1", A, "control", 3)),
+        );
+        table.apply(
+            5,
+            &SessionRequest::PermitRequest {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                requested_at_ms: 1_000,
+            },
+        );
+        table.apply(
+            6,
+            &SessionRequest::PermitGrant {
+                peripheral_id: "t1".to_string(),
+                owner_device_id: A.to_string(),
+                issued_at_ms: 1_000,
+            },
+        );
+        let heard = BTreeMap::from([(A.to_string(), 0i64), (B.to_string(), 0i64)]);
+        let claimed = BTreeSet::from(["t1".to_string()]);
+        // The owner writes under the grant at its fence while the window is open.
+        let derived = view(&table, A, &heard, 2_000);
+        let gates = write_gates_of(&table, &derived, A, &claimed, 2_000);
+        assert_eq!(gates.len(), 1);
+        assert!(gates[0].allowed());
+        assert_eq!(gates[0].fence, Some(6), "the grant entry's log index");
+        assert_eq!(gates[0].expires_at_ms, Some(4_000));
+        assert!(gates[0].quorum_held);
+        assert!(gates[0].stopped_at_ms.is_none());
+        // At the expiry the gate is refused (exclusive) — expiry in the table
+        // or not, the owner stops accepting.
+        let derived = view(&table, A, &heard, 4_000);
+        let gates = write_gates_of(&table, &derived, A, &claimed, 4_000);
+        assert_eq!(gates[0].verdict, WriteVerdict::Expired);
+        // A claimed peripheral of another member reads NotOwner: the loser of
+        // a competing claim becomes a reader.
+        let gates = write_gates_of(&table, &derived, B, &claimed, 2_000);
+        assert_eq!(gates.len(), 1);
+        assert_eq!(gates[0].verdict, WriteVerdict::NotOwner);
+        assert!(!gates[0].allowed(), "the loser of a claim is a reader");
+        // A claimed peripheral not in the inventory has no permit to write under.
+        let unknown = BTreeSet::from(["t9".to_string()]);
+        let gates = write_gates_of(&table, &derived, A, &unknown, 2_000);
+        let unknown_gate = gates
+            .iter()
+            .find(|gate| gate.peripheral_id == "t9")
+            .expect("the claimed peripheral stays gated");
+        assert_eq!(unknown_gate.verdict, WriteVerdict::NoPermit);
+        assert!(unknown_gate.fence.is_none());
+        // Quorum loss lapses the permit: at N = 2 the Main keeps the quorum
+        // (pair rule), so the no-quorum row needs a third member.
+        let mut three = table.clone();
+        three.apply(
+            7,
+            &SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: row("0000000000000000000000000000000c", "TV"),
+            },
+        );
+        three.apply(
+            8,
+            &SessionRequest::Peripheral(peripheral("t2", A, "control", 3)),
+        );
+        three.apply(
+            9,
+            &SessionRequest::PermitRequest {
+                peripheral_id: "t2".to_string(),
+                owner_device_id: A.to_string(),
+                requested_at_ms: 1_000,
+            },
+        );
+        three.apply(
+            10,
+            &SessionRequest::PermitGrant {
+                peripheral_id: "t2".to_string(),
+                owner_device_id: A.to_string(),
+                issued_at_ms: 1_000,
+            },
+        );
+        let alone = view(&three, A, &BTreeMap::new(), 2_000);
+        assert!(!alone.held, "one of three alive is no quorum");
+        let gates = write_gates_of(&three, &alone, A, &BTreeSet::new(), 2_000);
+        assert_eq!(gates.len(), 2, "both peripherals of the owner stay gated");
+        assert!(
+            gates
+                .iter()
+                .all(|gate| gate.verdict == WriteVerdict::NoPermit),
+            "without quorum there is no permit and no write: {gates:?}"
+        );
+        assert!(gates.iter().all(|gate| !gate.quorum_held));
     }
 
     fn unhex(hex: &str) -> Vec<u8> {

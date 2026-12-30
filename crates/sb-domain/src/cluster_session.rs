@@ -885,6 +885,22 @@ impl PermitTable {
         self.permits.len()
     }
 
+    /// Seed the table with a permit the quorum already committed: the fence
+    /// arrives from the log (the grant entry's index), not from `last_fence +
+    /// 1`, and the verdict rule over it is the same. The fence counter never
+    /// moves below it and a fresh grant replaces the row of that peripheral.
+    pub fn insert(&mut self, permit: Permit) {
+        self.last_fence = self.last_fence.max(permit.fence);
+        match self
+            .permits
+            .iter_mut()
+            .find(|stored| stored.peripheral == permit.peripheral)
+        {
+            Some(stored) => *stored = permit,
+            None => self.permits.push(permit),
+        }
+    }
+
     /// Grant an on-demand permit for one peripheral to its owner, at the next
     /// fence, valid for `PERMIT_TTL_MS`. One permit per peripheral: a fresh
     /// grant replaces the row.
@@ -2436,6 +2452,43 @@ mod tests {
         assert_eq!(table.permit_count(), 2, "still one permit per peripheral");
         assert_eq!(table.permit(&trainer).map(|p| p.fence), Some(3));
         assert_eq!(table.last_fence(), 3);
+    }
+
+    #[test]
+    fn clu07_a_committed_permit_seeds_the_table_at_its_log_fence() {
+        let mut table = PermitTable::new();
+        let trainer = DeviceId::new("trainer");
+        let owner = id("phone");
+        // the replicated row carries fence 12 (the grant entry's log index)
+        table.insert(Permit {
+            peripheral: trainer.clone(),
+            holder: owner.clone(),
+            fence: 12,
+            issued_at_ms: 1_000,
+            expires_at_ms: 4_000,
+        });
+        assert_eq!(table.last_fence(), 12);
+        assert_eq!(table.permit_count(), 1);
+        assert_eq!(
+            table.write_verdict(&trainer, &owner, &owner, 12, 2_000),
+            WriteVerdict::Allowed
+        );
+        assert_eq!(
+            table.write_verdict(&trainer, &owner, &owner, 11, 2_000),
+            WriteVerdict::FenceMismatch
+        );
+        // the next grant takes the next fence above the seeded one, one permit
+        // per peripheral
+        match table.grant(
+            &trainer,
+            &owner,
+            2_000,
+            authority(true, SessionRole::Main, MemberKind::Standard, 3),
+        ) {
+            GrantOutcome::Granted(permit) => assert_eq!(permit.fence, 13),
+            other => panic!("expected a grant, got {other:?}"),
+        }
+        assert_eq!(table.permit_count(), 1, "one permit per peripheral");
     }
 
     #[test]
