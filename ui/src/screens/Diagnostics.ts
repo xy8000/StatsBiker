@@ -311,6 +311,16 @@ export function clusterLogEventWord(kind: string): string {
       return t("screens.diagnostics.clusterLog.events.unpaired");
     case "syncState":
       return t("screens.diagnostics.clusterLog.events.sync");
+    case "dialFailed":
+      return t("screens.diagnostics.clusterLog.events.dialFailed");
+    case "sessionFormed":
+      return t("screens.diagnostics.clusterLog.events.sessionFormed");
+    case "sessionAdopted":
+      return t("screens.diagnostics.clusterLog.events.sessionAdopted");
+    case "leaderChanged":
+      return t("screens.diagnostics.clusterLog.events.leaderChanged");
+    case "joinRefused":
+      return t("screens.diagnostics.clusterLog.events.joinRefused");
     default:
       return kind;
   }
@@ -332,10 +342,87 @@ function clusterLogStateWord(word: string | null): string {
   }
 }
 
+/** The refusal-word prefix of a `refused: <refusal word>` cause (issue 670). */
+const CLUSTER_LOG_REFUSED_PREFIX = "refused: ";
+
+/** The catalogue word of one closed cause word; an unknown word prints as-is. */
+function clusterLogCauseWord(word: string): string {
+  switch (word) {
+    case "paired":
+      return t("screens.diagnostics.clusterLog.reasons.paired");
+    case "dial":
+      return t("screens.diagnostics.clusterLog.reasons.dial");
+    case "inbound":
+      return t("screens.diagnostics.clusterLog.reasons.inbound");
+    case "peer closed":
+      return t("screens.diagnostics.clusterLog.reasons.peerClosed");
+    case "read error":
+      return t("screens.diagnostics.clusterLog.reasons.readError");
+    case "frame error":
+      return t("screens.diagnostics.clusterLog.reasons.frameError");
+    case "write error":
+      return t("screens.diagnostics.clusterLog.reasons.writeError");
+    case "keepalive silence":
+      return t("screens.diagnostics.clusterLog.reasons.keepaliveSilence");
+    case "disconnect":
+      return t("screens.diagnostics.clusterLog.reasons.disconnect");
+    case "replaced":
+      return t("screens.diagnostics.clusterLog.reasons.replaced");
+    case "not nearby":
+      return t("screens.diagnostics.clusterLog.reasons.notNearby");
+    case "unreachable":
+      return t("screens.diagnostics.clusterLog.reasons.unreachable");
+    case "tls error":
+      return t("screens.diagnostics.clusterLog.reasons.tlsError");
+    case "hello failed":
+      return t("screens.diagnostics.clusterLog.reasons.helloFailed");
+    case "no reply":
+      return t("screens.diagnostics.clusterLog.reasons.noReply");
+    case "unexpected frame":
+      return t("screens.diagnostics.clusterLog.reasons.unexpectedFrame");
+    case "weight_election":
+      return t("screens.diagnostics.clusterLog.reasons.weightElection");
+    case "owner_loss_fallback":
+      return t("screens.diagnostics.clusterLog.reasons.ownerLossFallback");
+    case "not in the trust list":
+      return t("screens.diagnostics.clusterLog.reasons.notInTrustList");
+    case "protocol version":
+      return t("screens.diagnostics.clusterLog.reasons.protocolVersion");
+    case "data version":
+      return t("screens.diagnostics.clusterLog.reasons.dataVersion");
+    case "code expired":
+      return t("screens.diagnostics.clusterLog.reasons.codeExpired");
+    case "code cancelled":
+      return t("screens.diagnostics.clusterLog.reasons.codeCancelled");
+    default:
+      return word;
+  }
+}
+
+/**
+ * The display word of one cluster-log cause (`entry.reason`, issue 670): the
+ * link-lost cause, the link-restored origin, the dial failure, the
+ * leader-change basis and the refusal word of a `pairingRefused` or
+ * `joinRefused` entry. A `refused: <refusal word>` cause composes both words
+ * from the catalogue. A blank or absent cause prints nothing; an unknown word
+ * prints as-is, so a new core cause is never swallowed.
+ */
+export function clusterLogReasonWord(reason: string | null): string {
+  const word = reason === null ? "" : reason.trim();
+  if (word === "") return "";
+  if (word.startsWith(CLUSTER_LOG_REFUSED_PREFIX)) {
+    const refusal = clusterLogCauseWord(word.slice(CLUSTER_LOG_REFUSED_PREFIX.length).trim());
+    return `${t("screens.diagnostics.clusterLog.reasons.refused")}: ${refusal}`;
+  }
+  return clusterLogCauseWord(word);
+}
+
 /**
  * One cluster-log line (issue 639): `HH:MM:SS · <event> · <device name>` plus
- * ` · <detail>` where it applies (`synced`/`syncing`/`degraded`/`error` for a
- * `sync` event, the reason word for `pairing refused`).
+ * ` · <detail>` where it applies — the CLU-23 state word of a `sync` event
+ * (`synced`/`syncing`/`degraded`/`error`) and the cause word (`reason`, issue
+ * 670) of every other event that carries one (link lost/restored, dial
+ * failed, the session events, a refusal).
  */
 export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const joined = t("screens.diagnostics.logs.joined");
@@ -343,12 +430,10 @@ export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const kind = typeof entry.kind === "string" ? entry.kind : "";
   const event = clusterLogEventWord(kind);
   const device = typeof entry.deviceName === "string" ? entry.deviceName.trim() : "";
-  let detail = "";
-  if (kind === "syncState") {
-    detail = clusterLogStateWord(entry.state ?? null);
-  } else if (kind === "pairingRefused") {
-    detail = (entry.reason ?? "").trim();
-  }
+  const detail =
+    kind === "syncState"
+      ? clusterLogStateWord(entry.state ?? null)
+      : clusterLogReasonWord(entry.reason ?? null);
   return [clock, event, device, detail].filter((part) => part !== "").join(joined);
 }
 

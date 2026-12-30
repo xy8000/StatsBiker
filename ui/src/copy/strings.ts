@@ -2578,7 +2578,12 @@ export const strings = {
           paired: "paired",
           pairingRefused: "pairing refused",
           unpaired: "unpaired",
-          sync: "sync"
+          sync: "sync",
+          dialFailed: "dial failed",
+          sessionFormed: "session formed",
+          sessionAdopted: "session adopted",
+          leaderChanged: "leader changed",
+          joinRefused: "join refused"
         },
         // The four cluster-state words of CLU-23 (§635) the `sync` line carries.
         states: {
@@ -2586,6 +2591,36 @@ export const strings = {
           syncing: "syncing",
           degraded: "degraded",
           error: "error"
+        },
+        // issue 670: one display word per cause word an entry carries in
+        // `reason` — the link-lost cause, the link-restored origin, the dial
+        // failure, the leader-change basis and the refusal words. A
+        // `refused: <refusal word>` cause composes the refusal word here too.
+        reasons: {
+          refused: "refused",
+          paired: "paired",
+          dial: "dial",
+          inbound: "inbound",
+          peerClosed: "peer closed",
+          readError: "read error",
+          frameError: "frame error",
+          writeError: "write error",
+          keepaliveSilence: "keepalive silence",
+          disconnect: "disconnect",
+          replaced: "replaced",
+          notNearby: "not nearby",
+          unreachable: "unreachable",
+          tlsError: "tls error",
+          helloFailed: "hello failed",
+          noReply: "no reply",
+          unexpectedFrame: "unexpected frame",
+          weightElection: "weight election",
+          ownerLossFallback: "owner loss fallback",
+          notInTrustList: "not in the trust list",
+          protocolVersion: "protocol version",
+          dataVersion: "data version",
+          codeExpired: "code expired",
+          codeCancelled: "code cancelled"
         }
       },
       // The report preview lines: the same fact words the plain-text export

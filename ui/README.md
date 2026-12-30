@@ -5019,7 +5019,16 @@ PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
   (`HH:MM:SS · <event> · <device name>[ · <detail>]`, event vocabulary
   `screens.diagnostics.clusterLog.events.*`: `link restored`, `link lost`,
   `paired`, `pairing refused`, `unpaired`, `sync` with the four CLU-23 state
-  words). The core ring keeps 256 entries in memory (`CLUSTER_LOG_LIMIT`), the
+  words; issue 670 adds `dial failed`, `session formed`, `session adopted`,
+  `leader changed` and `join refused`). The detail is the CLU-23 state word of
+  a `sync` event and the entry's cause word (`reason`, issue 670) of every
+  other event that carries one: the link-lost cause, the link-restored origin,
+  the dial failure, the leader-change basis and the refusal word. All of them
+  read `screens.diagnostics.clusterLog.reasons.*` (`clusterLogReasonWord`), so
+  a `weight_election` basis prints `weight election` and a
+  `refused: <refusal word>` cause composes both words from the catalogue; an
+  unmapped cause still prints as-is. The core ring keeps 256 entries in memory
+  (`CLUSTER_LOG_LIMIT`), the
   DTO carries the newest 50 and the total; a ring larger than the view prints
   `showing newest 50 of <n>` and every list carries the quiet note `Cleared
   when the app restarts.`. The empty dialog names the hint line `Link changes,
