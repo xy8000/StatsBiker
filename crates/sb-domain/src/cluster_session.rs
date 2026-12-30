@@ -3053,7 +3053,7 @@ mod tests {
     fn script_writes(meter: &mut LinkMeter, seconds: i64, rtt_ms: u32, fail_every: Option<u32>) {
         for tick in 0..seconds * 2 {
             let at = tick * 500;
-            let failed = fail_every.is_some_and(|every| tick as u32 % every == 0);
+            let failed = fail_every.is_some_and(|every| (tick as u32).is_multiple_of(every));
             meter.record_attempt(at, !failed, (!failed).then_some(rtt_ms));
         }
     }
