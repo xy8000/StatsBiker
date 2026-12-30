@@ -723,3 +723,29 @@ trailing action slot (a Penpot pass cannot run while Penpot is off). The geometr
 to meanwhile: the action sits inside the row box (it adds no line and no height of its own), is at
 least 44 px tall (NFR-63), sits flush with the row's right edge and right of the state word, and a
 row without an action keeps 64 (phone) / 56 (wide) px.
+
+## Cluster table caption row and the DEVICE subline — issues 632/634/638 (2026-12-30)
+
+`cmp / cluster-row-wide` (1152 × 56) still carries the master's six text layers; the one Devices
+table of DSN-10 (2026-12-30 section) needs a caption row and a second DEVICE line, both code-side:
+
+- **Track list as a layout custom property.** `--cluster-row-columns` in `ui/src/theme/base.css`
+  holds the seven tracks (8 px dot, name, role, owns, controls, fence, trail). `ClusterRowWide.css`
+  reads it with `grid-template-columns: var(...)` and the screen's caption row
+  (`.sb-screen-cluster__columns`) reads the same property, so caption and cells share one grid
+  definition (no second `grid-template-columns` on the screen). `--cluster-lease-columns` does the
+  same for the LEASES table. Both are layout properties, not design tokens, so they live next to
+  the grid custom properties in base.css.
+- **Captioned STATE column on the `controls` slot.** The design (issue 632 §3) moves the state
+  word out of the trailing `trail` and into the captioned STATE column: the screen passes the
+  CLU-23 word in `controls` (restyled 12/600 `color.text.primary`), the CONNECTION cell is `owns`,
+  PAIRED is `fence`, and the trailing track is the action column alone. The contract's sixth text
+  layer `state` stays accepted and rendered in the trail (master sample 12/600) so the generated
+  contract keeps its prop; the screen collapses it with `""`.
+- **`subline` prop.** A new 12/400 `color.text.secondary` second line inside the DEVICE cell
+  (`this device`, `id d47e`, `this device · id d47e`), a code-side prop in the `actionSlot` sense
+  (not in the Penpot master). The cell's `textContent` stays the name while the subline is empty.
+- **Table roles.** The wide wrapper carries `role="table"` + `aria-label`, the caption cells
+  `role="columnheader"`, the row host `role="row"` and the text slots `role="cell"`; the screen
+  sets the row role on the host (not observed as an attribute, so the `role` prop keeps its role
+  word in `data-role`). Compact renders no caption row and no table roles.

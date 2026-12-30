@@ -579,3 +579,67 @@ of the device itself, not the name of the network.
 - `screens.cluster.emptyNearby`: `No other StatsBiker device on this local network yet.`.
 - `screens.cluster.trust.lan`: `No server, no account, no internet — both devices are on the
   same local network.`.
+
+## One Devices table, captioned columns, state words — 2026-12-30 (`CLU-01`, `CLU-23`, issues 632–638)
+
+The operator's 2026-12-30 review of the built screen: a device appeared three times (NEARBY,
+PAIRED DEVICES, REPLICATION), the wide table printed a caption row over nothing, `pending` was not
+wanted, `WHAT TRUST MEANS` was "compleatly over the top", `Wired`/`Wi-Fi` is known to the user and
+technical ids are noise. The screen now follows the one-table layout of issue 632:
+
+- **One device table, one row per device.** Section order: notice band (when a session runs) →
+  `Devices` → `Leases`; the session's quiet lines (`reconnecting cluster`, `STORE —`) sit under
+  LEASES. The `Devices` section line carries the label on the left and the quorum chip (with its
+  `held` / `no quorum` word) and the cluster state word on the right. Rows: this device → paired
+  (DTO order) → nearby-only → refused-only → remembered-only (KNOWN); a device appears exactly
+  once (a paired peer that is also discovered is one paired row, a refused-only peer that is also
+  discovered is one refused row, a remembered entry already listed is skipped).
+- **Columns (wide).** Caption row `DEVICE · ROLE · CONNECTION · STATE · PAIRED` (11/600 uppercase
+  `color.text.secondary`, one 16 px line, 8 px above the first row); the caption cells and the row
+  slots share one grid definition, the `--cluster-row-columns` layout custom property of
+  `theme/base.css` (measured at 1102 px content: 8 / 242 / 121 / 151 / 151 / 151 / 181, gap 16).
+  DEVICE = `name · platform` plus an optional second line `this device` / `id d47e`; ROLE = the
+  session role word (`Main`, `Mirrored`, `joining`, `lost`, `display only`), `—` in no session;
+  CONNECTION = the connection state (the three-bar link indicator of issue 633 lands in the
+  follow-up UI card); STATE = the cluster state word, `—` on unpaired rows; PAIRED =
+  `paired 27 Dec 2026` / `not paired` / `remembered` / `refused 03:53 · <reason>`; the trailing
+  track carries the action and no caption. `role="table"`, `columnheader`, `row` and `cell` make
+  the light-DOM rows a table to assistive tech. Compact keeps the `ClusterRowPhone` list with the
+  name line `Pixel 8 · phone`, the meta line (`this device` / `paired …` / `not paired` /
+  `remembered` / `refused …`) and the state word in the trail; no caption row.
+- **`REPLICATION` merges into the STATE column.** Vocabulary `synced` · `syncing` · `degraded` ·
+  `error` (lowercase, `screens.cluster.states.*`); the mapping lives in the core and the DTO
+  carries `ClusterPairedPeerDto.clusterState` and the aggregate `ClusterStateDto.clusterState`
+  (`null` when nothing is paired) — the UI computes no state. Mapping, first match wins:
+
+  | condition | word |
+  |---|---|
+  | `replication.state == blocked` | `error` |
+  | no link (debounced presence of issue 633, 5 s silence) | `degraded` |
+  | `replication.state == stale` | `degraded` |
+  | `replication.state == pending` or `pendingCount > 0` | `syncing` |
+  | `replication.state == current`, `pendingCount == 0`, link live | `synced` |
+
+  The aggregate is the worst of the paired rows (`error` > `degraded` > `syncing` > `synced`).
+  No `pending` count, no convergence clock and no wire word (`current`, `pending`, `stale`,
+  `blocked`) is rendered; the clock and the count move to the Diagnostics cluster log (issue 639).
+  The row's 8 px dot takes the state colour (`success` / `info` / `warning` / `danger`,
+  `text.disabled` on unpaired rows) and the word is always present.
+- **`WHAT TRUST MEANS` is dropped** (issue 636); the trust model stays in CLU-02/CLU-20/CLU-22 and
+  DSN-13 (decision 8 added there). The pairing dialog keeps `Pairing grants trust · unpair revokes
+  it` (`pairing.trustLine`) and `Both devices pin each other's key.` (`enterCode.pin`); the row's
+  `key pinned` suffix goes (it did not fit the PAIRED track).
+- **No transport word** (issue 637): `Wired`, `Wi-Fi`, `Unknown` and the TRANSPORT column copy
+  leave the cluster screen; the DTO field stays, the platform word (`laptop` / `phone`) stays in
+  the DEVICE cell, and the network keeps the name `local network`.
+- **Short id only on a name collision** (issue 638): the display name collision is computed over
+  the one device list (exact, trimmed, no case folding); a unique name renders no id, a colliding
+  name renders `id <short>` on every row of that name that carries a short id (wide: the DEVICE
+  second line, `this device · id d47e` when both apply; compact: appended to the meta line). A
+  remembered row carries no short id in the DTO and never invents one.
+- **`LEASES`** gains its own caption row in the same style (`Peripheral · Owner · Permit · State`
+  on the `--cluster-lease-columns` tracks; the score bars carry their `link score N of 3`
+  aria-label instead of a caption).
+- **Open items**: the connection indicator (three bars, no `Connect`/`Disconnect`, no
+  `not reachable`) is the follow-up UI card (issue 633); the DSN-10 frames are not redrawn
+  (Penpot is off), the written record above is the source.

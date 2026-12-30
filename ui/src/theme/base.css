@@ -161,6 +161,17 @@ textarea {
    * with it instead of `100dvh` (which would overflow the padded shell by
    * both insets); it equals `100dvh` wherever the insets are 0 px. */
   --sb-viewport-block: calc(100dvh - var(--sb-inset-top) - var(--sb-inset-bottom));
+  /* The Cluster screen's two wide table grids (DSN-10 2026-12-30, issue 634):
+   * the caption row and the rows read this one definition each, so every
+   * column stays aligned down the page. At the 1102 px content column the
+   * device tracks resolve to 8 / 242 / 121 / 151 / 151 / 151 / 181 px with the
+   * 16 px column gap (measured, issue 632). Layout properties, not design
+   * tokens — they live here with the other layout custom properties. */
+  --cluster-row-columns:
+    8px minmax(0, 1.6fr) minmax(0, 0.8fr) minmax(0, 1fr)
+    minmax(0, 1fr) minmax(0, 1fr) minmax(min-content, 1.2fr);
+  --cluster-lease-columns:
+    minmax(0, 1.4fr) 13px minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
 }
 
 @media (min-width: 600px) {

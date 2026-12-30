@@ -6823,14 +6823,17 @@ surfaces.
   data, so the box measurement diffs the cluster surface alone.
 - **`ui/e2e/cluster.spec.ts`** — the six-width NFR-63 gate now runs over
   `cluster-mirror`, `cluster-reconnecting` and `cluster-record-only` as well;
-  a new test reads the session rows on the phone and the laptop: the pair chip
-  `Quorum 1 of 2 · pair`, `held`, `This device · Mirrored`, the permitted
-  trainer row (`permit · fence 7 · <x> s left`, `permit`) and the proxied read
-  row (`LP-XPS 15 · read · via LP-XPS 15`, `no permit`, `link score 2 of 3`),
-  `reconnecting cluster` with the `lost · re-claim` row (no button, no
-  `Take over`), and the record-only band `No trainer · record only` (the band
-  keeps its 56 px on the laptop) with the
-  own-inventory and known-list empty notes and no session empty state.
+  a new test reads the session rows on the phone and the laptop against the
+  one Devices table (issues 632–638) and the LEASES table: the pair chip
+  `Quorum 1 of 2 · pair`, `held`, the three Devices rows of the mirrored
+  member (this device `Pixel 8 · phone` with role `Mirrored` at the laptop
+  width, the Main `LP-XPS 15 · laptop` with role `Main`, the remembered
+  `Garmin HRM`), the permitted trainer row (`permit · fence 7 · <x> s left`,
+  `permit`, `link score 3 of 3`) and the proxied read row (`LP-XPS 15 · read ·
+  via LP-XPS 15`, `no permit`, `link score 2 of 3`), `reconnecting cluster`
+  with the `lost · re-claim` row (no button, no `Take over`), and the
+  record-only band `No trainer · record only` (the band keeps its 56 px on the
+  laptop) with the empty-inventory note and no session empty state.
 - **`ui/e2e/cluster-session.spec.ts`** (new) — the ride's cluster surfaces in
   the browser:
   - the wide role/state slot (`Main`, `Mirrored · LP-XPS 15 leads`,

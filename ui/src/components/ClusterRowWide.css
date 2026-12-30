@@ -11,12 +11,13 @@
  * column; a long value wraps instead of truncating (style-guide §7 rule 1).
  * [hidden] is honoured explicitly for a collapsed slot.
  *
- * issue 513: the last column is the `trail` — the state word and, beside it,
- * the action slot the owning screen fills (the action sits on the row, right).
- * `minmax(min-content, 1.2fr)` keeps the six-column geometry while an empty
- * slot collapses (`:empty`); with an action the track grows to the buttons'
- * width and the fr columns yield, so the row never wraps the action onto a
- * line of its own.
+ * issue 632 / 634 (DSN-10 2026-12-30): the track list is defined once in
+ * `--cluster-row-columns` (ui/src/theme/base.css) and the screen's caption row
+ * reads the same definition, so every caption sits over its cells. The
+ * captioned STATE column is the `controls` slot (12/600 primary); the trail is
+ * the action column alone (`minmax(min-content, 1.2fr)` grows to the buttons'
+ * width while the fr columns yield, so the row never wraps the action onto a
+ * line of its own; an empty slot collapses with `:empty`).
  */
 
 /* issue 513: named areas keep every cell in its column even when a slot is
@@ -26,9 +27,7 @@
  * 2: one row geometry, the columns aligned down the page. */
 .sb-cluster-row-wide {
   display: grid;
-  grid-template-columns:
-    8px minmax(0, 1.6fr) minmax(0, 0.8fr) minmax(0, 1fr)
-    minmax(0, 1fr) minmax(0, 1fr) minmax(min-content, 1.2fr);
+  grid-template-columns: var(--cluster-row-columns);
   grid-template-areas: "dot name role owns controls fence trail";
   align-items: center;
   column-gap: var(--space-4);
@@ -52,14 +51,27 @@
   background-color: var(--color-status-success);
 }
 
+/* The DEVICE cell: the name line and the optional second line (`this device` /
+ * `id d47e`, issue 638) stacked in one track. */
 .sb-cluster-row-wide__name {
   grid-area: name;
+  display: flex;
+  flex-direction: column;
   min-inline-size: 0;
   /* name 16/600 in the master: type.body 15/600, no 16 px step exists. */
   font-size: var(--type-body);
   font-weight: 600;
   line-height: 1.3334;
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-cluster-row-wide__subline {
+  /* type.label 12/400/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -74,8 +86,8 @@
   overflow-wrap: anywhere;
 }
 
-.sb-cluster-row-wide__owns,
-.sb-cluster-row-wide__controls {
+.sb-cluster-row-wide__owns {
+  grid-area: owns;
   min-inline-size: 0;
   /* type.body.small 13/400/18 (style-guide §3). */
   font-size: var(--type-small);
@@ -85,12 +97,17 @@
   overflow-wrap: anywhere;
 }
 
-.sb-cluster-row-wide__owns {
-  grid-area: owns;
-}
-
+/* The captioned STATE column (controls slot, issue 634): 12/600 primary — the
+ * state word is the message of the row, never colour alone. */
 .sb-cluster-row-wide__controls {
   grid-area: controls;
+  min-inline-size: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .sb-cluster-row-wide__fence {
@@ -113,6 +130,8 @@
   min-inline-size: 0;
 }
 
+/* The contract's `state` layer stays in the trail; the Cluster screen collapses
+ * it with `""` (the word lives in the captioned `controls` cell). */
 .sb-cluster-row-wide__state {
   flex: 0 0 auto;
   /* The state word keeps its line: it is the message of the row and never
@@ -127,8 +146,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The action slot: `:empty` collapses so an action-less row keeps the state
- * word on the row edge (the trail's gap and the slot vanish together). */
+/* The action slot: `:empty` collapses so an action-less row keeps the trail's
+ * gap and the slot together with nothing in the track. */
 .sb-cluster-row-wide__action {
   display: flex;
   align-items: center;
