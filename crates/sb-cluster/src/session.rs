@@ -73,12 +73,28 @@
 //!
 //! A member that is not the Raft leader forwards a membership entry to the
 //! leader over its trust link as `SessMsg { kind: "raft" }` `Propose` (the
-//! leader commits it and answers the outcome). The replicated session
-//! document (`session/state.rs`, `kind: "crdt"`) and the other kinds land
-//! with CS-09/CS-10; until then an inbound message of another kind is ignored.
+//! leader commits it and answers the outcome). The `reading` / `command` /
+//! `ack` kinds land with CS-10/CS-11.
+//!
+//! CS-09 adds the **replicated session document** ([`state`], one `loro`
+//! document per session, carried as `SessMsg { kind: "crdt" }`): the session
+//! words the Main writes, the adjusted plan, the last-writer-wins settings,
+//! athlete values and plain desired values, the event list (one shape, unique
+//! id, `requested at`, applied once by the Main), and the owner-published
+//! inventory rows and 1 Hz metric series. The lane gossips the increments to
+//! every linked peer, the Main ticks the document at 1 Hz (sequence, tick
+//! count, 120 s metric window) and applies the pending events in its order,
+//! and the **drop rule** of Q19/Q20 is applied when the published view is
+//! built (`reconnecting cluster` while a non-Main receives nothing from the
+//! Main; the Main drops a secondary's stale values). A **late joiner** asks
+//! the Main for one atomic snapshot over `SessMsg { kind: "sync" }`
+//! ([`SyncMessage`]), shows `joining` until it applied, discards a truncated
+//! or corrupted snapshot and asks again, and consumes the increments from the
+//! snapshot's sequence on.
 
 pub mod membership;
 pub mod raft;
+pub mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,7 +108,8 @@ use openraft::metrics::RaftMetrics;
 use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
     GrantRefusal, LinkMeter, LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach,
-    ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole, WriteVerdict, may_hold_permit,
+    ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict,
+    may_hold_permit,
 };
 use sb_ports::cluster_session::{
     ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
@@ -110,6 +127,9 @@ use crate::session::membership::{
 use crate::session::raft::{
     AppendReply, SessionLogStore, SessionNetworkFactory, SessionOutbound, SessionRaftNode,
     SessionResponse, SessionRpc, SessionStateMachine, SessionTypeConfig,
+};
+use crate::session::state::{
+    DropRule, PublishedRow, SessionDocView, SessionDocument, SnapshotApply, apply_snapshot,
 };
 use crate::trust::{hex_encode, sha256_hex};
 
@@ -138,6 +158,28 @@ pub const REACH_PROBE_TTL_MS: u64 = 1_000;
 /// three at ≈ 1.5 s, the survivors re-elect in ≤ 1 s").
 pub const LEADER_LOST_MS: i64 =
     sb_domain::cluster_session::SESSION_LOST_AFTER_BEATS as i64 * SESSION_HEARTBEAT_MS;
+
+/// CLU-09: the joiner asks the Main for the snapshot again at this gap until
+/// the snapshot applied (a discarded snapshot is re-requested).
+pub const SYNC_REQUEST_AGAIN_MS: i64 = 250;
+
+/// CLU-08: the 1 Hz tick of the replicated session document — the Main
+/// advances the sequence and the tick count, stamps its clock and trims the
+/// metric series to the last 120 s (`SNAPSHOT_METRICS_MS`).
+pub const SESSION_DOC_TICK_MS: u64 = 1_000;
+
+/// One message of the late-join handshake (CLU-09) over
+/// `SessMsg { kind: "sync" }`: the joiner's request, the Main's atomic
+/// snapshot with the sequence it was taken at.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "sync", rename_all = "snake_case")]
+pub enum SyncMessage {
+    /// The joiner asks the Main for the session document snapshot.
+    Request { state_vector: Vec<u8> },
+    /// The Main's snapshot and the session sequence it was taken at: the
+    /// joiner consumes the increments from that sequence on.
+    Snapshot { seq: u64, snapshot: Vec<u8> },
+}
 
 /// CLU-07: how long a permit request, renewal or release waits for its log
 /// entry before the lane answers it as failed. A renewal that cannot reach
@@ -383,6 +425,39 @@ enum LaneEvent {
     Transport { kind: ClusterTransportKind },
     /// The one ride id of the session (CLU-08).
     Ride { ride_id: String },
+    /// One plain desired value of the replicated document (CLU-08): watts,
+    /// mode, scale, gear — no proposal path, the owner writes it.
+    Desired {
+        key: String,
+        value: String,
+        at_ms: i64,
+    },
+    /// One one-shot action submitted as an event (CLU-08, CLU-10).
+    Event {
+        id: String,
+        action: SessionAction,
+        requested_at_ms: i64,
+    },
+    /// The adjusted plan object being executed (CLU-09).
+    Plan {
+        plan_id: String,
+        plan: String,
+        at_ms: i64,
+    },
+    /// One last-writer-wins setting or athlete value (PLT-17).
+    Setting {
+        section: String,
+        key: String,
+        value: String,
+        at_ms: i64,
+    },
+    /// One 1 Hz sample of an owner-published metric series (CLU-08).
+    Metric {
+        peripheral_id: String,
+        metric: String,
+        value: i64,
+        at_ms: i64,
+    },
     /// This member leaves the session cleanly (§8.7.2 rule 4).
     Leave,
     /// CLU-07: the owner asks the quorum for a write permit.
@@ -422,6 +497,7 @@ pub struct SessionLaneHandle {
     outbound: Arc<SessionOutbound>,
     status: Arc<Mutex<SessionLaneStatus>>,
     state: SessionStateMachine,
+    view: Arc<Mutex<SessionDocView>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -522,6 +598,74 @@ impl SessionLaneHandle {
         let _ = self.events.send(LaneEvent::Ride {
             ride_id: ride_id.to_string(),
         });
+    }
+
+    /// Write one plain desired value into the replicated session document
+    /// (CLU-08): watts, mode, scale and gear are plain values applied by the
+    /// device that owns the peripheral — no proposal path, no Main as post
+    /// office. `at_ms` is the write's `updated_at` on the caller's clock.
+    pub fn desired(&self, key: &str, value: &str, at_ms: i64) {
+        let _ = self.events.send(LaneEvent::Desired {
+            key: key.to_string(),
+            value: value.to_string(),
+            at_ms,
+        });
+    }
+
+    /// Submit one one-shot action as an event of the shared state (CLU-08,
+    /// CLU-10): one unique id per request — two devices requesting the same
+    /// action are two requests.
+    pub fn submit_event(&self, id: &str, action: SessionAction, requested_at_ms: i64) {
+        let _ = self.events.send(LaneEvent::Event {
+            id: id.to_string(),
+            action,
+            requested_at_ms,
+        });
+    }
+
+    /// Write the adjusted plan object being executed into the document
+    /// (CLU-09): the plan object, not the template file.
+    pub fn write_plan(&self, plan_id: &str, plan: &str, at_ms: i64) {
+        let _ = self.events.send(LaneEvent::Plan {
+            plan_id: plan_id.to_string(),
+            plan: plan.to_string(),
+            at_ms,
+        });
+    }
+
+    /// Write one last-writer-wins setting (`settings`) or athlete value
+    /// (`athlete`) — PLT-17: last writer wins per key on `updated_at`, the
+    /// Main's sequence ordering an exact tie.
+    pub fn write_setting(&self, section: &str, key: &str, value: &str, at_ms: i64) {
+        let _ = self.events.send(LaneEvent::Setting {
+            section: section.to_string(),
+            key: key.to_string(),
+            value: value.to_string(),
+            at_ms,
+        });
+    }
+
+    /// Publish one 1 Hz sample of an owner-published metric series (CLU-08):
+    /// the owner is the only writer of its own series; the series keeps the
+    /// last 120 s.
+    pub fn publish_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+        let _ = self.events.send(LaneEvent::Metric {
+            peripheral_id: peripheral_id.to_string(),
+            metric: metric.to_string(),
+            value,
+            at_ms,
+        });
+    }
+
+    /// The read view of the replicated session document after the drop rule
+    /// (CLU-08, CLU-09): `joined` once the snapshot applied (or this member is
+    /// the Main), the session words, the plan, the desired values, the event
+    /// list, the kept inventory rows and metric series.
+    pub fn document_view(&self) -> SessionDocView {
+        self.view
+            .lock()
+            .map(|view| view.clone())
+            .unwrap_or_default()
     }
 
     /// Leave the session cleanly (§8.7.2 rule 4, CLU-06): the `Leave` entry
@@ -705,12 +849,14 @@ impl SessionLane {
         }));
         let log_store = SessionLogStore::default();
         let state = SessionStateMachine::default();
+        let view = Arc::new(Mutex::new(SessionDocView::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = SessionLaneHandle {
             events: events_tx.clone(),
             outbound: outbound.clone(),
             status: status.clone(),
             state: state.clone(),
+            view: view.clone(),
             stop: stop.clone(),
         };
         let thread = std::thread::Builder::new()
@@ -769,6 +915,17 @@ impl SessionLane {
                         notice: None,
                         left: false,
                         published_peripherals: BTreeMap::new(),
+                        doc: None,
+                        joined: false,
+                        snapshot_seq: None,
+                        snapshot_discards: 0,
+                        last_sync_request_ms: None,
+                        sent_vv: BTreeMap::new(),
+                        main_relay_epoch: None,
+                        view,
+                        cached_view: SessionDocView::default(),
+                        view_at_ms: None,
+                        view_version: None,
                         permit_waiters: BTreeMap::new(),
                         gate_allowed: BTreeMap::new(),
                         gate_stopped: BTreeMap::new(),
@@ -816,9 +973,9 @@ pub fn session_runtime() -> std::io::Result<tokio::runtime::Runtime> {
         .build()
 }
 
-/// The replicated session document (CLU-08, CLU-09): one `loro` document per
-/// session, snapshotted for a late joiner with `ExportMode::Snapshot`. The
-/// schema and the merge loop land with CS-09.
+/// The CS-01 dependency proof: a bare `loro` document, snapshotted with
+/// `ExportMode::Snapshot`. The replicated session document itself is
+/// [`state::SessionDocument`] (CLU-08, CLU-09).
 pub fn session_document() -> loro::LoroDoc {
     loro::LoroDoc::new()
 }
@@ -962,6 +1119,32 @@ struct Lane {
     notice: Option<ClusterSessionNotice>,
     left: bool,
     published_peripherals: BTreeMap<String, PeripheralRow>,
+    /// The replicated session document (CLU-08, CLU-09): `None` on a joiner
+    /// until the Main's snapshot applied.
+    doc: Option<SessionDocument>,
+    /// The session document of this member is live: it is the Main, or the
+    /// Main's snapshot applied (`joining` until then, CLU-09).
+    joined: bool,
+    /// The session sequence the applied snapshot was taken at (CLU-09).
+    snapshot_seq: Option<u64>,
+    /// Snapshots that were truncated or corrupted and discarded (CLU-09).
+    snapshot_discards: u32,
+    /// Lane-relative ms of the last snapshot request of the joiner.
+    last_sync_request_ms: Option<i64>,
+    /// Per peer: the document version this member already sent it.
+    sent_vv: BTreeMap<String, loro::VersionVector>,
+    /// Epoch ms at which a document update last arrived from the Main — the
+    /// anchor of the drop rule (Q19/Q20).
+    main_relay_epoch: Option<i64>,
+    /// The view published for [`SessionLaneHandle::document_view`].
+    view: Arc<Mutex<SessionDocView>>,
+    /// The cached view: the document is read out when it changed or at most
+    /// every drive tick, never on every fast tick.
+    cached_view: SessionDocView,
+    /// Lane-relative ms of the last time the view was read out of the document.
+    view_at_ms: Option<i64>,
+    /// The document version the cached view was read at.
+    view_version: Option<loro::VersionVector>,
     /// The permit operations of this member still waiting for their entry
     /// (CLU-07), one per peripheral.
     permit_waiters: BTreeMap<String, PermitWaiter>,
@@ -1030,6 +1213,7 @@ impl Lane {
         let mut fast = tokio::time::interval(Duration::from_millis(SESSION_LANE_TICK_MS));
         let mut slow = tokio::time::interval(Duration::from_millis(SESSION_LANE_DRIVE_MS));
         let mut beat = tokio::time::interval(Duration::from_millis(SESSION_LANE_BEAT_MS));
+        let mut second = tokio::time::interval(Duration::from_millis(SESSION_DOC_TICK_MS));
         loop {
             tokio::select! {
                 event = events.recv() => match event {
@@ -1053,6 +1237,12 @@ impl Lane {
                         break;
                     }
                     self.beat();
+                }
+                _ = second.tick() => {
+                    if self.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    self.second_tick();
                 }
             }
         }
@@ -1203,6 +1393,51 @@ impl Lane {
             LaneEvent::Ride { ride_id } => {
                 self.queue(SessionRequest::Ride { ride_id });
             }
+            LaneEvent::Desired { key, value, at_ms } => {
+                self.write_doc_lww(state::SECTION_DESIRED, &key, &value, at_ms);
+            }
+            LaneEvent::Event {
+                id,
+                action,
+                requested_at_ms,
+            } => {
+                if self.joined
+                    && let Some(doc) = self.doc.as_ref()
+                {
+                    doc.submit_event(&id, action, requested_at_ms);
+                }
+            }
+            LaneEvent::Plan {
+                plan_id,
+                plan,
+                at_ms,
+            } => {
+                if self.joined
+                    && let Some(doc) = self.doc.as_ref()
+                {
+                    doc.set_plan(&plan_id, &plan, at_ms);
+                }
+            }
+            LaneEvent::Setting {
+                section,
+                key,
+                value,
+                at_ms,
+            } => {
+                self.write_doc_lww(&section, &key, &value, at_ms);
+            }
+            LaneEvent::Metric {
+                peripheral_id,
+                metric,
+                value,
+                at_ms,
+            } => {
+                if self.joined
+                    && let Some(doc) = self.doc.as_ref()
+                {
+                    doc.publish_metric(&self.own.device_id, &peripheral_id, &metric, value, at_ms);
+                }
+            }
             LaneEvent::Leave => {
                 self.left = true;
                 self.join_requests.clear();
@@ -1264,15 +1499,28 @@ impl Lane {
                 total,
                 hex,
             } => {
-                let assembly = self.assemblies.entry(from.clone()).or_default();
-                match assembly.push(kind, index, total, &hex) {
-                    Ok(Some(message)) => {
-                        dispatch_message(&self.raft, &self.outbound, &from, kind, message);
+                // A malformed or oversized message drops its buffer and
+                // nothing else: the link stays up. The borrow of the assembly
+                // ends before the message is handled.
+                let complete = {
+                    let assembly = self.assemblies.entry(from.clone()).or_default();
+                    match assembly.push(kind, index, total, &hex) {
+                        Ok(Some(message)) => Some(message),
+                        Ok(None) => None,
+                        Err(_) => {
+                            assembly.discard(kind);
+                            None
+                        }
                     }
-                    Ok(None) => {}
-                    // A malformed or oversized message drops its buffer and
-                    // nothing else: the link stays up.
-                    Err(_) => assembly.discard(kind),
+                };
+                if let Some(message) = complete {
+                    match kind {
+                        // The replicated document (CLU-08) and the joiner
+                        // handshake (CLU-09) belong to the lane.
+                        SessKind::Crdt => self.on_crdt(&from, &message),
+                        SessKind::Sync => self.on_sync(&from, &message),
+                        _ => dispatch_message(&self.raft, &self.outbound, &from, kind, message),
+                    }
                 }
             }
             _ => {}
@@ -1430,6 +1678,250 @@ impl Lane {
                 )
             })
             .collect();
+        // CLU-08: the owner-published inventory row and its score in the
+        // replicated document, refreshed with every publish so the drop rule
+        // sees a fresh timestamp (Q19/Q20).
+        if self.joined
+            && let Some(doc) = self.doc.as_ref()
+        {
+            let at_ms = self.epoch_at(self.uptime_ms());
+            for peripheral in peripherals {
+                doc.publish_inventory(&PublishedRow {
+                    device_id: self.own.device_id.clone(),
+                    peripheral_id: peripheral.peripheral_id.clone(),
+                    name: peripheral.name.clone(),
+                    kind: peripheral.kind.clone(),
+                    protocol: peripheral.protocol.clone(),
+                    capability: peripheral.capability.word().to_string(),
+                    score: peripheral.score.value(),
+                    rssi_dbm: peripheral.rssi_dbm,
+                    rtt_p95_ms: peripheral.rtt_p95_ms,
+                    loss_permille: peripheral.loss_permille,
+                    at_ms,
+                });
+            }
+        }
+    }
+
+    /// The device id of the current Main (the committed fence holder, CLU-06).
+    fn main_device(&self) -> Option<String> {
+        self.machine.membership().main_device_id
+    }
+
+    /// Write one last-writer-wins value into the document with the Main's
+    /// sequence as the tie-break of PLT-17.
+    fn write_doc_lww(&mut self, section: &str, key: &str, value: &str, at_ms: i64) {
+        if !self.joined {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let seq = doc.session_u64(state::KEY_SEQ);
+        doc.write_lww(section, key, value, at_ms, seq, &self.own.device_id);
+    }
+
+    /// One document update (`SessMsg { kind: "crdt" }`) arrived from `from`
+    /// (CLU-08): merge it; the increments after the snapshot apply on top of
+    /// the applied snapshot. Before the snapshot nothing is merged — the
+    /// snapshot carries the whole state up to its sequence (CLU-09).
+    fn on_crdt(&mut self, from: &str, bytes: &[u8]) {
+        if !self.joined {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        if doc.import(bytes).is_err() {
+            return;
+        }
+        // The sender has what it sent, not what this member wrote since: the
+        // per-peer bookkeeping is never advanced here, so the next gossip
+        // round carries the own writes to it (an echoed op is a no-op on its
+        // side).
+        if self.main_device().as_deref() == Some(from) {
+            self.main_relay_epoch = Some(self.epoch_at(self.uptime_ms()));
+        }
+    }
+
+    /// One joiner-handshake message (`SessMsg { kind: "sync" }`, CLU-09).
+    fn on_sync(&mut self, from: &str, bytes: &[u8]) {
+        let Ok(message) = serde_json::from_slice::<SyncMessage>(bytes) else {
+            return;
+        };
+        match message {
+            SyncMessage::Request { .. } => self.answer_sync(from),
+            SyncMessage::Snapshot { seq, snapshot } => self.take_snapshot(from, seq, &snapshot),
+        }
+    }
+
+    /// The Main answers a joiner's snapshot request with one atomic snapshot
+    /// of the session document and the sequence it was taken at (CLU-09). A
+    /// member that is not the Main answers nothing: the joiner asks again and
+    /// reaches the Main through its snapshot.
+    fn answer_sync(&mut self, from: &str) {
+        if !self.joined {
+            return;
+        }
+        if self.main_device().as_deref() != Some(self.own.device_id.as_str()) {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let Ok(snapshot) = doc.export_snapshot() else {
+            return;
+        };
+        let seq = doc.session_u64(state::KEY_SEQ);
+        let message = SyncMessage::Snapshot { seq, snapshot };
+        if let Ok(payload) = serde_json::to_vec(&message) {
+            let _ = self.outbound.send_message(from, SessKind::Sync, &payload);
+        }
+    }
+
+    /// The joiner takes the Main's snapshot atomically (CLU-09): a truncated
+    /// or corrupted snapshot is discarded and the next request goes out; a
+    /// good one replaces the document in one step and the increments from its
+    /// sequence on apply on top.
+    fn take_snapshot(&mut self, from: &str, seq: u64, bytes: &[u8]) {
+        if self.joined {
+            return;
+        }
+        match apply_snapshot(
+            &mut self.doc,
+            &mut self.joined,
+            &mut self.snapshot_discards,
+            self.own_node,
+            seq,
+            bytes,
+        ) {
+            SnapshotApply::Applied { seq: applied } => {
+                self.snapshot_seq = Some(applied);
+                self.main_relay_epoch = Some(self.epoch_at(self.uptime_ms()));
+                self.sent_vv.clear();
+                if let Some(doc) = self.doc.as_ref() {
+                    // The snapshot's sender already holds everything in it.
+                    self.sent_vv.insert(from.to_string(), doc.version());
+                }
+            }
+            SnapshotApply::Discarded(_) => {}
+        }
+    }
+
+    /// The joiner side of the handshake: while this member has no document,
+    /// ask the Main (or every linked peer before a Main is known) for the
+    /// snapshot, at most every [`SYNC_REQUEST_AGAIN_MS`] (CLU-09).
+    fn request_snapshot(&mut self) {
+        if self.joined || self.left {
+            return;
+        }
+        let now = self.uptime_ms();
+        if self
+            .last_sync_request_ms
+            .is_some_and(|at| now - at < SYNC_REQUEST_AGAIN_MS)
+        {
+            return;
+        }
+        let state_vector = self
+            .doc
+            .as_ref()
+            .map(SessionDocument::state_vector)
+            .unwrap_or_default();
+        let Ok(payload) = serde_json::to_vec(&SyncMessage::Request { state_vector }) else {
+            return;
+        };
+        let targets: Vec<String> = match self.main_device() {
+            Some(main) if self.outbound.has_link(&main) => vec![main],
+            _ => self.outbound.link_ids(),
+        };
+        if targets.is_empty() {
+            return;
+        }
+        for target in targets {
+            let _ = self
+                .outbound
+                .send_message(&target, SessKind::Sync, &payload);
+        }
+        self.last_sync_request_ms = Some(now);
+    }
+
+    /// Send the document increments to every linked peer: whatever the peer
+    /// does not have yet since the last thing this member sent it (CLU-08).
+    /// The Main's own writes and every merged update ride the same loop, so a
+    /// member that missed one update is caught up by the next one.
+    fn gossip(&mut self) {
+        if !self.joined {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let version = doc.version();
+        for peer in self.outbound.link_ids() {
+            let known = self.sent_vv.get(&peer).cloned().unwrap_or_default();
+            if known == version {
+                continue;
+            }
+            let Ok(Some(update)) = doc.export_updates_since(&known) else {
+                continue;
+            };
+            if self
+                .outbound
+                .send_message(&peer, SessKind::Crdt, &update)
+                .is_ok()
+            {
+                self.sent_vv.insert(peer, version.clone());
+            }
+        }
+    }
+
+    /// The 1 Hz tick of the replicated document (CLU-08): the Main advances
+    /// the session sequence and the tick count, stamps its clock for the drop
+    /// rule and trims every metric series to the last 120 s (CLU-09).
+    fn second_tick(&mut self) {
+        if !self.joined || self.left {
+            return;
+        }
+        if self.main_device().as_deref() != Some(self.own.device_id.as_str()) {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let now = self.epoch_at(self.uptime_ms());
+        doc.bump_session(state::KEY_SEQ);
+        doc.bump_session(state::KEY_TICK);
+        doc.put_session(state::KEY_NOW_MS, &now.to_string());
+        doc.prune_metrics(now);
+    }
+
+    /// The Main orders the pending events of the document and applies each
+    /// exactly once (CLU-08, CLU-10): `(requested_at, id)` order; the
+    /// resulting state lands in the shared state (the `pause` / `resume` /
+    /// `stop` / `end ride` phase words) and the applied mark keeps a re-sync
+    /// from applying it twice.
+    fn apply_events(&mut self) {
+        if !self.joined || self.left {
+            return;
+        }
+        if self.main_device().as_deref() != Some(self.own.device_id.as_str()) {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        while let Some((_id, action)) = doc.apply_next_event() {
+            match action {
+                SessionAction::Pause => doc.put_session(state::KEY_PHASE, state::PHASE_PAUSED),
+                SessionAction::Resume => doc.put_session(state::KEY_PHASE, state::PHASE_RUNNING),
+                SessionAction::Stop | SessionAction::EndRide => {
+                    doc.put_session(state::KEY_PHASE, state::PHASE_FINISHED)
+                }
+                SessionAction::Next | SessionAction::SkipInterval => {}
+            }
+            doc.put_session(state::KEY_LAST_ACTION, action.word());
+            doc.bump_session(state::KEY_APPLIED_EVENTS);
+        }
     }
 
     /// CLU-07: one permit request at this member's own lane. Checked against
@@ -1809,6 +2301,7 @@ impl Lane {
     async fn tick(&mut self) {
         let metrics = self.raft.metrics().borrow_watched().clone();
         self.publish(&metrics);
+        self.gossip();
         let now = self.uptime_ms();
         // Answer the permit operations whose log entry committed (CLU-07).
         let table = self.machine.membership();
@@ -1879,6 +2372,10 @@ impl Lane {
             self.grant_pending_permits(&table, &derived, epoch);
             self.expire_lapsed_permits(&table, epoch);
         }
+        // CLU-09: the joiner asks for its snapshot; CLU-08/CLU-10: the Main
+        // applies the pending events of the document in its order.
+        self.request_snapshot();
+        self.apply_events();
         self.spawn_pending(&metrics);
     }
 
@@ -2261,6 +2758,50 @@ impl Lane {
         let table = self.machine.membership();
         let derived = view(&table, &self.own.device_id, &self.last_heard, now);
         let epoch = self.epoch_at(now);
+        // CLU-09: the Main is the source of the session document; a member
+        // that is not the Main is live only once the Main's snapshot applied
+        // and shows `joining` until then.
+        let own_is_main =
+            !self.left && derived.main_device_id.as_deref() == Some(self.own.device_id.as_str());
+        if own_is_main {
+            self.joined = true;
+            if self.doc.is_none() {
+                self.doc = Some(SessionDocument::new(self.own_node));
+            }
+        }
+        // CLU-08: the drop rule of Q19/Q20 applied to the document view.
+        let drop_rule = DropRule {
+            is_main: own_is_main,
+            now_ms: epoch,
+            main_relay_ms: self.main_relay_epoch,
+        };
+        let reconnecting = self.joined && drop_rule.reconnecting();
+        // Read the document out when it changed, or at most every drive tick
+        // (the drop rule is also a matter of the clock).
+        let version = self.doc.as_ref().map(SessionDocument::version);
+        let due = self
+            .view_at_ms
+            .is_none_or(|at| now - at >= SESSION_LANE_DRIVE_MS as i64);
+        if due || version != self.view_version {
+            self.cached_view = match self.doc.as_ref() {
+                Some(doc) if self.joined => doc.view(&self.own.device_id, &drop_rule),
+                _ => SessionDocView::default(),
+            };
+            self.view_version = version;
+            self.view_at_ms = Some(now);
+        }
+        self.cached_view.joined = self.joined;
+        self.cached_view.reconnecting = reconnecting;
+        if let Ok(mut guard) = self.view.lock() {
+            *guard = self.cached_view.clone();
+        }
+        let own_role = if self.left {
+            SessionRole::Lost
+        } else if !self.joined {
+            SessionRole::Joining
+        } else {
+            derived.own_role
+        };
         let no_eligible = self.no_eligible_main(&table);
         self.record_notice(&derived, epoch, no_eligible);
         let gates = self.update_write_gates(&table, &derived, epoch);
@@ -2280,7 +2821,8 @@ impl Lane {
             &derived,
             &self.own.device_id,
             &session_id,
-            self.left,
+            own_role,
+            reconnecting,
             self.notice.clone(),
         );
         let Ok(mut status) = self.status.lock() else {
@@ -2300,11 +2842,7 @@ impl Lane {
             .membership()
             .non_write_voter_ids()
             .collect();
-        status.role = if self.left {
-            SessionRole::Lost
-        } else {
-            derived.own_role
-        };
+        status.role = own_role;
         status.fence = table.fence;
         status.main_device_id = derived.main_device_id.clone();
         status.reach = self.reach.reach();
@@ -2386,7 +2924,8 @@ fn build_state(
     view: &MembershipView,
     own_device: &str,
     session_id: &str,
-    own_left: bool,
+    own_role: SessionRole,
+    reconnecting: bool,
     notice: Option<ClusterSessionNotice>,
 ) -> Option<ClusterSessionState> {
     if table.members.is_empty() {
@@ -2460,11 +2999,6 @@ fn build_state(
             }
         })
         .collect();
-    let own_role = if own_left {
-        SessionRole::Lost
-    } else {
-        view.own_role
-    };
     let kind = table
         .members
         .get(own_device)
@@ -2483,8 +3017,9 @@ fn build_state(
         },
         members,
         leases,
-        // The drop rule of the replicated document lands with CS-09.
-        reconnecting: false,
+        // CLU-08 drop rule (Q19/Q20): `reconnecting cluster` while a non-Main
+        // no longer receives the Main's updates.
+        reconnecting,
         notice,
     })
 }
@@ -2898,7 +3433,8 @@ mod tests {
         let now = 100;
         let heard = BTreeMap::from([(A.to_string(), 0i64), (B.to_string(), 0i64)]);
         let derived = view(&table, B, &heard, now);
-        let state = build_state(&table, &derived, B, "b41c", false, None).expect("a session");
+        let state = build_state(&table, &derived, B, "b41c", derived.own_role, false, None)
+            .expect("a session");
         assert_eq!(state.session_id, "b41c");
         assert_eq!(state.ride_id.as_deref(), Some("8f3c"));
         assert_eq!(state.role, SessionMemberRole::Mirrored);
@@ -2926,7 +3462,16 @@ mod tests {
             severity: NoticeSeverity::Warning,
             at_ms: 9_000,
         };
-        let state = build_state(&table, &main_lost, B, "b41c", false, Some(notice)).unwrap();
+        let state = build_state(
+            &table,
+            &main_lost,
+            B,
+            "b41c",
+            main_lost.own_role,
+            false,
+            Some(notice),
+        )
+        .unwrap();
         assert!(!state.quorum.held);
         assert_eq!(state.leases[0].state, PeripheralState::Halted);
         assert_eq!(
@@ -2945,7 +3490,16 @@ mod tests {
             &SessionRequest::Peripheral(peripheral("h1", A, "read", 1)),
         );
         let own_side = view(&table_lost_owner, A, &BTreeMap::new(), 10_000);
-        let state = build_state(&table_lost_owner, &own_side, A, "b41c", false, None).unwrap();
+        let state = build_state(
+            &table_lost_owner,
+            &own_side,
+            A,
+            "b41c",
+            own_side.own_role,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(state.leases.len(), 2);
         assert_eq!(
             state.role,
@@ -2966,7 +3520,16 @@ mod tests {
         });
         with_permit.apply(7, &SessionRequest::Peripheral(h1));
         let verdict = view(&with_permit, A, &BTreeMap::new(), 10_000);
-        let state = build_state(&with_permit, &verdict, A, "b41c", false, None).unwrap();
+        let state = build_state(
+            &with_permit,
+            &verdict,
+            A,
+            "b41c",
+            verdict.own_role,
+            false,
+            None,
+        )
+        .unwrap();
         let permit = state.leases[0]
             .active_permit
             .as_ref()
@@ -2985,6 +3548,7 @@ mod tests {
             &view(&MembershipTable::default(), A, &BTreeMap::new(), 1),
             A,
             "b41c",
+            SessionRole::Joining,
             false,
             None,
         );
@@ -3006,6 +3570,7 @@ mod tests {
             &verdict,
             "0000000000000000000000000000000d",
             "b41c",
+            verdict.own_role,
             false,
             None,
         )
@@ -3015,8 +3580,16 @@ mod tests {
         assert_eq!(state.quorum.quorum, 2);
         assert!(state.members[2].display_only);
         // a leaving member stops reading as a member of the set
-        let state =
-            build_state(&table, &view(&table, A, &heard, now), A, "b41c", true, None).unwrap();
+        let state = build_state(
+            &table,
+            &view(&table, A, &heard, now),
+            A,
+            "b41c",
+            SessionRole::Lost,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(state.role, SessionMemberRole::Lost);
     }
 
