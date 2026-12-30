@@ -15,29 +15,22 @@
 
 import "./SectionLabel.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 export class SectionLabel extends SbElement {
   static readonly observedAttributes = ["label"];
 
-  #label = "";
+  static override readonly textProps: TextProps = {
+    label: ""
+  };
+
+  declare label: string;
+
   #text: HTMLHeadingElement | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
 
   /** The label actually rendered: the prop or the master sample. */
   get displayLabel(): string {
-    return this.#label || t("components.sectionLabel.label");
+    return this.label || t("components.sectionLabel.label");
   }
 
   protected render(): void {

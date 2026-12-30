@@ -35,7 +35,7 @@
 
 import "./RideTopbar.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type BoolProps, type TextProps } from "../lib/element";
 import { ScaleStepper } from "./ScaleStepper";
 
 const DEFAULT_EXIT_NAME = "exit";
@@ -77,40 +77,28 @@ export class RideTopbar extends SbElement {
   ];
   static override readonly booleanAttributes = ["scale-hidden"];
 
-  #name = t("components.rideTopbar.name");
-  #exitLabel = t("components.rideTopbar.exit");
+  static override readonly textProps: TextProps = {
+    name: t("components.rideTopbar.name"),
+    exitLabel: t("components.rideTopbar.exit"),
+    scaleDecreaseName: { initial: "", trimmed: true, reflect: "non-empty" },
+    scaleIncreaseName: { initial: "", trimmed: true, reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    scaleHidden: false
+  };
+
+  declare exitLabel: string;
+  declare name: string;
+  declare scaleDecreaseName: string;
+  declare scaleHidden: boolean;
+  declare scaleIncreaseName: string;
+
   #exitName = DEFAULT_EXIT_NAME;
   #scale = DEFAULT_SCALE;
   #scaleCanDecrease: boolean | null = null;
   #scaleCanIncrease: boolean | null = null;
-  #scaleDecreaseName = "";
-  #scaleIncreaseName = "";
-  #scaleHidden = false;
   #parts: RideTopbarParts | null = null;
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get exitLabel(): string {
-    return this.#exitLabel;
-  }
-
-  set exitLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#exitLabel) return;
-    this.#exitLabel = next;
-    this.reflectString("exit-label", next);
-    this.requestRender();
-  }
 
   get exitName(): string {
     return this.#exitName;
@@ -155,60 +143,21 @@ export class RideTopbar extends SbElement {
     this.requestRender();
   }
 
-  get scaleDecreaseName(): string {
-    return this.#scaleDecreaseName;
-  }
-
-  set scaleDecreaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#scaleDecreaseName) return;
-    this.#scaleDecreaseName = next;
-    if (next === "") this.removeAttribute("scale-decrease-name");
-    else this.reflectString("scale-decrease-name", next);
-    this.requestRender();
-  }
-
-  get scaleIncreaseName(): string {
-    return this.#scaleIncreaseName;
-  }
-
-  set scaleIncreaseName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#scaleIncreaseName) return;
-    this.#scaleIncreaseName = next;
-    if (next === "") this.removeAttribute("scale-increase-name");
-    else this.reflectString("scale-increase-name", next);
-    this.requestRender();
-  }
-
   /** True when the nested scale stepper is hidden (WKT-29 free ride). */
-  get scaleHidden(): boolean {
-    return this.#scaleHidden;
-  }
-
-  set scaleHidden(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#scaleHidden) return;
-    this.#scaleHidden = next;
-    this.reflectBoolean("scale-hidden", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-ride-topbar");
     const parts = this.ensureParts();
 
-    parts.exit.setAttribute("aria-label", this.#exitLabel);
-    parts.name.hidden = this.#name === "";
-    parts.name.textContent = this.#name;
-    parts.scaleHost.hidden = this.#scaleHidden;
+    parts.exit.setAttribute("aria-label", this.exitLabel);
+    setSlotText(parts.name, this.name);
+    parts.scaleHost.hidden = this.scaleHidden;
 
     parts.scale.applyProps({
       value: this.#scale,
       canDecrease: this.#scaleCanDecrease,
       canIncrease: this.#scaleCanIncrease,
-      decreaseName: this.#scaleDecreaseName,
-      increaseName: this.#scaleIncreaseName
+      decreaseName: this.scaleDecreaseName,
+      increaseName: this.scaleIncreaseName
     });
   }
 

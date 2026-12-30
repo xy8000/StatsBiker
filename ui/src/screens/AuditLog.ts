@@ -53,7 +53,7 @@ import {
   type SyncAuditExportDto,
   type SyncAuditPreviewDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, textWord, type BoolProps } from "../lib/element";
 import { formatClockTime } from "../lib/format";
 import { destinationLabel } from "../lib/syncWords";
 import type { ScreenContext } from "./screen";
@@ -236,7 +236,12 @@ export class ScreenAuditLog extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
 
-  #wide = false;
+  static override readonly boolProps: BoolProps = {
+    wide: { mode: "strict" }
+  };
+
+  declare wide: boolean;
+
   #rideId = "";
   #parts: AuditParts | null = null;
   #dto: SyncAuditDto | null = null;
@@ -263,25 +268,13 @@ export class ScreenAuditLog extends SbElement {
   }
 
   /** True when the screen draws its wide (laptop) composition. */
-  get wide(): boolean {
-    return this.#wide;
-  }
-
-  set wide(value: boolean) {
-    const next = value === true;
-    if (next === this.#wide) return;
-    this.#wide = next;
-    this.reflectBoolean("wide", next);
-    this.requestRender();
-  }
-
   /** The ride the list is filtered to; "" means the whole log (`null`). */
   get rideId(): string {
     return this.#rideId;
   }
 
   set rideId(value: string) {
-    const next = value ?? "";
+    const next = textWord(value);
     if (next === this.#rideId) return;
     this.#rideId = next;
     if (next === "") delete this.dataset.rideId;
@@ -340,10 +333,10 @@ export class ScreenAuditLog extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-audit-log");
-    this.dataset.layout = this.#wide ? "wide" : "compact";
+    this.dataset.layout = this.wide ? "wide" : "compact";
     this.dataset.mode = this.#rideId === "" ? "whole" : "ride";
     const parts = this.ensureParts();
-    if (this.#wide) {
+    if (this.wide) {
       // The LaptopShell owns the header and the rail; its back chevron returns
       // to the Sync surface. The frame itself carries the `AUDIT LOG`
       // overline and the count in the content column.
@@ -461,8 +454,8 @@ export class ScreenAuditLog extends SbElement {
     parts.count.textContent = auditCountText(dto.totalCount);
 
     const page = entries.slice(0, this.#visible);
-    parts.wideTable.hidden = !this.#wide;
-    parts.list.hidden = this.#wide;
+    parts.wideTable.hidden = !this.wide;
+    parts.list.hidden = this.wide;
 
     if (page.length === 0) {
       parts.wideTable.replaceChildren();
@@ -475,7 +468,7 @@ export class ScreenAuditLog extends SbElement {
     } else {
       parts.emptyView.hidden = true;
       parts.emptyView.textContent = "";
-      if (this.#wide) {
+      if (this.wide) {
         parts.list.replaceChildren();
         parts.wideTable.replaceChildren(this.buildTable(page));
       } else {
@@ -622,10 +615,10 @@ export class ScreenAuditLog extends SbElement {
 
   /** Attach the layout's children once per arrangement. */
   private compose(parts: AuditParts): void {
-    const arrangement = this.#wide ? "wide" : "compact";
+    const arrangement = this.wide ? "wide" : "compact";
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    this.replaceChildren(...(this.#wide ? [parts.body] : [parts.header, parts.body]));
+    this.replaceChildren(...(this.wide ? [parts.body] : [parts.header, parts.body]));
   }
 
   private ensureParts(): AuditParts {

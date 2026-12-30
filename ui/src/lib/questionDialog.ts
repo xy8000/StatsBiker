@@ -32,7 +32,7 @@
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, type TextProps } from "./element";
 
 const DEFAULT_CONFIRM_NAME = "confirm";
 const DEFAULT_DISMISS_NAME = "dismiss";
@@ -53,12 +53,24 @@ export class QuestionDialog extends SbElement {
     "cancel-name"
   ];
 
-  #title = t("components.questionDialog.title");
-  #body = t("components.questionDialog.body");
-  #confirmLabel = t("components.questionDialog.confirm");
-  #confirmName = "";
-  #dismissLabel = t("components.questionDialog.dismiss");
-  #dismissName = "";
+  static override readonly textProps: TextProps = {
+    title: t("components.questionDialog.title"),
+    body: t("components.questionDialog.body"),
+    confirmLabel: t("components.questionDialog.confirm"),
+    /** The affirmative action's sb-action name; `""` falls back to `confirm`. */
+    confirmName: { initial: "", fallback: DEFAULT_CONFIRM_NAME, trimmed: true, reflect: "non-empty" },
+    dismissLabel: t("components.questionDialog.dismiss"),
+    /** The other answer's sb-action name; `""` falls back to `dismiss`. */
+    dismissName: { initial: "", fallback: DEFAULT_DISMISS_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  declare body: string;
+  declare confirmLabel: string;
+  declare confirmName: string;
+  declare dismissLabel: string;
+  declare dismissName: string;
+  declare title: string;
+
   #cancelName = "";
   #parts: QuestionDialogParts | null = null;
 
@@ -70,82 +82,6 @@ export class QuestionDialog extends SbElement {
 
   disconnectedCallback(): void {
     document.removeEventListener("keydown", this.onKeydown);
-  }
-
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
-    this.requestRender();
-  }
-
-  get confirmLabel(): string {
-    return this.#confirmLabel;
-  }
-
-  set confirmLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#confirmLabel) return;
-    this.#confirmLabel = next;
-    this.reflectString("confirm-label", next);
-    this.requestRender();
-  }
-
-  /** The affirmative action's sb-action name; `""` falls back to `confirm`. */
-  get confirmName(): string {
-    return this.#confirmName || DEFAULT_CONFIRM_NAME;
-  }
-
-  set confirmName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#confirmName) return;
-    this.#confirmName = next;
-    if (next === "") this.removeAttribute("confirm-name");
-    else this.reflectString("confirm-name", next);
-    this.requestRender();
-  }
-
-  get dismissLabel(): string {
-    return this.#dismissLabel;
-  }
-
-  set dismissLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#dismissLabel) return;
-    this.#dismissLabel = next;
-    this.reflectString("dismiss-label", next);
-    this.requestRender();
-  }
-
-  /** The other answer's sb-action name; `""` falls back to `dismiss`. */
-  get dismissName(): string {
-    return this.#dismissName || DEFAULT_DISMISS_NAME;
-  }
-
-  set dismissName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#dismissName) return;
-    this.#dismissName = next;
-    if (next === "") this.removeAttribute("dismiss-name");
-    else this.reflectString("dismiss-name", next);
-    this.requestRender();
   }
 
   /** The "no answer" exit's action name (scrim / Escape); defaults to dismiss. */
@@ -167,12 +103,12 @@ export class QuestionDialog extends SbElement {
     const parts = this.ensureParts();
     parts.shell.applyProps({ dismissName: this.cancelName });
     parts.form.applyProps({
-      title: this.#title,
-      body: this.#body,
+      title: this.title,
+      body: this.body,
       closable: false,
-      primaryLabel: this.#confirmLabel,
+      primaryLabel: this.confirmLabel,
       primaryName: this.confirmName,
-      secondaryLabel: this.#dismissLabel,
+      secondaryLabel: this.dismissLabel,
       secondaryName: this.dismissName
     });
   }

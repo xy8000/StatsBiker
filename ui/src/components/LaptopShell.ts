@@ -68,7 +68,7 @@
 import "./LaptopShell.css";
 import "../lib/wideActionBar.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { ButtonPrimary } from "./ButtonPrimary";
 import { ButtonSecondary } from "./ButtonSecondary";
 import { NavRail, type NavRailDeviceRow } from "./NavRail";
@@ -122,20 +122,45 @@ export class LaptopShell extends SbElement {
   ];
   static override readonly booleanAttributes = ["back", "menu", "footer-disabled"];
 
-  #title = t("components.laptopShell.title");
-  #subtitle = "";
-  #activeNav = "history";
-  #athlete = "";
+  static override readonly textProps: TextProps = {
+    title: t("components.laptopShell.title"),
+    subtitle: "",
+    activeNav: "history",
+    athlete: "",
+    /** Optional secondary wide header text action (L04 `Details ›`); "" none. */
+    linkLabel: "",
+    /** The sb-action name the wide header link action emits. */
+    linkName: "",
+    /** Optional wide header text action (L04 Summary's `Quit`); "" hides it. */
+    actionLabel: "",
+    /** The sb-action name the wide header action emits. */
+    actionName: "",
+    footerLabel: "",
+    /** The sb-action name the wide footer primary emits. */
+    footerAction: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    back: false,
+    menu: false,
+    footerDisabled: false
+  };
+
+  declare actionLabel: string;
+  declare actionName: string;
+  declare activeNav: string;
+  declare athlete: string;
+  declare back: boolean;
+  declare footerAction: string;
+  declare footerDisabled: boolean;
+  declare footerLabel: string;
+  declare linkLabel: string;
+  declare linkName: string;
+  declare menu: boolean;
+  declare subtitle: string;
+  declare title: string;
+
   #devices: NavRailDeviceRow[] | null = null;
-  #back = false;
-  #linkLabel = "";
-  #linkName = "";
-  #actionLabel = "";
-  #actionName = "";
-  #menu = false;
-  #footerLabel = "";
-  #footerAction = "";
-  #footerDisabled = false;
   #footerLeading: LaptopFooterAction[] = [];
   #expanded = true;
   #parts: LaptopShellParts | null = null;
@@ -150,132 +175,8 @@ export class LaptopShell extends SbElement {
     window.removeEventListener("resize", this.onResize);
   }
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get subtitle(): string {
-    return this.#subtitle;
-  }
-
-  set subtitle(value: string) {
-    const next = value ?? "";
-    if (next === this.#subtitle) return;
-    this.#subtitle = next;
-    this.reflectString("subtitle", next);
-    this.requestRender();
-  }
-
-  get activeNav(): string {
-    return this.#activeNav;
-  }
-
-  set activeNav(value: string) {
-    const next = value ?? "";
-    if (next === this.#activeNav) return;
-    this.#activeNav = next;
-    this.reflectString("active-nav", next);
-    this.requestRender();
-  }
-
-  get athlete(): string {
-    return this.#athlete;
-  }
-
-  set athlete(value: string) {
-    const next = value ?? "";
-    if (next === this.#athlete) return;
-    this.#athlete = next;
-    this.reflectString("athlete", next);
-    this.requestRender();
-  }
-
   /** True when the wide ScreenHeader shows the back chevron. */
-  get back(): boolean {
-    return this.#back;
-  }
-
-  set back(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#back) return;
-    this.#back = next;
-    this.reflectBoolean("back", next);
-    this.requestRender();
-  }
-
-  /** Optional secondary wide header text action (L04 `Details ›`); "" none. */
-  get linkLabel(): string {
-    return this.#linkLabel;
-  }
-
-  set linkLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#linkLabel) return;
-    this.#linkLabel = next;
-    this.reflectString("link-label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name the wide header link action emits. */
-  get linkName(): string {
-    return this.#linkName;
-  }
-
-  set linkName(value: string) {
-    const next = value ?? "";
-    if (next === this.#linkName) return;
-    this.#linkName = next;
-    this.reflectString("link-name", next);
-    this.requestRender();
-  }
-
-  /** Optional wide header text action (L04 Summary's `Quit`); "" hides it. */
-  get actionLabel(): string {
-    return this.#actionLabel;
-  }
-
-  set actionLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionLabel) return;
-    this.#actionLabel = next;
-    this.reflectString("action-label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name the wide header action emits. */
-  get actionName(): string {
-    return this.#actionName;
-  }
-
-  set actionName(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    this.reflectString("action-name", next);
-    this.requestRender();
-  }
-
   /** Whether the wide header draws the `⋯` menu; default false (ISSUE-249). */
-  get menu(): boolean {
-    return this.#menu;
-  }
-
-  set menu(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#menu) return;
-    this.#menu = next;
-    this.reflectBoolean("menu", next);
-    this.requestRender();
-  }
-
   /** The wide footer primary's label; "" hides the footer (ISSUE-249). */
   get footerLeading(): readonly LaptopFooterAction[] {
     return this.#footerLeading;
@@ -288,44 +189,7 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
-  get footerLabel(): string {
-    return this.#footerLabel;
-  }
-
-  set footerLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#footerLabel) return;
-    this.#footerLabel = next;
-    this.reflectString("footer-label", next);
-    this.requestRender();
-  }
-
-  /** The sb-action name the wide footer primary emits. */
-  get footerAction(): string {
-    return this.#footerAction;
-  }
-
-  set footerAction(value: string) {
-    const next = value ?? "";
-    if (next === this.#footerAction) return;
-    this.#footerAction = next;
-    this.reflectString("footer-action", next);
-    this.requestRender();
-  }
-
   /** True while the wide footer primary is disabled. */
-  get footerDisabled(): boolean {
-    return this.#footerDisabled;
-  }
-
-  set footerDisabled(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#footerDisabled) return;
-    this.#footerDisabled = next;
-    this.reflectBoolean("footer-disabled", next);
-    this.requestRender();
-  }
-
   /** Pass-through for the rail-foot device rows (null leaves the rail's samples). */
   get devices(): readonly NavRailDeviceRow[] | null {
     return this.#devices;
@@ -375,33 +239,33 @@ export class LaptopShell extends SbElement {
     this.classList.add("sb-laptop-shell");
     const parts = this.ensureParts();
     parts.header.applyProps({
-      title: this.#title,
-      subtitle: this.#subtitle,
-      back: this.#back,
-      linkLabel: this.#linkLabel,
-      linkName: this.#linkName || undefined,
-      actionLabel: this.#actionLabel,
-      actionName: this.#actionName,
-      menu: this.#menu
+      title: this.title,
+      subtitle: this.subtitle,
+      back: this.back,
+      linkLabel: this.linkLabel,
+      linkName: this.linkName || undefined,
+      actionLabel: this.actionLabel,
+      actionName: this.actionName,
+      menu: this.menu
     });
     // The wide footer action bar (ISSUE-249, issue 416): hidden while it has neither
     // a primary label nor a leading action; the leading actions sit left of
     // the one contract primary at the right edge of the 1152 column.
     this.renderFooterLeading(parts);
-    const showPrimary = this.#footerLabel !== "";
+    const showPrimary = this.footerLabel !== "";
     parts.footerPrimary.hidden = !showPrimary;
     parts.footer.hidden = !showPrimary && this.#footerLeading.length === 0;
     if (showPrimary) {
       parts.footerPrimary.applyProps({
-        label: this.#footerLabel,
-        action: this.#footerAction || DEFAULT_FOOTER_ACTION,
-        disabled: this.#footerDisabled
+        label: this.footerLabel,
+        action: this.footerAction || DEFAULT_FOOTER_ACTION,
+        disabled: this.footerDisabled
       });
     }
     parts.nav.applyProps({
-      active: this.#activeNav,
+      active: this.activeNav,
       collapsed: !this.#expanded,
-      athlete: this.#athlete
+      athlete: this.athlete
     });
     if (this.#devices !== null) parts.nav.devices = this.#devices;
   }

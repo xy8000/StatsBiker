@@ -22,7 +22,7 @@
 
 import "./StatTarget.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 import { formatZoneLabel } from "../lib/format";
 
 interface StatTargetParts {
@@ -37,67 +37,34 @@ interface StatTargetParts {
 export class StatTarget extends SbElement {
   static readonly observedAttributes = ["label", "value", "zone"];
 
-  #label = t("components.statTarget.label");
-  #value = t("components.statTarget.value");
-  #zone = t("components.statTarget.zone");
+  static override readonly textProps: TextProps = {
+    label: t("components.statTarget.label"),
+    value: t("components.statTarget.value"),
+    /** The ANA-11 zone word (`z3`); "" hides the zone block. */
+    zone: t("components.statTarget.zone")
+  };
+
+  declare label: string;
+  declare value: string;
+  declare zone: string;
+
   #parts: StatTargetParts | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get value(): string {
-    return this.#value;
-  }
-
-  set value(value: string) {
-    const next = value ?? "";
-    if (next === this.#value) return;
-    this.#value = next;
-    this.reflectString("value", next);
-    this.requestRender();
-  }
-
-  /** The ANA-11 zone word (`z3`); "" hides the zone block. */
-  get zone(): string {
-    return this.#zone;
-  }
-
-  set zone(value: string) {
-    const next = value ?? "";
-    if (next === this.#zone) return;
-    this.#zone = next;
-    this.reflectString("zone", next);
-    this.requestRender();
-  }
 
   /** The zone word actually rendered (the drawn uppercase form). */
   get displayZone(): string {
-    return formatZoneLabel(this.#zone);
+    return formatZoneLabel(this.zone);
   }
 
   protected render(): void {
     this.classList.add("sb-stat-target");
-    this.dataset.zone = this.#zone.trim().toLowerCase();
+    this.dataset.zone = this.zone.trim().toLowerCase();
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
-
-    parts.value.hidden = this.#value === "";
-    parts.value.textContent = this.#value;
+    this.writeSlots(parts, { label: this.label, value: this.value });
 
     // With no zone word the chip and the word are both hidden; the label and
     // value keep the cell's box (NFR-59 shape rule — the row never collapses).
-    const zoneHidden = this.#zone === "";
+    const zoneHidden = this.zone === "";
     parts.zone.hidden = zoneHidden;
     parts.zoneLabel.textContent = zoneHidden ? "" : this.displayZone;
   }

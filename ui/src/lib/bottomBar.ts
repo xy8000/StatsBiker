@@ -25,7 +25,7 @@
 
 import "./bottomBar.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement, setHiddenIfChanged, setTextIfChanged } from "./element";
+import { SbElement, setHiddenIfChanged, setTextIfChanged, textWord } from "./element";
 
 /** Emphasis of a slot: the one brand fill, or an outlined secondary. */
 export type BarSlotRole = "primary" | "secondary";
@@ -67,7 +67,7 @@ export abstract class SbBottomBar extends SbElement {
 
   protected setLabel(attr: string, value: string): void {
     const spec = this.specFor(attr);
-    const next = value ?? "";
+    const next = textWord(value);
     if (next === this.labelFor(attr)) return;
     if (next === t(spec.labelKey)) this.#labels.delete(attr);
     else this.#labels.set(attr, next);
@@ -98,7 +98,7 @@ export abstract class SbBottomBar extends SbElement {
   }
 
   protected setAction(attr: string, value: string): void {
-    const next = value ?? "";
+    const next = textWord(value);
     if (next === this.actionFor(attr)) return;
     if (next.trim() === "") {
       this.#actions.delete(attr);

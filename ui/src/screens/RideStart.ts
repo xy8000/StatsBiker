@@ -49,7 +49,7 @@ import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { SbTabBar } from "../lib/tabBar";
 import {
   fetchUnfinishedRideId,
@@ -117,9 +117,22 @@ export class ScreenRideStart extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
 
-  #wide = false;
+  static override readonly textProps: TextProps = {
+    /**
+     * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+     * set, the offer replaces the two option cards and nothing starts a ride.
+     */
+    unfinishedRideId: { nullable: true }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    wide: { mode: "strict" }
+  };
+
+  declare unfinishedRideId: string | null;
+  declare wide: boolean;
+
   #parts: RideStartParts | null = null;
-  #unfinishedRideId: string | null = null;
   #renderedBlocked: boolean | null = null;
 
   /**
@@ -134,41 +147,14 @@ export class ScreenRideStart extends SbElement {
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
-  get wide(): boolean {
-    return this.#wide;
-  }
-
-  set wide(value: boolean) {
-    const next = value === true;
-    if (next === this.#wide) return;
-    this.#wide = next;
-    this.reflectBoolean("wide", next);
-    this.requestRender();
-  }
-
-  /**
-   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
-   * set, the offer replaces the two option cards and nothing starts a ride.
-   */
-  get unfinishedRideId(): string | null {
-    return this.#unfinishedRideId;
-  }
-
-  set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
-    if (next === this.#unfinishedRideId) return;
-    this.#unfinishedRideId = next;
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-screen-ride-start");
-    this.dataset.layout = this.#wide ? "wide" : "compact";
+    this.dataset.layout = this.wide ? "wide" : "compact";
     const parts = this.ensureParts();
-    const blocked = this.#unfinishedRideId !== null;
-    parts.offer.rideId = this.#unfinishedRideId ?? "";
+    const blocked = this.unfinishedRideId !== null;
+    parts.offer.rideId = this.unfinishedRideId ?? "";
     this.syncBody(parts, blocked);
-    if (this.#wide) {
+    if (this.wide) {
       // Wide: the LaptopShell owns the header and the rail; the phone header
       // and tab bar are simply not attached. The subtitle travels through
       // ScreenContext.setHeader like L02's sensor line.
@@ -261,7 +247,7 @@ export class ScreenRideStart extends SbElement {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
-    const blocked = this.#unfinishedRideId !== null;
+    const blocked = this.unfinishedRideId !== null;
 
     switch (name) {
       case UNFINISHED_OFFER_ACTIONS.resume:
@@ -270,7 +256,7 @@ export class ScreenRideStart extends SbElement {
         this.emit("sb-action", {
           name: UNFINISHED_OFFER_ACTIONS.resume,
           route: "workout",
-          rideId: this.#unfinishedRideId
+          rideId: this.unfinishedRideId
         });
         break;
       case UNFINISHED_OFFER_ACTIONS.startFresh:

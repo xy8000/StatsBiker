@@ -28,7 +28,7 @@
 
 import "./CurrentBlock.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 function toPermilleOrNull(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
@@ -51,60 +51,20 @@ interface CurrentBlockParts {
 export class CurrentBlock extends SbElement {
   static readonly observedAttributes = ["name", "sub", "duration", "zone", "progress-permille"];
 
-  #name = t("components.currentBlock.name");
-  #sub = t("components.currentBlock.sub");
-  #duration = t("components.currentBlock.duration");
-  #zone = "";
+  static override readonly textProps: TextProps = {
+    name: t("components.currentBlock.name"),
+    sub: t("components.currentBlock.sub"),
+    duration: t("components.currentBlock.duration"),
+    zone: ""
+  };
+
+  declare duration: string;
+  declare name: string;
+  declare sub: string;
+  declare zone: string;
+
   #progressPermille: number | null = null;
   #parts: CurrentBlockParts | null = null;
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get sub(): string {
-    return this.#sub;
-  }
-
-  set sub(value: string) {
-    const next = value ?? "";
-    if (next === this.#sub) return;
-    this.#sub = next;
-    this.reflectString("sub", next);
-    this.requestRender();
-  }
-
-  get duration(): string {
-    return this.#duration;
-  }
-
-  set duration(value: string) {
-    const next = value ?? "";
-    if (next === this.#duration) return;
-    this.#duration = next;
-    this.reflectString("duration", next);
-    this.requestRender();
-  }
-
-  get zone(): string {
-    return this.#zone;
-  }
-
-  set zone(value: string) {
-    const next = value ?? "";
-    if (next === this.#zone) return;
-    this.#zone = next;
-    this.reflectString("zone", next);
-    this.requestRender();
-  }
 
   get progressPermille(): number | null {
     return this.#progressPermille;
@@ -121,17 +81,10 @@ export class CurrentBlock extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-current-block");
-    this.dataset.zone = this.#zone.trim().toLowerCase();
+    this.dataset.zone = this.zone.trim().toLowerCase();
     const parts = this.ensureParts();
 
-    parts.name.hidden = this.#name === "";
-    parts.name.textContent = this.#name;
-
-    parts.sub.hidden = this.#sub === "";
-    parts.sub.textContent = this.#sub;
-
-    parts.duration.hidden = this.#duration === "";
-    parts.duration.textContent = this.#duration;
+    this.writeSlots(parts, { name: this.name, sub: this.sub, duration: this.duration });
 
     const progressHidden = this.#progressPermille === null;
     parts.progress.hidden = progressHidden;

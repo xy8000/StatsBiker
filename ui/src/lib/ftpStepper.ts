@@ -33,7 +33,7 @@
 
 import "./ftpStepper.css";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, setSlotText, type BoolProps, type TextProps } from "./element";
 
 /**
  * The four FTP step deltas, left to right around the value (operator report
@@ -104,12 +104,18 @@ export class FtpStepper extends SbElement {
   ];
   static override readonly booleanAttributes = ["editable"];
 
+  static override readonly textProps: TextProps = {
+    label: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    editable: { mode: "presence" }
+  };
+
   // The raw text of the value: the display value or the number field's draft.
   #value = "";
   #min = DEFAULT_MIN;
   #max = DEFAULT_MAX;
-  #label = "";
-  #editable = false;
   #decreaseName = DEFAULT_DECREASE_NAME;
   #increaseName = DEFAULT_INCREASE_NAME;
   #parts: FtpStepperParts | null = null;
@@ -156,31 +162,7 @@ export class FtpStepper extends SbElement {
     this.requestRender();
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string | null) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
   /** True when the value slot is the native number field (Settings dialog). */
-  get editable(): boolean {
-    return this.#editable;
-  }
-
-  set editable(value: boolean | string | null) {
-    const next = value === true || value === "" || value === "true";
-    if (next === this.#editable) return;
-    this.#editable = next;
-    this.reflectBoolean("editable", next);
-    this.requestRender();
-  }
-
   get decreaseName(): string {
     return this.#decreaseName || DEFAULT_DECREASE_NAME;
   }
@@ -217,11 +199,10 @@ export class FtpStepper extends SbElement {
     this.classList.add("sb-ftp-stepper");
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
+    setSlotText(parts.label, this.label);
 
-    parts.input.hidden = !this.#editable;
-    parts.value.hidden = this.#editable;
+    parts.input.hidden = !this.editable;
+    parts.value.hidden = this.editable;
     parts.input.min = String(this.#min);
     parts.input.max = String(this.#max);
     parts.input.setAttribute("aria-label", t("components.ftpStepper.inputAria"));
@@ -310,6 +291,14 @@ export class FtpStepper extends SbElement {
     const name = delta < 0 ? this.decreaseName : this.increaseName;
     this.emit("sb-action", { name, delta });
   };
+}
+
+/** `label` also takes `null` from the untyped attribute read; it stores "". */
+export interface FtpStepper {
+  get label(): string;
+  set label(value: string | null);
+  get editable(): boolean;
+  set editable(value: boolean | string | null);
 }
 
 if (!customElements.get("sb-ftp-stepper")) {

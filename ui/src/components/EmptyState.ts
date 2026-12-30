@@ -23,7 +23,7 @@
 
 import "./EmptyState.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type TextProps } from "../lib/element";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DEFAULT_ACTION_NAME = "action";
@@ -37,63 +37,23 @@ interface EmptyStateParts {
 export class EmptyState extends SbElement {
   static readonly observedAttributes = ["title", "body", "action-label", "action-name"];
 
-  #title = t("components.emptyState.title");
-  #body = t("components.emptyState.body");
-  #actionLabel = "";
-  #actionName = DEFAULT_ACTION_NAME;
+  static override readonly textProps: TextProps = {
+    title: t("components.emptyState.title"),
+    body: t("components.emptyState.body"),
+    actionLabel: "",
+    actionName: { initial: DEFAULT_ACTION_NAME, trimmed: true, blank: DEFAULT_ACTION_NAME }
+  };
+
+  declare actionLabel: string;
+  declare actionName: string;
+  declare body: string;
+  declare title: string;
+
   #parts: EmptyStateParts | null = null;
-
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
-    this.requestRender();
-  }
-
-  get actionLabel(): string {
-    return this.#actionLabel;
-  }
-
-  set actionLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionLabel) return;
-    this.#actionLabel = next;
-    this.reflectString("action-label", next);
-    this.requestRender();
-  }
-
-  get actionName(): string {
-    return this.#actionName;
-  }
-
-  set actionName(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION_NAME;
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    this.reflectString("action-name", next);
-    this.requestRender();
-  }
 
   /** Title actually rendered: the prop or the master sample. */
   get displayTitle(): string {
-    return this.#title || t("components.emptyState.title");
+    return this.title || t("components.emptyState.title");
   }
 
   protected render(): void {
@@ -102,12 +62,9 @@ export class EmptyState extends SbElement {
 
     parts.title.textContent = this.displayTitle;
 
-    const bodyHidden = this.#body === "";
-    parts.body.hidden = bodyHidden;
-    parts.body.textContent = bodyHidden ? "" : this.#body;
+    setSlotText(parts.body, this.body);
 
-    parts.action.hidden = this.#actionLabel === "";
-    parts.action.textContent = this.#actionLabel;
+    setSlotText(parts.action, this.actionLabel);
   }
 
   private ensureParts(): EmptyStateParts {
@@ -130,7 +87,7 @@ export class EmptyState extends SbElement {
   }
 
   private readonly onAction = (): void => {
-    this.emit("sb-action", { name: this.#actionName });
+    this.emit("sb-action", { name: this.actionName });
   };
 }
 

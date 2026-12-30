@@ -25,7 +25,7 @@
 
 import "./StatPower.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 interface StatPowerParts {
   label: HTMLSpanElement;
@@ -39,89 +39,30 @@ export class StatPower extends SbElement {
   static readonly observedAttributes = ["label", "value", "unit", "delta", "stale"];
   static override readonly booleanAttributes = ["stale"];
 
-  #label = t("components.statPower.label");
-  #value = t("components.statPower.value");
-  #unit = t("components.statPower.unit");
-  #delta = t("components.statPower.delta");
-  #stale = false;
+  static override readonly textProps: TextProps = {
+    label: t("components.statPower.label"),
+    value: t("components.statPower.value"),
+    unit: t("components.statPower.unit"),
+    delta: t("components.statPower.delta")
+  };
+
+  static override readonly boolProps: BoolProps = {
+    stale: { mode: "attribute" }
+  };
+
+  declare delta: string;
+  declare label: string;
+  declare unit: string;
+  declare value: string;
+
   #parts: StatPowerParts | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get value(): string {
-    return this.#value;
-  }
-
-  set value(value: string) {
-    const next = value ?? "";
-    if (next === this.#value) return;
-    this.#value = next;
-    this.reflectString("value", next);
-    this.requestRender();
-  }
-
-  get unit(): string {
-    return this.#unit;
-  }
-
-  set unit(value: string) {
-    const next = value ?? "";
-    if (next === this.#unit) return;
-    this.#unit = next;
-    this.reflectString("unit", next);
-    this.requestRender();
-  }
-
-  get delta(): string {
-    return this.#delta;
-  }
-
-  set delta(value: string) {
-    const next = value ?? "";
-    if (next === this.#delta) return;
-    this.#delta = next;
-    this.reflectString("delta", next);
-    this.requestRender();
-  }
-
-  get stale(): boolean {
-    return this.#stale;
-  }
-
-  set stale(input: boolean | string | null) {
-    const next = input === true || input === "" || input === "true" || input === "stale";
-    if (next === this.#stale) return;
-    this.#stale = next;
-    this.reflectBoolean("stale", next);
-    this.requestRender();
-  }
 
   protected render(): void {
     this.classList.add("sb-stat-power");
-    this.dataset.stale = this.#stale ? "true" : "false";
+    this.dataset.stale = this.stale ? "true" : "false";
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
-
-    parts.value.hidden = this.#value === "";
-    parts.value.textContent = this.#value;
-
-    parts.unit.hidden = this.#unit === "";
-    parts.unit.textContent = this.#unit;
-
-    parts.delta.hidden = this.#delta === "";
-    parts.delta.textContent = this.#delta;
+    this.writeSlots(parts, { label: this.label, value: this.value, unit: this.unit, delta: this.delta });
   }
 
   private ensureParts(): StatPowerParts {
@@ -148,6 +89,12 @@ export class StatPower extends SbElement {
     this.#parts = { label, figure, value, unit, delta };
     return this.#parts;
   }
+}
+
+/** `stale` also takes the untyped attribute strings (a markup-written flag). */
+export interface StatPower {
+  get stale(): boolean;
+  set stale(value: boolean | string | null);
 }
 
 if (!customElements.get("sb-stat-power")) {

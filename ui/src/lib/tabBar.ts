@@ -25,7 +25,7 @@
 import "./tabBar.css";
 import "./compactFooterBar.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, type TextProps } from "./element";
 
 /** The sb-action name a tab emits; detail carries `{ item }` (the NavRail's). */
 export const TAB_BAR_ACTION = "nav";
@@ -60,21 +60,14 @@ interface TabSlotParts {
 export class SbTabBar extends SbElement {
   static readonly observedAttributes = ["active"];
 
-  #active = "home";
+  static override readonly textProps: TextProps = {
+    /** The active slot id; default `home`. */
+    active: "home"
+  };
+
+  declare active: string;
+
   #parts: TabSlotParts[] | null = null;
-
-  /** The active slot id; default `home`. */
-  get active(): string {
-    return this.#active;
-  }
-
-  set active(value: string) {
-    const next = value ?? "";
-    if (next === this.#active) return;
-    this.#active = next;
-    this.reflectString("active", next);
-    this.requestRender();
-  }
 
   protected render(): void {
     this.classList.add("sb-tab-bar", "sb-compact-footer-bar");
@@ -82,11 +75,11 @@ export class SbTabBar extends SbElement {
     this.setAttribute("aria-label", t("components.tabBar.label"));
     // Reflect the effective active slot so the attribute always names it
     // (a fresh bar is on `home` without a setter call).
-    this.reflectString("active", this.#active);
+    this.reflectString("active", this.active);
 
     for (const part of this.ensureParts()) {
       const keys = ITEM_KEYS[part.id];
-      const active = part.id === this.#active;
+      const active = part.id === this.active;
       part.glyph.textContent = t(keys.icon);
       part.label.textContent = t(keys.label);
       part.button.dataset.item = part.id;

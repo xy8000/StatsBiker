@@ -95,7 +95,7 @@ import {
   type PreRideDto,
   type SaveSettingsDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import {
   deviceRoleLabel,
@@ -256,15 +256,29 @@ export class ScreenPreRideCheck extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
 
+  static override readonly textProps: TextProps = {
+    /**
+     * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+     * set, the offer stands in for the plan, the mode control, the devices and
+     * GO; nothing starts a ride.
+     */
+    unfinishedRideId: { nullable: true }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    wide: false
+  };
+
+  declare unfinishedRideId: string | null;
+  declare wide: boolean;
+
   #dto: PreRideDto | null = null;
   #error: ErrorDto | null = null;
   #modeOverride: ControlMode | null = null;
   #parts: PreRideParts | null = null;
-  #wide = false;
   #appliedWide: boolean | null = null;
   #appliedBlocked: boolean | null = null;
   #wideParts: WideParts | null = null;
-  #unfinishedRideId: string | null = null;
   #pendingFtp: number | null = null;
   #saveToken = 0;
   #saveError: ErrorDto | null = null;
@@ -295,37 +309,9 @@ export class ScreenPreRideCheck extends SbElement {
   }
 
   /** True when the screen draws its wide L02 composition (UI-19). */
-  get wide(): boolean {
-    return this.#wide;
-  }
-
-  set wide(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#wide) return;
-    this.#wide = next;
-    this.reflectBoolean("wide", next);
-    this.requestRender();
-  }
-
   /** The PreRideDto the screen renders, or null while the read is in flight. */
   get dto(): PreRideDto | null {
     return this.#dto;
-  }
-
-  /**
-   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
-   * set, the offer stands in for the plan, the mode control, the devices and
-   * GO; nothing starts a ride.
-   */
-  get unfinishedRideId(): string | null {
-    return this.#unfinishedRideId;
-  }
-
-  set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
-    if (next === this.#unfinishedRideId) return;
-    this.#unfinishedRideId = next;
-    this.requestRender();
   }
 
   set dto(value: PreRideDto | null) {
@@ -385,17 +371,17 @@ export class ScreenPreRideCheck extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-pre-ride-check");
-    this.dataset.layout = this.#wide ? "wide" : "compact";
+    this.dataset.layout = this.wide ? "wide" : "compact";
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
-    const blocked = this.#unfinishedRideId !== null;
-    parts.offer.rideId = this.#unfinishedRideId ?? "";
+    const blocked = this.unfinishedRideId !== null;
+    parts.offer.rideId = this.unfinishedRideId ?? "";
 
     if (this.#error !== null) {
       parts.body.hidden = true;
       parts.footer.hidden = true;
-      if (this.#wide) this.ensureWideParts().layout.hidden = true;
+      if (this.wide) this.ensureWideParts().layout.hidden = true;
       this.renderFooter(false);
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
@@ -416,7 +402,7 @@ export class ScreenPreRideCheck extends SbElement {
       parts.body.hidden = true;
       parts.footer.hidden = true;
       parts.go.disabled = blocked;
-      if (this.#wide) {
+      if (this.wide) {
         this.ensureWideParts().layout.hidden = true;
         this.setHeader?.(t("screens.preRideCheck.title"), "");
       }
@@ -424,7 +410,7 @@ export class ScreenPreRideCheck extends SbElement {
       return;
     }
     parts.go.disabled = false;
-    if (this.#wide) {
+    if (this.wide) {
       parts.body.hidden = true;
       parts.footer.hidden = false;
       this.ensureWideParts().layout.hidden = false;
@@ -443,7 +429,7 @@ export class ScreenPreRideCheck extends SbElement {
    * shell writer only gets the empty label there.
    */
   private renderFooter(visible: boolean): void {
-    if (!this.#wide || !visible) {
+    if (!this.wide || !visible) {
       this.setFooterAction?.("", "", false);
       return;
     }
@@ -476,7 +462,7 @@ export class ScreenPreRideCheck extends SbElement {
     );
     parts.missing.hidden = dto.missingMetrics.length === 0;
 
-    if (this.#wide) this.renderWide(dto);
+    if (this.wide) this.renderWide(dto);
   }
 
   /** Fill the wide L02 FTP control and the shell header. */
@@ -580,9 +566,9 @@ export class ScreenPreRideCheck extends SbElement {
 
   /** Put the compact body or the wide L02 columns under the host; or the offer (issue 462). */
   private applyLayout(parts: PreRideParts): void {
-    const blocked = this.#unfinishedRideId !== null;
-    if (this.#appliedWide === this.#wide && this.#appliedBlocked === blocked) return;
-    if (this.#wide) {
+    const blocked = this.unfinishedRideId !== null;
+    if (this.#appliedWide === this.wide && this.#appliedBlocked === blocked) return;
+    if (this.wide) {
       const wide = this.ensureWideParts();
       wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
@@ -598,7 +584,7 @@ export class ScreenPreRideCheck extends SbElement {
         parts.errorView
       );
     }
-    this.#appliedWide = this.#wide;
+    this.#appliedWide = this.wide;
     this.#appliedBlocked = blocked;
   }
 
@@ -774,7 +760,7 @@ export class ScreenPreRideCheck extends SbElement {
 
   private changeFtp(delta: number): void {
     const dto = this.#dto;
-    if (dto === null || !this.#wide) return;
+    if (dto === null || !this.wide) return;
     const current = this.#pendingFtp ?? dto.ftpW;
     const next = clampValue(current + delta, dto.ftpMinW, dto.ftpMaxW);
     if (next === current) return;
@@ -796,7 +782,7 @@ export class ScreenPreRideCheck extends SbElement {
       return;
     }
     const delta = (detail as { delta?: unknown }).delta;
-    const blocked = this.#unfinishedRideId !== null;
+    const blocked = this.unfinishedRideId !== null;
     this.dispatchAction(name, detail, delta, blocked);
   };
 
@@ -813,7 +799,7 @@ export class ScreenPreRideCheck extends SbElement {
         this.emit("sb-action", {
           name: UNFINISHED_OFFER_ACTIONS.resume,
           route: "workout",
-          rideId: this.#unfinishedRideId
+          rideId: this.unfinishedRideId
         });
         break;
       case UNFINISHED_OFFER_ACTIONS.startFresh:

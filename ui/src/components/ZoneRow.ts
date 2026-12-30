@@ -29,7 +29,7 @@
 
 import "./ZoneRow.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 const MAX_PERMILLE = 1000;
 
@@ -64,11 +64,19 @@ interface ZoneRowParts {
 export class ZoneRow extends SbElement {
   static readonly observedAttributes = ["zone", "name", "range", "time", "pct", "share-permille"];
 
+  static override readonly textProps: TextProps = {
+    name: t("components.zoneRow.name"),
+    range: "",
+    time: t("components.zoneRow.time"),
+    pct: t("components.zoneRow.pct")
+  };
+
+  declare name: string;
+  declare pct: string;
+  declare range: string;
+  declare time: string;
+
   #zone = "z1";
-  #name = t("components.zoneRow.name");
-  #range = "";
-  #time = t("components.zoneRow.time");
-  #pct = t("components.zoneRow.pct");
   #sharePermille = 100;
   #parts: ZoneRowParts | null = null;
 
@@ -81,54 +89,6 @@ export class ZoneRow extends SbElement {
     if (next === this.#zone) return;
     this.#zone = next;
     this.reflectString("zone", next);
-    this.requestRender();
-  }
-
-  get name(): string {
-    return this.#name;
-  }
-
-  set name(value: string) {
-    const next = value ?? "";
-    if (next === this.#name) return;
-    this.#name = next;
-    this.reflectString("name", next);
-    this.requestRender();
-  }
-
-  get range(): string {
-    return this.#range;
-  }
-
-  set range(value: string) {
-    const next = value ?? "";
-    if (next === this.#range) return;
-    this.#range = next;
-    this.reflectString("range", next);
-    this.requestRender();
-  }
-
-  get time(): string {
-    return this.#time;
-  }
-
-  set time(value: string) {
-    const next = value ?? "";
-    if (next === this.#time) return;
-    this.#time = next;
-    this.reflectString("time", next);
-    this.requestRender();
-  }
-
-  get pct(): string {
-    return this.#pct;
-  }
-
-  set pct(value: string) {
-    const next = value ?? "";
-    if (next === this.#pct) return;
-    this.#pct = next;
-    this.reflectString("pct", next);
     this.requestRender();
   }
 
@@ -151,20 +111,7 @@ export class ZoneRow extends SbElement {
     this.dataset.zone = this.#zone;
     const parts = this.ensureParts();
 
-    parts.name.hidden = this.#name === "";
-    parts.name.textContent = this.#name;
-
-    const rangeHidden = this.#range === "";
-    parts.range.hidden = rangeHidden;
-    parts.range.textContent = rangeHidden ? "" : this.#range;
-
-    const timeHidden = this.#time === "";
-    parts.time.hidden = timeHidden;
-    parts.time.textContent = timeHidden ? "" : this.#time;
-
-    const pctHidden = this.#pct === "";
-    parts.pct.hidden = pctHidden;
-    parts.pct.textContent = pctHidden ? "" : this.#pct;
+    this.writeSlots(parts, { name: this.name, range: this.range, time: this.time, pct: this.pct });
 
     parts.fill.style.setProperty("width", `${this.#sharePermille / 10}%`);
   }

@@ -48,7 +48,7 @@
 import "./NavRail.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 
 /** The sb-action name a nav item emits; detail carries `{ item }`. */
 export const NAV_RAIL_ACTION = "nav";
@@ -160,35 +160,21 @@ export class NavRail extends SbElement {
   static readonly observedAttributes = ["active", "collapsed", "athlete"];
   static override readonly booleanAttributes = ["collapsed"];
 
-  #active = "history";
-  #collapsed = false;
+  static override readonly textProps: TextProps = {
+    active: "history",
+    athlete: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    collapsed: false
+  };
+
+  declare active: string;
+  declare athlete: string;
+  declare collapsed: boolean;
+
   #devices: NavRailDeviceRow[] = defaultNavDevices();
-  #athlete = "";
   #parts: NavRailParts | null = null;
-
-  get active(): string {
-    return this.#active;
-  }
-
-  set active(value: string) {
-    const next = value ?? "";
-    if (next === this.#active) return;
-    this.#active = next;
-    this.reflectString("active", next);
-    this.requestRender();
-  }
-
-  get collapsed(): boolean {
-    return this.#collapsed;
-  }
-
-  set collapsed(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#collapsed) return;
-    this.#collapsed = next;
-    this.reflectBoolean("collapsed", next);
-    this.requestRender();
-  }
 
   get devices(): readonly NavRailDeviceRow[] {
     return this.#devices;
@@ -211,26 +197,14 @@ export class NavRail extends SbElement {
     this.requestRender();
   }
 
-  get athlete(): string {
-    return this.#athlete;
-  }
-
-  set athlete(value: string) {
-    const next = value ?? "";
-    if (next === this.#athlete) return;
-    this.#athlete = next;
-    this.reflectString("athlete", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-nav-rail");
-    this.classList.toggle("sb-nav-rail-collapsed", this.#collapsed);
+    this.classList.toggle("sb-nav-rail-collapsed", this.collapsed);
     this.setAttribute("role", "navigation");
     this.setAttribute("aria-label", t("components.navRail.label"));
 
     const parts = this.ensureParts();
-    const collapsed = this.#collapsed;
+    const collapsed = this.collapsed;
     this.#renderItems(parts.items, collapsed);
     const showStrip = this.#devices.length > 0;
     this.#renderStrip(parts, showStrip, collapsed);
@@ -241,7 +215,7 @@ export class NavRail extends SbElement {
     for (const entry of items) {
       const keys = ITEM_KEYS[entry.id];
       const label = t(keys.label);
-      const active = entry.id === this.#active;
+      const active = entry.id === this.active;
       entry.icon.textContent = t(keys.icon);
       entry.label.textContent = label;
       entry.label.hidden = collapsed;
@@ -269,13 +243,13 @@ export class NavRail extends SbElement {
     // name is set and the rail is expanded — an empty name leaves the foot
     // caption + device rows only, with no divider and no placeholder. The
     // divider separates strip and name, so it is attached only when both are.
-    const showAthlete = !collapsed && this.#athlete.trim() !== "";
+    const showAthlete = !collapsed && this.athlete.trim() !== "";
     if (!showAthlete) {
       parts.divider.remove();
       parts.athlete.remove();
       return;
     }
-    parts.athlete.textContent = this.#athlete;
+    parts.athlete.textContent = this.athlete;
     if (showStrip) {
       if (parts.divider.parentElement !== parts.foot) {
         parts.foot.append(parts.divider, parts.athlete);

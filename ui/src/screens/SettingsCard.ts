@@ -31,7 +31,7 @@
 // out of the flex gap.
 
 import { ButtonSecondary } from "../components/ButtonSecondary";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type BoolProps, type TextProps } from "../lib/element";
 
 interface SettingsCardParts {
   label: HTMLHeadingElement;
@@ -56,99 +56,28 @@ export class SettingsCard extends SbElement {
   ];
   static override readonly booleanAttributes = ["muted"];
 
-  #label = "";
-  #value = "";
-  #unit = "";
-  #caption = "";
-  #muted = false;
-  #actionLabel = "";
-  #actionName = "";
+  static override readonly textProps: TextProps = {
+    label: "",
+    value: "",
+    unit: "",
+    caption: "",
+    actionLabel: "",
+    actionName: { initial: "", trimmed: true, reflect: "non-empty" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    muted: false
+  };
+
+  declare actionLabel: string;
+  declare actionName: string;
+  declare caption: string;
+  declare label: string;
+  declare muted: boolean;
+  declare unit: string;
+  declare value: string;
+
   #parts: SettingsCardParts | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get value(): string {
-    return this.#value;
-  }
-
-  set value(value: string) {
-    const next = value ?? "";
-    if (next === this.#value) return;
-    this.#value = next;
-    this.reflectString("value", next);
-    this.requestRender();
-  }
-
-  get unit(): string {
-    return this.#unit;
-  }
-
-  set unit(value: string) {
-    const next = value ?? "";
-    if (next === this.#unit) return;
-    this.#unit = next;
-    this.reflectString("unit", next);
-    this.requestRender();
-  }
-
-  get caption(): string {
-    return this.#caption;
-  }
-
-  set caption(value: string) {
-    const next = value ?? "";
-    if (next === this.#caption) return;
-    this.#caption = next;
-    this.reflectString("caption", next);
-    this.requestRender();
-  }
-
-  get muted(): boolean {
-    return this.#muted;
-  }
-
-  set muted(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#muted) return;
-    this.#muted = next;
-    this.reflectBoolean("muted", next);
-    this.requestRender();
-  }
-
-  get actionLabel(): string {
-    return this.#actionLabel;
-  }
-
-  set actionLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionLabel) return;
-    this.#actionLabel = next;
-    this.reflectString("action-label", next);
-    this.requestRender();
-  }
-
-  get actionName(): string {
-    return this.#actionName;
-  }
-
-  set actionName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    if (next === "") this.removeAttribute("action-name");
-    else this.reflectString("action-name", next);
-    this.requestRender();
-  }
 
   /** The extra-content region under the caption; render() never clears it. */
   get bodySlot(): HTMLDivElement {
@@ -164,21 +93,18 @@ export class SettingsCard extends SbElement {
     this.classList.add("sb-settings-card");
     const parts = this.ensureParts();
 
-    const labelHidden = this.#label === "";
-    parts.label.hidden = labelHidden;
-    parts.label.textContent = labelHidden ? "" : this.#label;
+    setSlotText(parts.label, this.label);
 
-    const valueHidden = this.#value === "";
+    const valueHidden = this.value === "";
     parts.value.hidden = valueHidden;
-    parts.number.textContent = valueHidden ? "" : this.#value;
-    parts.unit.textContent = this.#unit;
-    parts.unit.hidden = this.#unit === "" || valueHidden;
+    parts.number.textContent = valueHidden ? "" : this.value;
+    parts.unit.textContent = this.unit;
+    parts.unit.hidden = this.unit === "" || valueHidden;
 
-    parts.caption.hidden = this.#caption === "";
-    parts.caption.textContent = this.#caption;
+    setSlotText(parts.caption, this.caption);
 
-    parts.action.hidden = this.#actionLabel === "";
-    parts.button.applyProps({ label: this.#actionLabel, action: this.#actionName });
+    parts.action.hidden = this.actionLabel === "";
+    parts.button.applyProps({ label: this.actionLabel, action: this.actionName });
   }
 
   private ensureParts(): SettingsCardParts {

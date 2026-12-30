@@ -30,7 +30,7 @@
 
 import "./ScreenHeaderPhone.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type BoolProps, type TextProps } from "../lib/element";
 import { createIconButton, type IconButton } from "../lib/iconButton";
 
 const BACK_ACTION = "back";
@@ -55,107 +55,48 @@ export class ScreenHeaderPhone extends SbElement {
   ];
   static readonly booleanAttributes = ["back"];
 
-  #title = "";
-  #subtitle = "";
-  #back = false;
-  #actionLabel = "";
-  #actionGlyph = "";
-  #actionName = DEFAULT_ACTION_NAME;
+  static override readonly textProps: TextProps = {
+    title: "",
+    subtitle: "",
+    actionLabel: "",
+    actionGlyph: "",
+    actionName: { initial: DEFAULT_ACTION_NAME, trimmed: true, blank: DEFAULT_ACTION_NAME }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    back: false
+  };
+
+  declare actionGlyph: string;
+  declare actionLabel: string;
+  declare actionName: string;
+  declare back: boolean;
+  declare subtitle: string;
+  declare title: string;
+
   #parts: ScreenHeaderPhoneParts | null = null;
-
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get subtitle(): string {
-    return this.#subtitle;
-  }
-
-  set subtitle(value: string) {
-    const next = value ?? "";
-    if (next === this.#subtitle) return;
-    this.#subtitle = next;
-    this.reflectString("subtitle", next);
-    this.requestRender();
-  }
-
-  get back(): boolean {
-    return this.#back;
-  }
-
-  set back(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#back) return;
-    this.#back = next;
-    this.reflectBoolean("back", next);
-    this.requestRender();
-  }
-
-  get actionLabel(): string {
-    return this.#actionLabel;
-  }
-
-  set actionLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionLabel) return;
-    this.#actionLabel = next;
-    this.reflectString("action-label", next);
-    this.requestRender();
-  }
-
-  get actionGlyph(): string {
-    return this.#actionGlyph;
-  }
-
-  set actionGlyph(value: string) {
-    const next = value ?? "";
-    if (next === this.#actionGlyph) return;
-    this.#actionGlyph = next;
-    this.reflectString("action-glyph", next);
-    this.requestRender();
-  }
-
-  get actionName(): string {
-    return this.#actionName;
-  }
-
-  set actionName(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION_NAME;
-    if (next === this.#actionName) return;
-    this.#actionName = next;
-    this.reflectString("action-name", next);
-    this.requestRender();
-  }
 
   /** The title actually rendered: the prop or the master sample. */
   get displayTitle(): string {
-    return this.#title || t("components.screenHeaderPhone.title");
+    return this.title || t("components.screenHeaderPhone.title");
   }
 
   /** The action icon actually rendered: the prop or the catalogue glyph. */
   get displayActionGlyph(): string {
-    return this.#actionGlyph || t("components.screenHeaderPhone.actionGlyph");
+    return this.actionGlyph || t("components.screenHeaderPhone.actionGlyph");
   }
 
   protected render(): void {
     this.classList.add("sb-screen-header-phone");
     const parts = this.ensureParts();
 
-    parts.back.button.hidden = !this.#back;
+    parts.back.button.hidden = !this.back;
     parts.title.textContent = this.displayTitle;
-    parts.subtitle.textContent = this.#subtitle;
-    parts.subtitle.hidden = this.#subtitle === "";
+    parts.subtitle.textContent = this.subtitle;
+    parts.subtitle.hidden = this.subtitle === "";
 
-    parts.action.button.hidden = this.#actionLabel === "";
-    parts.action.button.setAttribute("aria-label", this.#actionLabel);
+    parts.action.button.hidden = this.actionLabel === "";
+    parts.action.button.setAttribute("aria-label", this.actionLabel);
     parts.action.glyph.textContent = this.displayActionGlyph;
   }
 
@@ -196,7 +137,7 @@ export class ScreenHeaderPhone extends SbElement {
   };
 
   private readonly onAction = (): void => {
-    this.emit("sb-action", { name: this.#actionName });
+    this.emit("sb-action", { name: this.actionName });
   };
 }
 

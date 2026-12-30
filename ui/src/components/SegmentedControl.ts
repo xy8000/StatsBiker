@@ -34,7 +34,8 @@ import {
   SbElement,
   setAttributeIfChanged,
   setClassIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  type TextProps
 } from "../lib/element";
 
 /** The two control modes of the segmented switch (WKT-17: ERG or SIM only). */
@@ -62,11 +63,19 @@ export function normaliseMode(value: string | null | undefined): ControlMode {
 export class SegmentedControl extends SbElement {
   static readonly observedAttributes = ["mode", "erg-label", "sim-label", "action", "label"];
 
+  static override readonly textProps: TextProps = {
+    ergLabel: "",
+    simLabel: "",
+    action: { initial: "", fallback: DEFAULT_ACTION, trimmed: true, reflect: "non-empty" },
+    label: ""
+  };
+
+  declare action: string;
+  declare ergLabel: string;
+  declare label: string;
+  declare simLabel: string;
+
   #mode: ControlMode = "erg";
-  #ergLabel = "";
-  #simLabel = "";
-  #action = "";
-  #label = "";
   #parts: SegmentedParts | null = null;
 
   constructor() {
@@ -86,68 +95,19 @@ export class SegmentedControl extends SbElement {
     this.requestRender();
   }
 
-  get ergLabel(): string {
-    return this.#ergLabel;
-  }
-
-  set ergLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#ergLabel) return;
-    this.#ergLabel = next;
-    this.reflectString("erg-label", next);
-    this.requestRender();
-  }
-
-  get simLabel(): string {
-    return this.#simLabel;
-  }
-
-  set simLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#simLabel) return;
-    this.#simLabel = next;
-    this.reflectString("sim-label", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action || DEFAULT_ACTION;
-  }
-
-  set action(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
   /** The accessible name actually rendered: the prop or the catalogue default. */
   get displayLabel(): string {
-    return this.#label || t("components.segmentedControl.mode");
+    return this.label || t("components.segmentedControl.mode");
   }
 
   /** The label rendered in the ERG segment (prop or catalogue sample). */
   get displayErgLabel(): string {
-    return this.#ergLabel || t("components.segmentedControl.erg");
+    return this.ergLabel || t("components.segmentedControl.erg");
   }
 
   /** The label rendered in the SIM segment (prop or catalogue sample). */
   get displaySimLabel(): string {
-    return this.#simLabel || t("components.segmentedControl.sim");
+    return this.simLabel || t("components.segmentedControl.sim");
   }
 
   /** The segment the press would select: the idle option, or null. */

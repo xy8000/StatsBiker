@@ -54,7 +54,9 @@ import { t } from "../copy/strings";
 import {
   SbElement,
   setAttributeIfChanged,
-  setHiddenIfChanged
+  setHiddenIfChanged,
+  type BoolProps,
+  type TextProps
 } from "../lib/element";
 import {
   LeadInCountdown,
@@ -115,10 +117,23 @@ export class ScreenFreeRideStart extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
 
-  #wide = false;
+  static override readonly textProps: TextProps = {
+    /**
+     * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
+     * set, the offer replaces the countdown card and nothing starts a ride.
+     */
+    unfinishedRideId: { nullable: true }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    wide: { mode: "strict" }
+  };
+
+  declare unfinishedRideId: string | null;
+  declare wide: boolean;
+
   #parts: FreeRideStartParts | null = null;
   #state: CountdownState = "idle";
-  #unfinishedRideId: string | null = null;
 
   constructor() {
     super();
@@ -127,18 +142,6 @@ export class ScreenFreeRideStart extends SbElement {
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
-  get wide(): boolean {
-    return this.#wide;
-  }
-
-  set wide(value: boolean) {
-    const next = value === true;
-    if (next === this.#wide) return;
-    this.#wide = next;
-    this.reflectBoolean("wide", next);
-    this.requestRender();
-  }
-
   /** The countdown state for tests and the `data-state` attribute. */
   get state(): CountdownState {
     return this.#state;
@@ -147,21 +150,6 @@ export class ScreenFreeRideStart extends SbElement {
   /** The whole seconds the shared countdown currently shows. */
   get seconds(): number {
     return this.ensureParts().countdown.seconds;
-  }
-
-  /**
-   * The unfinished ride waiting in the core, or null (issue 462 finding 11). While
-   * set, the offer replaces the countdown card and nothing starts a ride.
-   */
-  get unfinishedRideId(): string | null {
-    return this.#unfinishedRideId;
-  }
-
-  set unfinishedRideId(value: string | null) {
-    const next = value ?? null;
-    if (next === this.#unfinishedRideId) return;
-    this.#unfinishedRideId = next;
-    this.requestRender();
   }
 
   /**
@@ -178,14 +166,14 @@ export class ScreenFreeRideStart extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-free-ride-start");
-    setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
+    setAttributeIfChanged(this, "data-layout", this.wide ? "wide" : "compact");
     const parts = this.ensureParts();
-    const blocked = this.#unfinishedRideId !== null;
+    const blocked = this.unfinishedRideId !== null;
     // A gate that appears mid-countdown cancels it: nothing launches (issue 462).
     if (blocked && this.#state !== "idle") this.#state = "idle";
     setAttributeIfChanged(this, "data-state", this.#state);
-    parts.offer.rideId = this.#unfinishedRideId ?? "";
-    if (this.#wide) {
+    parts.offer.rideId = this.unfinishedRideId ?? "";
+    if (this.wide) {
       // Wide: the LaptopShell owns the header and the rail; the phone header
       // is simply not attached. The body carries the one full-width choice
       // card (the shared `.sb-option-card`) with its title, the mode line, the
@@ -291,7 +279,7 @@ export class ScreenFreeRideStart extends SbElement {
     // One press, one countdown: a disabled Start cannot press again and a
     // synthetic second action is ignored while the countdown runs. An
     // unfinished ride (issue 462) never starts one.
-    if (this.#state !== "idle" || this.#unfinishedRideId !== null) return;
+    if (this.#state !== "idle" || this.unfinishedRideId !== null) return;
     this.#state = "counting";
     this.requestRender();
     this.ensureParts().countdown.start();
@@ -317,7 +305,7 @@ export class ScreenFreeRideStart extends SbElement {
       this.emit("sb-action", {
         name: UNFINISHED_OFFER_ACTIONS.resume,
         route: "workout",
-        rideId: this.#unfinishedRideId
+        rideId: this.unfinishedRideId
       });
       return;
     }

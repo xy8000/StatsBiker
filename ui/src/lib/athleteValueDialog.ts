@@ -44,7 +44,7 @@ import { DialogShell } from "../components/DialogShell";
 import { SectionLabel } from "../components/SectionLabel";
 import { t } from "../copy/strings";
 import type { AthleteValueConflictDto, AthleteValuesDto } from "../ipc";
-import { SbElement } from "./element";
+import { SbElement, type BoolProps } from "./element";
 import { formatClockTime } from "./format";
 import {
   athleteValueSourceLabel,
@@ -74,7 +74,7 @@ export function proposalOverline(destination: string): string {
  * the value. Each part only when the DTO carries it.
  */
 export function proposalMetaText(proposal: AthleteValuesDto["proposal"]): string {
-  const p = proposal ?? null;
+  const p = proposal;
   if (p === null) return "";
   const dot = t("screens.sync.line.separator");
   const dialog = "screens.sync.athleteValues.dialog";
@@ -146,7 +146,12 @@ export class AthleteValueDialog extends SbElement {
   static readonly observedAttributes = ["busy", "failure"];
   static override readonly booleanAttributes = ["busy"];
 
-  #busy = false;
+  static override readonly boolProps: BoolProps = {
+    busy: false
+  };
+
+  declare busy: boolean;
+
   #failure = "";
   #values: AthleteValuesDto | null = null;
   #parts: AthleteValueDialogParts | null = null;
@@ -159,18 +164,6 @@ export class AthleteValueDialog extends SbElement {
 
   disconnectedCallback(): void {
     document.removeEventListener("keydown", this.onKeydown);
-  }
-
-  get busy(): boolean {
-    return this.#busy;
-  }
-
-  set busy(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#busy) return;
-    this.#busy = next;
-    this.reflectBoolean("busy", next);
-    this.requestRender();
   }
 
   get failure(): string {
@@ -200,7 +193,7 @@ export class AthleteValueDialog extends SbElement {
   clear(): void {
     this.#values = null;
     this.#failure = "";
-    this.#busy = false;
+    this.busy = false;
     this.requestRender();
   }
 
@@ -223,7 +216,7 @@ export class AthleteValueDialog extends SbElement {
       primaryName: ATHLETE_VALUE_ACTIONS.accept,
       secondaryLabel: t(`${dialog}.decline`),
       secondaryName: ATHLETE_VALUE_ACTIONS.decline,
-      primaryDisabled: this.#busy
+      primaryDisabled: this.busy
     });
 
     parts.overline.applyProps({

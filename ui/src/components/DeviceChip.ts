@@ -13,45 +13,14 @@
 // passes the peripheral as "role · product", e.g. `Trainer · Kickr`).
 
 import "./DeviceChip.css";
-import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { type StringKey } from "../copy/strings";
+import { DotLabelChip } from "../lib/labelChip";
 
-export class DeviceChip extends SbElement {
+export class DeviceChip extends DotLabelChip {
   static readonly observedAttributes = ["label"];
 
-  #label = "";
-  #text: HTMLSpanElement | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  /** The label actually rendered: the prop or the master sample. */
-  get displayLabel(): string {
-    return this.#label || t("components.deviceChip.label");
-  }
-
-  protected render(): void {
-    this.classList.add("sb-device-chip");
-    if (!this.#text) {
-      const dot = document.createElement("span");
-      dot.className = "sb-device-chip__dot";
-      dot.setAttribute("aria-hidden", "true");
-      const text = document.createElement("span");
-      text.className = "sb-device-chip__label";
-      this.replaceChildren(dot, text);
-      this.#text = text;
-    }
-    this.#text.textContent = this.displayLabel;
-  }
+  protected readonly hostClass = "sb-device-chip";
+  protected readonly sampleKey: StringKey = "components.deviceChip.label";
 }
 
 if (!customElements.get("sb-device-chip")) {

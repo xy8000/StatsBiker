@@ -21,7 +21,7 @@
 // navigates and never reads a route.
 
 import "./menu.css";
-import { SbElement } from "./element";
+import { SbElement, type BoolProps, type TextProps } from "./element";
 
 /** The sb-action a scrim tap or Escape emits (the owner closes the menu). */
 export const MENU_CLOSE_ACTION = "menuClose";
@@ -36,35 +36,20 @@ export class SbMenu extends SbElement {
   static readonly observedAttributes = ["open", "label"];
   static override readonly booleanAttributes = ["open"];
 
-  #open = false;
-  #label = "";
+  static override readonly textProps: TextProps = {
+    label: { initial: "", reflect: "never" }
+  };
+
+  static override readonly boolProps: BoolProps = {
+    open: false
+  };
+
+  declare label: string;
+  declare open: boolean;
+
   #rows: MenuRow[] = [];
 
   /** True while the scrim and the card are shown. */
-  get open(): boolean {
-    return this.#open;
-  }
-
-  set open(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#open) return;
-    this.#open = next;
-    this.reflectBoolean("open", next);
-    this.requestRender();
-  }
-
-  /** The card's accessible name (`role="menu"` aria-label). */
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.requestRender();
-  }
-
   /** The rows in visual order. */
   get rows(): readonly MenuRow[] {
     return this.#rows;
@@ -78,8 +63,8 @@ export class SbMenu extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-menu");
-    this.hidden = !this.#open;
-    if (!this.#open) {
+    this.hidden = !this.open;
+    if (!this.open) {
       document.removeEventListener("keydown", this.onKeydown);
       this.replaceChildren();
       return;
@@ -97,7 +82,7 @@ export class SbMenu extends SbElement {
     const card = document.createElement("div");
     card.className = "sb-menu__card";
     card.setAttribute("role", "menu");
-    if (this.#label !== "") card.setAttribute("aria-label", this.#label);
+    if (this.label !== "") card.setAttribute("aria-label", this.label);
 
     for (const row of this.#rows) {
       const button = document.createElement("button");

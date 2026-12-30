@@ -35,7 +35,7 @@ import "./errorDialog.css";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { t } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, type TextProps } from "./element";
 
 const DEFAULT_PRIMARY_NAME = "primary";
 const DEFAULT_SECONDARY_NAME = "secondary";
@@ -59,14 +59,29 @@ export class ErrorDialog extends SbElement {
     "cancel-name"
   ];
 
-  #title = t("components.errorDialog.title");
-  #body = "";
-  #note = "";
-  #primaryLabel = t("components.errorDialog.primary");
-  #primaryName = "";
-  #secondaryLabel = "";
-  #secondaryName = "";
-  #cancelName = "";
+  static override readonly textProps: TextProps = {
+    title: t("components.errorDialog.title"),
+    body: "",
+    note: "",
+    primaryLabel: t("components.errorDialog.primary"),
+    /** The primary action's sb-action name; `""` falls back to `primary`. */
+    primaryName: { initial: "", fallback: DEFAULT_PRIMARY_NAME, trimmed: true, reflect: "non-empty" },
+    secondaryLabel: "",
+    /** The secondary action's sb-action name; `""` falls back to `secondary`. */
+    secondaryName: { initial: "", fallback: DEFAULT_SECONDARY_NAME, trimmed: true, reflect: "non-empty" },
+    /** The scrim tap / Escape action name; `""` falls back to `dismiss`. */
+    cancelName: { initial: "", fallback: DEFAULT_CANCEL_NAME, trimmed: true, reflect: "non-empty" }
+  };
+
+  declare body: string;
+  declare cancelName: string;
+  declare note: string;
+  declare primaryLabel: string;
+  declare primaryName: string;
+  declare secondaryLabel: string;
+  declare secondaryName: string;
+  declare title: string;
+
   #parts: ErrorDialogParts | null = null;
 
   /** Escape emits the cancel action wherever the focus sits. */
@@ -79,124 +94,22 @@ export class ErrorDialog extends SbElement {
     document.removeEventListener("keydown", this.onKeydown);
   }
 
-  get title(): string {
-    return this.#title;
-  }
-
-  set title(value: string) {
-    const next = value ?? "";
-    if (next === this.#title) return;
-    this.#title = next;
-    this.reflectString("title", next);
-    this.requestRender();
-  }
-
-  get body(): string {
-    return this.#body;
-  }
-
-  set body(value: string) {
-    const next = value ?? "";
-    if (next === this.#body) return;
-    this.#body = next;
-    this.reflectString("body", next);
-    this.requestRender();
-  }
-
-  get note(): string {
-    return this.#note;
-  }
-
-  set note(value: string) {
-    const next = value ?? "";
-    if (next === this.#note) return;
-    this.#note = next;
-    this.reflectString("note", next);
-    this.requestRender();
-  }
-
-  get primaryLabel(): string {
-    return this.#primaryLabel;
-  }
-
-  set primaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#primaryLabel) return;
-    this.#primaryLabel = next;
-    this.reflectString("primary-label", next);
-    this.requestRender();
-  }
-
-  /** The primary action's sb-action name; `""` falls back to `primary`. */
-  get primaryName(): string {
-    return this.#primaryName || DEFAULT_PRIMARY_NAME;
-  }
-
-  set primaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#primaryName) return;
-    this.#primaryName = next;
-    if (next === "") this.removeAttribute("primary-name");
-    else this.reflectString("primary-name", next);
-    this.requestRender();
-  }
-
-  get secondaryLabel(): string {
-    return this.#secondaryLabel;
-  }
-
-  set secondaryLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#secondaryLabel) return;
-    this.#secondaryLabel = next;
-    this.reflectString("secondary-label", next);
-    this.requestRender();
-  }
-
-  /** The secondary action's sb-action name; `""` falls back to `secondary`. */
-  get secondaryName(): string {
-    return this.#secondaryName || DEFAULT_SECONDARY_NAME;
-  }
-
-  set secondaryName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#secondaryName) return;
-    this.#secondaryName = next;
-    if (next === "") this.removeAttribute("secondary-name");
-    else this.reflectString("secondary-name", next);
-    this.requestRender();
-  }
-
-  /** The scrim tap / Escape action name; `""` falls back to `dismiss`. */
-  get cancelName(): string {
-    return this.#cancelName || DEFAULT_CANCEL_NAME;
-  }
-
-  set cancelName(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#cancelName) return;
-    this.#cancelName = next;
-    if (next === "") this.removeAttribute("cancel-name");
-    else this.reflectString("cancel-name", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-error-dialog");
     const parts = this.ensureParts();
     parts.shell.applyProps({ dismissName: this.cancelName });
     parts.form.applyProps({
-      title: this.#title,
-      body: this.#body,
+      title: this.title,
+      body: this.body,
       closable: false,
-      primaryLabel: this.#primaryLabel,
+      primaryLabel: this.primaryLabel,
       primaryName: this.primaryName,
-      secondaryLabel: this.#secondaryLabel,
+      secondaryLabel: this.secondaryLabel,
       secondaryName: this.secondaryName
     });
-    const hasNote = this.#note !== "";
+    const hasNote = this.note !== "";
     parts.note.hidden = !hasNote;
-    parts.note.textContent = hasNote ? this.#note : "";
+    parts.note.textContent = hasNote ? this.note : "";
   }
 
   private ensureParts(): ErrorDialogParts {

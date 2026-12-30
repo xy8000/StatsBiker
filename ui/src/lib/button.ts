@@ -21,12 +21,25 @@ import {
   SbElement,
   removeAttributeIfPresent,
   setAttributeIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  type BoolProps,
+  type TextProps
 } from "./element";
 
 export abstract class SbButton extends SbElement {
   static readonly observedAttributes = ["label", "disabled", "action"];
   static override readonly booleanAttributes = ["disabled"];
+
+  static override readonly textProps: TextProps = {
+    label: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    disabled: false
+  };
+
+  declare disabled: boolean;
+  declare label: string;
 
   /** Root class of the variant, e.g. `sb-button-primary`. */
   abstract readonly baseClass: string;
@@ -35,38 +48,12 @@ export abstract class SbButton extends SbElement {
   /** Name carried in `sb-action` when no `action` prop is set. */
   abstract readonly defaultActionName: string;
 
-  #label = "";
-  #disabled = false;
   #action = "";
 
   constructor() {
     super();
     this.addEventListener("click", this.onClick);
     this.addEventListener("keydown", this.onKeydown);
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get disabled(): boolean {
-    return this.#disabled;
-  }
-
-  set disabled(value: boolean) {
-    const next = Boolean(value);
-    if (next === this.#disabled) return;
-    this.#disabled = next;
-    this.reflectBoolean("disabled", next);
-    this.requestRender();
   }
 
   get action(): string {
@@ -84,15 +71,15 @@ export abstract class SbButton extends SbElement {
 
   /** The text actually rendered: the label prop or the catalogue default. */
   get displayLabel(): string {
-    return this.#label || t(this.labelKey);
+    return this.label || t(this.labelKey);
   }
 
   protected render(): void {
     if (!this.classList.contains("sb-button")) this.classList.add("sb-button");
     if (!this.classList.contains(this.baseClass)) this.classList.add(this.baseClass);
     setAttributeIfChanged(this, "role", "button");
-    setAttributeIfChanged(this, "tabindex", this.#disabled ? "-1" : "0");
-    if (this.#disabled) setAttributeIfChanged(this, "aria-disabled", "true");
+    setAttributeIfChanged(this, "tabindex", this.disabled ? "-1" : "0");
+    if (this.disabled) setAttributeIfChanged(this, "aria-disabled", "true");
     else removeAttributeIfPresent(this, "aria-disabled");
 
     const labelClass = `${this.baseClass}__label`;
@@ -108,12 +95,12 @@ export abstract class SbButton extends SbElement {
   }
 
   private readonly onClick = (): void => {
-    if (this.#disabled) return;
+    if (this.disabled) return;
     this.emit("sb-action", { name: this.action });
   };
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
-    if (this.#disabled || event.repeat) return;
+    if (this.disabled || event.repeat) return;
     if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") {
       return;
     }

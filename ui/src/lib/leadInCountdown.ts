@@ -46,7 +46,9 @@ import {
   SbElement,
   setAttributeIfChanged,
   setHiddenIfChanged,
-  setTextIfChanged
+  setTextIfChanged,
+  type BoolProps,
+  type TextProps
 } from "./element";
 
 /** The five segments of the DSN-14 lead-in track. */
@@ -103,55 +105,25 @@ export class LeadInCountdown extends SbElement {
   ];
   static override readonly booleanAttributes = ["surface", "self-running", "centered"];
 
-  #caption = "";
-  #figure = "";
-  #context = "";
+  static override readonly textProps: TextProps = {
+    caption: "",
+    figure: "",
+    context: ""
+  };
+
+  static override readonly boolProps: BoolProps = {
+    surface: { mode: "presence" },
+    centered: { mode: "presence" }
+  };
+
   #seconds = 0;
   #segments = DEFAULT_SEGMENTS;
-  #surface = false;
   #selfRunning = false;
-  #centered = false;
   #running = false;
   #startSeconds = DEFAULT_SEGMENTS;
   #startedAt = 0;
   #timer: ReturnType<typeof setInterval> | null = null;
   #parts: LeadInCountdownParts | null = null;
-
-  get caption(): string {
-    return this.#caption;
-  }
-
-  set caption(value: string | null) {
-    const next = value ?? "";
-    if (next === this.#caption) return;
-    this.#caption = next;
-    this.reflectString("caption", next);
-    this.requestRender();
-  }
-
-  get figure(): string {
-    return this.#figure;
-  }
-
-  set figure(value: string | null) {
-    const next = value ?? "";
-    if (next === this.#figure) return;
-    this.#figure = next;
-    this.reflectString("figure", next);
-    this.requestRender();
-  }
-
-  get context(): string {
-    return this.#context;
-  }
-
-  set context(value: string | null) {
-    const next = value ?? "";
-    if (next === this.#context) return;
-    this.#context = next;
-    this.reflectString("context", next);
-    this.requestRender();
-  }
 
   /** Whole seconds shown on the track; 0 hides the track. */
   get seconds(): number {
@@ -182,18 +154,6 @@ export class LeadInCountdown extends SbElement {
   }
 
   /** True when the host draws its own surface card (free-ride start step). */
-  get surface(): boolean {
-    return this.#surface;
-  }
-
-  set surface(value: boolean | string | null) {
-    const next = value === true || value === "" || value === "true";
-    if (next === this.#surface) return;
-    this.#surface = next;
-    this.reflectBoolean("surface", next);
-    this.requestRender();
-  }
-
   /** True when the component owns the countdown timer (free-ride start). */
   get selfRunning(): boolean {
     return this.#selfRunning;
@@ -209,18 +169,6 @@ export class LeadInCountdown extends SbElement {
   }
 
   /** True when the readout's text is centred in its card (free-ride step). */
-  get centered(): boolean {
-    return this.#centered;
-  }
-
-  set centered(value: boolean | string | null) {
-    const next = value === true || value === "" || value === "true";
-    if (next === this.#centered) return;
-    this.#centered = next;
-    this.reflectBoolean("centered", next);
-    this.requestRender();
-  }
-
   /** True while the self-running countdown is ticking. */
   get running(): boolean {
     return this.#running;
@@ -262,15 +210,15 @@ export class LeadInCountdown extends SbElement {
     setAttributeIfChanged(this, "data-running", this.#running ? "true" : "false");
     const parts = this.ensureParts();
 
-    setHiddenIfChanged(parts.caption, this.#caption === "");
-    setTextIfChanged(parts.caption, this.#caption);
+    setHiddenIfChanged(parts.caption, this.caption === "");
+    setTextIfChanged(parts.caption, this.caption);
 
-    const figure = this.#selfRunning ? String(this.#seconds) : this.#figure;
+    const figure = this.#selfRunning ? String(this.#seconds) : this.figure;
     setHiddenIfChanged(parts.figure, figure === "");
     setTextIfChanged(parts.figure, figure);
 
-    setHiddenIfChanged(parts.context, this.#context === "");
-    setTextIfChanged(parts.context, this.#context);
+    setHiddenIfChanged(parts.context, this.context === "");
+    setTextIfChanged(parts.context, this.context);
 
     this.syncSegments(parts);
     const lit = leadInLit(this.#seconds, this.#segments);
@@ -340,6 +288,20 @@ export class LeadInCountdown extends SbElement {
     clearInterval(this.#timer);
     this.#timer = null;
   }
+}
+
+/** The three text props also take `null` from the untyped attribute read. */
+export interface LeadInCountdown {
+  get caption(): string;
+  set caption(value: string | null);
+  get figure(): string;
+  set figure(value: string | null);
+  get context(): string;
+  set context(value: string | null);
+  get surface(): boolean;
+  set surface(value: boolean | string | null);
+  get centered(): boolean;
+  set centered(value: boolean | string | null);
 }
 
 if (!customElements.get("sb-lead-in-countdown")) {

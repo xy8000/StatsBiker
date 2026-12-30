@@ -32,7 +32,7 @@
 
 import "./RideHeader.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, setSlotText, type TextProps } from "../lib/element";
 
 function toNumberOrNull(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
@@ -51,23 +51,17 @@ interface RideHeaderParts {
 export class RideHeader extends SbElement {
   static readonly observedAttributes = ["block-name", "block-index", "block-count", "subtitle"];
 
-  #blockName = "";
+  static override readonly textProps: TextProps = {
+    blockName: "",
+    subtitle: ""
+  };
+
+  declare blockName: string;
+  declare subtitle: string;
+
   #blockIndex: number | null = null;
   #blockCount: number | null = null;
-  #subtitle = "";
   #parts: RideHeaderParts | null = null;
-
-  get blockName(): string {
-    return this.#blockName;
-  }
-
-  set blockName(value: string) {
-    const next = value ?? "";
-    if (next === this.#blockName) return;
-    this.#blockName = next;
-    this.reflectString("block-name", next);
-    this.requestRender();
-  }
 
   get blockIndex(): number | null {
     return this.#blockIndex;
@@ -95,18 +89,6 @@ export class RideHeader extends SbElement {
     this.requestRender();
   }
 
-  get subtitle(): string {
-    return this.#subtitle;
-  }
-
-  set subtitle(value: string) {
-    const next = value ?? "";
-    if (next === this.#subtitle) return;
-    this.#subtitle = next;
-    this.reflectString("subtitle", next);
-    this.requestRender();
-  }
-
   /** The computed interval line, or `""` when the index is unknown. */
   get intervalText(): string {
     const index = this.#blockIndex;
@@ -117,15 +99,14 @@ export class RideHeader extends SbElement {
 
   /** The sub line actually rendered: the subtitle prop, else the interval line. */
   get subText(): string {
-    return this.#subtitle !== "" ? this.#subtitle : this.intervalText;
+    return this.subtitle !== "" ? this.subtitle : this.intervalText;
   }
 
   protected render(): void {
     this.classList.add("sb-ride-header");
     const parts = this.ensureParts();
 
-    parts.name.hidden = this.#blockName === "";
-    parts.name.textContent = this.#blockName;
+    setSlotText(parts.name, this.blockName);
 
     const sub = this.subText;
     parts.interval.hidden = sub === "";

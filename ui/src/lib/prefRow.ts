@@ -18,7 +18,7 @@
 // stylesheets.
 
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, type TextProps } from "./element";
 
 export interface PrefRowSlots {
   label: HTMLSpanElement;
@@ -32,15 +32,22 @@ export interface PrefRowSlots {
 export abstract class PrefRowBase extends SbElement {
   static readonly observedAttributes = ["label", "value", "action"];
 
-  #label: string;
-  #value: string;
-  #action = "";
+  static override readonly textProps: TextProps = {
+    label: "",
+    value: "",
+    action: { initial: "", reflect: "non-empty" }
+  };
+
+  declare action: string;
+  declare label: string;
+  declare value: string;
+
   #slots: PrefRowSlots | null = null;
 
   protected constructor(sample: { label: StringKey; value: StringKey }) {
     super();
-    this.#label = t(sample.label);
-    this.#value = t(sample.value);
+    this.initText("label", t(sample.label));
+    this.initText("value", t(sample.value));
     this.addEventListener("click", this.onClick);
     this.addEventListener("keydown", this.onKeydown);
   }
@@ -51,59 +58,16 @@ export abstract class PrefRowBase extends SbElement {
   /** Build the light-DOM regions once; render() never re-creates them. */
   protected abstract buildSlots(): PrefRowSlots;
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get value(): string {
-    return this.#value;
-  }
-
-  set value(value: string) {
-    const next = value ?? "";
-    if (next === this.#value) return;
-    this.#value = next;
-    this.reflectString("value", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value ?? "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
-
   /** True when the row carries an action and is therefore a button. */
   get activatable(): boolean {
-    return this.#action !== "";
+    return this.action !== "";
   }
 
   protected render(): void {
     this.classList.add(this.hostClass());
     const slots = this.ensureSlots();
 
-    const labelHidden = this.#label === "";
-    slots.label.hidden = labelHidden;
-    slots.label.textContent = labelHidden ? "" : this.#label;
-
-    const valueHidden = this.#value === "";
-    slots.value.hidden = valueHidden;
-    slots.value.textContent = valueHidden ? "" : this.#value;
+    this.writeSlots(slots, { label: this.label, value: this.value });
 
     if (this.activatable) {
       this.setAttribute("role", "button");
@@ -122,14 +86,14 @@ export abstract class PrefRowBase extends SbElement {
 
   private readonly onClick = (): void => {
     if (!this.activatable) return;
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
     if (!this.activatable || event.repeat) return;
     if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") return;
     event.preventDefault();
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 }
 

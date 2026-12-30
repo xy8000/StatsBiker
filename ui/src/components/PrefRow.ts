@@ -22,7 +22,7 @@
 
 import "./PrefRow.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 interface PrefRowParts {
   label: HTMLSpanElement;
@@ -32,55 +32,31 @@ interface PrefRowParts {
 export class PrefRow extends SbElement {
   static readonly observedAttributes = ["label", "value"];
 
-  #label = t("components.prefRow.label");
-  #value = t("components.prefRow.value");
+  static override readonly textProps: TextProps = {
+    label: t("components.prefRow.label"),
+    value: t("components.prefRow.value")
+  };
+
+  declare label: string;
+  declare value: string;
+
   #parts: PrefRowParts | null = null;
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get value(): string {
-    return this.#value;
-  }
-
-  set value(value: string) {
-    const next = value ?? "";
-    if (next === this.#value) return;
-    this.#value = next;
-    this.reflectString("value", next);
-    this.requestRender();
-  }
 
   /** The label actually rendered: the prop or the master sample. */
   get displayLabel(): string {
-    return this.#label;
+    return this.label;
   }
 
   /** The value actually rendered: the prop or the master sample. */
   get displayValue(): string {
-    return this.#value;
+    return this.value;
   }
 
   protected render(): void {
     this.classList.add("sb-pref-row");
     const parts = this.ensureParts();
 
-    const labelHidden = this.#label === "";
-    parts.label.hidden = labelHidden;
-    parts.label.textContent = labelHidden ? "" : this.#label;
-
-    const valueHidden = this.#value === "";
-    parts.value.hidden = valueHidden;
-    parts.value.textContent = valueHidden ? "" : this.#value;
+    this.writeSlots(parts, { label: this.label, value: this.value });
   }
 
   private ensureParts(): PrefRowParts {

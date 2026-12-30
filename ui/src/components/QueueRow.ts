@@ -24,7 +24,7 @@
 import "./QueueRow.css";
 import { SyncStateChip } from "./SyncStateChip";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 interface QueueRowParts {
   text: HTMLDivElement;
@@ -36,10 +36,18 @@ interface QueueRowParts {
 export class QueueRow extends SbElement {
   static readonly observedAttributes = ["label", "meta", "state", "action"];
 
-  #label = t("components.queueRow.label");
-  #meta = t("components.queueRow.meta");
-  #state = t("components.queueRow.state");
-  #action = "";
+  static override readonly textProps: TextProps = {
+    label: t("components.queueRow.label"),
+    meta: t("components.queueRow.meta"),
+    state: t("components.queueRow.state"),
+    action: { initial: "", reflect: "non-empty" }
+  };
+
+  declare action: string;
+  declare label: string;
+  declare meta: string;
+  declare state: string;
+
   #parts: QueueRowParts | null = null;
 
   constructor() {
@@ -48,65 +56,16 @@ export class QueueRow extends SbElement {
     this.addEventListener("keydown", this.onKeydown);
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get meta(): string {
-    return this.#meta;
-  }
-
-  set meta(value: string) {
-    const next = value ?? "";
-    if (next === this.#meta) return;
-    this.#meta = next;
-    this.reflectString("meta", next);
-    this.requestRender();
-  }
-
-  get state(): string {
-    return this.#state;
-  }
-
-  set state(value: string) {
-    const next = value ?? "";
-    if (next === this.#state) return;
-    this.#state = next;
-    this.reflectString("state", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value ?? "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
-
   /** True when the row carries an action and is therefore a button. */
   get activatable(): boolean {
-    return this.#action !== "";
+    return this.action !== "";
   }
 
   protected render(): void {
     this.classList.add("sb-queue-row");
     const parts = this.ensureParts();
 
-    if (this.#action === "") {
+    if (this.action === "") {
       this.removeAttribute("role");
       this.removeAttribute("tabindex");
     } else {
@@ -115,11 +74,11 @@ export class QueueRow extends SbElement {
     }
     parts.text.dataset.activatable = this.activatable ? "true" : "false";
 
-    const hidden = this.#meta === "";
+    const hidden = this.meta === "";
     parts.meta.hidden = hidden;
-    parts.meta.textContent = hidden ? "" : this.#meta;
-    parts.label.textContent = this.#label;
-    parts.chip.applyProps({ state: this.#state });
+    parts.meta.textContent = hidden ? "" : this.meta;
+    parts.label.textContent = this.label;
+    parts.chip.applyProps({ state: this.state });
   }
 
   private ensureParts(): QueueRowParts {
@@ -152,15 +111,15 @@ export class QueueRow extends SbElement {
   }
 
   private readonly onClick = (): void => {
-    if (this.#action === "") return;
-    this.emit("sb-action", { name: this.#action });
+    if (this.action === "") return;
+    this.emit("sb-action", { name: this.action });
   };
 
   private readonly onKeydown = (event: KeyboardEvent): void => {
-    if (this.#action === "") return;
+    if (this.action === "") return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    this.emit("sb-action", { name: this.#action });
+    this.emit("sb-action", { name: this.action });
   };
 }
 

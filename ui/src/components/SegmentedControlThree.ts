@@ -26,7 +26,7 @@
 
 import "./SegmentedControlThree.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 
 const DEFAULT_ACTION = "segment";
 const SEGMENTS = [0, 1, 2] as const;
@@ -49,12 +49,21 @@ export class SegmentedControlThree extends SbElement {
     "label"
   ];
 
+  static override readonly textProps: TextProps = {
+    firstLabel: "",
+    secondLabel: "",
+    thirdLabel: "",
+    action: { initial: "", fallback: DEFAULT_ACTION, trimmed: true, reflect: "non-empty" },
+    label: ""
+  };
+
+  declare action: string;
+  declare firstLabel: string;
+  declare label: string;
+  declare secondLabel: string;
+  declare thirdLabel: string;
+
   #selected: SegmentIndex = 0;
-  #firstLabel = "";
-  #secondLabel = "";
-  #thirdLabel = "";
-  #action = "";
-  #label = "";
   #options: HTMLButtonElement[] = [];
 
   constructor() {
@@ -75,78 +84,17 @@ export class SegmentedControlThree extends SbElement {
     this.requestRender();
   }
 
-  get firstLabel(): string {
-    return this.#firstLabel;
-  }
-
-  set firstLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#firstLabel) return;
-    this.#firstLabel = next;
-    this.reflectString("first-label", next);
-    this.requestRender();
-  }
-
-  get secondLabel(): string {
-    return this.#secondLabel;
-  }
-
-  set secondLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#secondLabel) return;
-    this.#secondLabel = next;
-    this.reflectString("second-label", next);
-    this.requestRender();
-  }
-
-  get thirdLabel(): string {
-    return this.#thirdLabel;
-  }
-
-  set thirdLabel(value: string) {
-    const next = value ?? "";
-    if (next === this.#thirdLabel) return;
-    this.#thirdLabel = next;
-    this.reflectString("third-label", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action || DEFAULT_ACTION;
-  }
-
-  set action(value: string) {
-    const next = value && value.trim() !== "" ? value : "";
-    if (next === this.#action) return;
-    this.#action = next;
-    if (next === "") this.removeAttribute("action");
-    else this.reflectString("action", next);
-    this.requestRender();
-  }
-
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
   /** The accessible name actually rendered: the prop or the catalogue default. */
   get displayLabel(): string {
-    return this.#label || t("components.segmentedControlThree.label");
+    return this.label || t("components.segmentedControlThree.label");
   }
 
   /** The label rendered in each segment (prop or catalogue sample). */
   get displayLabels(): readonly [string, string, string] {
     return [
-      this.#firstLabel || t("components.segmentedControlThree.first"),
-      this.#secondLabel || t("components.segmentedControlThree.second"),
-      this.#thirdLabel || t("components.segmentedControlThree.third")
+      this.firstLabel || t("components.segmentedControlThree.first"),
+      this.secondLabel || t("components.segmentedControlThree.second"),
+      this.thirdLabel || t("components.segmentedControlThree.third")
     ];
   }
 

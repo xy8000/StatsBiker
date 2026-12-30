@@ -38,7 +38,7 @@
 
 import "./Notice.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import { SbElement, type TextProps } from "../lib/element";
 import type { NoticeTone } from "./NoticeBadge";
 
 const TONES: readonly NoticeTone[] = ["danger", "info", "success", "warning"];
@@ -60,10 +60,17 @@ interface NoticeParts {
 export class Notice extends SbElement {
   static readonly observedAttributes = ["tone", "label", "cause", "action"];
 
+  static override readonly textProps: TextProps = {
+    label: t("components.notice.label"),
+    cause: t("components.notice.cause"),
+    action: { initial: DEFAULT_ACTION, trimmed: true, blank: DEFAULT_ACTION }
+  };
+
+  declare action: string;
+  declare cause: string;
+  declare label: string;
+
   #tone: NoticeTone = "warning";
-  #label = t("components.notice.label");
-  #cause = t("components.notice.cause");
-  #action = DEFAULT_ACTION;
   #parts: NoticeParts | null = null;
 
   get tone(): NoticeTone {
@@ -78,51 +85,12 @@ export class Notice extends SbElement {
     this.requestRender();
   }
 
-  get label(): string {
-    return this.#label;
-  }
-
-  set label(value: string) {
-    const next = value ?? "";
-    if (next === this.#label) return;
-    this.#label = next;
-    this.reflectString("label", next);
-    this.requestRender();
-  }
-
-  get cause(): string {
-    return this.#cause;
-  }
-
-  set cause(value: string) {
-    const next = value ?? "";
-    if (next === this.#cause) return;
-    this.#cause = next;
-    this.reflectString("cause", next);
-    this.requestRender();
-  }
-
-  get action(): string {
-    return this.#action;
-  }
-
-  set action(value: string) {
-    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION;
-    if (next === this.#action) return;
-    this.#action = next;
-    this.reflectString("action", next);
-    this.requestRender();
-  }
-
   protected render(): void {
     this.classList.add("sb-notice");
     this.dataset.tone = this.#tone;
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label;
-    parts.cause.hidden = this.#cause === "";
-    parts.cause.textContent = this.#cause;
+    this.writeSlots(parts, { label: this.label, cause: this.cause });
     parts.text.hidden = parts.label.hidden && parts.cause.hidden;
   }
 
@@ -133,7 +101,7 @@ export class Notice extends SbElement {
     button.type = "button";
     button.className = "sb-notice__button";
     button.addEventListener("click", () => {
-      this.emit("sb-action", { name: this.#action });
+      this.emit("sb-action", { name: this.action });
     });
 
     const dot = document.createElement("span");
