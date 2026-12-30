@@ -56,7 +56,13 @@ import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
 import { formatMetricValue } from "../lib/format";
 import { PrefRowBase } from "../lib/prefRow";
-import { SYNC_PROVIDERS, credentialStateOf, credentialSummaryText } from "../lib/syncWords";
+import {
+  SYNC_PROVIDERS,
+  credentialStateOf,
+  credentialSummaryText,
+  providerOf,
+  type SyncProvider
+} from "../lib/syncWords";
 import type { ScreenContext } from "./screen";
 import {
   athleteSettings,
@@ -1010,16 +1016,33 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The Sync card's action (issue 344): one route in both widths — the Sync screen
-   * (`sync`, UI-36; the shell lights the Settings rail item and remembers
-   * Settings as the sync origin). The card is hidden until its read answered
-   * or failed, so a click before that (or without the Settings DTO) is
-   * ignored.
+   * A SYNC row's action (issue 344, issue 657): one route in both widths — the
+   * shared Sync screen (`sync`, UI-36; the shell lights the Settings rail item
+   * and remembers Settings as the sync origin) scoped to the row's connection.
+   * The action carries the row's provider word (`intervals`, `strava`,
+   * `garmin`), which the shell stores as the route's provider context, so the
+   * Sync screen draws only that connection. The rows are hidden until the
+   * section's read answered or failed, so a click before that (or without the
+   * Settings DTO) is ignored.
    */
-  private openSyncSurface(): void {
+  private openSyncSurface(destination: SyncProvider): void {
     if (this.#dto === null) return;
     if (this.#syncStatus === null && !this.#syncReadFailed) return;
-    this.emit("sb-action", { name: SETTINGS_ACTIONS.openSync, route: "sync" });
+    this.emit("sb-action", {
+      name: SETTINGS_ACTIONS.openSync,
+      route: "sync",
+      provider: destination
+    });
+  }
+
+  /** The connection word of the SYNC row an action bubbled from (`intervals` when none names one). */
+  private syncDestinationOf(event: Event): SyncProvider {
+    const target = event.target as Element | null;
+    const row =
+      target !== null && typeof target.closest === "function"
+        ? target.closest<HTMLElement>(".sb-screen-settings__sync-row[data-destination]")
+        : null;
+    return providerOf(row?.dataset.destination);
   }
 
   /**
@@ -1664,7 +1687,7 @@ export class ScreenSettings extends SbElement {
         this.openDevicesSurface();
         break;
       case SETTINGS_ACTIONS.openSync:
-        this.openSyncSurface();
+        this.openSyncSurface(this.syncDestinationOf(event));
         break;
       case SETTINGS_ACTIONS.openCluster:
         this.openClusterSurface();

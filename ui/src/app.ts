@@ -40,6 +40,7 @@ import {
 import { NAV_RAIL_ACTION, type NavRailDeviceRow } from "./components/NavRail";
 import { t, type StringKey } from "./copy/strings";
 import { railDeviceRows } from "./lib/deviceRail";
+import { isSyncProvider, type SyncProvider } from "./lib/syncWords";
 import {
   unfinishedRideIdFromError
 } from "./lib/unfinishedRideOffer";
@@ -514,6 +515,13 @@ export class SbAppShell extends SbElement {
   // The sync surface's back edge is where it was entered from (Settings;
   // UI-36 — home when unknown, the settings rule).
   #syncOrigin: RouteName | null = null;
+  // The Sync connection the shared `sync` route is scoped to (issue 657): a
+  // Settings SYNC row's action carries the provider word, the shell stores it
+  // here and hands it to the mounted Sync screen through ScreenContext. Null
+  // on a direct `sync` mount (deep link, tests, the audit log's back edge):
+  // the unscoped page draws every connection. Kept across the audit detour
+  // (like `#syncOrigin`), cleared when the shell leaves `sync` for good.
+  #syncProvider: SyncProvider | null = null;
   // The audit log view's back edge (UI-39): the Sync surface when entered
   // through its laptop link, the ride summary when opened from a ride's
   // upload facts (`#auditOrigin`, `sync` when unknown).
@@ -598,6 +606,11 @@ export class SbAppShell extends SbElement {
     if (this.#rideContext !== null && next !== this.#rideContext.route && !auditDetourFromRide) {
       this.#rideContext = null;
     }
+    // The Sync connection context (issue 657) belongs to the `sync` route:
+    // leaving it for anything but the audit detour drops it (the audit log's
+    // back edge lands on the same scoped page, like `#syncOrigin`).
+    const auditDetourFromSync = this.#route === "sync" && next === "audit";
+    if (next !== "sync" && !auditDetourFromSync) this.#syncProvider = null;
     this.#route = next;
     this.#clearWideChrome();
     this.reflectString("route", next);
@@ -752,6 +765,7 @@ export class SbAppShell extends SbElement {
     this.#freeRideOrigin = null;
     this.#pairOrigin = null;
     this.#syncOrigin = null;
+    this.#syncProvider = null;
     this.#auditOrigin = null;
     this.#diagnosticsOrigin = null;
     this.#errorReportsOrigin = null;
@@ -1361,6 +1375,8 @@ export class SbAppShell extends SbElement {
     // it came from the pre-ride check (the §8.6 3 + 1 entry).
     const pairOrigin =
       route === "pair" && this.#pairOrigin !== null ? { origin: this.#pairOrigin } : {};
+    const provider =
+      route === "sync" && this.#syncProvider !== null ? { provider: this.#syncProvider } : {};
     const ride =
       this.#rideContext === null
         ? {}
@@ -1371,6 +1387,7 @@ export class SbAppShell extends SbElement {
         navigate: (next) => this.navigate(next),
         wide: false,
         ...pairOrigin,
+        ...provider,
         ...ride
       };
     }
@@ -1380,6 +1397,7 @@ export class SbAppShell extends SbElement {
       wide: true,
       ...this.#wideChromeWriters(),
       ...pairOrigin,
+      ...provider,
       ...ride
     };
   }
@@ -2391,6 +2409,13 @@ export class SbAppShell extends SbElement {
   #navigateToRoute(detail: ActionDetail, unfinishedRideId: string | null): boolean {
     if (typeof detail.route !== "string" || !isRoute(detail.route)) return false;
     const route = detail.route;
+    // The Sync connection context (issue 657): a Settings SYNC row's action
+    // carries the provider word and opens the shared `sync` route scoped to
+    // it; an action without a valid word opens the unscoped page (every
+    // connection) — never a silent fallback to the first provider.
+    if (route === "sync") {
+      this.#syncProvider = isSyncProvider(detail.provider) ? detail.provider : null;
+    }
     // The `summary` route opened from a History row (Ride details, UI-27 /
     // UI-28) opens one ride: the action carries its ride id (a merged row
     // also the duplicate ids). There is no separate detail route.
@@ -2541,6 +2566,7 @@ interface ActionDetail {
   readonly rideId?: unknown;
   readonly mergedFrom?: unknown;
   readonly athleteName?: unknown;
+  readonly provider?: unknown;
 }
 
 /** The GO detail's pre-ride control-mode override (WKT-17), or undefined. */
