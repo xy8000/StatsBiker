@@ -196,6 +196,13 @@ fn clu03_clu06_the_pair_rule_puts_one_voter_a_learner_mirror_and_the_fence_on_bo
         "the single voter leads the pair"
     );
 
+    // CLU-09: a member that is not the Main shows `joining` until the Main's
+    // snapshot applied; the Mirror is live (and reads mirrored) right after.
+    assert!(
+        wait_until(6_000, || left.role() == Some(SessionMemberRole::Mirrored)),
+        "the Mirror is live once the snapshot applied: {:?}",
+        left.role()
+    );
     let hub_state = hub.session_state();
     let left_state = left.session_state();
     assert_eq!(hub_state.role, SessionMemberRole::Main);
@@ -347,6 +354,12 @@ fn clu06_a_lost_main_leaves_no_quorum_and_the_pair_resumes_when_it_returns() {
     pair(&hub, &left);
     assert!(wait_members(&[&hub, &left], 2, 15_000));
     assert!(wait_main(&[&hub, &left], HUB, 8_000));
+    // CLU-09: the Mirror is live (its snapshot applied) before the Main goes.
+    assert!(
+        wait_until(6_000, || left.role() == Some(SessionMemberRole::Mirrored)),
+        "the Mirror is live once the snapshot applied: {:?}",
+        left.role()
+    );
     let fence_before = hub.session_state().fence;
 
     // The Main's link goes down.
