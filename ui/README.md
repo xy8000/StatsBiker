@@ -650,7 +650,7 @@ and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
 | `YOUR WORKOUTS` | `dto.yourWorkouts` | always first (WKT-27); a one-line empty state when the list is empty |
 | Four slots | `dto.slots` matched against `SLOT_MINUTES` `[30, 60, 90, 120]` | the screen renders the four groups in that fixed order even when the DTO leaves one empty; an empty slot keeps its heading and the `Nothing for this slot` line (WKT-27) |
 | Row | `WorkoutSummaryDto` | a surface card with a contract `ListTile` (name, meta line = real duration · block count · repeat count, `Preselected` word on `preselectedId`) and `<sb-workout-profile mode="thumbnail">` (WKT-03/05, no stored image). **No highlight on the pre-selected row** — the word is its only cue (operator decision 2026-12-20, PLT-15 §8.6 amended: "wenn ich auf ein workout klicke soll es highlighten, sonst nicht"). The row the athlete opens (`data-open="true"`) is the one that is marked: in the wide L01 list with the 1 px brand rim + 3 px leading bar, in the compact list with the 3 px bar on its `ListTile` — cleared again when the row is closed |
-| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), then one row with the repeat `Stepper` left and the derived duration right (label + figure only, no caption — WKT-07 amended 2026-12-20), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
+| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), then one row with the repeat `Stepper` left and the derived duration right (label + figure only, no caption — WKT-07 amended 2026-12-20), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09; no caption label, an 8 px padded canvas-step card since issue #656) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
 | Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
 | Library-error dialog | `WorkoutLibraryDto.failedCount` / `loadedCount` (the screen derives its `libraryError` from them) | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library, shown when `failedCount > 0`: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
 | Footer (compact, ISSUE-458) | `<sb-tab-bar active="workouts">` (`src/lib/tabBar.ts`) | the phone tab bar as the last flow child, in the Home/History order: header → body → error view → tab bar, then the fixed dialog scrims. Pinned to the bottom by the shared `.sb-compact-footer-bar` rule (sticky, `inset-block-end: var(--sb-inset-bottom)`, `margin-block-start: auto`), so the library scrolls above it; the Workouts slot is active and each slot emits the same `sb-action { name: "nav", item }` as everywhere. There is still no action footer bar — the compact `Choose` stays the last child of the open detail block (ISSUE-439). Wide L01 mounts no tab bar (the LaptopShell footer primary is its footer) |
@@ -6929,6 +6929,27 @@ and `connected` and carried a manual `Connect` button):
   unpaired rows, the flapping-`connected` DOM test, unpair-only actions, forbidden words across all
   fixtures); `ui/e2e/cluster.spec.ts` (no connection word / button on every fixture at 390 and
   1440, paired bars label, `Unpair` only).
+
+## Choose workout estimate card — caption gone, smaller box (issue #656)
+
+Operator finding 2 on the v0.1.27 Choose workout detail: „Workout View: `ESTIMATE · NO RIDE YET` please remove this and shrink down the box a bit".
+
+- **Caption node removed** — the `<sb-section-label>` above the Duration / Work
+  cells and its copy key `screens.chooseWorkout.estimateLabel` are gone; the
+  card holds the `.sb-screen-choose-workout__estimate-row` with the two cells
+  (`data-estimate="duration|work"`) only. No dead string stays in `strings.ts`.
+- **Smaller card** — `padding: var(--space-2)` (8 px, was `--space-3` 12 px) in
+  compact and in the wide panel, the stacked `gap` (8 px, only the label row
+  needed it) is dropped and the row gap drops to `--space-2`: the compact box is
+  66 px tall at 390 px instead of 96 px. The canvas-step fill
+  (`--color-bg-canvas`), `--radius-md` and the `margin-inline: var(--space-4)`
+  content-column inset of the v0.1.7 pass stay — the cells still sit on the
+  same column as `Choose`.
+- **Tests** — `ui/src/screens/ChooseWorkout.test.ts` (no `<sb-section-label>`
+  in the card, the row is the only child, the two `data-estimate` cells stay),
+  `ui/tests/choose-workout-css.test.ts` (8 px padding compact + wide, no gap in
+  the card rule) and `ui/e2e/footer-bar.spec.ts` (the card at 390 px: no
+  caption, two cells, x 32 / width 326 on the content column, height ≤ 72 px).
 
 ## One Sync page per connection (issue 657, 2026-12-30)
 
