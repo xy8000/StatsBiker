@@ -17,6 +17,8 @@
 //!   when the owner has something to write, renewed only while values change
 //!   and released when writing stops (operator decision 2026-12-29, CLU-07).
 
+use std::collections::VecDeque;
+
 use crate::device::DeviceId;
 
 // --- §4.7 constants (one source: this module) -------------------------------
@@ -1167,6 +1169,265 @@ impl EventLedger {
             applied.push(event.action);
         }
         applied
+    }
+}
+
+// --- §8.7.1 measurement windows (CLU-04, NFR-51) -----------------------------
+
+/// The nearest-rank p95 of `samples` in milliseconds: the smallest sample with
+/// at least 95 % of the samples at or below it. `None` without a sample, so a
+/// window that measured nothing reads as "no measurement", never as zero.
+pub fn p95_ms(samples: &[u32]) -> Option<u32> {
+    if samples.is_empty() {
+        return None;
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let rank = (95 * sorted.len()).div_ceil(100).max(1);
+    sorted.get(rank - 1).copied()
+}
+
+/// One attempt on a peripheral link: a control write or a read, with its
+/// outcome. `rtt_ms` is the control round trip the device acknowledged; a
+/// failed attempt carries no round trip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkAttempt {
+    pub at_ms: i64,
+    pub ok: bool,
+    pub rtt_ms: Option<u32>,
+}
+
+/// The owner's measurement window of ONE peripheral link (§8.7.1): the
+/// attempts of the last `SCORE_WINDOW_MS` (10 s), the reconnects of the last
+/// `RECONNECT_WINDOW_MS` (5 min), the transport class and the 2 s recompute
+/// (`SCORE_RECOMPUTE_MS`) that turns them into the shown 1–3 link score.
+///
+/// Pure and clock-free: every instant is a caller-supplied monotonic
+/// millisecond value. A link without a full 10 s window always scores 1, and
+/// a peripheral at score 1 stays owned and controlled (Q23 = a) — the meter
+/// never refuses a link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkMeter {
+    transport: LinkTransport,
+    attempts: VecDeque<LinkAttempt>,
+    reconnects: VecDeque<i64>,
+    first_at_ms: Option<i64>,
+    last_recompute_ms: Option<i64>,
+    score: LinkScore,
+}
+
+impl LinkMeter {
+    /// A fresh meter of a link on `transport`: no measurement yet, score 1.
+    pub fn new(transport: LinkTransport) -> Self {
+        Self {
+            transport,
+            attempts: VecDeque::new(),
+            reconnects: VecDeque::new(),
+            first_at_ms: None,
+            last_recompute_ms: None,
+            score: LinkScore::ONE,
+        }
+    }
+
+    pub fn transport(&self) -> LinkTransport {
+        self.transport
+    }
+
+    /// The transport class changed (a plug was inserted or pulled).
+    pub fn set_transport(&mut self, transport: LinkTransport) {
+        self.transport = transport;
+    }
+
+    /// Record one attempt at `at_ms`: `ok` with the acknowledged round trip,
+    /// or a failed read/write (`ok = false`, no round trip).
+    pub fn record_attempt(&mut self, at_ms: i64, ok: bool, rtt_ms: Option<u32>) {
+        self.prune(at_ms);
+        if self.first_at_ms.is_none() {
+            self.first_at_ms = Some(at_ms);
+        }
+        self.attempts.push_back(LinkAttempt {
+            at_ms,
+            ok,
+            rtt_ms: if ok { rtt_ms } else { None },
+        });
+    }
+
+    /// Record one reconnect (the link dropped and came back) at `at_ms`; it is
+    /// counted for `RECONNECT_WINDOW_MS`.
+    pub fn record_reconnect(&mut self, at_ms: i64) {
+        self.prune(at_ms);
+        self.reconnects.push_back(at_ms);
+    }
+
+    /// The measurements of the window at `now_ms` with the signal reading
+    /// `rssi_dbm` — the §8.7.1 input table as [`link_score`] consumes it.
+    pub fn measurements(&self, now_ms: i64, rssi_dbm: Option<i16>) -> LinkMeasurements {
+        let window = |at_ms: i64| now_ms - at_ms < SCORE_WINDOW_MS && at_ms <= now_ms;
+        let in_window = self.attempts.iter().filter(|attempt| window(attempt.at_ms));
+        let mut total: u32 = 0;
+        let mut failed: u32 = 0;
+        let mut rtts: Vec<u32> = Vec::new();
+        for attempt in in_window {
+            total += 1;
+            if !attempt.ok {
+                failed += 1;
+            } else if let Some(rtt) = attempt.rtt_ms {
+                rtts.push(rtt);
+            }
+        }
+        let loss_permille = failed.saturating_mul(1_000).checked_div(total).unwrap_or(0);
+        let reconnects_5min = self
+            .reconnects
+            .iter()
+            .filter(|at| now_ms - **at < RECONNECT_WINDOW_MS && **at <= now_ms)
+            .count() as u32;
+        LinkMeasurements {
+            transport: self.transport,
+            rssi_dbm,
+            rtt_p95_ms: p95_ms(&rtts),
+            loss_permille,
+            reconnects_5min,
+            full_window: self
+                .first_at_ms
+                .is_some_and(|first| now_ms - first >= SCORE_WINDOW_MS),
+        }
+    }
+
+    /// The 2 s recompute (§8.7.1 "every 2 s"): answers the new score when
+    /// `SCORE_RECOMPUTE_MS` passed since the previous computation (or none
+    /// happened yet) and `None` while the cadence is not due.
+    pub fn recompute(&mut self, now_ms: i64, rssi_dbm: Option<i16>) -> Option<LinkScore> {
+        if self
+            .last_recompute_ms
+            .is_some_and(|last| now_ms - last < SCORE_RECOMPUTE_MS)
+        {
+            return None;
+        }
+        self.last_recompute_ms = Some(now_ms);
+        self.prune(now_ms);
+        self.score = link_score(&self.measurements(now_ms, rssi_dbm));
+        Some(self.score)
+    }
+
+    /// The score of the last computation (1 before the first one).
+    pub fn score(&self) -> LinkScore {
+        self.score
+    }
+
+    /// Drop what fell out of both windows, so a long ride keeps a bounded
+    /// meter.
+    fn prune(&mut self, now_ms: i64) {
+        while let Some(oldest) = self.attempts.front() {
+            if now_ms - oldest.at_ms < SCORE_WINDOW_MS {
+                break;
+            }
+            self.attempts.pop_front();
+        }
+        while let Some(oldest) = self.reconnects.front() {
+            if now_ms - *oldest < RECONNECT_WINDOW_MS {
+                break;
+            }
+            self.reconnects.pop_front();
+        }
+    }
+}
+
+/// One session RPC round trip of this device's own link to the mesh at
+/// `at_ms`: `rtt_ms` is `Some` when the peer answered, `None` when the probe
+/// got no reply — one lost message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReachProbe {
+    pub at_ms: i64,
+    pub rtt_ms: Option<u32>,
+}
+
+/// The measurement window of the device's own reach (CLU-04, CS-07): the
+/// round trips of the session RPC probes over the last `SCORE_WINDOW_MS`, the
+/// loss share over the same window and the 2 s recompute into the reach
+/// points of the §8.7.1 reach table.
+///
+/// A device without a probe in the window has no measurement and stays at
+/// reach 0 (`Reach::UNMEASURED`) — it is never guessed eligible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachMeter {
+    probes: VecDeque<ReachProbe>,
+    last_recompute_ms: Option<i64>,
+    reach: Reach,
+}
+
+impl Default for ReachMeter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ReachMeter {
+    /// A fresh meter: not yet measured (`Reach::UNMEASURED`).
+    pub fn new() -> Self {
+        Self {
+            probes: VecDeque::new(),
+            last_recompute_ms: None,
+            reach: Reach::UNMEASURED,
+        }
+    }
+
+    /// Record one probe outcome at `at_ms`: `Some(rtt_ms)` for an answer,
+    /// `None` for a probe that got no reply.
+    pub fn record_probe(&mut self, at_ms: i64, rtt_ms: Option<u32>) {
+        self.prune(at_ms);
+        self.probes.push_back(ReachProbe { at_ms, rtt_ms });
+    }
+
+    /// The measurements at `now_ms`; `wired_mbps` is the wired link class of
+    /// this device (`Some` on wired Ethernet, `None` on the radio).
+    pub fn measurements(&self, now_ms: i64, wired_mbps: Option<u32>) -> ReachMeasurements {
+        let mut total: u32 = 0;
+        let mut lost: u32 = 0;
+        let mut rtts: Vec<u32> = Vec::new();
+        for probe in self.probes.iter() {
+            if now_ms - probe.at_ms >= SCORE_WINDOW_MS || probe.at_ms > now_ms {
+                continue;
+            }
+            total += 1;
+            match probe.rtt_ms {
+                Some(rtt) => rtts.push(rtt),
+                None => lost += 1,
+            }
+        }
+        ReachMeasurements {
+            wired_mbps,
+            rtt_p95_ms: p95_ms(&rtts),
+            loss_permille: (total > 0).then(|| lost.saturating_mul(1_000) / total),
+        }
+    }
+
+    /// The 2 s recompute: answers the new reach when `SCORE_RECOMPUTE_MS`
+    /// passed since the previous computation (or none happened yet).
+    pub fn recompute(&mut self, now_ms: i64, wired_mbps: Option<u32>) -> Option<Reach> {
+        if self
+            .last_recompute_ms
+            .is_some_and(|last| now_ms - last < SCORE_RECOMPUTE_MS)
+        {
+            return None;
+        }
+        self.last_recompute_ms = Some(now_ms);
+        self.prune(now_ms);
+        self.reach = reach(&self.measurements(now_ms, wired_mbps));
+        Some(self.reach)
+    }
+
+    /// The reach of the last computation (0 before the first one).
+    pub fn reach(&self) -> Reach {
+        self.reach
+    }
+
+    fn prune(&mut self, now_ms: i64) {
+        while let Some(oldest) = self.probes.front() {
+            if now_ms - oldest.at_ms < SCORE_WINDOW_MS {
+                break;
+            }
+            self.probes.pop_front();
+        }
     }
 }
 
@@ -2769,5 +3030,216 @@ mod tests {
         assert!(!MemberKind::Standard.is_display_only());
         assert!(MemberKind::DisplayOnly.is_display_only());
         assert_eq!(DISPLAY_ONLY_WORD, "display only");
+    }
+
+    // --- §8.7.1 measurement windows (CLU-04, NFR-51) ----------------------
+
+    #[test]
+    fn clu04_p95_is_nearest_rank_and_empty_is_no_measurement() {
+        assert_eq!(p95_ms(&[]), None);
+        assert_eq!(p95_ms(&[17]), Some(17));
+        // 20 samples: rank ceil(0.95 * 20) = 19 → the 19th value.
+        let twenty: Vec<u32> = (1..=20).collect();
+        assert_eq!(p95_ms(&twenty), Some(19));
+        // 40 samples: rank 38.
+        let forty: Vec<u32> = (1..=40).collect();
+        assert_eq!(p95_ms(&forty), Some(38));
+        // unsorted input gives the same answer.
+        assert_eq!(p95_ms(&[40, 3, 7, 1, 2]), Some(40));
+    }
+
+    /// A scripted profile of `seconds` seconds at 2 Hz: every attempt
+    /// acknowledged with `rtt_ms`, every `fail_every`-th one failed instead.
+    fn script_writes(meter: &mut LinkMeter, seconds: i64, rtt_ms: u32, fail_every: Option<u32>) {
+        for tick in 0..seconds * 2 {
+            let at = tick * 500;
+            let failed = fail_every.is_some_and(|every| tick as u32 % every == 0);
+            meter.record_attempt(at, !failed, (!failed).then_some(rtt_ms));
+        }
+    }
+
+    #[test]
+    fn clu04_link_meter_scores_a_scripted_wireless_profile_over_a_full_window() {
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        assert_eq!(meter.score(), LinkScore::ONE, "no window, no score");
+        assert_eq!(meter.transport(), LinkTransport::Wireless);
+        script_writes(&mut meter, 11, 18, None);
+        let now = 11_000;
+        assert!(
+            meter.measurements(now, Some(-52)).full_window,
+            "a full 10 s window exists at 11 s"
+        );
+        assert_eq!(meter.recompute(now, Some(-52)), Some(LinkScore::THREE));
+        assert_eq!(meter.score(), LinkScore::THREE);
+        assert_eq!(
+            meter.measurements(now, Some(-52)).rtt_p95_ms,
+            Some(18),
+            "p95 of the acknowledged round trips"
+        );
+        // The same link with a weaker signal drops to 2 (RSSI column only).
+        assert_eq!(
+            meter.recompute(now + SCORE_RECOMPUTE_MS, Some(-70)),
+            Some(LinkScore::TWO)
+        );
+        // And below the usable signal row it is 1 — still owned and controlled.
+        assert_eq!(
+            meter.recompute(now + 2 * SCORE_RECOMPUTE_MS, Some(-90)),
+            Some(LinkScore::ONE)
+        );
+    }
+
+    #[test]
+    fn clu04_link_meter_never_scores_three_without_a_full_window() {
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        script_writes(&mut meter, 5, 18, None);
+        let measurements = meter.measurements(5_000, Some(-50));
+        assert!(!measurements.full_window);
+        assert_eq!(link_score(&measurements), LinkScore::ONE);
+        assert_eq!(meter.recompute(5_000, Some(-50)), Some(LinkScore::ONE));
+        // Cable scores 3 only once a full window exists as well.
+        let mut cable = LinkMeter::new(LinkTransport::Cable);
+        cable.record_attempt(0, true, Some(4));
+        assert_eq!(cable.recompute(1_000, None), Some(LinkScore::ONE));
+        cable.record_reconnect(0);
+        assert!(cable.measurements(10_500, None).full_window);
+        assert_eq!(cable.recompute(10_500, None), Some(LinkScore::THREE));
+    }
+
+    #[test]
+    fn clu04_link_meter_loses_a_step_on_failed_attempts_and_reconnects() {
+        // 10 attempts/s for 10 s with one failure: 10 ‰ loss fails the 3-row
+        // (≤ 5 ‰) and passes the 2-row (≤ 20 ‰).
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        for tick in 0..100 {
+            let at = tick * 100;
+            meter.record_attempt(at, tick != 50, Some(20));
+        }
+        let measurements = meter.measurements(10_000, Some(-55));
+        assert_eq!(measurements.loss_permille, 10, "1 of 100 failed = 10 ‰");
+        assert_eq!(meter.recompute(10_000, Some(-55)), Some(LinkScore::TWO));
+        // One reconnect in the last 5 min also drops a clean link to 2.
+        let mut reconnected = LinkMeter::new(LinkTransport::Wireless);
+        for tick in 0..100 {
+            reconnected.record_attempt(tick * 100, true, Some(15));
+        }
+        assert_eq!(
+            reconnected.recompute(10_000, Some(-55)),
+            Some(LinkScore::THREE)
+        );
+        reconnected.record_reconnect(11_000);
+        assert_eq!(
+            reconnected.recompute(12_000, Some(-55)),
+            Some(LinkScore::TWO),
+            "one reconnect in 5 min is the 2-row"
+        );
+        // Two reconnects fail the 2-row (at most one).
+        reconnected.record_reconnect(12_500);
+        assert_eq!(
+            reconnected.recompute(14_000, Some(-55)),
+            Some(LinkScore::ONE)
+        );
+        // Five minutes later the reconnects are out of the window again.
+        assert_eq!(
+            reconnected
+                .measurements(11_000 + RECONNECT_WINDOW_MS, Some(-55))
+                .reconnects_5min,
+            1
+        );
+    }
+
+    #[test]
+    fn clu04_link_meter_recomputes_only_every_two_seconds() {
+        let mut meter = LinkMeter::new(LinkTransport::Cable);
+        assert_eq!(meter.recompute(1_000, None), Some(LinkScore::ONE));
+        assert_eq!(
+            meter.recompute(2_999, None),
+            None,
+            "the cadence is 2 s, not per tick"
+        );
+        assert_eq!(meter.recompute(3_000, None), Some(LinkScore::ONE));
+        assert_eq!(meter.recompute(4_999, None), None);
+        assert_eq!(meter.recompute(5_000, None), Some(LinkScore::ONE));
+    }
+
+    #[test]
+    fn clu04_link_meter_keeps_a_bounded_window_and_a_changed_transport() {
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        for tick in 0..600 {
+            meter.record_attempt(tick * 100, true, Some(9));
+        }
+        assert!(meter.measurements(60_000, Some(-50)).full_window);
+        // 60 s of attempts pruned down to the 10 s window.
+        let after_prune = meter.measurements(60_000, Some(-50));
+        assert_eq!(after_prune.rtt_p95_ms, Some(9));
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        meter.set_transport(LinkTransport::Cable);
+        assert_eq!(meter.transport(), LinkTransport::Cable);
+        assert_eq!(meter.measurements(0, None).transport, LinkTransport::Cable);
+    }
+
+    #[test]
+    fn clu04_reach_meter_scores_the_scripted_delay_and_loss_profile() {
+        let mut meter = ReachMeter::new();
+        assert_eq!(meter.reach(), Reach::UNMEASURED, "nothing measured yet");
+        assert_eq!(
+            meter.measurements(0, None),
+            ReachMeasurements {
+                wired_mbps: None,
+                rtt_p95_ms: None,
+                loss_permille: None
+            },
+            "no probe is no measurement, never zero"
+        );
+        assert_eq!(meter.recompute(2_000, None), Some(Reach::UNMEASURED));
+        assert_eq!(meter.recompute(3_000, None), None, "2 s cadence");
+        // Good wireless: 4 probes/s for 10 s, 12 ms, no loss → reach 4.
+        for tick in 0..40 {
+            meter.record_probe(4_000 + tick * 250, Some(12));
+        }
+        assert_eq!(meter.recompute(14_000, None), Some(Reach::GOOD));
+        assert_eq!(meter.reach(), Reach::GOOD);
+        // 1 lost of 40 = 25 ‰ (> 5 ‰) but the round trip is still ≤ 80 ms → 2.
+        let mut lossy = ReachMeter::new();
+        for tick in 0..40 {
+            lossy.record_probe(250 + tick * 250, (tick != 0).then_some(12));
+        }
+        assert_eq!(lossy.measurements(10_000, None).loss_permille, Some(25));
+        assert_eq!(lossy.recompute(10_000, None), Some(Reach::USABLE));
+        // A delayed link: p95 120 ms → marginal (1), not a Main candidate.
+        let mut slow = ReachMeter::new();
+        for tick in 0..40 {
+            slow.record_probe(250 + tick * 250, Some(120));
+        }
+        assert_eq!(slow.recompute(10_000, None), Some(Reach::MARGINAL));
+        assert!(!slow.reach().is_eligible());
+        // Wired Ethernet at the wired class with a 4 ms round trip and no loss → 6.
+        let mut wired = ReachMeter::new();
+        for tick in 0..40 {
+            wired.record_probe(250 + tick * 250, Some(4));
+        }
+        assert_eq!(
+            wired.recompute(10_000, Some(REACH_WIRED_MIN_MBPS)),
+            Some(Reach::WIRED)
+        );
+        // … and a wired link with one lost probe leaves the wired row → 1.
+        wired.record_probe(10_250, None);
+        assert_eq!(
+            wired.recompute(12_250, Some(REACH_WIRED_MIN_MBPS)),
+            Some(Reach::MARGINAL)
+        );
+        assert_eq!(meter.recompute(14_000, None), None);
+    }
+
+    #[test]
+    fn clu04_reach_meter_drops_probes_that_left_the_window() {
+        let mut meter = ReachMeter::new();
+        for tick in 0..40 {
+            meter.record_probe(tick * 250, Some(12));
+        }
+        assert_eq!(meter.recompute(10_000, None), Some(Reach::GOOD));
+        // 10 s later every probe is out of the window: no measurement → 0.
+        assert_eq!(meter.recompute(20_000, None), Some(Reach::UNMEASURED));
+        assert_eq!(meter.measurements(20_000, None).rtt_p95_ms, None);
+        assert_eq!(meter.measurements(20_000, None).loss_permille, None);
     }
 }
