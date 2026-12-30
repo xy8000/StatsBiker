@@ -2318,6 +2318,40 @@ row: string,
  */
 state: string, };
 
+export type ClusterLogEntryDto = { 
+/**
+ * The event instant, epoch milliseconds.
+ */
+atMs: number, 
+/**
+ * `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
+ * | `syncState`.
+ */
+kind: string, 
+/**
+ * The display name of the device the event is about.
+ */
+deviceName: string, 
+/**
+ * The cluster-state word of a `syncState` event (`synced` | `syncing` |
+ * `degraded` | `error`); `null` otherwise.
+ */
+state: string | null, 
+/**
+ * The reason word of a `pairingRefused` event; `null` otherwise.
+ */
+reason: string | null, };
+
+export type ClusterLogDto = { 
+/**
+ * The newest entries, newest first (at most 50).
+ */
+entries: Array<ClusterLogEntryDto>, 
+/**
+ * How many events the core ring holds (at most 256).
+ */
+total: number, };
+
 export type DiagnosticsDto = { 
 /**
  * The build version string (`env!("CARGO_PKG_VERSION")` at the shell
@@ -2348,7 +2382,14 @@ connectionLog: ConnectionLogPreviewDto,
  * The sync summary: the RC-11 [`SyncStatusDto`] while a destination is
  * configured, `null` otherwise — UI-45's sync section.
  */
-syncSummary: SyncStatusDto | null, };
+syncSummary: SyncStatusDto | null, 
+/**
+ * The cluster log (issue 639, PLT-20, CLU-01): the newest 50 named
+ * events of the in-memory ring, newest first, and the ring total —
+ * the Diagnostics LOGS cluster-log row and its read-only view. Local
+ * only, nothing uploaded.
+ */
+clusterLog: ClusterLogDto, };
 
 export type DiagnosticsReportDto = { 
 /**
@@ -2601,11 +2642,22 @@ activePermit: ClusterSessionPermitDto | null,
  */
 state: string, viaDeviceId: string | null, viaDeviceName: string | null, receivedAgeMs: number | null, };
 
+export type ClusterSessionKnownDto = { deviceId: string, name: string, 
+/**
+ * `control` | `power` | `cadence` | `heart_rate` | `speed`.
+ */
+role: string, 
+/**
+ * The 1-based rank in the source-priority list of the role's metric;
+ * `null` for `control` and for a device the priority does not list.
+ */
+priority: number | null, rememberedByDeviceId: string, rememberedByDeviceName: string, };
+
 export type ClusterSessionNoticeDto = { 
 /**
  * `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
  * `controller_change` | `peripheral_lost` | `claim_conflict` |
- * `no_eligible_main` | `pairing_request` | `not_applied`.
+ * `no_eligible_main` | `pairing_request` | `record_only` | `not_applied`.
  */
 kind: string, 
 /**
@@ -2631,6 +2683,16 @@ role: string, fence: number, quorum: ClusterSessionQuorumDto, members: Array<Clu
  * `reconnecting cluster`.
  */
 reconnecting: boolean, 
+/**
+ * CLU-15: `true` while the ride runs with no controllable trainer in the
+ * inventory (record-only: clock and recording run, no setpoint written).
+ */
+recordOnly: boolean, 
+/**
+ * The read-only `KNOWN` section (Q66 = b): every member's remembered
+ * device list — names, roles and priority only, no control and no score.
+ */
+known: Array<ClusterSessionKnownDto>, 
 /**
  * The newest notice, or `null`.
  */

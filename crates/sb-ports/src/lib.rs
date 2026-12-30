@@ -56,14 +56,16 @@ pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess};
 pub use clock::ClockPort;
 pub use cluster::{
-    AdvertIgnoreReason, CLUSTER_IDENTITY_KEY_REF, CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT,
-    CLUSTER_PROTOCOL_VERSION, CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterDiscoveryState,
-    ClusterError, ClusterIdentityPort, ClusterLinkPort, ClusterPeerLink, ClusterPlatform,
-    ClusterServicePort, ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort,
-    DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert, LINK_LOST_SILENCE_MS, LinkOutcome,
-    PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS, PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS,
-    PAIRING_VALID_ROLLS, PairingCode, PairingFailure, PairingOutcome, PeerAdvert, RefusalReason,
-    RefusedPeer, ThisDevice, TrustedPeer, is_pairing_code, pairing_view, short_id,
+    AdvertIgnoreReason, CLUSTER_IDENTITY_KEY_REF, CLUSTER_LOG_LIMIT, CLUSTER_LOG_VIEW_LIMIT,
+    CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT, CLUSTER_PROTOCOL_VERSION,
+    CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterError,
+    ClusterIdentityPort, ClusterLinkPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
+    ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert,
+    LINK_LOST_SILENCE_MS, LinkOutcome, PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS,
+    PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS, PAIRING_VALID_ROLLS, PairingCode, PairingFailure,
+    PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
@@ -71,12 +73,12 @@ pub use cluster_replication::{
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use cluster_session::{
-    ClusterSessionLease, ClusterSessionMember, ClusterSessionMemberRow, ClusterSessionMeta,
-    ClusterSessionNotice, ClusterSessionPermit, ClusterSessionPermitRow, ClusterSessionQuorum,
-    ClusterSessionState, ClusterSessionStorePort, LinkScore, NoticeSeverity, PeripheralCapability,
-    PeripheralState, ProxiedReading, PublishedPeripheral, SESSION_CHUNK_RAW_BYTES,
-    SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand, SessionMemberRole, SessionNoticeKind,
-    SessionPhase, session_contract_words,
+    ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionMemberRow,
+    ClusterSessionMeta, ClusterSessionNotice, ClusterSessionPermit, ClusterSessionPermitRow,
+    ClusterSessionQuorum, ClusterSessionState, ClusterSessionStorePort, KnownDevice, LinkScore,
+    NoticeSeverity, PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral,
+    SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand,
+    SessionMemberRole, SessionNoticeKind, SessionPhase, session_contract_words,
 };
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,

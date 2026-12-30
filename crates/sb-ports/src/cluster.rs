@@ -93,6 +93,86 @@ impl ClusterDiscoveryState {
     }
 }
 
+/// The cluster event log (issue 639, PLT-20, CLU-01): the in-memory ring cap
+/// of the cluster service — the newest 256 events are kept, the oldest drop
+/// off. Nothing is persisted and nothing is uploaded.
+pub const CLUSTER_LOG_LIMIT: usize = 256;
+
+/// The newest entries the diagnostics DTO carries (issue 639): the read-only
+/// view prints these 50 newest-first and names the total when it is larger.
+pub const CLUSTER_LOG_VIEW_LIMIT: usize = 50;
+
+/// The closed event vocabulary of the cluster log (issue 639, PLT-20,
+/// CLU-01, CLU-23): the six named event kinds the Diagnostics cluster log
+/// prints. No frame kind words here — the frame log stays in the core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClusterLogKind {
+    /// A debounced link became present (first keepalive after silence or a
+    /// freshly installed trust link).
+    LinkRestored,
+    /// The 5 s presence rule lost the link (CLU-01).
+    LinkLost,
+    /// A pairing attempt succeeded on this device.
+    Paired,
+    /// A pairing attempt was refused or failed; the entry carries the reason
+    /// word.
+    PairingRefused,
+    /// The device left the trust list (`cluster_unpair`); the entry keeps the
+    /// name it had while paired.
+    Unpaired,
+    /// The per-peer cluster-state word changed (`synced` | `syncing` |
+    /// `degraded` | `error`, CLU-23); the entry carries the new word.
+    SyncState,
+}
+
+impl ClusterLogKind {
+    /// The contract word (`linkRestored`, `linkLost`, `paired`,
+    /// `pairingRefused`, `unpaired`, `syncState`).
+    pub fn word(self) -> &'static str {
+        match self {
+            ClusterLogKind::LinkRestored => "linkRestored",
+            ClusterLogKind::LinkLost => "linkLost",
+            ClusterLogKind::Paired => "paired",
+            ClusterLogKind::PairingRefused => "pairingRefused",
+            ClusterLogKind::Unpaired => "unpaired",
+            ClusterLogKind::SyncState => "syncState",
+        }
+    }
+
+    /// Parse a contract word; an unknown word is `None`, never a fallback.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "linkRestored" => Some(ClusterLogKind::LinkRestored),
+            "linkLost" => Some(ClusterLogKind::LinkLost),
+            "paired" => Some(ClusterLogKind::Paired),
+            "pairingRefused" => Some(ClusterLogKind::PairingRefused),
+            "unpaired" => Some(ClusterLogKind::Unpaired),
+            "syncState" => Some(ClusterLogKind::SyncState),
+            _ => None,
+        }
+    }
+}
+
+/// One timestamped cluster event of the in-memory log (issue 639, PLT-20,
+/// CLU-01). `device_name` is the display name captured with the entry (a
+/// removed device keeps its name); `state` is the cluster-state word of a
+/// `syncState` event (`synced` | `syncing` | `degraded` | `error`), `reason`
+/// the reason word of a `pairingRefused` event. Local only, read-only, nothing
+/// uploaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterLogEntry {
+    /// The event instant, epoch milliseconds of the injected clock.
+    pub at_ms: i64,
+    /// The closed event kind word.
+    pub kind: ClusterLogKind,
+    /// The display name of the device the event is about.
+    pub device_name: String,
+    /// The cluster-state word of a `syncState` event; `None` otherwise.
+    pub state: Option<String>,
+    /// The reason word of a `pairingRefused` event; `None` otherwise.
+    pub reason: Option<String>,
+}
+
 /// How often the shown code rolls (CLU-02: rolls every 30 s).
 pub const PAIRING_ROLL_MS: i64 = 30_000;
 
@@ -801,11 +881,27 @@ pub trait ClusterServicePort {
         Vec::new()
     }
 
+    /// The cluster event log, newest first (issue 639, PLT-20, CLU-01): at
+    /// most [`CLUSTER_LOG_LIMIT`] entries of the service's in-memory ring —
+    /// timestamps, named events (link restored/lost, paired, pairing refused,
+    /// unpaired, sync state), the captured device name, the state word and the
+    /// reason word. Read-only diagnostics; a service that records none answers
+    /// empty.
+    fn cluster_log(&self) -> Vec<ClusterLogEntry> {
+        Vec::new()
+    }
+
     /// Publish the peripherals this device holds a live link to into the
     /// session inventory (CLU-15, plan §4.1): the shell's cluster lane feeds
     /// this from the session owner's device registry every pass. The default
     /// is a no-op until the session lane is wired (CS-04 onward).
     fn publish_peripherals(&self, _peripherals: &[PublishedPeripheral]) {}
+
+    /// Publish this member's remembered device list into the read-only
+    /// `KNOWN` section of the session state (Q66 = b, CLU-15): names, roles
+    /// and priority only. The store's `remembered_devices` stays device-local.
+    /// The default is a no-op until the session lane is wired.
+    fn publish_known_devices(&self, _devices: &[crate::KnownDevice]) {}
 
     /// Publish one proxied reading from a peripheral this device owns
     /// (CLU-16): the owner receipt timestamp travels with the sample.
@@ -1157,7 +1253,29 @@ mod tests {
         });
         assert!(service.proxied_readings().is_empty());
         assert!(service.ignored_adverts().is_empty());
+        assert!(service.cluster_log().is_empty());
         assert!(service.snapshot().session.is_none());
+    }
+
+    /// PLT-20, CLU-01 (issue 639): the six event-kind words and their parse
+    /// round trip; an unknown word is `None`, never a fallback.
+    #[test]
+    fn plt20_clu01_the_cluster_log_kind_words_round_trip() {
+        let kinds = [
+            (ClusterLogKind::LinkRestored, "linkRestored"),
+            (ClusterLogKind::LinkLost, "linkLost"),
+            (ClusterLogKind::Paired, "paired"),
+            (ClusterLogKind::PairingRefused, "pairingRefused"),
+            (ClusterLogKind::Unpaired, "unpaired"),
+            (ClusterLogKind::SyncState, "syncState"),
+        ];
+        for (kind, word) in kinds {
+            assert_eq!(kind.word(), word);
+            assert_eq!(ClusterLogKind::parse(word), Some(kind));
+        }
+        assert_eq!(ClusterLogKind::parse("frame"), None);
+        assert_eq!(crate::CLUSTER_LOG_LIMIT, 256);
+        assert_eq!(crate::CLUSTER_LOG_VIEW_LIMIT, 50);
     }
 
     #[test]

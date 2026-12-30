@@ -17,6 +17,7 @@ import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
   type CapabilityRowDto,
+  type ClusterLogEntryDto,
   type ConnectionLogExportDto,
   type DiagnosticsDto,
   type DiagnosticsReportDto,
@@ -24,6 +25,7 @@ import {
   type Transport
 } from "../ipc";
 import {
+  CLUSTER_LOG_VISIBLE,
   DIAGNOSTICS_ACTIONS,
   ScreenDiagnostics,
   canExportDiagnosticsConnectionLog,
@@ -31,6 +33,10 @@ import {
   capabilityStateOf,
   capabilityStateText,
   capabilityStateWord,
+  clusterLogEventWord,
+  clusterLogLineText,
+  clusterLogTotal,
+  diagnosticsClusterLogText,
   diagnosticsConnectionLogDate,
   diagnosticsConnectionLogEntries,
   diagnosticsConnectionLogText,
@@ -136,8 +142,38 @@ function diagnosticsDto(overrides: Partial<DiagnosticsDto> = {}): DiagnosticsDto
       suggestedFileName: "2026-12-16_1800_connection-log.json"
     },
     syncSummary: syncStatus(),
+    clusterLog: clusterLog(),
     ...overrides
   };
+}
+
+function clusterLog(entries?: ClusterLogEntryDto[], total?: number): DiagnosticsDto["clusterLog"] {
+  const rows: ClusterLogEntryDto[] =
+    entries ??
+    [
+      {
+        atMs: 1797445452000,
+        kind: "syncState",
+        deviceName: "Pixel 8",
+        state: "synced",
+        reason: null
+      },
+      {
+        atMs: 1797445370000,
+        kind: "pairingRefused",
+        deviceName: "ThinkPad",
+        state: null,
+        reason: "not in the trust list"
+      },
+      {
+        atMs: 1797445320000,
+        kind: "paired",
+        deviceName: "Pixel 8",
+        state: null,
+        reason: null
+      }
+    ];
+  return { entries: rows, total: total ?? rows.length };
 }
 
 const REPORT_JSON: DiagnosticsReportDto = {
@@ -1029,6 +1065,175 @@ describe("diagnostics screen — connection-log export", () => {
     );
     await flush();
     expect(screen.logOpen).toBe(false);
+  });
+});
+
+describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () => {
+  const clock = (ms: number): string => {
+    const date = new Date(ms);
+    return [date.getHours(), date.getMinutes(), date.getSeconds()]
+      .map((value) => String(value).padStart(2, "0"))
+      .join(":");
+  };
+
+  it("composes the cluster-log row value and the closed event vocabulary", () => {
+    const log = clusterLog();
+    expect(clusterLogTotal(log)).toBe(3);
+    expect(clusterLogTotal(null)).toBe(0);
+    expect(clusterLogTotal({ entries: [], total: Number.NaN } as unknown as DiagnosticsDto["clusterLog"])).toBe(0);
+    const newest = new Date(1797445452000);
+    const hhmm = `${String(newest.getHours()).padStart(2, "0")}:${String(newest.getMinutes()).padStart(2, "0")}`;
+    expect(diagnosticsClusterLogText(log)).toBe(`3 entries · newest ${hhmm}`);
+    expect(diagnosticsClusterLogText({ entries: [], total: 0 })).toBe("No cluster events yet");
+    expect(diagnosticsClusterLogText(null)).toBe("No cluster events yet");
+    expect(diagnosticsClusterLogText({ entries: [], total: 1 })).toBe("1 entry");
+    expect(clusterLogEventWord("linkRestored")).toBe("link restored");
+    expect(clusterLogEventWord("linkLost")).toBe("link lost");
+    expect(clusterLogEventWord("paired")).toBe("paired");
+    expect(clusterLogEventWord("pairingRefused")).toBe("pairing refused");
+    expect(clusterLogEventWord("unpaired")).toBe("unpaired");
+    expect(clusterLogEventWord("syncState")).toBe("sync");
+    expect(clusterLogEventWord("mystery")).toBe("mystery");
+    const entries = log.entries;
+    expect(clusterLogLineText(entries[0]!)).toBe(
+      `${clock(1797445452000)} · sync · Pixel 8 · synced`
+    );
+    expect(clusterLogLineText(entries[1]!)).toBe(
+      `${clock(1797445370000)} · pairing refused · ThinkPad · not in the trust list`
+    );
+    expect(clusterLogLineText(entries[2]!)).toBe(`${clock(1797445320000)} · paired · Pixel 8`);
+    expect(
+      clusterLogLineText({
+        atMs: Number.NaN,
+        kind: "unpaired",
+        deviceName: " ",
+        state: null,
+        reason: null
+      })
+    ).toBe("unpaired");
+    expect(
+      clusterLogLineText({
+        atMs: 1797445320000,
+        kind: "syncState",
+        deviceName: "Pixel 8",
+        state: "mystery",
+        reason: null
+      })
+    ).toBe(`${clock(1797445320000)} · sync · Pixel 8 · mystery`);
+  });
+
+  it("renders the row between the connection log and the error reports with count and newest clock", async () => {
+    const { screen } = await mountScreen();
+    const rows = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-diagnostics__cluster-log-row")];
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.dataset.kind).toBe("clusterLog");
+    expect(row.disabled).toBe(false);
+    expect(row.dataset.empty).toBe("false");
+    expect(row.querySelector(".sb-screen-diagnostics__row-label")?.textContent).toBe("Cluster log");
+    expect(row.querySelector(".sb-screen-diagnostics__row-value")?.textContent).toMatch(
+      /^3 entries · newest \d{2}:\d{2}$/
+    );
+    expect(row.querySelector<HTMLElement>(".sb-screen-diagnostics__chevron")?.hidden).toBe(false);
+    const logRows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-diagnostics__logs-rows > *")];
+    expect(logRows.map((node) => node.dataset.kind ?? "fact")).toEqual([
+      "fact",
+      "connectionLog",
+      "clusterLog",
+      "errorReports"
+    ]);
+  });
+
+  it("opens the read-only dialog with one line per entry newest first, the restart note and Close only", async () => {
+    const { screen } = await mountScreen();
+    screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__cluster-log-row")?.click();
+    await flush();
+    expect(screen.clusterOpen).toBe(true);
+    const shell = screen.querySelector("sb-dialog-shell.sb-screen-diagnostics__cluster-log-shell");
+    expect(shell).not.toBeNull();
+    const form = shell?.querySelector("sb-dialog-form");
+    expect(form?.getAttribute("title")).toBe("Cluster log");
+    expect(form?.getAttribute("body")).toBe("newest first · local only · nothing uploaded");
+    expect(form?.getAttribute("primary-label")).toBe("Close");
+    expect(form?.getAttribute("secondary-label")).toBe("");
+    const lines = [...(shell?.querySelectorAll(".sb-screen-diagnostics__cluster-log-line") ?? [])].map(
+      (line) => line.textContent
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^\d{2}:\d{2}:\d{2} · sync · Pixel 8 · synced$/);
+    expect(lines[1]).toMatch(/^\d{2}:\d{2}:\d{2} · pairing refused · ThinkPad · not in the trust list$/);
+    expect(lines[2]).toMatch(/^\d{2}:\d{2}:\d{2} · paired · Pixel 8$/);
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-restart")?.hidden).toBe(false);
+    expect(shell?.querySelector(".sb-screen-diagnostics__cluster-log-restart")?.textContent).toBe(
+      "Cleared when the app restarts."
+    );
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-more")?.hidden).toBe(true);
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-empty")?.hidden).toBe(true);
+    // Close (the one primary action) drops the dialog.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: DIAGNOSTICS_ACTIONS.clusterLogClose },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.clusterOpen).toBe(false);
+    expect(screen.querySelector("sb-dialog-shell.sb-screen-diagnostics__cluster-log-shell")).toBeNull();
+  });
+
+  it("shows the empty state in the row and in the dialog when the ring is empty", async () => {
+    const dto = diagnosticsDto({ clusterLog: clusterLog([], 0) });
+    const { screen } = await mountScreen({ overrides: { diagnostics: () => dto } });
+    const row = screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__cluster-log-row");
+    expect(row?.disabled).toBe(false);
+    expect(row?.dataset.empty).toBe("true");
+    expect(row?.querySelector(".sb-screen-diagnostics__row-value")?.textContent).toBe(
+      "No cluster events yet"
+    );
+    row?.click();
+    await flush();
+    const shell = screen.querySelector("sb-dialog-shell.sb-screen-diagnostics__cluster-log-shell");
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-empty")?.hidden).toBe(false);
+    expect(shell?.querySelector(".sb-screen-diagnostics__cluster-log-empty")?.textContent).toBe(
+      "No cluster events yet"
+    );
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-hint")?.hidden).toBe(false);
+    expect(shell?.querySelector(".sb-screen-diagnostics__cluster-log-hint")?.textContent).toBe(
+      "Link changes, pairing attempts and sync state changes appear here while the app runs."
+    );
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-list")?.hidden).toBe(true);
+    expect(shell?.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-restart")?.hidden).toBe(true);
+    // A scrim dismiss closes the dialog.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: DIAGNOSTICS_ACTIONS.dismissClusterLog },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.clusterOpen).toBe(false);
+    expect(screen.querySelector("sb-dialog-shell.sb-screen-diagnostics__cluster-log-shell")).toBeNull();
+  });
+
+  it("caps the view at the newest 50 lines and names the total in the note", async () => {
+    const entries: ClusterLogEntryDto[] = Array.from({ length: 60 }, (_, index) => ({
+      atMs: 1797445452000 - index * 1000,
+      kind: "linkRestored",
+      deviceName: `Device ${index}`,
+      state: null,
+      reason: null
+    }));
+    const dto = diagnosticsDto({ clusterLog: clusterLog(entries, 60) });
+    const { screen } = await mountScreen({ overrides: { diagnostics: () => dto } });
+    screen.querySelector<HTMLButtonElement>(".sb-screen-diagnostics__cluster-log-row")?.click();
+    await flush();
+    const lines = screen.querySelectorAll(".sb-screen-diagnostics__cluster-log-line");
+    expect(lines).toHaveLength(CLUSTER_LOG_VISIBLE);
+    expect(lines[0]?.textContent).toMatch(/· link restored · Device 0$/);
+    expect(lines[49]?.textContent).toMatch(/· link restored · Device 49$/);
+    const more = screen.querySelector<HTMLElement>(".sb-screen-diagnostics__cluster-log-more");
+    expect(more?.hidden).toBe(false);
+    expect(more?.textContent).toBe("showing newest 50 of 60");
   });
 });
 

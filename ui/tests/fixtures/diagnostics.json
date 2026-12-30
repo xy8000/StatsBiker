@@ -114,5 +114,31 @@
     "fieldMapping": null,
     "athleteValues": null,
     "garminImport": null
+  },
+  "clusterLog": {
+    "entries": [
+      {
+        "atMs": 1797445452000,
+        "kind": "syncState",
+        "deviceName": "Pixel 8",
+        "state": "synced",
+        "reason": null
+      },
+      {
+        "atMs": 1797445370000,
+        "kind": "pairingRefused",
+        "deviceName": "ThinkPad",
+        "state": null,
+        "reason": "not in the trust list"
+      },
+      {
+        "atMs": 1797445320000,
+        "kind": "paired",
+        "deviceName": "Pixel 8",
+        "state": null,
+        "reason": null
+      }
+    ],
+    "total": 3
   }
 }

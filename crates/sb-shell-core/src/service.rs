@@ -75,10 +75,11 @@ use sb_ipc::{
 };
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
-    HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, OsRadioSignal, PortError,
-    RememberedDevice, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
-    SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
-    TrainerGearWattsPort, UploadPort, UploadReport,
+    HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, KnownDevice, OsRadioSignal,
+    PortError, PublishedPeripheral, RememberedDevice, RememberedDevicesPort, RideLogPort,
+    RideRecordingPort, ScanCancel, ScreenAwakePort, Secret, SetupPermissionRow, SyncDestination,
+    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
+    UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -97,6 +98,7 @@ use crate::sync_runtime::{
     athlete_value_state_of, sync_status_of,
 };
 use crate::wire::{Runtime, wire};
+use sb_app::cluster_measure::LinkMeters;
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
 pub const TICK_PERIOD: Duration = Duration::from_secs(1);
@@ -179,6 +181,16 @@ pub(super) struct ShellInner {
     /// `sb_testkit::InMemoryErrorReports` in the shell tests that prove the
     /// section without a file system.
     error_reports: Arc<dyn ErrorReportPort + Send + Sync>,
+    /// The LAN cluster runtime, shared with the `Shell` facade (CLU-15): the
+    /// state publication feeds the peripheral inventory and the read-only
+    /// `KNOWN` section into the cluster service from the device registry.
+    cluster: Arc<ClusterRuntime>,
+    /// The per-peripheral link meters this shell holds (CS-07, CLU-04).
+    link_meters: LinkMeters,
+    /// The inventory list published last (CLU-15), so only a change goes out.
+    published_peripherals: Vec<PublishedPeripheral>,
+    /// The `KNOWN` device list published last (Q66 = b).
+    published_known: Vec<KnownDevice>,
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
@@ -781,8 +793,11 @@ impl ShellInner {
     pub(crate) fn diagnostics(
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<DiagnosticsDto, ErrorDto> {
-        Ok(diagnostics_dto(&self.diagnostics_view(ignored_adverts)?))
+        Ok(diagnostics_dto(
+            &self.diagnostics_view(ignored_adverts, cluster_log)?,
+        ))
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read
@@ -817,6 +832,7 @@ impl ShellInner {
         format: &str,
         destination_path: &str,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
             .ok_or_else(|| {
@@ -827,7 +843,7 @@ impl ShellInner {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let view = self.diagnostics_view(ignored_adverts)?;
+        let view = self.diagnostics_view(ignored_adverts, cluster_log)?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written =
@@ -848,6 +864,7 @@ impl ShellInner {
     fn diagnostics_view(
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
+        cluster_log: &[sb_ports::ClusterLogEntry],
     ) -> Result<sb_app::DiagnosticsView, ErrorDto> {
         let data_dir = self.store_data_dir()?;
         let storage = self.storage_health(&data_dir)?;
@@ -877,6 +894,7 @@ impl ShellInner {
             },
             error_reports.as_ref(),
             ignored_adverts,
+            cluster_log,
         )
         .map_err(|error| to_error(&error))
     }
@@ -2706,9 +2724,38 @@ pub(super) enum SyncRunKind<'a> {
 }
 
 impl ShellInner {
-    fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
+    fn publish(&mut self, snapshot: SessionStateDto) -> SessionStateDto {
+        self.publish_cluster_inventory();
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
         snapshot
+    }
+
+    /// Feed the peripheral inventory and the read-only `KNOWN` section from
+    /// the session owner's device registry (CLU-15, Q66 = b, plan §4.1): every
+    /// state publish diffs the live-linked peripherals of the registry and the
+    /// store's remembered device list against what went out last and hands a
+    /// change to the cluster service at once; the `sb-cluster` lane refreshes
+    /// the inventory every pass (≥ 1 Hz, `INVENTORY_REFRESH_MS`).
+    fn publish_cluster_inventory(&mut self) {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let peripherals = {
+            let ShellInner {
+                host, link_meters, ..
+            } = self;
+            sb_app::published_peripherals(host.devices(), link_meters, now_ms)
+        };
+        if peripherals != self.published_peripherals {
+            self.published_peripherals = peripherals.clone();
+            self.cluster.publish_peripherals(&peripherals);
+        }
+        let known = match self.runtime.log.load_remembered_devices() {
+            Ok(remembered) => sb_app::known_devices(&remembered, &self.source_priority),
+            Err(_) => return,
+        };
+        if known != self.published_known {
+            self.published_known = known.clone();
+            self.cluster.publish_known_devices(&known);
+        }
     }
 
     pub(super) fn apply_io_completion(&mut self, completion: IoCompletion) {
@@ -3440,7 +3487,7 @@ impl Shell {
             sync_signal: Arc::clone(&sync_signal),
         };
         let sync_engine = Arc::new(SyncEngine::start(sync_state));
-        let inner = ShellInner {
+        let mut inner = ShellInner {
             runtime,
             sync_store,
             sync_signal: Arc::clone(&sync_signal),
@@ -3454,7 +3501,15 @@ impl Shell {
             published: Arc::clone(&published),
             io: Arc::clone(&io),
             error_reports,
+            cluster: Arc::clone(&cluster),
+            link_meters: LinkMeters::new(),
+            published_peripherals: Vec::new(),
+            published_known: Vec::new(),
         };
+        // CLU-15 / Q66 = b: the first inventory and KNOWN publication at start,
+        // before the lane takes the shell (a remembered device list exists
+        // before any ride).
+        inner.publish_cluster_inventory();
         let lane_current = Arc::new(Mutex::new(LANE_IDLE));
         let lane_loop_current = Arc::clone(&lane_current);
         let (done_tx, done_rx) = mpsc::channel();
@@ -3699,8 +3754,9 @@ impl Shell {
         // A dropped LAN-cluster advert travels with its reason into the
         // report export (CLU-01, issue 514) — never silently swallowed.
         let ignored_adverts = self.cluster.ignored_adverts();
+        let cluster_log = self.cluster.cluster_log();
         self.lane.call("diagnostics", move |inner| {
-            inner.diagnostics(&ignored_adverts)
+            inner.diagnostics(&ignored_adverts, &cluster_log)
         })?
     }
 
@@ -3733,8 +3789,9 @@ impl Shell {
         let format = format.to_owned();
         let destination_path = destination_path.to_owned();
         let ignored_adverts = self.cluster.ignored_adverts();
+        let cluster_log = self.cluster.cluster_log();
         self.lane.call("export_diagnostics", move |inner| {
-            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts)
+            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts, &cluster_log)
         })?
     }
 

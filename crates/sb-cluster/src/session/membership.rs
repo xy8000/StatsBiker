@@ -203,6 +203,23 @@ impl PeripheralRow {
     }
 }
 
+/// One remembered device row of the read-only `KNOWN` section (Q66 = b,
+/// CLU-15): a device a member remembers in its device-local store, with its
+/// name, its DEV-04 role word and its per-metric source-priority rank. No
+/// control affordance and no score — the row carries neither.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownRow {
+    pub device_id: String,
+    pub name: String,
+    /// The DEV-04 role word (`control` | `power` | `cadence` | `heart_rate` |
+    /// `speed`).
+    pub role: String,
+    /// The 1-based rank in the source-priority list of the role's metric;
+    /// `None` for `control` and for a device the priority does not list.
+    #[serde(default)]
+    pub priority: Option<u32>,
+}
+
 /// One member that left the set cleanly (§8.7.2 rule 4, CLU-06): the set is
 /// N − 1 afterwards, and the record of what it owned lets the Main see that an
 /// owner left (the owner-loss fallback trigger of Q22 = b).
@@ -246,6 +263,13 @@ pub enum SessionRequest {
     },
     /// A member's own reach points (CLU-04; CS-07 publishes the measurement).
     Reach { device_id: String, points: u8 },
+    /// The read-only `KNOWN` section of one member (Q66 = b, CLU-15): its
+    /// remembered device list — names, roles, priority. Replaces the list of
+    /// that member; an empty list removes it.
+    Known {
+        device_id: String,
+        devices: Vec<KnownRow>,
+    },
     /// The one ride id of the session, created at Start (CLU-08).
     Ride { ride_id: String },
     /// CLU-07: the owner asks the quorum for a write permit on a peripheral
@@ -311,6 +335,9 @@ impl fmt::Display for SessionRequest {
                 write!(f, "SessionReach({device_id}={points})")
             }
             SessionRequest::Ride { ride_id } => write!(f, "SessionRide({ride_id})"),
+            SessionRequest::Known { device_id, devices } => {
+                write!(f, "SessionKnown({device_id}, {} devices)", devices.len())
+            }
             SessionRequest::PermitRequest {
                 peripheral_id,
                 owner_device_id,
@@ -379,6 +406,10 @@ pub struct MembershipTable {
     /// peripheral at most, consumed by the `PermitGrant` entry.
     #[serde(default)]
     pub pending_permits: BTreeMap<String, PendingPermit>,
+    /// The read-only `KNOWN` section (Q66 = b, CLU-15): per member, the
+    /// remembered device list it published. Names, roles and priority only.
+    #[serde(default)]
+    pub known: BTreeMap<String, Vec<KnownRow>>,
 }
 
 impl MembershipTable {
@@ -429,7 +460,8 @@ impl MembershipTable {
                 }
                 self.pending_permits
                     .retain(|_, pending| pending.owner_device_id != *device_id);
-                was_member.is_some() || !was_left
+                let was_known = self.known.remove(device_id).is_some();
+                was_member.is_some() || !was_left || was_known
             }
             SessionRequest::Peripheral(row) => {
                 let previous = self.peripherals.get(&row.peripheral_id).cloned();
@@ -475,6 +507,16 @@ impl MembershipTable {
                 let changed = self.ride_id.as_deref() != Some(ride_id.as_str());
                 self.ride_id = Some(ride_id.clone());
                 changed
+            }
+            SessionRequest::Known { device_id, devices } => {
+                if devices.is_empty() {
+                    return self.known.remove(device_id).is_some();
+                }
+                if self.known.get(device_id) == Some(devices) {
+                    return false;
+                }
+                self.known.insert(device_id.clone(), devices.clone());
+                true
             }
             SessionRequest::PermitRequest {
                 peripheral_id,

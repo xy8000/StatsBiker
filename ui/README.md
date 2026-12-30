@@ -5007,6 +5007,23 @@ PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
   preview's suggested name, then `export_connection_log` — choice JSON / text,
   written state, failure with `Retry`; the entry is disabled in the null-ride
   shape.
+- **Cluster log (issue 639, PLT-20, CLU-01)** — one read-only row between the
+  connection-log row and the error-reports row (`data-kind="clusterLog"`,
+  `screens.diagnostics.logs.clusterLog`): `<N> entries · newest <HH:MM>` from
+  `DiagnosticsDto.clusterLog { entries, total }`, or `No cluster events yet`.
+  It opens a read-only `DialogShell` + `DialogForm` (title `Cluster log`,
+  subtitle `newest first · local only · nothing uploaded`, one `Close`
+  button, no export, nothing uploaded) with one line per entry newest first
+  (`HH:MM:SS · <event> · <device name>[ · <detail>]`, event vocabulary
+  `screens.diagnostics.clusterLog.events.*`: `link restored`, `link lost`,
+  `paired`, `pairing refused`, `unpaired`, `sync` with the four CLU-23 state
+  words). The core ring keeps 256 entries in memory (`CLUSTER_LOG_LIMIT`), the
+  DTO carries the newest 50 and the total; a ring larger than the view prints
+  `showing newest 50 of <n>` and every list carries the quiet note `Cleared
+  when the app restarts.`. The empty dialog names the hint line `Link changes,
+  pairing attempts and sync state changes appear here while the app runs.`
+  Every line wraps (`overflow-wrap: anywhere`), so the dialog is six-width
+  safe.
 - **Report export** — `Export report` on the phone opens the format choice (a
   non-contract composite: no `cmp / sheet` master exists, plan §6 item 20);
   the laptop draws both buttons (`Export JSON` / `Export text`) in the `EXPORT`

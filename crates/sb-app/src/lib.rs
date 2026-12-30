@@ -26,6 +26,7 @@
 
 pub mod backup;
 pub mod cluster;
+pub mod cluster_inventory;
 pub mod cluster_measure;
 pub mod cluster_replication;
 pub mod cluster_session;
@@ -86,14 +87,17 @@ pub use cluster::{
     pair_with_code, pairing_is_live, peer_cluster_state, platform_word, refresh_discovery,
     scan_discovery, short_id, start_pairing, unpair,
 };
+pub use cluster_inventory::{
+    PERIPHERAL_PROTOCOL, known_devices, peripheral_kind_word, published_peripherals,
+};
 pub use cluster_replication::{
     ClusterHlcView, ClusterReplicationView, ReplicationState, peer_replication_view,
     replication_state_line,
 };
 pub use cluster_session::{
-    ClusterSessionLeaseView, ClusterSessionMemberView, ClusterSessionNoticeView,
-    ClusterSessionPermitView, ClusterSessionQuorumView, ClusterSessionView, notice_copy_key,
-    permit_expires_in_ms, permit_view, session_view,
+    ClusterSessionKnownView, ClusterSessionLeaseView, ClusterSessionMemberView,
+    ClusterSessionNoticeView, ClusterSessionPermitView, ClusterSessionQuorumView,
+    ClusterSessionView, notice_copy_key, permit_expires_in_ms, permit_view, session_view,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
@@ -159,7 +163,8 @@ pub use retention::{
     retention_preview,
 };
 pub use sb_ports::{
-    AthleteValueProposal, AthleteValueRecord, BodyLocation, Capabilities, ClusterDiscoveryState,
+    AthleteValueProposal, AthleteValueRecord, BodyLocation, CLUSTER_LOG_LIMIT,
+    CLUSTER_LOG_VIEW_LIMIT, Capabilities, ClusterDiscoveryState, ClusterLogEntry, ClusterLogKind,
     ClusterPlatform, ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind,
     DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
     HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources,

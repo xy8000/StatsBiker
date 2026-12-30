@@ -114,5 +114,9 @@
     "fieldMapping": null,
     "athleteValues": null,
     "garminImport": null
+  },
+  "clusterLog": {
+    "entries": [],
+    "total": 0
   }
 }
