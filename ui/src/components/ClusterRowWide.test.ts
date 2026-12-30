@@ -150,6 +150,51 @@ describe("ClusterRowWide rendering", () => {
     expect(el.querySelector<HTMLElement>(".sb-cluster-row-wide__name")?.hidden).toBe(false);
   });
 
+  it("renders the optional DEVICE subline and collapses it when empty (issue 638)", async () => {
+    const el = create({ ...SAMPLE, subline: "this device · id d47e" });
+    await flush();
+
+    const subline = el.querySelector<HTMLElement>(".sb-cluster-row-wide__subline");
+    expect(el.getAttribute("subline")).toBe("this device · id d47e");
+    expect(subline?.hidden).toBe(false);
+    expect(subline?.textContent).toBe("this device · id d47e");
+    // The cell text carries both lines; without a subline it reads the name alone.
+    expect(el.querySelector(".sb-cluster-row-wide__name")?.textContent).toBe(
+      "Pixel 8this device · id d47e"
+    );
+
+    el.subline = "";
+    await flush();
+    expect(subline?.hidden).toBe(true);
+    expect(el.querySelector(".sb-cluster-row-wide__name")?.textContent).toBe("Pixel 8");
+
+    // A NAME-only change keeps the rendered name-text in step, and an empty
+    // name with a subline keeps the cell.
+    el.name = "";
+    el.subline = "this device";
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-cluster-row-wide__name-text")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-cluster-row-wide__name")?.hidden).toBe(false);
+    el.subline = null as unknown as string;
+    await flush();
+    expect(el.subline).toBe("");
+  });
+
+  it("marks the text slots as table cells (issue 634)", async () => {
+    const el = create(SAMPLE);
+    await flush();
+
+    for (const slot of ["name", "role", "owns", "controls", "fence", "trail"]) {
+      expect(
+        el.querySelector(`.sb-cluster-row-wide__${slot}`)?.getAttribute("role"),
+        slot
+      ).toBe("cell");
+    }
+    // The dot and the rule stay out of the accessibility tree.
+    expect(el.querySelector(".sb-cluster-row-wide__dot")?.getAttribute("role")).toBeNull();
+    expect(el.querySelector(".sb-cluster-row-wide__rule")?.getAttribute("role")).toBeNull();
+  });
+
   it("is display-only: no role, no tabindex, no control and no action", async () => {
     const el = create(SAMPLE);
     await flush();
@@ -218,17 +263,31 @@ describe("ClusterRowWide stylesheet", () => {
       expect(css).toContain(token);
     }
     expect(css).toContain("display: grid");
+    expect(css).toContain("grid-template-columns: var(--cluster-row-columns)");
     expect(css).toContain(".sb-cluster-row-wide [hidden]");
     expect(css).not.toContain("@media");
     expect(css).not.toMatch(/(^|[^-])width:/);
+    // The track list lives once in base.css and the caption row reads it too.
+    const base = stripComments(readCss("src/theme/base.css"));
+    expect(base).toContain("--cluster-row-columns:");
+    expect(base).toContain("minmax(min-content, 1.2fr)");
+    expect(base).toContain("--cluster-lease-columns:");
   });
 
   it("keeps the action slot in the trailing column and collapses it when empty (issue 513)", () => {
     expect(css).toContain(".sb-cluster-row-wide__trail");
     expect(css).toContain(".sb-cluster-row-wide__action:empty");
     expect(css).toContain("min-inline-size: max-content");
-    // The trailing column grows to the action and yields the fr columns.
-    expect(css).toContain("minmax(min-content, 1.2fr)");
+    // The trailing column grows to the action and yields the fr columns (the
+    // track list itself lives in base.css since issue 634).
     expect(css).not.toContain("row-actions");
+  });
+
+  it("styles the captioned STATE cell and the subline (issues 632, 634, 638)", () => {
+    expect(css).toContain(".sb-cluster-row-wide__subline");
+    expect(css).toMatch(
+      /\.sb-cluster-row-wide__controls\s*\{[^}]*font-weight:\s*600;[^}]*color:\s*var\(--color-text-primary\);/
+    );
+    expect(css).toMatch(/\.sb-cluster-row-wide__subline\s*\{[^}]*color:\s*var\(--color-text-secondary\);/);
   });
 });

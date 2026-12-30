@@ -1,12 +1,15 @@
 /* <sb-screen-cluster> — the Cluster device-management screen (Cluster-Sync-MVP,
- * DSN-10 `Cluster — laptop` / `Cluster — phone`, DSN-13; CLU-01/02/22,
- * NFR-63).
+ * DSN-10 `Cluster — laptop` / `Cluster — phone`, DSN-13; CLU-01/02/22/23,
+ * NFR-63; DSN-10 2026-12-30 one Devices table, issues 632–638).
  *
- * Layout: a flex column body. Compact/medium: 16 px gutter, one column of
- * sections (label + 1 px rule + 64 px ClusterRowPhone rows), the `Pair a
- * device` primary at the end of the body. Wide: the LaptopShell owns the
- * header and footer; the body caps at the 1152 content column and holds the
- * `<sb-cluster-block>` panel with the 56 px ClusterRowWide rows.
+ * Layout: a flex column body. Compact/medium: 16 px gutter, the Devices list
+ * (ClusterRowPhone rows) and the LEASES list, the `Pair a device` primary at
+ * the end of the body. Wide: the LaptopShell owns the header and footer; the
+ * body caps at the 1152 content column and holds the `<sb-cluster-block>` panel
+ * with the 56 px ClusterRowWide rows and their caption rows. The two wide table
+ * grids live once in base.css (`--cluster-row-columns` /
+ * `--cluster-lease-columns`): the caption row and the rows read the same
+ * definition.
  *
  * Every colour, type step and radius resolves from the token layer; geometry
  * without a token step (1 px rule, 6 px code tracking, 8 px dot from the
@@ -65,14 +68,32 @@
   min-inline-size: 0;
 }
 
+/* The section line: the label on the left, the quorum chip + cluster state on
+ * the right (DSN-10 2026-12-30, issue 632). */
+.sb-screen-cluster__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__section-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
 /* 1 px section rule under the label (DSN-10: label + 1 px rule). */
 .sb-screen-cluster__rule {
   block-size: 1px;
   background-color: var(--color-border-subtle);
 }
 
-.sb-screen-cluster__list,
-.sb-screen-cluster__trust {
+.sb-screen-cluster__list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -81,12 +102,152 @@
   min-inline-size: 0;
 }
 
+.sb-screen-cluster__devices-table,
+.sb-screen-cluster__leases-table {
+  display: block;
+  min-inline-size: 0;
+}
+
 /* One device row: the row component fills the line and carries its own
- * trailing action slot (issue 513 — the action sits on the row, right, beside
- * the state word; no sibling bar, no wrap). */
+ * trailing action slot (issue 513 — the action sits on the row, right; no
+ * sibling bar, no wrap). */
 .sb-screen-cluster__row {
   display: block;
   min-inline-size: 0;
+}
+
+/* CLU-23 (issue 635): the 8 px dot takes the state colour; the state word is
+ * always present beside it (never colour alone). An unpaired row keeps the
+ * disabled dot. */
+.sb-screen-cluster__row[data-state="synced"] .sb-cluster-row-wide__dot,
+.sb-screen-cluster__row[data-state="synced"] .sb-cluster-row-phone__dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-cluster__row[data-state="syncing"] .sb-cluster-row-wide__dot,
+.sb-screen-cluster__row[data-state="syncing"] .sb-cluster-row-phone__dot {
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-cluster__row[data-state="degraded"] .sb-cluster-row-wide__dot,
+.sb-screen-cluster__row[data-state="degraded"] .sb-cluster-row-phone__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__row[data-state="error"] .sb-cluster-row-wide__dot,
+.sb-screen-cluster__row[data-state="error"] .sb-cluster-row-phone__dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-cluster__row[data-state="none"] .sb-cluster-row-wide__dot,
+.sb-screen-cluster__row[data-state="none"] .sb-cluster-row-phone__dot {
+  background-color: var(--color-text-disabled);
+}
+
+/* The cluster state word on the Devices line (issue 635): 8 px dot + word in
+ * the same colours as the rows. */
+.sb-screen-cluster__cluster-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__cluster-state-dot {
+  flex: 0 0 auto;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-cluster__cluster-state[data-state="syncing"] .sb-screen-cluster__cluster-state-dot {
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-cluster__cluster-state[data-state="degraded"] .sb-screen-cluster__cluster-state-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__cluster-state[data-state="error"] .sb-screen-cluster__cluster-state-dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-cluster__cluster-state-word {
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The wide table caption row (issue 634): 11/600 uppercase secondary, one
+ * 16 px line, 8 px above the first row, in the same tracks as the rows. */
+.sb-screen-cluster__columns {
+  display: grid;
+  grid-template-columns: var(--cluster-row-columns);
+  grid-template-areas: "dot name role owns controls fence trail";
+  column-gap: var(--space-4);
+  min-inline-size: 0;
+  padding-block-start: var(--space-2);
+  /* type.caption 11/600; the 16 px line box keeps the caption row one line. */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.4546;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__column {
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__column-device {
+  grid-area: name;
+}
+
+.sb-screen-cluster__column-role {
+  grid-area: role;
+}
+
+.sb-screen-cluster__column-connection {
+  grid-area: owns;
+}
+
+.sb-screen-cluster__column-state {
+  grid-area: controls;
+}
+
+.sb-screen-cluster__column-paired {
+  grid-area: fence;
+}
+
+/* The LEASES caption row reads the lease table's own tracks (issue 634). */
+.sb-screen-cluster__lease-columns {
+  grid-template-columns: var(--cluster-lease-columns);
+  grid-template-areas: "name bars owner permit state";
+  column-gap: var(--space-2);
+}
+
+.sb-screen-cluster__column-peripheral {
+  grid-area: name;
+}
+
+.sb-screen-cluster__column-owner {
+  grid-area: owner;
+}
+
+.sb-screen-cluster__column-permit {
+  grid-area: permit;
+}
+
+.sb-screen-cluster__column-lease-state {
+  grid-area: state;
+  /* The lease state cell is justified to the track end; its caption follows. */
+  text-align: end;
 }
 
 /* NFR-63: the row actions reach the 44 px floor in both densities; their width
@@ -97,17 +258,16 @@
 }
 
 /* issue 513: at compact widths the action shares the row's trailing end with
- * the name column (up to two buttons on a paired row), so it takes the dense
- * inline padding (space-2 instead of the button master's space-4) — the text
- * column keeps its width at 390 and the button keeps the full 56 px workout
- * height (NFR-63). The wide row has the room and keeps the master padding. */
+ * the name column, so it takes the dense inline padding (space-2 instead of the
+ * button master's space-4) — the text column keeps its width and the button
+ * keeps the full 56 px workout height (NFR-63). The wide row has the room and
+ * keeps the master padding. */
 .sb-screen-cluster[data-layout="compact"] .sb-screen-cluster__row-action {
   padding-inline: var(--space-2);
 }
 
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan,
-.sb-screen-cluster__replicated-empty,
 .sb-screen-cluster__loading,
 .sb-screen-cluster__action-error {
   margin: 0;
@@ -121,36 +281,17 @@
 
 /* issue 512: the empty note and the scanning line keep the section slot
  * (DSN-10: one status line in the slot of the empty note — the list is the
- * device rows only and hides when empty) and take the row rhythm's vertical
- * inset. Both rows carry `padding-block: var(--space-2)` inside their 64 / 56
- * px box (ClusterRowPhone.css / ClusterRowWide.css), so the status line uses
- * the same inset rather than a guessed number; its left edge is the section
- * rule's, which is the rows' dot column. Measured before the fix: the rule
- * ended at y 218 and the line box began at 219 — 1 px under the rule. With
- * the row's padding the first ink row sits 8 px under the rule, the offset
- * the first row's name takes too. Scanning and settled share this one box, so
- * the word change moves nothing (style-guide §11 rule 2). */
+ * device rows only) and take the row rhythm's vertical inset. Both rows carry
+ * `padding-block: var(--space-2)` inside their 64 / 56 px box
+ * (ClusterRowPhone.css / ClusterRowWide.css), so the status line uses the same
+ * inset rather than a guessed number; its left edge is the section rule's,
+ * which is the rows' dot column. Measured before the fix: the rule ended at
+ * y 218 and the line box began at 219 — 1 px under the rule. With the row's
+ * padding the first ink row sits 8 px under the rule, the offset the first
+ * row's name takes too. Scanning and settled share this one box, so the word
+ * change moves nothing (style-guide §11 rule 2). */
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan {
-  padding-block: var(--space-2);
-}
-
-/* CLU-23: the DSN-10 column caption over the wide REPLICATION table
- * (`LAST CONVERGED · PENDING · STATE`, 11/600 in color.text.secondary); the
- * compact rows carry the words in their meta line. */
-.sb-screen-cluster__replication-caption {
-  margin: 0;
-  padding-block-start: var(--space-2);
-  font-size: var(--type-caption);
-  font-weight: 600;
-  line-height: 1.2728;
-  letter-spacing: 0.02em;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-/* CLU-23: the REPLICATION empty note takes the same row inset. */
-.sb-screen-cluster__replicated-empty {
   padding-block: var(--space-2);
 }
 
@@ -159,9 +300,9 @@
  * same 18 px line and in the same type as the note, so a word change (`settled`
  * only if the core's look stalls, issue 509) moves nothing (style-guide §11
  * rule 2 — the 16 px ring sits inside the 18 px line). No `@keyframes` and no
- * animation here: the ring turns from
- * the shared sheet, and its reduced-motion resting picture is the global
- * `base.css` rule (§11 rule 4 — the word carries the state). */
+ * animation here: the ring turns from the shared sheet, and its reduced-motion
+ * resting picture is the global `base.css` rule (§11 rule 4 — the word carries
+ * the state). */
 .sb-screen-cluster__scan {
   display: flex;
   align-items: center;
@@ -178,16 +319,6 @@
 .sb-screen-cluster__action-error {
   padding-block: var(--space-2);
   color: var(--color-status-danger);
-}
-
-.sb-screen-cluster__trust-line {
-  padding-block: var(--space-2);
-  /* type.body.small 13/400/18 (style-guide §3). */
-  font-size: var(--type-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
 }
 
 /* The compact primary lives in the body; the wide composition puts the same
@@ -330,7 +461,8 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- session block (CS-12): the 56 px notice band and the session sections -- */
+/* ---- session block (CS-12): the 56 px notice band, the quorum chip and the
+ * LEASES table ------------------------------------------------------------- */
 
 /* The reserved 56 px notice band (DSN-10, CLU-12): one notice row inside. The
  * band is always 56 px tall while a session runs, so a notice arriving or
@@ -379,8 +511,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The screen's honest notes: no session yet, no peripheral in the inventory,
- * no remembered device published (the NEARBY empty-note slot, issue 512). */
+/* The screen's honest notes: no session yet, no peripheral in the inventory
+ * (the NEARBY empty-note slot, issue 512). */
 .sb-screen-cluster__session-empty {
   margin: 0;
   padding-block: var(--space-2);
@@ -392,26 +524,10 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- QUORUM block (CLU-06, CLU-20) --------------------------------------- */
-
-.sb-screen-cluster__quorum {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-inline-size: 0;
-  padding-block: var(--space-3) var(--space-2);
-}
-
-.sb-screen-cluster__quorum-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
+/* ---- quorum chip and session lines (CLU-06, CLU-20, Q19/Q20) ------------- */
 
 /* The `Quorum 2 of 3` chip (DSN-10 decision 4: the chip only, worded as the
- * requirement writes it). */
+ * requirement writes it) sits on the Devices section line. */
 .sb-screen-cluster__quorum-chip {
   display: inline-flex;
   align-items: center;
@@ -442,7 +558,15 @@
   color: var(--color-status-warning);
 }
 
-.sb-screen-cluster__quorum-role,
+/* The session's quiet lines under LEASES: the `STORE —` line (CLU-20) and the
+ * drop rule's `reconnecting cluster` word (Q19/Q20, shown only while it holds). */
+.sb-screen-cluster__session-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
 .sb-screen-cluster__store {
   margin: 0;
   /* type.body.small 13/400/18 (style-guide §3). */
@@ -453,7 +577,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Q19/Q20: the drop rule's word, shown only while the overview states it. */
 .sb-screen-cluster__quorum-reconnect {
   margin: 0;
   /* type.label 12/600/16 (style-guide §3). */
@@ -499,9 +622,7 @@
 }
 
 .sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__lease-row {
-  grid-template-columns:
-    minmax(0, 1.4fr) auto minmax(0, 1.2fr) minmax(0, 1.4fr)
-    minmax(min-content, auto);
+  grid-template-columns: var(--cluster-lease-columns);
   grid-template-areas: "name bars owner permit state";
   min-block-size: 56px;
 }

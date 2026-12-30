@@ -33,6 +33,10 @@ land on the cluster screens and are recorded in `dsn-10-cluster.md`.
 7. **`Q17` is still open, so the code is the only secret.** The screen says `Pairing grants trust ·
    unpair revokes it` and nothing more. No physical-confirmation step was drawn: option (b) in
    Q17 is not decided, and a frame that shows it would settle an open operator question.
+8. **Unpairing stops the connection; the other device keeps its own data.** Recorded on
+   2026-12-30 (issue 636) while the cluster screen's `WHAT TRUST MEANS` block was dropped: this
+   is the one trust-model sentence no other record carried (CLU-22 governs the behaviour), and
+   the pairing dialog keeps the `Pairing grants trust · unpair revokes it` line of decision 7.
 
 ## Frames
 

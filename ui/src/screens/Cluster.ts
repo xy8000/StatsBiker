@@ -90,18 +90,15 @@ import {
   type ClusterPairingOutcomeDto,
   type ClusterPeerDto,
   type ClusterRefusedPeerDto,
-  type ClusterReplicationDto,
   type ClusterSessionDto,
-  type ClusterSessionKnownDto,
   type ClusterSessionLeaseDto,
-  type ClusterSessionMemberDto,
   type ClusterSessionQuorumDto,
   type ClusterStateDto,
   type ErrorDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { ErrorDialog } from "../lib/errorDialog";
-import { formatClockTime, formatClockTimeSeconds } from "../lib/format";
+import { formatClockTime } from "../lib/format";
 import { createSpinner } from "../lib/spinner";
 import { formatHistoryWideDate } from "./History";
 import type { ScreenContext } from "./screen";
@@ -140,24 +137,6 @@ export const CLUSTER_ACTIONS = {
   openPermissions: "clusterOpenPermissions"
 } as const;
 
-/** The six `WHAT TRUST MEANS` statements in the plan §4.1 order. */
-export const TRUST_KEYS: readonly StringKey[] = [
-  "screens.cluster.trust.grant",
-  "screens.cluster.trust.only",
-  "screens.cluster.trust.pin",
-  "screens.cluster.trust.unpair",
-  "screens.cluster.trust.lan",
-  // CLU-23: DSN-10 is approved, so the trust block states the replication
-  // truth (it replaces the MVP sentence `screens.cluster.trust.mvp`).
-  "screens.cluster.trust.replication"
-];
-
-const TRANSPORT_KEYS: Readonly<Record<string, StringKey>> = {
-  wired: "screens.cluster.transport.wired",
-  wifi: "screens.cluster.transport.wifi",
-  unknown: "screens.cluster.transport.unknown"
-};
-
 /** `418907` -> `418 907` (the DSN-13 code look; the DTO carries raw digits). */
 export function formatPairingCode(code: string): string {
   const digits = String(code ?? "").replace(/\D/g, "");
@@ -165,20 +144,14 @@ export function formatPairingCode(code: string): string {
   return `${digits.slice(0, 3)} ${digits.slice(3)}`;
 }
 
-/** The transport word of the DTO (`wired` / `wifi` / `unknown`). */
-export function transportWord(transport: string): string {
-  const key = TRANSPORT_KEYS[transport];
-  return key === undefined ? transport : t(key);
-}
-
 // ---- session block (CS-12; CLU-03, CLU-06, CLU-07, CLU-12, CLU-15, CLU-19) --
 
 const SESSION_ROLE_KEYS: Readonly<Record<string, StringKey>> = {
-  main: "screens.cluster.session.roles.main",
-  mirrored: "screens.cluster.session.roles.mirrored",
-  joining: "screens.cluster.session.roles.joining",
-  lost: "screens.cluster.session.roles.lost",
-  displayOnly: "screens.cluster.session.roles.displayOnly"
+  main: "screens.cluster.roles.main",
+  mirrored: "screens.cluster.roles.mirrored",
+  joining: "screens.cluster.roles.joining",
+  lost: "screens.cluster.roles.lost",
+  displayOnly: "screens.cluster.roles.displayOnly"
 };
 
 /** The role word of a member row or of this device (`main` -> `Main`). */
@@ -187,16 +160,25 @@ export function roleWord(role: string): string {
   return key === undefined ? role : t(key);
 }
 
-const PRESENCE_KEYS: Readonly<Record<string, StringKey>> = {
-  current: "screens.cluster.session.presence.current",
-  silent: "screens.cluster.session.presence.silent",
-  lost: "screens.cluster.session.presence.lost"
+const CLUSTER_STATE_KEYS: Readonly<Record<string, StringKey>> = {
+  synced: "screens.cluster.states.synced",
+  syncing: "screens.cluster.states.syncing",
+  degraded: "screens.cluster.states.degraded",
+  error: "screens.cluster.states.error"
 };
 
-/** The presence word of a member row; an unknown word prints as-is. */
-export function presenceWord(presence: string): string {
-  const key = PRESENCE_KEYS[presence];
-  return key === undefined ? presence : t(key);
+/**
+ * The CLU-23 state word (`synced` | `syncing` | `degraded` | `error`, issue
+ * 635): the DTO carries the word (`ClusterPairedPeerDto.clusterState`,
+ * `ClusterStateDto.clusterState`), the UI maps it to the copy key and passes an
+ * unknown word through. `null`/absent is `""` (no cluster word while nothing is
+ * paired).
+ */
+export function clusterStateWord(state: string | null | undefined): string {
+  const word = String(state ?? "").trim();
+  if (word === "") return "";
+  const key = CLUSTER_STATE_KEYS[word];
+  return key === undefined ? word : t(key);
 }
 
 const CAPABILITY_KEYS: Readonly<Record<string, StringKey>> = {
@@ -276,16 +258,10 @@ const DEVICE_KIND_KEYS: Readonly<Record<string, StringKey>> = {
   speed: "screens.preRideCheck.deviceRole.speed"
 };
 
-/** The peripheral kind / remembered role word (`trainer` -> `Trainer`). */
+/** The peripheral kind word (`trainer` -> `Trainer`; the ride's device chips read it too, CS-13). */
 export function deviceKindWord(kind: string): string {
   const key = DEVICE_KIND_KEYS[kind];
   return key === undefined ? kind : t(key);
-}
-
-/** The owned kinds of a member row (`Trainer, Heart rate`); `—` when none. */
-export function ownsText(owns: readonly string[]): string {
-  if (owns.length === 0) return t("screens.cluster.replication.never");
-  return owns.map(deviceKindWord).join(", ");
 }
 
 /** The list signature of one lease row (rebuild only when a field changed). */
@@ -335,65 +311,23 @@ export function isPermissionFailure(error: { message?: unknown } | null): boolea
   return CLUSTER_PERMISSION_MARKERS.some((marker) => message.includes(marker));
 }
 
-/** `id 8f3c` — the short device id of CLU-01. */
+/** `id 8f3c` — the short device id of CLU-01, rendered only on a name collision (issue 638). */
 export function shortIdText(shortId: string): string {
   return `${t("screens.cluster.words.id")} ${shortId}`;
 }
 
-/** `paired 04 Dec 2026 · key pinned` — the DSN-13 trust line. */
+/** `paired 27 Dec 2026` — the PAIRED cell of a paired row (the `key pinned` suffix is gone, issue 632). */
 export function pairedMeta(peer: ClusterPairedPeerDto): string {
   const date = formatHistoryWideDate(peer.pairedAtMs);
-  const paired = date === ""
+  return date === ""
     ? t("screens.cluster.words.paired")
     : `${t("screens.cluster.words.paired")} ${date}`;
-  return peer.keyPinned
-    ? `${paired}${t("screens.cluster.words.join")}${t("screens.cluster.words.keyPinned")}`
-    : paired;
 }
 
 /** True while the paired peer answers keepalive (connected and seen in 3 s). */
 export function isReachable(peer: ClusterPairedPeerDto): boolean {
   if (peer.connected !== true) return false;
   return peer.lastSeenAgeMs === null || peer.lastSeenAgeMs <= NOT_REACHABLE_AGE_MS;
-}
-
-// ---- CLU-23 replication words (DSN-10 REPLICATION block) -------------------
-
-/** The DSN-10 state word of `replication.state`; an unknown word is printed unchanged. */
-const REPLICATION_STATE_KEYS: Readonly<Record<string, StringKey>> = {
-  current: "screens.cluster.replication.states.current",
-  pending: "screens.cluster.replication.states.pending",
-  stale: "screens.cluster.replication.states.stale",
-  blocked: "screens.cluster.replication.states.blocked"
-};
-
-export function replicationStateWord(state: string | null | undefined): string {
-  const word = String(state ?? "").trim();
-  const key = REPLICATION_STATE_KEYS[word];
-  return key === undefined ? word : t(key);
-}
-
-/** `<n> pending` — PLT-05's count word, never an error state. */
-export function pendingCountText(count: number | null | undefined): string {
-  const value = typeof count === "number" && Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0;
-  return `${value} ${t("screens.cluster.replication.pending")}`;
-}
-
-/**
- * `10:42:07` — the convergence clock alone, from
- * `replication.lastConvergedAtMs` (24-hour clock; `—` while the peer never
- * converged). DSN-10 draws `0.2 s ago`; the DTO carries an instant, so the
- * table prints the clock under the LAST CONVERGED column caption.
- */
-export function lastConvergedClockText(replication: ClusterReplicationDto | null | undefined): string {
-  const at = replication?.lastConvergedAtMs ?? null;
-  const clock = at === null ? "" : formatClockTimeSeconds(at);
-  return clock === "" ? t("screens.cluster.replication.never") : clock;
-}
-
-/** `LAST CONVERGED 10:42:07` — the compact meta line carries the caption word too. */
-export function lastConvergedText(replication: ClusterReplicationDto | null | undefined): string {
-  return `${t("screens.cluster.replication.lastConverged")} ${lastConvergedClockText(replication)}`;
 }
 
 /** The refused entries without a paired row: the rows of the REFUSED section (CLU-02, issue 544). */
@@ -415,37 +349,200 @@ export function refusalNoteFor(
   return note;
 }
 
-/** `refused — not in the trust list · asked 12:34` — the refusal note on a row (CLU-02). */
+/** `refused 03:53 · not in the trust list` — the PAIRED cell of a refusal (CLU-02, issue 632). */
 export function refusalNoteText(peer: ClusterRefusedPeerDto): string {
-  const asked = `${t("screens.cluster.words.asked")} ${formatClockTime(peer.askedAtMs)}`;
+  const clock = formatClockTime(peer.askedAtMs);
   const word = t("screens.cluster.words.refused");
-  const join = t("screens.cluster.words.join");
-  return peer.reason === ""
-    ? `${word}${join}${asked}`
-    : `${word} — ${peer.reason}${join}${asked}`;
+  const reason = String(peer.reason ?? "").trim();
+  if (clock === "") return reason === "" ? word : `${word} — ${reason}`;
+  const head = `${word} ${clock}`;
+  return reason === "" ? head : `${head}${t("screens.cluster.words.join")}${reason}`;
 }
 
-/** The state word of a NEARBY row: a pairing keeps its state, a refusal reason stands alone. */
-export function nearbyStateWord(peer: ClusterPeerDto): string {
-  if (peer.paired) {
-    return peer.connected
-      ? t("screens.cluster.words.connected")
-      : t("screens.cluster.words.notReachable");
-  }
-  if (typeof peer.refusedReason === "string" && peer.refusedReason !== "") {
-    return peer.refusedReason;
-  }
-  return t("screens.cluster.words.nearby");
+// ---- the one Devices table (DSN-10 2026-12-30, issue 632) -------------------
+
+export type ClusterDeviceKind = "this" | "paired" | "nearby" | "refused" | "remembered";
+
+/** One row of the Devices table — every fact the three old rows carried. */
+export interface ClusterDeviceRow {
+  kind: ClusterDeviceKind;
+  deviceId: string;
+  name: string;
+  platform: string;
+  shortId: string;
+  /** The ROLE cell: the session role word, `—` when the device is in no session. */
+  role: string;
+  /** The CONNECTION cell: the connection state word, `—` on unpaired rows. */
+  connection: string;
+  /** The STATE cell: the CLU-23 cluster state word, `—` on unpaired rows. */
+  state: string;
+  /** The wide PAIRED cell (`paired …` / `not paired` / `remembered` / `refused …`). */
+  paired: string;
+  /** The compact meta line (`this device` / the PAIRED cell text). */
+  meta: string;
+  reachable: boolean;
+  canPair: boolean;
+  canUnpair: boolean;
+  canForget: boolean;
+}
+
+/** `Pixel 8 · phone` — the DEVICE cell's name line; the platform word stays (issue 637). */
+export function deviceLineText(name: string, platform: string): string {
+  const trimmedPlatform = String(platform ?? "").trim();
+  return trimmedPlatform === "" ? name : `${name}${t("screens.cluster.words.join")}${trimmedPlatform}`;
 }
 
 /**
- * What a NEARBY row offers: `pair` (discovered, or refused-only — entering a
- * new code is the path forward, CLU-02 issue 544), `connect` (paired, offline)
- * or none.
+ * The one device list of the screen (issue 632): this device -> paired (DTO
+ * order) -> nearby-only -> refused-only -> remembered-only. A device appears
+ * exactly once: a paired peer that is also discovered stays a paired row (no
+ * `Pair…`), a refused-only peer that is also discovered stays one refused row,
+ * and a remembered entry already listed is skipped.
  */
-export function nearbyAction(peer: ClusterPeerDto): "pair" | "connect" | "" {
-  if (!peer.paired) return "pair";
-  return peer.connected ? "" : "connect";
+export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
+  const none = t("screens.cluster.words.none");
+  const join = t("screens.cluster.words.join");
+  const session = dto.session ?? null;
+  const nearbyById = new Map(dto.nearby.map((peer) => [peer.deviceId, peer]));
+  const pairedIds = new Set(dto.paired.map((peer) => peer.deviceId));
+  const roleOf = (deviceId: string): string => {
+    const member = session?.members.find((entry) => entry.deviceId === deviceId);
+    return member === undefined ? none : roleWord(member.role);
+  };
+  const rows: ClusterDeviceRow[] = [];
+  rows.push({
+    kind: "this",
+    deviceId: "",
+    name: dto.thisDevice.name,
+    platform: dto.thisDevice.platform,
+    shortId: dto.thisDevice.shortId,
+    role: session === null ? none : roleWord(session.role),
+    connection: none,
+    state: none,
+    paired: none,
+    meta: t("screens.cluster.words.thisDevice"),
+    reachable: false,
+    canPair: false,
+    canUnpair: false,
+    canForget: false
+  });
+  for (const peer of dto.paired) {
+    const reachable = isReachable(peer);
+    const base = pairedMeta(peer);
+    const note = refusalNoteFor(dto, peer.deviceId);
+    const text = note === null ? base : `${base}${join}${refusalNoteText(note)}`;
+    rows.push({
+      kind: "paired",
+      deviceId: peer.deviceId,
+      name: peer.name,
+      platform: peer.platform,
+      shortId: nearbyById.get(peer.deviceId)?.shortId ?? "",
+      role: roleOf(peer.deviceId),
+      connection: reachable
+        ? t("screens.cluster.words.connected")
+        : t("screens.cluster.words.notReachable"),
+      state: clusterStateWord(peer.clusterState),
+      paired: text,
+      meta: text,
+      reachable,
+      canPair: false,
+      canUnpair: true,
+      canForget: false
+    });
+  }
+  const refusedOnly = refusedOnlyPeers(dto);
+  const refusedIds = new Set(refusedOnly.map((peer) => peer.deviceId));
+  const notPaired = t("screens.cluster.words.notPaired");
+  for (const peer of dto.nearby) {
+    if (pairedIds.has(peer.deviceId) || refusedIds.has(peer.deviceId)) continue;
+    rows.push({
+      kind: "nearby",
+      deviceId: peer.deviceId,
+      name: peer.name,
+      platform: peer.platform,
+      shortId: peer.shortId,
+      role: none,
+      connection: none,
+      state: none,
+      paired: notPaired,
+      meta: notPaired,
+      reachable: false,
+      canPair: true,
+      canUnpair: false,
+      canForget: false
+    });
+  }
+  for (const peer of refusedOnly) {
+    const text = refusalNoteText(peer);
+    rows.push({
+      kind: "refused",
+      deviceId: peer.deviceId,
+      name: peer.name,
+      platform: peer.platform,
+      shortId: nearbyById.get(peer.deviceId)?.shortId ?? "",
+      role: none,
+      connection: none,
+      state: none,
+      paired: text,
+      meta: text,
+      reachable: false,
+      canPair: nearbyById.has(peer.deviceId),
+      canUnpair: false,
+      canForget: true
+    });
+  }
+  const remembered = t("screens.cluster.words.remembered");
+  for (const known of session?.known ?? []) {
+    if (rows.some((row) => row.deviceId === known.deviceId)) continue;
+    rows.push({
+      kind: "remembered",
+      deviceId: known.deviceId,
+      name: known.name,
+      platform: "",
+      shortId: "",
+      role: none,
+      connection: none,
+      state: none,
+      paired: remembered,
+      meta: remembered,
+      reachable: false,
+      canPair: false,
+      canUnpair: false,
+      canForget: false
+    });
+  }
+  return rows;
+}
+
+/**
+ * The display names that occur two or more times in the one device list
+ * (issue 638): exact, trimmed, no case folding. Only a colliding name renders
+ * the short device id — and then on every row of that name.
+ */
+export function displayNameCollisions(
+  rows: readonly { name: string }[]
+): Set<string> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const name = String(row.name ?? "").trim();
+    if (name === "") continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const collisions = new Set<string>();
+  for (const [name, count] of counts) {
+    if (count > 1) collisions.add(name);
+  }
+  return collisions;
+}
+
+/** `id d47e` when the row's name collides and the DTO carries a short id, else `""`. */
+export function rowShortIdText(
+  row: { name: string; shortId: string },
+  collisions: ReadonlySet<string>
+): string {
+  if (String(row.shortId ?? "") === "") return "";
+  if (!collisions.has(String(row.name ?? "").trim())) return "";
+  return shortIdText(row.shortId);
 }
 
 /** The `pairingOutcome.state` words of the contract (issue 515; `PairingOutcome::word`). */
@@ -620,40 +717,30 @@ interface ClusterParts {
   errorBlock: HTMLDivElement;
   errorView: EmptyState;
   permissionJump: ButtonSecondary;
-  thisSection: HTMLElement;
-  thisList: HTMLUListElement;
-  nearbySection: HTMLElement;
-  nearbyList: HTMLUListElement;
-  nearbyEmpty: HTMLParagraphElement;
-  nearbyScan: HTMLParagraphElement;
-  pairedSection: HTMLElement;
-  pairedList: HTMLUListElement;
-  replicationSection: HTMLElement;
-  replicationList: HTMLUListElement;
-  replicationCaption: HTMLParagraphElement;
-  replicationEmpty: HTMLParagraphElement;
-  refusedSection: HTMLElement;
-  refusedList: HTMLUListElement;
-  trustSection: HTMLElement;
-  trustList: HTMLUListElement;
   sessionEmpty: HTMLParagraphElement;
   band: HTMLDivElement;
   bandNotice: HTMLDivElement;
   bandDot: HTMLSpanElement;
   bandLabel: HTMLParagraphElement;
-  membersSection: HTMLElement;
-  membersList: HTMLUListElement;
-  quorumSection: HTMLElement;
+  devicesSection: HTMLElement;
+  devicesTable: HTMLDivElement;
+  devicesColumns: HTMLDivElement;
+  devicesList: HTMLUListElement;
+  nearbyEmpty: HTMLParagraphElement;
+  nearbyScan: HTMLParagraphElement;
   quorumChip: HTMLSpanElement;
   quorumState: HTMLSpanElement;
-  quorumRole: HTMLParagraphElement;
-  quorumReconnect: HTMLParagraphElement;
+  clusterState: HTMLDivElement;
+  clusterStateDot: HTMLSpanElement;
+  clusterStateWord: HTMLSpanElement;
   leasesSection: HTMLElement;
+  leasesTable: HTMLDivElement;
+  leasesColumns: HTMLDivElement;
   leasesList: HTMLUListElement;
   leasesEmpty: HTMLParagraphElement;
-  knownSection: HTMLElement;
-  knownList: HTMLUListElement;
-  knownEmpty: HTMLParagraphElement;
+  sessionFoot: HTMLDivElement;
+  quorumReconnect: HTMLParagraphElement;
+  storeLine: HTMLParagraphElement;
   compactPair: ButtonPrimary;
   pairingShell: DialogShell;
   pairingForm: DialogForm;
@@ -920,55 +1007,206 @@ export class ScreenCluster extends SbElement {
       action: CLUSTER_ACTIONS.startPairing,
       disabled: this.#busy || dto.pairing !== null
     });
-    this.renderThis(parts, dto);
-    this.renderNearby(parts, dto);
-    this.renderPaired(parts, dto);
-    this.renderReplication(parts, dto);
-    // CLU-02 (issue 544): a refusal beside a pairing is a note on the paired
-    // row, so only a refused-only entry gets a REFUSED row and section.
-    const refusedPeers = refusedOnlyPeers(dto);
-    this.renderRefused(parts, dto, refusedPeers);
 
-    // CS-12: the session block (notice band + MEMBERS / QUORUM / LEASES /
-    // KNOWN) sits above REPLICATION in the DSN-10 order and is attached only
-    // while a session runs; without one the screen states the empty state.
     const session = dto.session ?? null;
+    this.renderDevices(parts, dto);
     if (session !== null) this.renderSession(parts, session);
+    else this.renderNoSession(parts);
 
-    // "Rendered only when non-empty": the REFUSED block is attached only
-    // while the list has rows (the skill's optional-block rule).
+    // Section order (DSN-10 2026-12-30, issue 632): notice band and session
+    // lines (when a session runs) -> Devices -> Leases. Without a session the
+    // honest note stands in the session's place and no session section is
+    // attached.
     const blocks: HTMLElement[] = [];
     if (session !== null) {
-      blocks.push(
-        parts.band,
-        parts.membersSection,
-        parts.quorumSection,
-        parts.leasesSection,
-        parts.knownSection
-      );
+      blocks.push(parts.band, parts.devicesSection, parts.leasesSection, parts.sessionFoot);
     } else {
-      blocks.push(parts.sessionEmpty);
+      blocks.push(parts.sessionEmpty, parts.devicesSection);
     }
-    blocks.push(
-      parts.thisSection,
-      parts.nearbySection,
-      parts.pairedSection,
-      parts.replicationSection
-    );
-    if (refusedPeers.length > 0) blocks.push(parts.refusedSection);
-    blocks.push(parts.trustSection);
     parts.sections.replaceChildren(...blocks);
+  }
+
+  // ---- the one Devices table (issues 632, 634, 635) -------------------------
+
+  /** The single device table: section line (quorum chip + cluster state),
+   * caption row on wide, one row per device and the status line under it. */
+  private renderDevices(parts: ClusterParts, dto: ClusterStateDto): void {
+    const wide = this.#wide;
+    const rows = clusterDeviceRows(dto);
+    const collisions = displayNameCollisions(rows);
+
+    this.syncDevicesTable(parts, wide);
+
+    const word = clusterStateWord(dto.clusterState);
+    parts.clusterState.hidden = word === "";
+    parts.clusterState.dataset.state = String(dto.clusterState ?? "");
+    parts.clusterStateWord.textContent = word;
+
+    const signature = [
+      wide ? "wide" : "compact",
+      ...rows.map((row) => {
+        const idText = rowShortIdText(row, collisions);
+        return [
+          row.kind,
+          row.deviceId,
+          row.name,
+          row.platform,
+          idText,
+          row.role,
+          row.connection,
+          row.state,
+          row.paired,
+          row.meta,
+          row.reachable ? 1 : 0,
+          row.canPair ? 1 : 0,
+          row.canUnpair ? 1 : 0,
+          row.canForget ? 1 : 0
+        ].join("|");
+      }),
+      this.rowErrorKey()
+    ].join("\n");
+    if (parts.devicesList.dataset.signature !== signature) {
+      parts.devicesList.dataset.signature = signature;
+      const items: HTMLElement[] = [];
+      for (const row of rows) {
+        items.push(this.createDeviceRow(row, rowShortIdText(row, collisions)));
+        const failure = this.rowFailure(row.kind, row.deviceId);
+        if (failure !== null) items.push(failure);
+      }
+      parts.devicesList.replaceChildren(...items);
+    }
+
+    // issue 499: the scanning line stands in the slot of the empty note while
+    // the core's always-on look runs (`discovery === "scanning"`, issue 509) and
+    // no peer was found yet; found peers win. The notes are set before the list
+    // signature returns, so the 1 Hz poll draws a word change even when the
+    // device rows did not change.
+    const scanning = dto.discovery === DISCOVERY_SCANNING && dto.nearby.length === 0;
+    parts.nearbyScan.hidden = !scanning;
+    parts.nearbyEmpty.hidden = dto.nearby.length > 0 || scanning;
+  }
+
+  /** Table semantics and the caption row exist on the wide layout only (issue 634). */
+  private syncDevicesTable(parts: ClusterParts, wide: boolean): void {
+    if (wide) {
+      parts.devicesTable.setAttribute("role", "table");
+      parts.devicesTable.setAttribute("aria-label", t("screens.cluster.sections.devices"));
+      parts.devicesList.setAttribute("role", "presentation");
+      if (parts.devicesColumns.parentElement !== parts.devicesTable) {
+        parts.devicesTable.insertBefore(parts.devicesColumns, parts.devicesList);
+      }
+      return;
+    }
+    parts.devicesTable.removeAttribute("role");
+    parts.devicesTable.removeAttribute("aria-label");
+    parts.devicesList.removeAttribute("role");
+    parts.devicesColumns.remove();
+  }
+
+  private createDeviceRow(row: ClusterDeviceRow, idText: string): HTMLLIElement {
+    const join = t("screens.cluster.words.join");
+    const line = deviceLineText(row.name, row.platform);
+    const meta = [row.meta, idText].filter((part) => part !== "").join(join);
+    const item = document.createElement("li");
+    item.className = "sb-screen-cluster__row";
+    item.dataset.kind = row.kind;
+    if (row.deviceId !== "") item.dataset.deviceId = row.deviceId;
+    // CLU-23 (issue 635): the dot takes the state colour, the word carries the
+    // message; an unpaired row keeps the disabled dot.
+    item.dataset.state = row.kind === "paired" ? row.state : "none";
+    const rowEl: ClusterRowWide | ClusterRowPhone = this.#wide
+      ? (document.createElement("sb-cluster-row-wide") as ClusterRowWide)
+      : (document.createElement("sb-cluster-row-phone") as ClusterRowPhone);
+    if (this.#wide) {
+      item.setAttribute("role", "none");
+      rowEl.setAttribute("role", "row");
+      // issue 638: the DEVICE cell's second line holds `this device` and, on a
+      // name collision, the short id.
+      const subline =
+        row.kind === "this"
+          ? [row.meta, idText].filter((part) => part !== "").join(join)
+          : idText;
+      rowEl.applyProps({
+        name: line,
+        subline,
+        role: row.role,
+        owns: row.connection,
+        controls: row.state,
+        fence: row.paired,
+        // The contract's sixth text layer stays in the trail; the captioned
+        // STATE column is the `controls` slot (issue 632 §3).
+        state: ""
+      });
+    } else {
+      rowEl.applyProps({
+        name: line,
+        meta,
+        state: row.kind === "paired" ? row.state : ""
+      });
+    }
+    item.append(rowEl);
+    for (const entry of this.deviceActions(row)) {
+      const button = document.createElement("sb-button-secondary") as ButtonSecondary;
+      button.classList.add("sb-screen-cluster__row-action");
+      button.applyProps({ label: entry.label, action: entry.action });
+      rowEl.actionSlot.append(button);
+    }
+    return item;
+  }
+
+  /** The actions a device row offers: `Pair…` | `Connect`/`Disconnect` + `Unpair` | `Forget`. */
+  private deviceActions(row: ClusterDeviceRow): RowActionSpec[] {
+    const actions: RowActionSpec[] = [];
+    if (row.canPair) {
+      actions.push({ label: t("screens.cluster.actions.pair"), action: CLUSTER_ACTIONS.openPair });
+    }
+    if (row.canUnpair) {
+      actions.push(
+        row.reachable
+          ? { label: t("screens.cluster.actions.disconnect"), action: CLUSTER_ACTIONS.disconnect }
+          : { label: t("screens.cluster.actions.connect"), action: CLUSTER_ACTIONS.connect }
+      );
+      actions.push({ label: t("screens.cluster.actions.unpair"), action: CLUSTER_ACTIONS.unpair });
+    }
+    if (row.canForget) {
+      actions.push({ label: t("screens.cluster.actions.forget"), action: CLUSTER_ACTIONS.unpair });
+    }
+    return actions;
+  }
+
+  /** The signature part of the inline row failure, "" while none is open (issue 515). */
+  private rowErrorKey(): string {
+    const error = this.#rowError;
+    return error === null ? "" : `!${error.kind}|${error.deviceId}|${error.message}`;
+  }
+
+  /** The inline failure line under the row whose control failed (issue 515). */
+  private rowFailure(kind: string, deviceId: string): HTMLLIElement | null {
+    const error = this.#rowError;
+    if (error?.kind !== kind || error.deviceId !== deviceId) return null;
+    const item = document.createElement("li");
+    item.className = "sb-screen-cluster__action-error";
+    item.setAttribute("role", "alert");
+    item.textContent = error.message;
+    return item;
   }
 
   // ---- session block (CS-12) ------------------------------------------------
 
-  /** The session sections and the 56 px notice band, from `ClusterSessionDto`. */
+  /** The session parts of the screen: the notice band, the quorum chip + line
+   * facts and the LEASES table (the quorum chip sits on the Devices line). */
   private renderSession(parts: ClusterParts, session: ClusterSessionDto): void {
     this.renderBand(parts, session);
-    this.renderMembers(parts, session);
     this.renderQuorum(parts, session);
     this.renderLeases(parts, session);
-    this.renderKnown(parts, session);
+  }
+
+  /** Without a session: no chip, no held word, no reconnect line. */
+  private renderNoSession(parts: ClusterParts): void {
+    parts.quorumChip.hidden = true;
+    parts.quorumState.hidden = true;
+    parts.quorumReconnect.hidden = true;
+    parts.quorumReconnect.textContent = "";
   }
 
   /** CLU-12: the reserved 56 px band holds one notice (or none) — never a stack. */
@@ -985,85 +1223,40 @@ export class ScreenCluster extends SbElement {
     parts.bandLabel.textContent = noticeText(notice.kind);
   }
 
-  /** CLU-03: one row per member — the role word, presence and transport. */
-  private renderMembers(parts: ClusterParts, session: ClusterSessionDto): void {
-    const members = session.members;
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...members.map((member) =>
-        [
-          member.deviceId,
-          member.name,
-          member.platform,
-          member.role,
-          member.presence,
-          member.transport,
-          member.owns.join(","),
-          member.displayOnly ? 1 : 0
-        ].join("|")
-      )
-    ].join("\n");
-    if (parts.membersList.dataset.signature === signature) return;
-    parts.membersList.dataset.signature = signature;
-    parts.membersList.replaceChildren(...members.map((member) => this.createMemberRow(member)));
-  }
-
-  private createMemberRow(member: ClusterSessionMemberDto): HTMLLIElement {
-    const join = t("screens.cluster.words.join");
-    const role = roleWord(member.role);
-    const transport = transportWord(member.transport);
-    const presence = presenceWord(member.presence);
-    return this.buildRow({
-      deviceId: member.deviceId,
-      kind: "member",
-      wide: {
-        name: member.name,
-        role,
-        owns: ownsText(member.owns),
-        controls: transport,
-        fence: "",
-        state: presence
-      },
-      phone: {
-        name: member.name,
-        meta: [member.platform, role, transport].join(join),
-        state: presence
-      },
-      actions: []
-    });
-  }
-
-  /** CLU-06: the quorum chip, the no-quorum word, this device's role, the drop
-   * rule's `reconnecting cluster` word and the CLU-20 `STORE —` line. */
+  /** CLU-06: the quorum chip and the held/no-quorum word on the Devices line;
+   * the drop rule's `reconnecting cluster` word and the CLU-20 `STORE —` line
+   * sit as the session's quiet lines under LEASES. */
   private renderQuorum(parts: ClusterParts, session: ClusterSessionDto): void {
     const quorum = session.quorum;
+    parts.quorumChip.hidden = false;
     parts.quorumChip.textContent = quorumChipText(quorum);
     parts.quorumChip.dataset.held = quorum.held ? "true" : "false";
     parts.quorumChip.dataset.pair = quorum.pair ? "true" : "false";
+    parts.quorumState.hidden = false;
     parts.quorumState.textContent = t(
       quorum.held
         ? "screens.cluster.session.quorum.held"
         : "screens.cluster.session.quorum.noQuorum"
     );
     parts.quorumState.dataset.held = quorum.held ? "true" : "false";
-    parts.quorumRole.textContent = [
-      t("screens.cluster.session.roleLead"),
-      roleWord(session.role)
-    ].join(t("screens.cluster.words.join"));
     parts.quorumReconnect.hidden = !session.reconnecting;
     parts.quorumReconnect.textContent = session.reconnecting
       ? t("screens.cluster.session.reconnecting")
       : "";
+    parts.storeLine.textContent = t("screens.cluster.session.store");
   }
 
   /** CLU-15 / CLU-19: the peripheral inventory with score bars, owner +
-   * capability, the on-demand permit (fence, TTL) and the row state. */
+   * capability, the on-demand permit (fence, TTL) and the row state, in its own
+   * captioned table on wide (issue 634). */
   private renderLeases(parts: ClusterParts, session: ClusterSessionDto): void {
+    const wide = this.#wide;
     const leases = session.leases;
     parts.leasesEmpty.hidden = leases.length > 0;
-    parts.leasesList.hidden = leases.length === 0;
+    parts.leasesTable.hidden = leases.length === 0;
+    this.syncLeasesTable(parts, wide);
     const signature = [
-      this.#wide ? "wide" : "compact",
+      wide ? "wide" : "compact",
       ...leases.map((lease) => leaseSignature(lease))
     ].join("\n");
     if (parts.leasesList.dataset.signature === signature) return;
@@ -1071,8 +1264,26 @@ export class ScreenCluster extends SbElement {
     parts.leasesList.replaceChildren(...leases.map((lease) => this.createLeaseRow(lease)));
   }
 
+  /** Table roles and the caption row on the wide LEASES table (issue 634). */
+  private syncLeasesTable(parts: ClusterParts, wide: boolean): void {
+    if (wide) {
+      parts.leasesTable.setAttribute("role", "table");
+      parts.leasesTable.setAttribute("aria-label", t("screens.cluster.session.sections.leases"));
+      parts.leasesList.setAttribute("role", "presentation");
+      if (parts.leasesColumns.parentElement !== parts.leasesTable) {
+        parts.leasesTable.insertBefore(parts.leasesColumns, parts.leasesList);
+      }
+      return;
+    }
+    parts.leasesTable.removeAttribute("role");
+    parts.leasesTable.removeAttribute("aria-label");
+    parts.leasesList.removeAttribute("role");
+    parts.leasesColumns.remove();
+  }
+
   private createLeaseRow(lease: ClusterSessionLeaseDto): HTMLLIElement {
     const join = t("screens.cluster.words.join");
+    const wide = this.#wide;
     const item = document.createElement("li");
     item.className = "sb-screen-cluster__lease";
     item.dataset.kind = "lease";
@@ -1081,6 +1292,10 @@ export class ScreenCluster extends SbElement {
 
     const row = document.createElement("div");
     row.className = "sb-screen-cluster__lease-row";
+    if (wide) {
+      item.setAttribute("role", "none");
+      row.setAttribute("role", "row");
+    }
 
     const name = document.createElement("span");
     name.className = "sb-screen-cluster__lease-name";
@@ -1132,411 +1347,11 @@ export class ScreenCluster extends SbElement {
     state.className = "sb-screen-cluster__lease-state";
     state.textContent = leaseStateWord(lease.state);
 
+    if (wide) {
+      for (const cell of [name, owner, permit, state]) cell.setAttribute("role", "cell");
+    }
     row.append(name, bars, owner, permit, state);
     item.append(row);
-    return item;
-  }
-
-  /** Q66 = b: the remembered device list, read-only — names, roles, priority,
-   * no control and no score (the DTO carries neither). */
-  private renderKnown(parts: ClusterParts, session: ClusterSessionDto): void {
-    const known = session.known;
-    parts.knownEmpty.hidden = known.length > 0;
-    parts.knownList.hidden = known.length === 0;
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...known.map((entry) =>
-        [
-          entry.deviceId,
-          entry.name,
-          entry.role,
-          entry.priority ?? "",
-          entry.rememberedByDeviceId,
-          entry.rememberedByDeviceName
-        ].join("|")
-      )
-    ].join("\n");
-    if (parts.knownList.dataset.signature === signature) return;
-    parts.knownList.dataset.signature = signature;
-    parts.knownList.replaceChildren(...known.map((entry) => this.createKnownRow(entry)));
-  }
-
-  /** One read-only `KNOWN` row: name, role word, the source-priority rank when
-   * the role has one (CLU-15 reports `null` for `control`), and the member
-   * whose remembered list carries it. No control affordance, no score. */
-  private createKnownRow(known: ClusterSessionKnownDto): HTMLLIElement {
-    const join = t("screens.cluster.words.join");
-    const role = deviceKindWord(known.role);
-    const priority =
-      known.priority === null
-        ? ""
-        : `${t("screens.cluster.session.known.priority")} ${known.priority}`;
-    const remembered = `${t("screens.cluster.session.known.rememberedBy")} ${known.rememberedByDeviceName}`;
-    const meta = [role, priority, remembered].filter((part) => part !== "").join(join);
-    return this.buildRow({
-      deviceId: known.deviceId,
-      kind: "known",
-      wide: {
-        name: known.name,
-        role,
-        owns: "",
-        controls: "",
-        fence: priority,
-        state: remembered
-      },
-      phone: {
-        name: known.name,
-        meta,
-        state: ""
-      },
-      actions: []
-    });
-  }
-
-  private renderThis(parts: ClusterParts, dto: ClusterStateDto): void {
-    const dev = dto.thisDevice;
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      dev.id,
-      dev.shortId,
-      dev.name,
-      dev.platform,
-      dev.transport
-    ].join("|");
-    if (parts.thisList.dataset.signature === signature) return;
-    parts.thisList.dataset.signature = signature;
-    const state = t("screens.cluster.words.thisDevice");
-    const transport = transportWord(dev.transport);
-    const id = shortIdText(dev.shortId);
-    const item = this.buildRow({
-      deviceId: "",
-      kind: "this",
-      wide: {
-        name: dev.name,
-        role: dev.platform,
-        owns: transport,
-        controls: id,
-        fence: "",
-        state
-      },
-      phone: {
-        name: dev.name,
-        meta: [dev.platform, transport, id].join(t("screens.cluster.words.join")),
-        state
-      },
-      actions: []
-    });
-    parts.thisList.replaceChildren(item);
-  }
-
-  private renderNearby(parts: ClusterParts, dto: ClusterStateDto): void {
-    const peers = dto.nearby;
-    // issue 499: the scanning line stands in the slot of the empty note while
-    // the core's always-on look runs (`discovery === "scanning"`, issue 509) and
-    // no peer was found yet; found rows win. The two notes are set before the
-    // list signature returns, so the 1 Hz poll draws a word change even when
-    // the nearby list itself did not change.
-    const scanning = dto.discovery === DISCOVERY_SCANNING && peers.length === 0;
-    parts.nearbyScan.hidden = !scanning;
-    parts.nearbyEmpty.hidden = peers.length > 0 || scanning;
-    parts.nearbyList.hidden = peers.length === 0;
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...peers.map(
-        (peer) =>
-          `${peer.deviceId}|${peer.shortId}|${peer.name}|${peer.platform}|${peer.transport}|${
-            peer.paired ? 1 : 0
-          }|${peer.connected ? 1 : 0}|${peer.refusedReason ?? ""}`
-      ),
-      this.rowErrorSignature("nearby")
-    ].join("\n");
-    if (parts.nearbyList.dataset.signature === signature) return;
-    parts.nearbyList.dataset.signature = signature;
-    const items: HTMLLIElement[] = [];
-    for (const peer of peers) {
-      items.push(this.createNearbyRow(peer));
-      const failure = this.rowFailure("nearby", peer.deviceId);
-      if (failure !== null) items.push(failure);
-    }
-    parts.nearbyList.replaceChildren(...items);
-  }
-
-  private createNearbyRow(peer: ClusterPeerDto): HTMLLIElement {
-    const state = nearbyStateWord(peer);
-    const action = nearbyAction(peer);
-    const actions: RowActionSpec[] = [];
-    if (action === "pair") {
-      actions.push({ label: t("screens.cluster.actions.pair"), action: CLUSTER_ACTIONS.openPair });
-    } else if (action === "connect") {
-      actions.push({
-        label: t("screens.cluster.actions.connect"),
-        action: CLUSTER_ACTIONS.connect
-      });
-    }
-    const transport = transportWord(peer.transport);
-    const id = shortIdText(peer.shortId);
-    return this.buildRow({
-      deviceId: peer.deviceId,
-      kind: "nearby",
-      wide: {
-        name: peer.name,
-        role: peer.platform,
-        owns: transport,
-        controls: id,
-        fence: peer.paired ? t("screens.cluster.words.paired") : "",
-        state
-      },
-      phone: {
-        name: peer.name,
-        meta: [peer.platform, transport, id].join(t("screens.cluster.words.join")),
-        state
-      },
-      actions
-    });
-  }
-
-  private renderPaired(parts: ClusterParts, dto: ClusterStateDto): void {
-    const peers = dto.paired;
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...peers.map((peer) => {
-        // CLU-02 (issue 544): a refusal beside the pairing is a note on this
-        // row, so its reason and time are part of the signature too.
-        const note = refusalNoteFor(dto, peer.deviceId);
-        const noteKey = note === null ? "" : `${note.reason}|${note.askedAtMs}`;
-        return `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.pairedAtMs}|${
-          peer.keyPinned ? 1 : 0
-        }|${peer.connected ? 1 : 0}|${peer.lastSeenAgeMs ?? ""}|${noteKey}`;
-      }),
-      this.rowErrorSignature("paired")
-    ].join("\n");
-    if (parts.pairedList.dataset.signature === signature) return;
-    parts.pairedList.dataset.signature = signature;
-    const items: HTMLLIElement[] = [];
-    for (const peer of peers) {
-      items.push(this.createPairedRow(peer, refusalNoteFor(dto, peer.deviceId)));
-      const failure = this.rowFailure("paired", peer.deviceId);
-      if (failure !== null) items.push(failure);
-    }
-    parts.pairedList.replaceChildren(...items);
-  }
-
-  /** The signature part of the inline row failure, "" while it is on another list (issue 515). */
-  private rowErrorSignature(kind: string): string {
-    const error = this.#rowError;
-    return error !== null && error.kind === kind ? `!${error.deviceId}|${error.message}` : "";
-  }
-
-  /** The inline failure line under the row whose control failed (issue 515). */
-  private rowFailure(kind: string, deviceId: string): HTMLLIElement | null {
-    const error = this.#rowError;
-    if (error?.kind !== kind || error.deviceId !== deviceId) return null;
-    const item = document.createElement("li");
-    item.className = "sb-screen-cluster__action-error";
-    item.setAttribute("role", "alert");
-    item.textContent = error.message;
-    return item;
-  }
-
-  private createPairedRow(
-    peer: ClusterPairedPeerDto,
-    note: ClusterRefusedPeerDto | null
-  ): HTMLLIElement {
-    const reachable = isReachable(peer);
-    const state = reachable
-      ? t("screens.cluster.words.connected")
-      : t("screens.cluster.words.notReachable");
-    const baseMeta = pairedMeta(peer);
-    // CLU-02 (issue 544): a refusal never demotes the paired row — it stays a
-    // note beside the pairing, so `Unpair` keeps its row and the state word
-    // stays the pairing's own.
-    const meta =
-      note === null
-        ? baseMeta
-        : `${baseMeta}${t("screens.cluster.words.join")}${refusalNoteText(note)}`;
-    const actions: RowActionSpec[] = [
-      reachable
-        ? { label: t("screens.cluster.actions.disconnect"), action: CLUSTER_ACTIONS.disconnect }
-        : { label: t("screens.cluster.actions.connect"), action: CLUSTER_ACTIONS.connect },
-      { label: t("screens.cluster.actions.unpair"), action: CLUSTER_ACTIONS.unpair }
-    ];
-    return this.buildRow({
-      deviceId: peer.deviceId,
-      kind: "paired",
-      wide: {
-        name: peer.name,
-        role: peer.platform,
-        owns: meta,
-        controls: "",
-        fence: "",
-        state
-      },
-      phone: {
-        name: peer.name,
-        meta: [peer.platform, meta].join(t("screens.cluster.words.join")),
-        state
-      },
-      actions
-    });
-  }
-
-  /**
-   * CLU-23 / DSN-10 REPLICATION block: one row per paired peer carrying the
-   * state word, the pending count and the last convergence, and the honest
-   * empty note while nothing is paired. A newer scalar applies silently:
-   * there is no replaced-value line (plan §10.12).
-   */
-  private renderReplication(parts: ClusterParts, dto: ClusterStateDto): void {
-    const peers = dto.paired;
-    parts.replicationCaption.hidden = !this.#wide || peers.length === 0;
-    parts.replicationEmpty.hidden = peers.length > 0;
-    parts.replicationList.hidden = peers.length === 0;
-
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...peers.map((peer) => {
-        const replication = peer.replication;
-        const hlc = replication.lastHlc;
-        const hlcKey =
-          hlc === null ? "" : `${hlc.physMs}|${hlc.logical}|${hlc.deviceShortId}`;
-        return [
-          peer.deviceId,
-          peer.name,
-          peer.platform,
-          replication.state,
-          replication.pendingCount,
-          replication.lastConvergedAtMs ?? "",
-          hlcKey
-        ].join("|");
-      })
-    ].join("\n");
-    if (parts.replicationList.dataset.signature === signature) return;
-    parts.replicationList.dataset.signature = signature;
-    parts.replicationList.replaceChildren(
-      ...peers.map((peer) => this.createReplicationRow(peer))
-    );
-  }
-
-  private createReplicationRow(peer: ClusterPairedPeerDto): HTMLLIElement {
-    const replication = peer.replication;
-    const state = replicationStateWord(replication.state);
-    const converged = lastConvergedText(replication);
-    const convergedClock = lastConvergedClockText(replication);
-    const pending = pendingCountText(replication.pendingCount);
-    return this.buildRow({
-      deviceId: peer.deviceId,
-      kind: "replication",
-      wide: {
-        name: peer.name,
-        role: peer.platform,
-        // The barer `owns` cell is the bare 24-hour clock under the section's
-        // `LAST CONVERGED · PENDING · STATE` caption (DSN-10's table keeps the
-        // column ~150 px wide; the labelled form wraps at 1200).
-        owns: convergedClock,
-        controls: pending,
-        fence: "",
-        state
-      },
-      phone: {
-        name: peer.name,
-        // The compact meta carries the same convergence clock and count as the
-        // wide cells without the platform (the PAIRED DEVICES row above names
-        // it), so the line stays on one line at 390 px (NFR-63 row rhythm).
-        meta: [converged, pending].join(t("screens.cluster.words.join")),
-        state
-      },
-      actions: []
-    });
-  }
-
-  private renderRefused(
-    parts: ClusterParts,
-    dto: ClusterStateDto,
-    peers: readonly ClusterRefusedPeerDto[]
-  ): void {
-    const nearbyIds = new Set(dto.nearby.map((peer) => peer.deviceId));
-    const signature = [
-      this.#wide ? "wide" : "compact",
-      ...peers.map(
-        (peer) =>
-          `${peer.deviceId}|${peer.name}|${peer.platform}|${peer.askedAtMs}|${peer.reason}|${
-            nearbyIds.has(peer.deviceId) ? 1 : 0
-          }`
-      ),
-      this.rowErrorSignature("refused")
-    ].join("\n");
-    if (parts.refusedList.dataset.signature === signature) return;
-    parts.refusedList.dataset.signature = signature;
-    const items: HTMLLIElement[] = [];
-    for (const peer of peers) {
-      items.push(this.createRefusedRow(peer, nearbyIds.has(peer.deviceId)));
-      const failure = this.rowFailure("refused", peer.deviceId);
-      if (failure !== null) items.push(failure);
-    }
-    parts.refusedList.replaceChildren(...items);
-  }
-
-  private createRefusedRow(peer: ClusterRefusedPeerDto, nearby: boolean): HTMLLIElement {
-    const asked = `${t("screens.cluster.words.asked")} ${formatClockTime(peer.askedAtMs)}`;
-    // CLU-02 (issue 544): every refused row can be undone through the existing
-    // `cluster_unpair` command (`Forget` — the peer was never trusted), and a
-    // peer that is nearby offers `Pair…` again so the row is never a dead end.
-    const actions: RowActionSpec[] = [];
-    if (nearby) {
-      actions.push({
-        label: t("screens.cluster.actions.pair"),
-        action: CLUSTER_ACTIONS.openPair
-      });
-    }
-    actions.push({ label: t("screens.cluster.actions.forget"), action: CLUSTER_ACTIONS.unpair });
-    return this.buildRow({
-      deviceId: peer.deviceId,
-      kind: "refused",
-      wide: {
-        name: peer.name,
-        role: peer.platform,
-        owns: asked,
-        controls: "",
-        fence: "",
-        state: peer.reason
-      },
-      phone: {
-        name: peer.name,
-        meta: [peer.platform, asked].join(t("screens.cluster.words.join")),
-        state: peer.reason
-      },
-      actions
-    });
-  }
-
-  private buildRow(spec: {
-    deviceId: string;
-    kind: string;
-    wide: Record<string, string>;
-    phone: Record<string, string>;
-    actions: readonly RowActionSpec[];
-  }): HTMLLIElement {
-    const item = document.createElement("li");
-    item.className = "sb-screen-cluster__row";
-    item.dataset.kind = spec.kind;
-    if (spec.deviceId !== "") item.dataset.deviceId = spec.deviceId;
-    // issue 513: the action buttons live in the row component's own action
-    // slot (the trailing end of the row, beside the state word). A sibling bar
-    // under the row wrapped onto a second line — the row was `flex: 1 1 100%`
-    // in a wrapping flex container — so the action only appeared after a
-    // device was found, as a new line.
-    const row: ClusterRowWide | ClusterRowPhone = this.#wide
-      ? (document.createElement("sb-cluster-row-wide") as ClusterRowWide)
-      : (document.createElement("sb-cluster-row-phone") as ClusterRowPhone);
-    if (this.#wide) row.applyProps(spec.wide);
-    else row.applyProps(spec.phone);
-    item.append(row);
-    for (const entry of spec.actions) {
-      const button = document.createElement("sb-button-secondary") as ButtonSecondary;
-      button.classList.add("sb-screen-cluster__row-action");
-      button.applyProps({ label: entry.label, action: entry.action });
-      row.actionSlot.append(button);
-    }
     return item;
   }
 
@@ -1966,7 +1781,7 @@ export class ScreenCluster extends SbElement {
     const dto = this.#dto;
     if (dto === null) return;
     const peer = dto.nearby.find((entry) => entry.deviceId === deviceId) ?? null;
-    if (peer === null || nearbyAction(peer) !== "pair") return;
+    if (peer === null || peer.paired) return;
     this.#enterCode = peer;
     this.#enterError = "";
     this.#pairingFailure = null;
@@ -2067,22 +1882,23 @@ export class ScreenCluster extends SbElement {
 
   // ---- parts ----------------------------------------------------------------
 
-  private createSection(
-    labelKey: StringKey,
-    listClass: string
-  ): { section: HTMLElement; list: HTMLUListElement } {
-    const section = document.createElement("section");
-    section.className = "sb-screen-cluster__section";
-    const label = document.createElement("sb-section-label") as SectionLabel;
-    label.classList.add("sb-screen-cluster__label");
-    label.applyProps({ label: t(labelKey) });
-    const rule = document.createElement("div");
-    rule.className = "sb-screen-cluster__rule";
-    rule.setAttribute("aria-hidden", "true");
-    const list = document.createElement("ul");
-    list.className = listClass;
-    section.append(label, rule, list);
-    return { section, list };
+  /** One wide caption row (issue 634): columnheader cells placed on the row's
+   * grid areas — the caption and the cells share one track definition. */
+  private createColumns(
+    extraClass: string,
+    cells: readonly { className: string; key: StringKey }[]
+  ): HTMLDivElement {
+    const row = document.createElement("div");
+    row.className = extraClass === "" ? "sb-screen-cluster__columns" : `sb-screen-cluster__columns ${extraClass}`;
+    row.setAttribute("role", "row");
+    for (const cell of cells) {
+      const header = document.createElement("span");
+      header.className = `sb-screen-cluster__column ${cell.className}`;
+      header.setAttribute("role", "columnheader");
+      header.textContent = t(cell.key);
+      row.append(header);
+    }
+    return row;
   }
 
   private ensureParts(): ClusterParts {
@@ -2131,17 +1947,71 @@ export class ScreenCluster extends SbElement {
     errorBlock.hidden = true;
     errorBlock.append(errorView, permissionJump);
 
-    const thisParts = this.createSection(
-      "screens.cluster.sections.thisDevice",
-      "sb-screen-cluster__list sb-screen-cluster__this-list"
-    );
-    const nearbyParts = this.createSection(
-      "screens.cluster.sections.nearby",
-      "sb-screen-cluster__list sb-screen-cluster__nearby-list"
-    );
-    // issue 512: both stay children of the NEARBY section after its list (the
-    // slot of DSN-10's empty note), never an item of the list; Cluster.css
-    // gives them the rows' padding-block so the line sits in the row rhythm.
+    // ---- no session yet (Q66 = b) ----------------------------------------
+    const sessionEmpty = document.createElement("p");
+    sessionEmpty.className = "sb-screen-cluster__session-empty";
+    sessionEmpty.textContent = t("screens.cluster.session.empty");
+
+    // ---- the notice band (CLU-12, CS-12) ---------------------------------
+    const band = document.createElement("div");
+    band.className = "sb-screen-cluster__band";
+    const bandNotice = document.createElement("div");
+    bandNotice.className = "sb-screen-cluster__notice";
+    bandNotice.hidden = true;
+    const bandDot = document.createElement("span");
+    bandDot.className = "sb-screen-cluster__notice-dot";
+    bandDot.setAttribute("aria-hidden", "true");
+    const bandLabel = document.createElement("p");
+    bandLabel.className = "sb-screen-cluster__notice-label";
+    bandNotice.append(bandDot, bandLabel);
+    band.append(bandNotice);
+
+    // ---- the one Devices section (issue 632) -----------------------------
+    const devicesSection = document.createElement("section");
+    devicesSection.className = "sb-screen-cluster__section";
+    const devicesHead = document.createElement("div");
+    devicesHead.className = "sb-screen-cluster__section-head";
+    const devicesLabel = document.createElement("sb-section-label") as SectionLabel;
+    devicesLabel.classList.add("sb-screen-cluster__label");
+    devicesLabel.applyProps({ label: t("screens.cluster.sections.devices") });
+    const devicesMeta = document.createElement("div");
+    devicesMeta.className = "sb-screen-cluster__section-meta";
+    const quorumChip = document.createElement("span");
+    quorumChip.className = "sb-screen-cluster__quorum-chip";
+    quorumChip.hidden = true;
+    const quorumState = document.createElement("span");
+    quorumState.className = "sb-screen-cluster__quorum-state";
+    quorumState.hidden = true;
+    const clusterState = document.createElement("div");
+    clusterState.className = "sb-screen-cluster__cluster-state";
+    clusterState.hidden = true;
+    const clusterStateDot = document.createElement("span");
+    clusterStateDot.className = "sb-screen-cluster__cluster-state-dot";
+    clusterStateDot.setAttribute("aria-hidden", "true");
+    const clusterStateWord = document.createElement("span");
+    clusterStateWord.className = "sb-screen-cluster__cluster-state-word";
+    clusterState.append(clusterStateDot, clusterStateWord);
+    devicesMeta.append(quorumChip, quorumState, clusterState);
+    devicesHead.append(devicesLabel, devicesMeta);
+    const devicesRule = document.createElement("div");
+    devicesRule.className = "sb-screen-cluster__rule";
+    devicesRule.setAttribute("aria-hidden", "true");
+    const devicesTable = document.createElement("div");
+    devicesTable.className = "sb-screen-cluster__devices-table";
+    const devicesColumns = this.createColumns("", [
+      { className: "sb-screen-cluster__column-device", key: "screens.cluster.columns.device" },
+      { className: "sb-screen-cluster__column-role", key: "screens.cluster.columns.role" },
+      { className: "sb-screen-cluster__column-connection", key: "screens.cluster.columns.connection" },
+      { className: "sb-screen-cluster__column-state", key: "screens.cluster.columns.state" },
+      { className: "sb-screen-cluster__column-paired", key: "screens.cluster.columns.paired" }
+    ]);
+    const devicesList = document.createElement("ul");
+    devicesList.className = "sb-screen-cluster__list sb-screen-cluster__devices-list";
+    devicesTable.append(devicesList);
+    // issue 512: the discovery status lines stay children of the Devices
+    // section after the table (the slot of the empty note), never an item of
+    // the list; Cluster.css gives them the rows' padding-block so the line sits
+    // in the row rhythm.
     const nearbyEmpty = document.createElement("p");
     nearbyEmpty.className = "sb-screen-cluster__empty";
     nearbyEmpty.textContent = t("screens.cluster.emptyNearby");
@@ -2154,46 +2024,44 @@ export class ScreenCluster extends SbElement {
     const nearbyScanWord = document.createElement("span");
     nearbyScanWord.textContent = t("screens.cluster.scanning");
     nearbyScan.append(createSpinner(), nearbyScanWord);
-    nearbyParts.section.append(nearbyEmpty, nearbyScan);
-    const pairedParts = this.createSection(
-      "screens.cluster.sections.paired",
-      "sb-screen-cluster__list sb-screen-cluster__paired-list"
-    );
-    // CLU-23 / DSN-10 REPLICATION section: the honest empty note and the HLC
-    // line sit in the section slot after the list (the NEARBY empty-note
-    // pattern, issue 512), never as list items.
-    const replicationParts = this.createSection(
-      "screens.cluster.sections.replication",
-      "sb-screen-cluster__list sb-screen-cluster__replication-list"
-    );
-    const replicationEmpty = document.createElement("p");
-    replicationEmpty.className = "sb-screen-cluster__replicated-empty";
-    replicationEmpty.textContent = t("screens.cluster.replication.empty");
-    replicationEmpty.hidden = true;
-    // The wide table's column caption (DSN-10 `LAST CONVERGED / PENDING /
-    // STATE`); the compact rows carry the words in their meta line.
-    const replicationCaption = document.createElement("p");
-    replicationCaption.className = "sb-screen-cluster__replication-caption";
-    replicationCaption.textContent = t("screens.cluster.replication.caption");
-    replicationCaption.hidden = true;
-    replicationParts.list.before(replicationCaption);
-    replicationParts.section.append(replicationEmpty);
-    const refusedParts = this.createSection(
-      "screens.cluster.sections.refused",
-      "sb-screen-cluster__list sb-screen-cluster__refused-list"
-    );
-    const trustParts = this.createSection(
-      "screens.cluster.sections.trust",
-      "sb-screen-cluster__trust"
-    );
-    trustParts.list.replaceChildren(
-      ...TRUST_KEYS.map((key) => {
-        const item = document.createElement("li");
-        item.className = "sb-screen-cluster__trust-line";
-        item.textContent = t(key);
-        return item;
-      })
-    );
+    devicesSection.append(devicesHead, devicesRule, devicesTable, nearbyEmpty, nearbyScan);
+
+    // ---- LEASES (CLU-15, CLU-19; CS-12) ----------------------------------
+    const leasesSection = document.createElement("section");
+    leasesSection.className = "sb-screen-cluster__section";
+    const leasesLabel = document.createElement("sb-section-label") as SectionLabel;
+    leasesLabel.classList.add("sb-screen-cluster__label");
+    leasesLabel.applyProps({ label: t("screens.cluster.session.sections.leases") });
+    const leasesRule = document.createElement("div");
+    leasesRule.className = "sb-screen-cluster__rule";
+    leasesRule.setAttribute("aria-hidden", "true");
+    const leasesTable = document.createElement("div");
+    leasesTable.className = "sb-screen-cluster__leases-table";
+    const leasesColumns = this.createColumns("sb-screen-cluster__lease-columns", [
+      { className: "sb-screen-cluster__column-peripheral", key: "screens.cluster.session.lease.columns.peripheral" },
+      { className: "sb-screen-cluster__column-owner", key: "screens.cluster.session.lease.columns.owner" },
+      { className: "sb-screen-cluster__column-permit", key: "screens.cluster.session.lease.columns.permit" },
+      { className: "sb-screen-cluster__column-lease-state", key: "screens.cluster.session.lease.columns.state" }
+    ]);
+    const leasesList = document.createElement("ul");
+    leasesList.className = "sb-screen-cluster__leases";
+    leasesTable.append(leasesList);
+    const leasesEmpty = document.createElement("p");
+    leasesEmpty.className = "sb-screen-cluster__session-empty";
+    leasesEmpty.textContent = t("screens.cluster.session.lease.empty");
+    leasesEmpty.hidden = true;
+    leasesSection.append(leasesLabel, leasesRule, leasesTable, leasesEmpty);
+
+    // ---- the session's quiet lines (CLU-20, Q19/Q20) ---------------------
+    const sessionFoot = document.createElement("div");
+    sessionFoot.className = "sb-screen-cluster__session-foot";
+    const quorumReconnect = document.createElement("p");
+    quorumReconnect.className = "sb-screen-cluster__quorum-reconnect";
+    quorumReconnect.hidden = true;
+    const storeLine = document.createElement("p");
+    storeLine.className = "sb-screen-cluster__store";
+    storeLine.textContent = t("screens.cluster.session.store");
+    sessionFoot.append(quorumReconnect, storeLine);
 
     const compactPair = document.createElement("sb-button-primary") as ButtonPrimary;
     compactPair.classList.add("sb-screen-cluster__pair");
@@ -2292,78 +2160,6 @@ export class ScreenCluster extends SbElement {
     // ---- failed pairing: the shared titled error dialog (issue 542) -------
     const failureDialog = document.createElement("sb-error-dialog") as ErrorDialog;
 
-    // ---- session block (CS-12): the 56 px notice band and the MEMBERS /
-    // QUORUM / LEASES / KNOWN sections above REPLICATION (DSN-10 order) ----
-    const sessionEmpty = document.createElement("p");
-    sessionEmpty.className = "sb-screen-cluster__session-empty";
-    sessionEmpty.textContent = t("screens.cluster.session.empty");
-
-    const band = document.createElement("div");
-    band.className = "sb-screen-cluster__band";
-    const bandNotice = document.createElement("div");
-    bandNotice.className = "sb-screen-cluster__notice";
-    bandNotice.hidden = true;
-    const bandDot = document.createElement("span");
-    bandDot.className = "sb-screen-cluster__notice-dot";
-    bandDot.setAttribute("aria-hidden", "true");
-    const bandLabel = document.createElement("p");
-    bandLabel.className = "sb-screen-cluster__notice-label";
-    bandNotice.append(bandDot, bandLabel);
-    band.append(bandNotice);
-
-    const membersParts = this.createSection(
-      "screens.cluster.session.sections.members",
-      "sb-screen-cluster__list sb-screen-cluster__members-list"
-    );
-
-    const quorumSection = document.createElement("section");
-    quorumSection.className = "sb-screen-cluster__section";
-    const quorumLabel = document.createElement("sb-section-label") as SectionLabel;
-    quorumLabel.classList.add("sb-screen-cluster__label");
-    quorumLabel.applyProps({ label: t("screens.cluster.session.sections.quorum") });
-    const quorumRule = document.createElement("div");
-    quorumRule.className = "sb-screen-cluster__rule";
-    quorumRule.setAttribute("aria-hidden", "true");
-    const quorumBlock = document.createElement("div");
-    quorumBlock.className = "sb-screen-cluster__quorum";
-    const quorumRow = document.createElement("div");
-    quorumRow.className = "sb-screen-cluster__quorum-row";
-    const quorumChip = document.createElement("span");
-    quorumChip.className = "sb-screen-cluster__quorum-chip";
-    const quorumState = document.createElement("span");
-    quorumState.className = "sb-screen-cluster__quorum-state";
-    quorumRow.append(quorumChip, quorumState);
-    const quorumRole = document.createElement("p");
-    quorumRole.className = "sb-screen-cluster__quorum-role";
-    const quorumReconnect = document.createElement("p");
-    quorumReconnect.className = "sb-screen-cluster__quorum-reconnect";
-    quorumReconnect.hidden = true;
-    const quorumStore = document.createElement("p");
-    quorumStore.className = "sb-screen-cluster__store";
-    quorumStore.textContent = t("screens.cluster.session.store");
-    quorumBlock.append(quorumRow, quorumRole, quorumReconnect, quorumStore);
-    quorumSection.append(quorumLabel, quorumRule, quorumBlock);
-
-    const leasesParts = this.createSection(
-      "screens.cluster.session.sections.leases",
-      "sb-screen-cluster__leases"
-    );
-    const leasesEmpty = document.createElement("p");
-    leasesEmpty.className = "sb-screen-cluster__session-empty";
-    leasesEmpty.textContent = t("screens.cluster.session.lease.empty");
-    leasesEmpty.hidden = true;
-    leasesParts.section.append(leasesEmpty);
-
-    const knownParts = this.createSection(
-      "screens.cluster.session.sections.known",
-      "sb-screen-cluster__list sb-screen-cluster__known-list"
-    );
-    const knownEmpty = document.createElement("p");
-    knownEmpty.className = "sb-screen-cluster__session-empty";
-    knownEmpty.textContent = t("screens.cluster.session.known.empty");
-    knownEmpty.hidden = true;
-    knownParts.section.append(knownEmpty);
-
     this.#parts = {
       header,
       body,
@@ -2373,40 +2169,30 @@ export class ScreenCluster extends SbElement {
       errorBlock,
       errorView,
       permissionJump,
-      thisSection: thisParts.section,
-      thisList: thisParts.list,
-      nearbySection: nearbyParts.section,
-      nearbyList: nearbyParts.list,
-      nearbyEmpty,
-      nearbyScan,
-      pairedSection: pairedParts.section,
-      pairedList: pairedParts.list,
-      replicationSection: replicationParts.section,
-      replicationList: replicationParts.list,
-      replicationEmpty,
-      replicationCaption,
-      refusedSection: refusedParts.section,
-      refusedList: refusedParts.list,
-      trustSection: trustParts.section,
-      trustList: trustParts.list as HTMLUListElement,
       sessionEmpty,
       band,
       bandNotice,
       bandDot,
       bandLabel,
-      membersSection: membersParts.section,
-      membersList: membersParts.list,
-      quorumSection,
+      devicesSection,
+      devicesTable,
+      devicesColumns,
+      devicesList,
+      nearbyEmpty,
+      nearbyScan,
       quorumChip,
       quorumState,
-      quorumRole,
-      quorumReconnect,
-      leasesSection: leasesParts.section,
-      leasesList: leasesParts.list,
+      clusterState,
+      clusterStateDot,
+      clusterStateWord,
+      leasesSection,
+      leasesTable,
+      leasesColumns,
+      leasesList,
       leasesEmpty,
-      knownSection: knownParts.section,
-      knownList: knownParts.list,
-      knownEmpty,
+      sessionFoot,
+      quorumReconnect,
+      storeLine,
       compactPair,
       pairingShell,
       pairingForm,
