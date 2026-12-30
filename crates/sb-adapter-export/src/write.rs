@@ -14,10 +14,20 @@
 //!    the same name in one step.
 //!
 //! A failed write removes the temp file before it returns the error, so
-//! nothing is left behind — neither a temp file nor a partial destination —
-//! and a previous export at that path stays whole. Every failure is
+//! nothing is left behind — neither a temp file nor a partial destination — and
+//! a previous export at that path stays whole. Every failure is
 //! [`PortError::ExportWrite`] (permanent: the same path cannot succeed on a
 //! retry), never a silent success.
+//!
+//! **Android SAF destinations (issue 671).** Android's save dialog does not
+//! answer a filesystem path: the Storage Access Framework creates the document
+//! inside a `DocumentsProvider` and hands back its `content://…` document URI.
+//! Such a URI is not a directory — there is no temp file to create beside it
+//! and nothing to rename — so it is never written as a path
+//! ([`write_export_file`] refuses it): [`write_export_file_via`] sends it to
+//! the platform's [`DocumentWritePort`] (on the phone the `ContentResolver`
+//! write of `Documents.kt`), where the provider owns the document. The desktop
+//! path write above is untouched.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -25,13 +35,30 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sb_domain::ExportModel;
-use sb_ports::PortError;
+use sb_ports::{DocumentWritePort, PortError};
 
 use crate::{Format, export};
+
+/// The scheme of an Android docs-provider document destination (issue 671):
+/// the save dialog answers such a URI instead of a filesystem path.
+pub const DOCUMENT_SCHEME: &str = "content://";
 
 /// Per-process counter that makes every temp file name unique beside a
 /// concurrent export of the same target.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Is `destination` an Android SAF document URI (`content://…`, issue 671)
+/// instead of a filesystem path?
+///
+/// The save dialog on the phone answers
+/// `content://com.android.providers.downloads.documents/document/…`; no path
+/// operation may be applied to it.
+pub fn is_document_destination(destination: &Path) -> bool {
+    destination
+        .as_os_str()
+        .to_str()
+        .is_some_and(|text| text.starts_with(DOCUMENT_SCHEME))
+}
 
 /// What one written export reports back to the shell (the fields of the
 /// RC-05 written state without the format word): the file's name — the last
@@ -61,14 +88,64 @@ pub fn write_export(
     write_export_file(destination, &bytes)
 }
 
+/// Render `model` in `format` and write the bytes to `destination`: an
+/// Android SAF document URI (`content://…`, issue 671) goes through
+/// `documents`, every other destination through the atomic path write of
+/// [`write_export`].
+pub fn write_export_via(
+    model: &ExportModel,
+    format: Format,
+    destination: &Path,
+    documents: &dyn DocumentWritePort,
+) -> Result<WrittenExport, PortError> {
+    let bytes = export(model, format)?;
+    write_export_file_via(destination, &bytes, documents)
+}
+
+/// Write `bytes` to `destination` (issue 671): an Android SAF document URI
+/// (`content://…`) is written through `documents` — the provider owns the
+/// document and there is no directory to create a temp file in — and every
+/// other destination is the atomic path write of [`write_export_file`].
+///
+/// The document branch answers the provider's display name as `file_name` and
+/// the URI itself as `place` (the destination the athlete chose); the byte
+/// count is the rendered export's length, exactly as on the path branch.
+pub fn write_export_file_via(
+    destination: &Path,
+    bytes: &[u8],
+    documents: &dyn DocumentWritePort,
+) -> Result<WrittenExport, PortError> {
+    if !is_document_destination(destination) {
+        return write_export_file(destination, bytes);
+    }
+    let uri = destination
+        .as_os_str()
+        .to_str()
+        .ok_or_else(|| PortError::ExportWrite("the document URI is not valid UTF-8".to_owned()))?;
+    let file_name = documents.write_document(uri, bytes)?;
+    Ok(WrittenExport {
+        file_name,
+        byte_count: bytes.len() as u64,
+        place: uri.to_owned(),
+    })
+}
+
 /// Write `bytes` atomically to `destination` (BE-38, Q32 = c).
 ///
 /// The temp file lives in the destination's own directory and is renamed over
 /// the target on success; on any failure it is removed and the destination is
 /// untouched. An empty path, a path with no file name, a destination that is
 /// a directory, a missing or unwritable directory and a failed rename are
-/// [`PortError::ExportWrite`].
+/// [`PortError::ExportWrite`]. An Android document URI (`content://…`) is
+/// refused here: it is no filesystem path ([`write_export_file_via`] writes it
+/// through the document port, issue 671).
 pub fn write_export_file(destination: &Path, bytes: &[u8]) -> Result<WrittenExport, PortError> {
+    if is_document_destination(destination) {
+        return Err(PortError::ExportWrite(format!(
+            "{} is an Android document URI, not a filesystem path",
+            destination.display()
+        )));
+    }
     let place = full_path(destination)?;
     let file_name = file_name_of(destination)?;
     if destination.is_dir() {

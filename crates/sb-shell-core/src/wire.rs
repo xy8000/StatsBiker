@@ -24,8 +24,8 @@ use std::sync::Arc;
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
-    AppExitPort, ClockPort, HostCapabilitiesPort, PortError, RideRecordingPort, ScreenAwakePort,
-    SecretPort, SyncDestination, TrainerPort, UploadPort,
+    AppExitPort, ClockPort, DocumentWritePort, HostCapabilitiesPort, PortError, RideRecordingPort,
+    ScreenAwakePort, SecretPort, SyncDestination, TrainerPort, UploadPort,
 };
 
 use crate::clock::SystemClock;
@@ -532,6 +532,38 @@ struct NoScreenAwake;
 impl ScreenAwakePort for NoScreenAwake {
     fn set_screen_awake(&self, _awake: bool) -> bool {
         false
+    }
+}
+
+/// The Android SAF document write (issue 671): on the phone the JNI bridge
+/// into `Documents.writeDocument` (`gen/android/.../Documents.kt`), which
+/// writes the export bytes with `ContentResolver.openOutputStream(uri)` — the
+/// `ContentResolver` route `tauri-plugin-fs` takes for a `content://`
+/// destination too. It is asked only when the save dialog answered a
+/// `content://…` document URI; the desktop path write never touches it.
+#[cfg(target_os = "android")]
+pub(crate) fn select_document_write() -> Arc<dyn DocumentWritePort + Send + Sync> {
+    Arc::new(sb_adapter_android::AndroidDocumentWrite::new())
+}
+
+/// No document provider on this platform (the laptop and the host tests):
+/// there is no Storage Access Framework, so no command can produce a
+/// `content://` destination; handed one anyway, the port refuses it instead of
+/// treating the URI as a filesystem path.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn select_document_write() -> Arc<dyn DocumentWritePort + Send + Sync> {
+    Arc::new(NoDocumentWrite)
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoDocumentWrite;
+
+#[cfg(not(target_os = "android"))]
+impl DocumentWritePort for NoDocumentWrite {
+    fn write_document(&self, uri: &str, _bytes: &[u8]) -> Result<String, PortError> {
+        Err(PortError::ExportWrite(format!(
+            "{uri} is an Android document URI; this build has no document provider"
+        )))
     }
 }
 

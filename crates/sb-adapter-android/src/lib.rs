@@ -33,6 +33,7 @@
 mod app_exit;
 mod bridge;
 mod cluster;
+mod document_write;
 mod probe;
 mod radio;
 mod recording;
@@ -42,6 +43,7 @@ pub use app_exit::AndroidAppExit;
 pub use cluster::AndroidClusterDiscovery;
 #[cfg(target_os = "android")]
 pub use cluster::cluster_identity_seed;
+pub use document_write::AndroidDocumentWrite;
 pub use probe::AndroidProbe;
 #[cfg(target_os = "android")]
 pub use radio::bind_jni;

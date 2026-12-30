@@ -25,6 +25,7 @@ pub mod clock;
 pub mod cluster;
 pub mod cluster_replication;
 pub mod cluster_session;
+pub mod document_write;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
@@ -81,6 +82,7 @@ pub use cluster_session::{
     SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand,
     SessionCommandAck, SessionMemberRole, SessionNoticeKind, SessionPhase, session_contract_words,
 };
+pub use document_write::DocumentWritePort;
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,
     DuplicateCandidate, DuplicateEvidence, DuplicateReason, DuplicatesPort, MergedSources,

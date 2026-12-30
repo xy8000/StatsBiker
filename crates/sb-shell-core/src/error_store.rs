@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use sb_ipc::{BootFailureDto, DiagnosticsReportDto, ErrorDto, ErrorReportsDto, error_reports_dto};
-use sb_ports::ErrorReportPort;
+use sb_ports::{DocumentWritePort, ErrorReportPort};
 
 use crate::error_hook::error_dir;
 
@@ -28,13 +28,35 @@ use crate::error_hook::error_dir;
 #[derive(Clone)]
 pub struct ErrorReportsState {
     port: Arc<dyn ErrorReportPort + Send + Sync>,
+    /// The Android SAF document write (issue 671): the save dialog on the
+    /// phone answers a `content://…` document URI, which the export writes
+    /// through this port — the no-document-provider refusal elsewhere. Built
+    /// here (and not in the shell) because the Error reports screen has to
+    /// open while `Startup::Failed`.
+    document_write: Arc<dyn DocumentWritePort + Send + Sync>,
 }
 
 impl ErrorReportsState {
     /// A state over `port` (`sb_adapter_export::ErrorReports` in production,
-    /// an `sb_testkit::InMemoryErrorReports` in the tests).
+    /// an `sb_testkit::InMemoryErrorReports` in the tests) with the build's own
+    /// document write.
     pub fn new(port: Arc<dyn ErrorReportPort + Send + Sync>) -> Self {
-        Self { port }
+        Self {
+            port,
+            document_write: crate::wire::select_document_write(),
+        }
+    }
+
+    /// A state over `port` with an injected document write: the tests drive a
+    /// `content://…` export destination over an `sb_testkit::FakeDocumentWrite`.
+    pub fn with_document_write(
+        port: Arc<dyn ErrorReportPort + Send + Sync>,
+        document_write: Arc<dyn DocumentWritePort + Send + Sync>,
+    ) -> Self {
+        Self {
+            port,
+            document_write,
+        }
     }
 
     /// The production state of one resolved error-report directory.
@@ -131,9 +153,12 @@ impl ErrorReportsState {
             None => reports,
         };
         let rendered = sb_app::error_reports_export_text(&selected);
-        let written =
-            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
-                .map_err(|error| app_error(&sb_app::AppError::Port(error)))?;
+        let written = sb_adapter_export::write_export_file_via(
+            Path::new(destination_path),
+            rendered.as_bytes(),
+            self.document_write.as_ref(),
+        )
+        .map_err(|error| app_error(&sb_app::AppError::Port(error)))?;
         Ok(DiagnosticsReportDto {
             format: "text",
             file_name: written.file_name,
@@ -267,6 +292,50 @@ mod tests {
             .export(None, &temp.path().to_string_lossy())
             .expect_err("a directory target is refused");
         assert!(!directory.message.is_empty());
+    }
+
+    /// Issue 671: a `content://…` document URI the Android save dialog answers
+    /// is written through the platform's document write — the exact URI and
+    /// the rendered report bytes — and a build without a document provider
+    /// refuses the URI instead of treating it as a filesystem path.
+    #[test]
+    fn the_state_export_writes_a_content_uri_through_the_document_write() {
+        use sb_testkit::FakeDocumentWrite;
+
+        let port = InMemoryErrorReports::new(vec![report(
+            "rust-panic-200.txt",
+            Some(200),
+            "kind: rust-panic\nmessage: boom\n",
+        )]);
+        let documents = FakeDocumentWrite::accepting("statsbiker-errors-20261230-203150.txt");
+        let state = ErrorReportsState::with_document_write(
+            Arc::new(port.clone()),
+            Arc::new(documents.clone()),
+        );
+        let uri = "content://com.android.providers.downloads.documents/document/msf%3A42";
+        let answer = state.export(None, uri).expect("the document write answers");
+        let calls = documents.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].uri, uri);
+        assert!(
+            String::from_utf8_lossy(&calls[0].bytes).contains("message: boom"),
+            "the rendered report text reaches the provider"
+        );
+        assert_eq!(answer.file_name, "statsbiker-errors-20261230-203150.txt");
+        assert_eq!(answer.place, uri);
+        assert_eq!(answer.byte_count, calls[0].bytes.len() as u64);
+
+        // No document provider on this build: the URI is refused, not written.
+        let plain = ErrorReportsState::new(Arc::new(port));
+        let refused = plain
+            .export(None, uri)
+            .expect_err("the content URI is refused");
+        assert!(!refused.retryable);
+        assert!(
+            refused.message.contains("document URI"),
+            "{}",
+            refused.message
+        );
     }
 
     /// PLT-25, DSN-09: a boot failure recorded through the store is the report
