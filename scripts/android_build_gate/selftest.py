@@ -652,6 +652,24 @@ def self_test() -> list[str]:
         "unexpected permission android.permission.ACCESS_BACKGROUND_LOCATION",
     )
     manifest_plant(
+        "manifest loses the launcher icon",
+        '        android:icon="@mipmap/ic_launcher"\n',
+        "",
+        '<application android:icon> must be "@mipmap/ic_launcher"',
+    )
+    manifest_plant(
+        "manifest loses the round icon",
+        '        android:roundIcon="@mipmap/ic_launcher_round"\n',
+        "",
+        '<application android:roundIcon> must be "@mipmap/ic_launcher_round"',
+    )
+    manifest_plant(
+        "round icon points at a non-round render",
+        'android:roundIcon="@mipmap/ic_launcher_round"',
+        'android:roundIcon="@mipmap/ic_launcher"',
+        '<application android:roundIcon> must be "@mipmap/ic_launcher_round"',
+    )
+    manifest_plant(
         "bluetooth_le required true",
         '<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />',
         '<uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />',
