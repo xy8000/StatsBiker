@@ -259,6 +259,24 @@ pub struct ClusterSessionLeaseDto {
     pub received_age_ms: Option<u64>,
 }
 
+/// One row of the read-only `KNOWN` section (Q66 = b): a remembered device of
+/// one member — name, role word, priority rank and the member that remembers
+/// it. No control affordance and no score.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionKnownDto {
+    pub device_id: String,
+    pub name: String,
+    /// `control` | `power` | `cadence` | `heart_rate` | `speed`.
+    pub role: String,
+    /// The 1-based rank in the source-priority list of the role's metric;
+    /// `null` for `control` and for a device the priority does not list.
+    pub priority: Option<u32>,
+    pub remembered_by_device_id: String,
+    pub remembered_by_device_name: String,
+}
+
 /// The newest notice of the session (CLU-12): kind word, severity word and
 /// instant; the UI resolves the copy from the kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -267,7 +285,7 @@ pub struct ClusterSessionLeaseDto {
 pub struct ClusterSessionNoticeDto {
     /// `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
     /// `controller_change` | `peripheral_lost` | `claim_conflict` |
-    /// `no_eligible_main` | `pairing_request`.
+    /// `no_eligible_main` | `pairing_request` | `record_only`.
     pub kind: String,
     /// `info` | `warning`.
     pub severity: String,
@@ -295,6 +313,12 @@ pub struct ClusterSessionDto {
     /// The drop rule (Q19/Q20): `true` while the overview states
     /// `reconnecting cluster`.
     pub reconnecting: bool,
+    /// CLU-15: `true` while the ride runs with no controllable trainer in the
+    /// inventory (record-only: clock and recording run, no setpoint written).
+    pub record_only: bool,
+    /// The read-only `KNOWN` section (Q66 = b): every member's remembered
+    /// device list — names, roles and priority only, no control and no score.
+    pub known: Vec<ClusterSessionKnownDto>,
     /// The newest notice, or `null`.
     pub notice: Option<ClusterSessionNoticeDto>,
 }
@@ -355,6 +379,19 @@ pub fn cluster_session_dto(view: &ClusterSessionView) -> ClusterSessionDto {
             })
             .collect(),
         reconnecting: view.reconnecting,
+        record_only: view.record_only,
+        known: view
+            .known
+            .iter()
+            .map(|known| ClusterSessionKnownDto {
+                device_id: known.device_id.clone(),
+                name: known.name.clone(),
+                role: known.role.clone(),
+                priority: known.priority,
+                remembered_by_device_id: known.remembered_by_device_id.clone(),
+                remembered_by_device_name: known.remembered_by_device_name.clone(),
+            })
+            .collect(),
         notice: view.notice.as_ref().map(|notice| ClusterSessionNoticeDto {
             kind: notice.kind.word().to_string(),
             severity: notice.severity.word().to_string(),

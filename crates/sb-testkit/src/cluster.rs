@@ -16,8 +16,9 @@ use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSessionState,
     ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS,
-    DialIntent, LinkOutcome, PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState,
-    PortError, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    DialIntent, KnownDevice, LinkOutcome, PairingCode, PairingOutcome, PeerAdvert,
+    PeerReplicationState, PortError, PublishedPeripheral, RefusalReason, RefusedPeer, ThisDevice,
+    TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -371,6 +372,12 @@ struct ServiceData {
     connect_calls: usize,
     connect_refused: bool,
     connect_delay: Option<std::time::Duration>,
+    /// The last inventory published (CLU-15) and how many calls came.
+    published_peripherals: Vec<PublishedPeripheral>,
+    peripheral_publish_calls: usize,
+    /// The last remembered device list published (Q66 = b) and the call count.
+    published_known: Vec<KnownDevice>,
+    known_publish_calls: usize,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -400,6 +407,10 @@ impl FakeClusterService {
                 connect_calls: 0,
                 connect_refused: false,
                 connect_delay: None,
+                published_peripherals: Vec::new(),
+                peripheral_publish_calls: 0,
+                published_known: Vec::new(),
+                known_publish_calls: 0,
             })),
         }
     }
@@ -478,6 +489,39 @@ impl FakeClusterService {
     /// How many times `snapshot` was read.
     pub fn snapshot_reads(&self) -> usize {
         self.data.lock().map(|data| data.snapshots).unwrap_or(0)
+    }
+
+    /// The last peripheral inventory `publish_peripherals` received (CLU-15).
+    pub fn published_peripherals(&self) -> Vec<PublishedPeripheral> {
+        self.data
+            .lock()
+            .map(|data| data.published_peripherals.clone())
+            .unwrap_or_default()
+    }
+
+    /// How many times the shell published the inventory (CLU-15).
+    pub fn peripheral_publish_calls(&self) -> usize {
+        self.data
+            .lock()
+            .map(|data| data.peripheral_publish_calls)
+            .unwrap_or(0)
+    }
+
+    /// The last remembered device list `publish_known_devices` received
+    /// (Q66 = b).
+    pub fn published_known_devices(&self) -> Vec<KnownDevice> {
+        self.data
+            .lock()
+            .map(|data| data.published_known.clone())
+            .unwrap_or_default()
+    }
+
+    /// How many times the shell published the remembered device list.
+    pub fn known_publish_calls(&self) -> usize {
+        self.data
+            .lock()
+            .map(|data| data.known_publish_calls)
+            .unwrap_or(0)
     }
 
     fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
@@ -735,6 +779,20 @@ impl ClusterServicePort for FakeClusterService {
             return self.build(&mut data);
         }
         self.snapshot()
+    }
+
+    fn publish_peripherals(&self, peripherals: &[PublishedPeripheral]) {
+        if let Ok(mut data) = self.data.lock() {
+            data.published_peripherals = peripherals.to_vec();
+            data.peripheral_publish_calls += 1;
+        }
+    }
+
+    fn publish_known_devices(&self, devices: &[KnownDevice]) {
+        if let Ok(mut data) = self.data.lock() {
+            data.published_known = devices.to_vec();
+            data.known_publish_calls += 1;
+        }
     }
 }
 

@@ -55,6 +55,13 @@ pub const PROXY_STALE_MS: i64 = 2_000;
 pub const SNAPSHOT_METRICS_MS: i64 = 120_000;
 /// CLU-15: the peripheral inventory is refreshed at least every 1 s.
 pub const INVENTORY_REFRESH_MS: i64 = 1_000;
+/// CLU-15: the peripheral kind word of a trainer — the only kind that can be
+/// controlled; a heart-rate strap, power meter or cadence sensor is read-only.
+pub const TRAINER_KIND: &str = "trainer";
+/// CLU-15: the capability word of a peripheral that can be written to.
+pub const CAPABILITY_CONTROL: &str = "control";
+/// CLU-15: the capability word of a read-only peripheral.
+pub const CAPABILITY_READ: &str = "read";
 /// §4.2: `SESSION_VERSION`.
 pub const SESSION_PROTO: u16 = 1;
 /// §4.2: raw bytes per session chunk (hex on the wire).
@@ -66,6 +73,21 @@ pub const SESSION_MAX_MESSAGE_BYTES: usize = 1_048_576;
 pub const ACTION_ACK_TIMEOUT_MS: i64 = 5_000;
 
 // --- §8.7.1 score and reach thresholds --------------------------------------
+
+/// CLU-15: the record-only rule. A session is record-only while its inventory
+/// holds **no controllable trainer** — the inventory is empty, holds only
+/// read-only peripherals, or only a trainer whose capability is `read`
+/// (DEV-01): the clock and the recording run, no setpoint is written, and the
+/// notice names the missing trainer. A trainer that appears later is published
+/// and controlled mid-ride without restarting the ride (DEV-05): the rule is
+/// re-evaluated over the current inventory rows, never latched.
+///
+/// `peripherals` are the `(kind, capability)` words of the published rows.
+pub fn record_only<'a>(peripherals: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    !peripherals
+        .into_iter()
+        .any(|(kind, capability)| kind == TRAINER_KIND && capability == CAPABILITY_CONTROL)
+}
 
 /// §8.7.1 score 3: wireless RSSI ≥ −60 dBm.
 pub const SCORE_FULL_RSSI_MIN_DBM: i16 = -60;
@@ -3241,5 +3263,31 @@ mod tests {
         assert_eq!(meter.recompute(20_000, None), Some(Reach::UNMEASURED));
         assert_eq!(meter.measurements(20_000, None).rtt_p95_ms, None);
         assert_eq!(meter.measurements(20_000, None).loss_permille, None);
+    }
+
+    #[test]
+    fn clu15_a_session_is_record_only_while_no_controllable_trainer_is_published() {
+        // No trainer at all (only a strap and a power meter): record-only.
+        assert!(record_only([]));
+        assert!(record_only([("heart_rate", "read"), ("power", "read")]));
+        // A read-only trainer (DEV-01: FTMS without Control Point) cannot be
+        // written to either — the ride still records only.
+        assert!(record_only([("trainer", CAPABILITY_READ)]));
+        assert!(record_only([
+            ("trainer", CAPABILITY_READ),
+            ("heart_rate", CAPABILITY_READ)
+        ]));
+        // One controllable trainer makes the session writable — whatever else
+        // is in the inventory.
+        assert!(!record_only([(TRAINER_KIND, CAPABILITY_CONTROL)]));
+        assert!(!record_only([
+            ("heart_rate", "read"),
+            (TRAINER_KIND, CAPABILITY_CONTROL),
+            ("power", "read")
+        ]));
+        // The words are the contract words.
+        assert_eq!(TRAINER_KIND, "trainer");
+        assert_eq!(CAPABILITY_CONTROL, "control");
+        assert_eq!(CAPABILITY_READ, "read");
     }
 }

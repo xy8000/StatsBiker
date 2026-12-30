@@ -2581,11 +2581,22 @@ activePermit: ClusterSessionPermitDto | null,
  */
 state: string, viaDeviceId: string | null, viaDeviceName: string | null, receivedAgeMs: number | null, };
 
+export type ClusterSessionKnownDto = { deviceId: string, name: string, 
+/**
+ * `control` | `power` | `cadence` | `heart_rate` | `speed`.
+ */
+role: string, 
+/**
+ * The 1-based rank in the source-priority list of the role's metric;
+ * `null` for `control` and for a device the priority does not list.
+ */
+priority: number | null, rememberedByDeviceId: string, rememberedByDeviceName: string, };
+
 export type ClusterSessionNoticeDto = { 
 /**
  * `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
  * `controller_change` | `peripheral_lost` | `claim_conflict` |
- * `no_eligible_main` | `pairing_request`.
+ * `no_eligible_main` | `pairing_request` | `record_only`.
  */
 kind: string, 
 /**
@@ -2611,6 +2622,16 @@ role: string, fence: number, quorum: ClusterSessionQuorumDto, members: Array<Clu
  * `reconnecting cluster`.
  */
 reconnecting: boolean, 
+/**
+ * CLU-15: `true` while the ride runs with no controllable trainer in the
+ * inventory (record-only: clock and recording run, no setpoint written).
+ */
+recordOnly: boolean, 
+/**
+ * The read-only `KNOWN` section (Q66 = b): every member's remembered
+ * device list — names, roles and priority only, no control and no score.
+ */
+known: Array<ClusterSessionKnownDto>, 
 /**
  * The newest notice, or `null`.
  */

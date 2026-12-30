@@ -382,6 +382,15 @@ fn session_view_with_everything() -> ClusterSessionView {
             received_age_ms: Some(420),
         }],
         reconnecting: false,
+        record_only: false,
+        known: vec![sb_app::ClusterSessionKnownView {
+            device_id: "tacx-neo-2t".to_string(),
+            name: "Tacx NEO 2T".to_string(),
+            role: "control".to_string(),
+            priority: None,
+            remembered_by_device_id: "9c1f4a2b7d8e3f6051a2b3c4d5e6f708".to_string(),
+            remembered_by_device_name: "LP-XPS 15".to_string(),
+        }],
         notice: Some(ClusterSessionNoticeView {
             kind: SessionNoticeKind::RoleChange,
             severity: NoticeSeverity::Info,
@@ -445,6 +454,15 @@ fn the_golden_session_block_uses_the_exact_camel_case_fields_and_words() {
             "receivedAgeMs": 420
         }],
         "reconnecting": false,
+        "recordOnly": false,
+        "known": [{
+            "deviceId": "tacx-neo-2t",
+            "name": "Tacx NEO 2T",
+            "role": "control",
+            "priority": null,
+            "rememberedByDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+            "rememberedByDeviceName": "LP-XPS 15"
+        }],
         "notice": {
             "kind": "role_change",
             "severity": "info",

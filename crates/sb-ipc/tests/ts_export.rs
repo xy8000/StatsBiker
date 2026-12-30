@@ -146,6 +146,7 @@ fn every_dto_is_present() {
         "ClusterSessionMemberDto",
         "ClusterSessionPermitDto",
         "ClusterSessionLeaseDto",
+        "ClusterSessionKnownDto",
         "ClusterSessionNoticeDto",
         "ClusterSessionDto",
         "ClusterStateDto",

@@ -145,6 +145,8 @@
       }
     ],
     "reconnecting": false,
+    "recordOnly": false,
+    "known": [],
     "notice": {
       "kind": "role_change",
       "severity": "info",

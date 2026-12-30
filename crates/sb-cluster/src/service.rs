@@ -2060,6 +2060,15 @@ impl ClusterServicePort for ClusterService {
         #[cfg(not(feature = "session"))]
         let _ = peripherals;
     }
+
+    /// Feed this member's remembered device list into the read-only `KNOWN`
+    /// section (Q66 = b, CLU-15): names, roles and priority only.
+    fn publish_known_devices(&self, devices: &[sb_ports::KnownDevice]) {
+        #[cfg(feature = "session")]
+        self.inner.session().publish_known_devices(devices);
+        #[cfg(not(feature = "session"))]
+        let _ = devices;
+    }
 }
 
 impl ClusterIdentityPort for ClusterService {

@@ -110,6 +110,8 @@
       }
     ],
     "reconnecting": false,
+    "recordOnly": false,
+    "known": [],
     "notice": null
   }
 }

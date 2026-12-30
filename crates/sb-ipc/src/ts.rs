@@ -49,8 +49,9 @@ use crate::{
 use crate::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
     ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterSessionDto,
-    ClusterSessionLeaseDto, ClusterSessionMemberDto, ClusterSessionNoticeDto,
-    ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto, ClusterThisDeviceDto,
+    ClusterSessionKnownDto, ClusterSessionLeaseDto, ClusterSessionMemberDto,
+    ClusterSessionNoticeDto, ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto,
+    ClusterThisDeviceDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -215,6 +216,7 @@ pub fn typescript() -> String {
         ClusterSessionMemberDto::decl(&cfg),
         ClusterSessionPermitDto::decl(&cfg),
         ClusterSessionLeaseDto::decl(&cfg),
+        ClusterSessionKnownDto::decl(&cfg),
         ClusterSessionNoticeDto::decl(&cfg),
         ClusterSessionDto::decl(&cfg),
         ClusterStateDto::decl(&cfg),
