@@ -91,6 +91,23 @@
 //! ([`SyncMessage`]), shows `joining` until it applied, discards a truncated
 //! or corrupted snapshot and asks again, and consumes the increments from the
 //! snapshot's sequence on.
+//!
+//! **Actions and the acknowledgement rule (CS-10, CLU-10, PLT-03).** A control
+//! pressed on any member is a one-shot action event with a fresh unique id
+//! ([`SessionLaneHandle::submit_action`]): nothing is applied locally before
+//! the Main applies it — the control is pending until the Main's applied mark
+//! reaches this member (`ActionOutcome::Applied`) and after
+//! `ACTION_ACK_TIMEOUT_MS` (≈ 5 s) unacknowledged it ends as
+//! `ActionOutcome::NotApplied` with one quiet `not_applied` notice and the
+//! screen unchanged. Every member keeps a **shadow log** of the replicated
+//! ride stream (the applied events and the 1 Hz metric samples it saw, under
+//! the session's one ride id, for the whole ride); the Main finalises the
+//! ride **once** from its own log and publishes that one finalisation (ride
+//! id, log digest, row count) in the shared state, and
+//! [`SessionLaneHandle::finalise_ride`] compares a member's shadow log with it
+//! once — a member whose complete shadow log disagrees is a conflict for
+//! review (one `ride_connection_log` `notice` row
+//! `ConnectionLogEntry::shadow_log_conflict`), never a merge.
 
 pub mod membership;
 pub mod raft;
@@ -107,9 +124,10 @@ use openraft::async_runtime::WatchReceiver;
 use openraft::metrics::RaftMetrics;
 use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
-    GrantRefusal, LinkMeter, LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach,
-    ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict,
-    may_hold_permit, record_only,
+    AckState, ActionWait, FinalisationOutcome as ShadowOutcome, GrantRefusal, LinkMeter,
+    LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach, ReachMeter,
+    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, ShadowLog, WriteVerdict,
+    action_event_id, may_hold_permit, record_only,
 };
 use sb_ports::cluster_session::{
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
@@ -315,6 +333,51 @@ pub enum ProposeOutcome {
     Failed(String),
 }
 
+/// The answer to one control press (CLU-10, PLT-03): the Main's
+/// acknowledgement of the event it submitted, or the ≈ 5 s fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActionOutcome {
+    /// The Main ordered and applied the event — its applied mark reached this
+    /// member, so the action is in the shared state.
+    Applied { id: String },
+    /// ≈ 5 s passed without the Main's applied mark: the spinner stops, one
+    /// quiet `not applied` notice is raised and the screen stays as it was.
+    NotApplied { id: String },
+}
+
+/// The answer to finalising the session's ride once from the Main's log
+/// (CLU-10, DATA-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FinaliseOutcome {
+    /// Finalised once from the Main's log; the local shadow log agreed with
+    /// it (or was a partial shadow: the member joined the ride mid-way).
+    Agreed {
+        ride_id: String,
+        digest: String,
+        rows: usize,
+    },
+    /// Finalised once from the Main's log; the local shadow log disagrees —
+    /// the conflict record for the ride's connection log
+    /// (`ConnectionLogEntry::shadow_log_conflict`), never merged.
+    Conflict {
+        ride_id: String,
+        digest: String,
+        rows: usize,
+        local_digest: String,
+        local_rows: usize,
+    },
+    /// Already finalised on this member: nothing is written, compared or
+    /// merged again.
+    AlreadyFinalised {
+        ride_id: String,
+        digest: String,
+        rows: usize,
+    },
+    /// No finalisation yet: the ride has not finished or this member holds no
+    /// shadow log for it.
+    Pending,
+}
+
 /// The answer to one permit operation (CLU-07, §8.7.3 permit table). Every
 /// answer except `Granted`/`Renewed` means the owner has no write authority.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,6 +525,15 @@ enum LaneEvent {
         value: i64,
         at_ms: i64,
     },
+    /// CLU-10: one control pressed on this member — a one-shot action
+    /// submitted as an event with a fresh unique id; the answer is the Main's
+    /// acknowledgement or the ≈ 5 s `not applied` fallback.
+    Action {
+        action: SessionAction,
+        reply: Sender<ActionOutcome>,
+    },
+    /// CLU-10: finalise the session's ride once from the Main's log.
+    FinaliseRide { reply: Sender<FinaliseOutcome> },
     /// This member leaves the session cleanly (§8.7.2 rule 4).
     Leave,
     /// CLU-07: the owner asks the quorum for a write permit.
@@ -502,6 +574,8 @@ pub struct SessionLaneHandle {
     status: Arc<Mutex<SessionLaneStatus>>,
     state: SessionStateMachine,
     view: Arc<Mutex<SessionDocView>>,
+    /// This member's shadow log of the replicated ride stream (CLU-10).
+    shadow: Arc<Mutex<Option<ShadowLog>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -680,6 +754,36 @@ impl SessionLaneHandle {
             .lock()
             .map(|view| view.clone())
             .unwrap_or_default()
+    }
+
+    /// CLU-10: press one control. The action becomes an event of the shared
+    /// state with a fresh unique id and this member's clock as its
+    /// `requested at`; the answer is the Main's acknowledgement
+    /// (`ActionOutcome::Applied`) or the ≈ 5 s `NotApplied` fallback. Nothing
+    /// is applied locally before the acknowledgement.
+    pub fn submit_action(&self, action: SessionAction) -> Receiver<ActionOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::Action { action, reply: tx });
+        rx
+    }
+
+    /// CLU-10: finalise the session's ride once from the Main's log — the
+    /// Main's one finalisation record (its ride id, the digest of its shadow
+    /// log and the log's row count) against this member's shadow log. A second
+    /// call answers `AlreadyFinalised`; a disagreement answers `Conflict` with
+    /// the record for the ride's connection log and is never merged.
+    pub fn finalise_ride(&self) -> Receiver<FinaliseOutcome> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self.events.send(LaneEvent::FinaliseRide { reply: tx });
+        rx
+    }
+
+    /// This member's shadow log of the replicated ride stream (CLU-10): every
+    /// applied event and every 1 Hz metric sample it saw, under the session's
+    /// one ride id and for the whole ride. `None` before the ride id reached
+    /// the shared document.
+    pub fn shadow_log(&self) -> Option<ShadowLog> {
+        self.shadow.lock().ok().and_then(|log| log.clone())
     }
 
     /// Leave the session cleanly (§8.7.2 rule 4, CLU-06): the `Leave` entry
@@ -864,6 +968,7 @@ impl SessionLane {
         let log_store = SessionLogStore::default();
         let state = SessionStateMachine::default();
         let view = Arc::new(Mutex::new(SessionDocView::default()));
+        let shadow = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = SessionLaneHandle {
             events: events_tx.clone(),
@@ -871,6 +976,7 @@ impl SessionLane {
             status: status.clone(),
             state: state.clone(),
             view: view.clone(),
+            shadow: shadow.clone(),
             stop: stop.clone(),
         };
         let thread = std::thread::Builder::new()
@@ -941,6 +1047,10 @@ impl SessionLane {
                         cached_view: SessionDocView::default(),
                         view_at_ms: None,
                         view_version: None,
+                        pending_actions: Vec::new(),
+                        action_seq: 0,
+                        shadow: None,
+                        shadow_shared: shadow,
                         permit_waiters: BTreeMap::new(),
                         gate_allowed: BTreeMap::new(),
                         gate_stopped: BTreeMap::new(),
@@ -1096,6 +1206,15 @@ struct Pending {
     request: SessionRequest,
 }
 
+/// One control press waiting for the Main's acknowledgement (CLU-10): the
+/// event it submitted (its unique id, action and `requested at`), whether the
+/// event is in the shared state, and the caller waiting for the outcome.
+struct PendingAction {
+    wait: ActionWait,
+    queued: bool,
+    reply: Sender<ActionOutcome>,
+}
+
 /// The lane's own state, owned by the lane thread: nothing here is shared
 /// except through the published [`SessionLaneStatus`].
 struct Lane {
@@ -1164,6 +1283,15 @@ struct Lane {
     view_at_ms: Option<i64>,
     /// The document version the cached view was read at.
     view_version: Option<loro::VersionVector>,
+    /// The control presses of this member waiting for the Main's
+    /// acknowledgement (CLU-10), in the order they were pressed.
+    pending_actions: Vec<PendingAction>,
+    /// This member's action request counter (the unique event id).
+    action_seq: u64,
+    /// This member's shadow log of the replicated ride stream (CLU-10).
+    shadow: Option<ShadowLog>,
+    /// The shadow log as the handle reads it.
+    shadow_shared: Arc<Mutex<Option<ShadowLog>>>,
     /// The permit operations of this member still waiting for their entry
     /// (CLU-07), one per peripheral.
     permit_waiters: BTreeMap<String, PermitWaiter>,
@@ -1464,6 +1592,21 @@ impl Lane {
                     doc.publish_metric(&self.own.device_id, &peripheral_id, &metric, value, at_ms);
                 }
             }
+            LaneEvent::Action { action, reply } => {
+                let now = self.uptime_ms();
+                let requested_at_ms = self.epoch_at(now);
+                let id = action_event_id(&self.own.device_id, requested_at_ms, self.action_seq);
+                self.action_seq = self.action_seq.wrapping_add(1);
+                self.pending_actions.push(PendingAction {
+                    wait: ActionWait::new(id, action, requested_at_ms),
+                    queued: false,
+                    reply,
+                });
+                // Queue it at once when the document is live; a press while
+                // `joining` waits for the document (the ack rule still runs).
+                self.resolve_actions();
+            }
+            LaneEvent::FinaliseRide { reply } => self.answer_finalise(reply),
             LaneEvent::Leave => {
                 self.left = true;
                 self.join_requests.clear();
@@ -2425,8 +2568,240 @@ impl Lane {
         // CLU-09: the joiner asks for its snapshot; CLU-08/CLU-10: the Main
         // applies the pending events of the document in its order.
         self.request_snapshot();
+        // CLU-08: the Main writes the session's ride id into the shared state
+        // before it applies the events of the ride (one ride id on every
+        // member, and the key of every shadow log).
+        self.write_ride_id();
         self.apply_events();
+        // CLU-10: the shadow log of the replicated stream, the Main's one
+        // finalisation of a finished ride and the acknowledgement rule of the
+        // control presses.
+        self.record_shadow();
+        self.finalise_main_log();
+        self.resolve_actions();
         self.spawn_pending(&metrics);
+    }
+
+    /// CLU-08: one ride id on every member — the Main writes the session's
+    /// ride id (the `Ride` row of the membership table, created at Start) into
+    /// the session words of the shared document.
+    fn write_ride_id(&mut self) {
+        if !self.joined || self.left {
+            return;
+        }
+        if self.main_device().as_deref() != Some(self.own.device_id.as_str()) {
+            return;
+        }
+        let Some(ride_id) = self.machine.membership().ride_id else {
+            return;
+        };
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        if doc.session(state::KEY_RIDE_ID).as_deref() != Some(ride_id.as_str()) {
+            doc.put_session(state::KEY_RIDE_ID, &ride_id);
+        }
+    }
+
+    /// CLU-10: this member's shadow log of the replicated ride stream. Every
+    /// applied event and every 1 Hz metric sample the document holds is
+    /// recorded under the session's one ride id for the whole ride (not the
+    /// document's 120 s metric window), so a failover loses nothing this
+    /// member saw. A shadow log begins when the ride id lands in the document:
+    /// a member that already holds ride rows then joined the ride mid-way and
+    /// keeps a partial shadow (it never raises a conflict).
+    fn record_shadow(&mut self) {
+        if !self.joined || self.left {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let Some(ride_id) = doc.session(state::KEY_RIDE_ID) else {
+            return;
+        };
+        let events = doc.events();
+        let series = doc.metric_series();
+        let mut changed = false;
+        if self.shadow.as_ref().map(ShadowLog::ride_id) != Some(ride_id.as_str()) {
+            let has_rows = events.iter().any(|event| event.applied) || !series.is_empty();
+            self.shadow = Some(ShadowLog::new(ride_id.as_str(), !has_rows));
+            changed = true;
+        }
+        if let Some(shadow) = self.shadow.as_mut() {
+            for event in &events {
+                changed |= shadow.record_event(event);
+            }
+            for series in &series {
+                for (at_ms, value) in &series.samples {
+                    changed |= shadow.record_metric(
+                        &series.device_id,
+                        &series.peripheral_id,
+                        &series.metric,
+                        *at_ms,
+                        *value,
+                    );
+                }
+            }
+        }
+        if changed && let Ok(mut guard) = self.shadow_shared.lock() {
+            *guard = self.shadow.clone();
+        }
+    }
+
+    /// CLU-10: the Main finalises the ride once from its own log. When the
+    /// ride reached its end (the applied `stop` / `end ride` event set the
+    /// finished phase) it writes the one finalisation record into the shared
+    /// state — the ride id, the digest of its shadow log and the log's row
+    /// count — once per ride: a second end never overwrites it (DATA-02).
+    fn finalise_main_log(&mut self) {
+        if !self.joined || self.left {
+            return;
+        }
+        if self.main_device().as_deref() != Some(self.own.device_id.as_str()) {
+            return;
+        }
+        let epoch = self.epoch_at(self.uptime_ms());
+        let Some(doc) = self.doc.as_ref() else {
+            return;
+        };
+        let Some(ride_id) = doc.session(state::KEY_RIDE_ID) else {
+            return;
+        };
+        if doc.session(state::KEY_PHASE).as_deref() != Some(state::PHASE_FINISHED) {
+            return;
+        }
+        if doc.session(state::KEY_FINALISED_RIDE).as_deref() == Some(ride_id.as_str()) {
+            return;
+        }
+        let Some(shadow) = self.shadow.as_ref().filter(|log| log.ride_id() == ride_id) else {
+            return;
+        };
+        let digest = shadow.digest();
+        let rows = shadow.len();
+        doc.put_session(state::KEY_FINALISED_RIDE, &ride_id);
+        doc.put_session(state::KEY_FINALISED_DIGEST, &digest);
+        doc.put_session(state::KEY_FINALISED_ROWS, &rows.to_string());
+        doc.put_session(state::KEY_FINALISED_AT, &epoch.to_string());
+    }
+
+    /// CLU-10: the acknowledgement rule. A control pressed on this member is
+    /// an event with a fresh unique id (queued as soon as the document is
+    /// live); nothing is applied locally before the Main's applied mark —
+    /// the control stays pending until the mark reaches this member and ends
+    /// `Applied`. Still unacknowledged after `ACTION_ACK_TIMEOUT_MS` (≈ 5 s)
+    /// the wait ends `NotApplied`: one quiet `not applied` notice and the
+    /// screen stays as it was.
+    fn resolve_actions(&mut self) {
+        let epoch = self.epoch_at(self.uptime_ms());
+        for pending in self.pending_actions.iter_mut() {
+            if !pending.queued
+                && self.joined
+                && let Some(doc) = self.doc.as_ref()
+            {
+                doc.submit_event(
+                    &pending.wait.id,
+                    pending.wait.action,
+                    pending.wait.requested_at_ms,
+                );
+                pending.queued = true;
+            }
+        }
+        let applied: Vec<String> = match self.doc.as_ref().filter(|_| self.joined) {
+            Some(doc) => doc
+                .events()
+                .into_iter()
+                .filter(|event| event.applied)
+                .map(|event| event.id)
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut resolved: Vec<(usize, ActionOutcome)> = Vec::new();
+        for (index, pending) in self.pending_actions.iter().enumerate() {
+            let acknowledged = applied.contains(&pending.wait.id);
+            match pending.wait.state(epoch, acknowledged) {
+                AckState::Pending => {}
+                AckState::Acknowledged => resolved.push((
+                    index,
+                    ActionOutcome::Applied {
+                        id: pending.wait.id.clone(),
+                    },
+                )),
+                AckState::NotApplied => resolved.push((
+                    index,
+                    ActionOutcome::NotApplied {
+                        id: pending.wait.id.clone(),
+                    },
+                )),
+            }
+        }
+        let mut not_applied = false;
+        for (index, outcome) in resolved.into_iter().rev() {
+            not_applied |= matches!(outcome, ActionOutcome::NotApplied { .. });
+            let pending = self.pending_actions.remove(index);
+            let _ = pending.reply.send(outcome);
+        }
+        if not_applied {
+            // One quiet notice: the spinner stops and the screen stays as it
+            // was (no optimistic apply, CLU-10).
+            self.notice = Some(ClusterSessionNotice {
+                kind: SessionNoticeKind::NotApplied,
+                severity: NoticeSeverity::Info,
+                at_ms: epoch,
+            });
+        }
+    }
+
+    /// CLU-10: finalise this member's ride once from the Main's log. The
+    /// Main's one finalisation record lives in the shared state; the local
+    /// shadow log is compared with it once — a disagreement answers
+    /// `Conflict` (the record for the ride's connection log) and never
+    /// merges the two logs.
+    fn answer_finalise(&mut self, reply: Sender<FinaliseOutcome>) {
+        let _ = reply.send(self.finalise_outcome());
+    }
+
+    fn finalise_outcome(&mut self) -> FinaliseOutcome {
+        let epoch = self.epoch_at(self.uptime_ms());
+        let Some(doc) = self.doc.as_ref().filter(|_| self.joined) else {
+            return FinaliseOutcome::Pending;
+        };
+        let ride_id = doc.session(state::KEY_FINALISED_RIDE);
+        let digest = doc.session(state::KEY_FINALISED_DIGEST);
+        let rows = doc
+            .session(state::KEY_FINALISED_ROWS)
+            .and_then(|value| value.parse::<usize>().ok());
+        let (Some(ride_id), Some(digest), Some(rows)) = (ride_id, digest, rows) else {
+            return FinaliseOutcome::Pending;
+        };
+        let Some(shadow) = self.shadow.as_mut().filter(|log| log.ride_id() == ride_id) else {
+            return FinaliseOutcome::Pending;
+        };
+        let local_digest = shadow.digest();
+        let local_rows = shadow.len();
+        let outcome = shadow.finalise_once(&digest, rows, epoch);
+        if let Ok(mut guard) = self.shadow_shared.lock() {
+            *guard = self.shadow.clone();
+        }
+        match outcome {
+            ShadowOutcome::Agreed(finalised) => FinaliseOutcome::Agreed {
+                ride_id: finalised.ride_id,
+                digest: finalised.digest,
+                rows: finalised.rows,
+            },
+            ShadowOutcome::Conflict(finalised) => FinaliseOutcome::Conflict {
+                ride_id: finalised.ride_id,
+                digest: finalised.digest,
+                rows: finalised.rows,
+                local_digest,
+                local_rows,
+            },
+            ShadowOutcome::AlreadyFinalised(finalised) => FinaliseOutcome::AlreadyFinalised {
+                ride_id: finalised.ride_id,
+                digest: finalised.digest,
+                rows: finalised.rows,
+            },
+        }
     }
 
     /// The creator initialises the group with itself once it knows a peer;

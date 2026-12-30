@@ -2657,7 +2657,7 @@ export type ClusterSessionNoticeDto = {
 /**
  * `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
  * `controller_change` | `peripheral_lost` | `claim_conflict` |
- * `no_eligible_main` | `pairing_request` | `record_only`.
+ * `no_eligible_main` | `pairing_request` | `record_only` | `not_applied`.
  */
 kind: string, 
 /**
