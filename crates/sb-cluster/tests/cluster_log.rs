@@ -17,7 +17,7 @@ use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
     ClusterLogEntry, ClusterLogKind, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
-    ClusterTrustStorePort, PeerAdvert, ThisDevice, TrustedPeer, short_id,
+    ClusterTrustStorePort, PeerAdvert, RefusalReason, ThisDevice, TrustedPeer, short_id,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -316,6 +316,8 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
         .expect("linkLost is recorded");
     assert_eq!(link_lost.device_name, "Scripted");
     assert_eq!(link_lost.at_ms, 3_006_000);
+    // Issue 670: the link-lost entry names its cause.
+    assert_eq!(link_lost.reason.as_deref(), Some("keepalive silence"));
     let degraded = log
         .iter()
         .find(|entry| entry.kind == ClusterLogKind::SyncState && entry.at_ms == 3_006_000)
@@ -340,7 +342,445 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
         "restored link and syncing word are recorded: {:?}",
         node.cluster_log()
     );
+    // Issue 670: the restore names where the link came from (the auto dial).
+    let restored = node
+        .cluster_log()
+        .into_iter()
+        .find(|entry| entry.kind == ClusterLogKind::LinkRestored)
+        .expect("a linkRestored entry");
+    assert_eq!(restored.reason.as_deref(), Some("dial"));
     let _ = ping_tx.send(());
     drop(ping_tx);
     host.join().unwrap();
+}
+
+/// Issue 670: one node on loopback, paired with a scripted peer (trust row
+/// pinned to the scripted certificate, discovery pointing at its listener).
+/// The node dials the peer on its own; the script answers the accepted
+/// connection after the `Rejoin` hello and the connection is shut down when
+/// the script returns.
+fn node_with_scripted_peer<F>(
+    clock: Arc<StepClock>,
+    script: F,
+) -> (ClusterService, std::thread::JoinHandle<()>)
+where
+    F: FnOnce(&mut TlsConn) + Send + 'static,
+{
+    let cert = generate_device_certificate("scripted-peer").unwrap();
+    let fingerprint = sha256_hex(&cert.cert_der);
+    let pem = der_to_pem(&cert.cert_der);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host = std::thread::spawn(move || {
+        let Ok((tcp, _)) = listener.accept() else {
+            return;
+        };
+        let Ok((mut conn, _der)) = TlsConn::accept(tcp, &cert.cert_der, &cert.key_der) else {
+            return;
+        };
+        let Ok(Frame::Hello { intent, .. }) = conn.read_frame() else {
+            return;
+        };
+        assert_eq!(intent, HelloIntent::Rejoin);
+        script(&mut conn);
+        conn.shutdown();
+    });
+    let mut trust = InMemoryClusterTrust::new();
+    trust
+        .save_self_identity(&ThisDevice {
+            id: ONE.to_string(),
+            short_id: short_id(ONE),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    trust
+        .upsert_paired(&TrustedPeer {
+            device_id: TWO.to_string(),
+            name: "Scripted".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: fingerprint,
+            cert_pem: pem,
+            paired_at_ms: 2_990_000,
+        })
+        .unwrap();
+    let discovery = InMemoryClusterDiscovery::new();
+    discovery.inject(PeerAdvert {
+        id: TWO.to_string(),
+        name: "Scripted".to_string(),
+        platform: ClusterPlatform::Phone,
+        proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
+        data_version: DATA_VERSION,
+        port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, DATA_VERSION)
+        .with_bind("127.0.0.1", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let node = ClusterService::open(
+        config,
+        Box::new(trust),
+        Box::new(InMemorySecrets::new()),
+        Box::new(discovery),
+        Box::new(InMemoryClusterReplication::new()),
+        clock,
+    )
+    .expect("the service opens on loopback");
+    (node, host)
+}
+
+/// Issue 670: a link the peer closes is recorded as `linkLost` with the cause
+/// word `peer closed`; the restore names the dial as its origin.
+#[test]
+fn plt20_clu01_a_link_lost_names_the_peer_close() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let (node, host) = node_with_scripted_peer(clock, |conn| {
+        let _ = conn.write_frame(&Frame::Accepted);
+        let _ = conn.write_frame(&Frame::Ping);
+        std::thread::sleep(Duration::from_millis(60));
+    });
+    assert!(
+        wait_until(3_000, || node.snapshot().link_of(TWO).0),
+        "the scripted link is up"
+    );
+    assert!(
+        wait_until(3_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkRestored
+                    && entry.reason.as_deref() == Some("dial")
+            })
+        }),
+        "the restore names the dial origin: {:?}",
+        node.cluster_log()
+    );
+    host.join().unwrap();
+    assert!(
+        wait_until(3_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.reason.as_deref() == Some("peer closed")
+            })
+        }),
+        "the link loss names the peer close: {:?}",
+        node.cluster_log()
+    );
+}
+
+/// Issue 670: a link a peer refuses is recorded as `linkLost` with the
+/// refusal's reason word (`refused: <word>`).
+#[test]
+fn plt20_clu01_a_link_lost_names_the_refusal_word() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let (node, host) = node_with_scripted_peer(clock, |conn| {
+        let _ = conn.write_frame(&Frame::Accepted);
+        let _ = conn.write_frame(&Frame::Ping);
+        std::thread::sleep(Duration::from_millis(120));
+        let _ = conn.write_frame(&Frame::Refuse {
+            reason: RefusalReason::ProtocolVersion.word().to_string(),
+        });
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert!(
+        wait_until(3_000, || node.snapshot().link_of(TWO).0),
+        "the scripted link is up"
+    );
+    host.join().unwrap();
+    assert!(
+        wait_until(3_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.reason.as_deref() == Some("refused: protocol version")
+            })
+        }),
+        "the link loss names the refusal word: {:?}",
+        node.cluster_log()
+    );
+}
+
+/// Issue 670: a link ended by an unreadable frame is recorded as `linkLost`
+/// with the cause word `frame error`.
+#[test]
+fn plt20_clu01_a_link_lost_names_the_frame_error() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let (node, host) = node_with_scripted_peer(clock, |conn| {
+        let _ = conn.write_frame(&Frame::Accepted);
+        let _ = conn.write_frame(&Frame::Ping);
+        std::thread::sleep(Duration::from_millis(40));
+        // A length prefix above the 4 KiB frame limit is undecodable.
+        let _ = conn.write_plain(&[0xFF, 0xFF]);
+        let _ = conn.flush_out();
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert!(
+        wait_until(3_000, || node.snapshot().link_of(TWO).0),
+        "the scripted link is up"
+    );
+    host.join().unwrap();
+    assert!(
+        wait_until(3_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.reason.as_deref() == Some("frame error")
+            })
+        }),
+        "the link loss names the frame error: {:?}",
+        node.cluster_log()
+    );
+}
+
+/// Issue 670: a deliberate `disconnect` is recorded as `linkLost` with the
+/// cause word `disconnect`.
+#[test]
+fn plt20_clu01_a_manual_disconnect_is_logged_as_the_link_lost_cause() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    let _host_id = pair(&host, &joiner);
+    host.service.disconnect(&joiner.id);
+    assert!(
+        wait_until(3_000, || {
+            host.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.device_name == "Pixel 8"
+                    && entry.reason.as_deref() == Some("disconnect")
+            })
+        }),
+        "the manual disconnect is the cause: {:?}",
+        host.log()
+    );
+}
+
+/// Issue 670: a dial that never starts or reaches nobody is recorded as
+/// `dialFailed` with `not nearby` and `unreachable`.
+#[test]
+fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let cert = generate_device_certificate("scripted-peer").unwrap();
+    let mut trust = InMemoryClusterTrust::new();
+    trust
+        .save_self_identity(&ThisDevice {
+            id: ONE.to_string(),
+            short_id: short_id(ONE),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    trust
+        .upsert_paired(&TrustedPeer {
+            device_id: TWO.to_string(),
+            name: "Scripted".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: sha256_hex(&cert.cert_der),
+            cert_pem: der_to_pem(&cert.cert_der),
+            paired_at_ms: 2_990_000,
+        })
+        .unwrap();
+    let discovery = InMemoryClusterDiscovery::new();
+    let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, DATA_VERSION)
+        .with_bind("127.0.0.1", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let node = ClusterService::open(
+        config,
+        Box::new(trust),
+        Box::new(InMemorySecrets::new()),
+        Box::new(discovery.clone()),
+        Box::new(InMemoryClusterReplication::new()),
+        clock,
+    )
+    .expect("the service opens on loopback");
+    // No advert of the paired peer: the command fails and says why.
+    let _ = node.connect(TWO);
+    assert!(
+        wait_until(2_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::DialFailed
+                    && entry.device_name == "Scripted"
+                    && entry.reason.as_deref() == Some("not nearby")
+            })
+        }),
+        "a dial without an advert is named: {:?}",
+        node.cluster_log()
+    );
+    // An advert whose port answers nothing: the dial is unreachable.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead.local_addr().unwrap().port();
+    drop(dead);
+    discovery.inject(PeerAdvert {
+        id: TWO.to_string(),
+        name: "Scripted".to_string(),
+        platform: ClusterPlatform::Phone,
+        proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
+        data_version: DATA_VERSION,
+        port: dead_port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    assert!(
+        wait_until(10_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::DialFailed
+                    && entry.reason.as_deref() == Some("unreachable")
+            })
+        }),
+        "the unreachable dial is named: {:?}",
+        node.cluster_log()
+    );
+}
+
+/// Issue 670: a dial a peer answers with `Refuse` is recorded as `dialFailed`
+/// with the refusal's reason word (`refused: <word>`).
+#[test]
+fn plt20_clu01_a_failed_dial_names_the_refusal_word() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let cert = generate_device_certificate("scripted-peer").unwrap();
+    let fingerprint = sha256_hex(&cert.cert_der);
+    let pem = der_to_pem(&cert.cert_der);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host = std::thread::spawn(move || {
+        let Ok((tcp, _)) = listener.accept() else {
+            return;
+        };
+        let Ok((mut conn, _der)) = TlsConn::accept(tcp, &cert.cert_der, &cert.key_der) else {
+            return;
+        };
+        if let Ok(Frame::Hello {
+            intent: HelloIntent::Rejoin,
+            ..
+        }) = conn.read_frame()
+        {
+            let _ = conn.write_frame(&Frame::Refuse {
+                reason: RefusalReason::NotInTrustList.word().to_string(),
+            });
+        }
+        std::thread::sleep(Duration::from_millis(80));
+        conn.shutdown();
+    });
+    let mut trust = InMemoryClusterTrust::new();
+    trust
+        .save_self_identity(&ThisDevice {
+            id: ONE.to_string(),
+            short_id: short_id(ONE),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    trust
+        .upsert_paired(&TrustedPeer {
+            device_id: TWO.to_string(),
+            name: "Scripted".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: fingerprint,
+            cert_pem: pem,
+            paired_at_ms: 2_990_000,
+        })
+        .unwrap();
+    let discovery = InMemoryClusterDiscovery::new();
+    discovery.inject(PeerAdvert {
+        id: TWO.to_string(),
+        name: "Scripted".to_string(),
+        platform: ClusterPlatform::Phone,
+        proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
+        data_version: DATA_VERSION,
+        port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, DATA_VERSION)
+        .with_bind("127.0.0.1", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let node = ClusterService::open(
+        config,
+        Box::new(trust),
+        Box::new(InMemorySecrets::new()),
+        Box::new(discovery),
+        Box::new(InMemoryClusterReplication::new()),
+        clock,
+    )
+    .expect("the service opens on loopback");
+    assert!(
+        wait_until(5_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::DialFailed
+                    && entry.reason.as_deref() == Some("refused: not in the trust list")
+            })
+        }),
+        "the refused dial is named: {:?}",
+        node.cluster_log()
+    );
+    host.join().unwrap();
+}
+
+/// Issue 670: a peer whose `SessHello` carries another session sub-version is
+/// refused with the version word — `joinRefused` with the refusal word and a
+/// `linkLost` with `refused: protocol version`.
+#[cfg(feature = "session")]
+#[test]
+fn plt20_clu01_a_join_refusal_names_the_version_word() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let (node, host) = node_with_scripted_peer(clock, |conn| {
+        let _ = conn.write_frame(&Frame::Accepted);
+        let _ = conn.write_frame(&Frame::Ping);
+        let _ = conn.write_frame(&Frame::SessHello {
+            sess: 99,
+            session_id: "ab".repeat(16),
+        });
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert!(
+        wait_until(3_000, || node.snapshot().link_of(TWO).0),
+        "the scripted link is up"
+    );
+    assert!(
+        wait_until(3_000, || {
+            let log = node.cluster_log();
+            log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::JoinRefused
+                    && entry.device_name == "Scripted"
+                    && entry.reason.as_deref() == Some("protocol version")
+            }) && log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.reason.as_deref() == Some("refused: protocol version")
+            })
+        }),
+        "the join refusal and the link loss name the version word: {:?}",
+        node.cluster_log()
+    );
+    host.join().unwrap();
+}
+
+/// Issue 670: the session lifecycle is logged — the creator records
+/// `sessionFormed`, the joiner `sessionAdopted` (it adopted the smaller
+/// peer's session id), and both record `leaderChanged` with the basis word.
+#[cfg(feature = "session")]
+#[test]
+fn plt20_clu01_the_session_lifecycle_is_logged_formed_adopted_and_leader_changed() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    let _host_id = pair(&host, &joiner);
+    assert!(
+        wait_until(15_000, || {
+            let host_log = host.log();
+            let joiner_log = joiner.log();
+            host_log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::SessionFormed && entry.device_name == "LP-XPS 15"
+            }) && joiner_log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::SessionAdopted && entry.device_name == "LP-XPS 15"
+            }) && host_log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::LeaderChanged
+                    && entry.device_name == "LP-XPS 15"
+                    && entry.reason.as_deref() == Some("weight_election")
+            }) && joiner_log.iter().any(|entry| {
+                entry.kind == ClusterLogKind::LeaderChanged
+                    && entry.device_name == "LP-XPS 15"
+                    && entry.reason.as_deref() == Some("weight_election")
+            })
+        }),
+        "the session lifecycle is logged: host={:?} joiner={:?}",
+        host.log(),
+        joiner.log()
+    );
 }

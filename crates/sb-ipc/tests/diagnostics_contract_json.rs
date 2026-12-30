@@ -186,10 +186,19 @@ fn sync_summary() -> SyncStatusDto {
 }
 
 /// The cluster log entries of the golden diagnostics DTO (issue 639, PLT-20,
-/// CLU-01): one sync state, one pairing refusal with a reason, one pairing.
+/// CLU-01; issue 670 adds the causes): one link lost with its cause word, one
+/// sync state, one dial failure with its word, one pairing refusal with a
+/// reason, one leader change with its basis and one pairing.
 fn cluster_log_entries() -> Vec<sb_app::ClusterLogEntry> {
     use sb_app::{ClusterLogEntry, ClusterLogKind};
     vec![
+        ClusterLogEntry {
+            at_ms: 1_797_445_460_000,
+            kind: ClusterLogKind::LinkLost,
+            device_name: "Pixel 8".into(),
+            state: None,
+            reason: Some("keepalive silence".into()),
+        },
         ClusterLogEntry {
             at_ms: 1_797_445_452_000,
             kind: ClusterLogKind::SyncState,
@@ -198,11 +207,25 @@ fn cluster_log_entries() -> Vec<sb_app::ClusterLogEntry> {
             reason: None,
         },
         ClusterLogEntry {
+            at_ms: 1_797_445_380_000,
+            kind: ClusterLogKind::DialFailed,
+            device_name: "Pixel 8".into(),
+            state: None,
+            reason: Some("unreachable".into()),
+        },
+        ClusterLogEntry {
             at_ms: 1_797_445_370_000,
             kind: ClusterLogKind::PairingRefused,
             device_name: "ThinkPad".into(),
             state: None,
             reason: Some("not in the trust list".into()),
+        },
+        ClusterLogEntry {
+            at_ms: 1_797_445_360_000,
+            kind: ClusterLogKind::LeaderChanged,
+            device_name: "ThinkPad".into(),
+            state: None,
+            reason: Some("weight_election".into()),
         },
         ClusterLogEntry {
             at_ms: 1_797_445_320_000,
@@ -350,6 +373,65 @@ fn plt20_clu01_the_cluster_log_dto_carries_newest_first_entries_and_the_total() 
     let empty: ClusterLogDto = cluster_log_dto(&[]);
     assert!(empty.entries.is_empty());
     assert_eq!(empty.total, 0);
+}
+
+/// PLT-20, CLU-01 (issue 670): the extended vocabulary reaches the DTO with
+/// the cause word in `reason` for the new kinds — the link-lost cause, the
+/// dial failure word, the leader-change basis and the join refusal word.
+#[test]
+fn plt20_clu01_the_cluster_log_dto_carries_the_issue_670_kinds_and_causes() {
+    use sb_app::{ClusterLogEntry, ClusterLogKind};
+    let entries: Vec<ClusterLogEntry> = [
+        (ClusterLogKind::LinkLost, Some("refused: protocol version")),
+        (
+            ClusterLogKind::DialFailed,
+            Some("refused: not in the trust list"),
+        ),
+        (ClusterLogKind::SessionFormed, None),
+        (ClusterLogKind::SessionAdopted, None),
+        (ClusterLogKind::LeaderChanged, Some("owner_loss_fallback")),
+        (ClusterLogKind::JoinRefused, Some("protocol version")),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (kind, reason))| ClusterLogEntry {
+        at_ms: 1_797_445_400_000 - index as i64,
+        kind,
+        device_name: "LP-XPS 15".into(),
+        state: None,
+        reason: reason.map(str::to_owned),
+    })
+    .collect();
+    let dto = cluster_log_dto(&entries);
+    assert_eq!(dto.total, 6);
+    let kinds: Vec<&str> = dto.entries.iter().map(|entry| entry.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            "linkLost",
+            "dialFailed",
+            "sessionFormed",
+            "sessionAdopted",
+            "leaderChanged",
+            "joinRefused",
+        ]
+    );
+    let reasons: Vec<Option<&str>> = dto
+        .entries
+        .iter()
+        .map(|entry| entry.reason.as_deref())
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            Some("refused: protocol version"),
+            Some("refused: not in the trust list"),
+            None,
+            None,
+            Some("owner_loss_fallback"),
+            Some("protocol version"),
+        ]
+    );
 }
 
 #[test]

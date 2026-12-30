@@ -135,7 +135,7 @@ use sb_ports::cluster_session::{
     PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral, SessionCommand,
     SessionCommandAck, SessionMemberRole, SessionNoticeKind,
 };
-use sb_ports::{ClusterPlatform, ClusterTransportKind, ThisDevice};
+use sb_ports::{ClusterLogKind, ClusterPlatform, ClusterTransportKind, ThisDevice};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
@@ -678,6 +678,20 @@ enum LaneEvent {
     Reconciled { result: Result<(), String> },
 }
 
+/// One session lifecycle event the lane reports to the cluster service for the
+/// Diagnostics cluster log (issue 670): what happened, the display name of the
+/// device it is about and the reason word where one applies (the
+/// leader-change basis).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLogEvent {
+    /// `sessionFormed` | `sessionAdopted` | `leaderChanged`.
+    pub kind: ClusterLogKind,
+    /// The display name of the device the event is about.
+    pub device_name: String,
+    /// The basis word of a `leaderChanged` event; `None` otherwise.
+    pub reason: Option<String>,
+}
+
 /// The synchronous side of the lane: every method returns at once (a channel
 /// send, a mutex read) — the lane's thread, never the caller, does the work.
 #[derive(Clone)]
@@ -689,6 +703,8 @@ pub struct SessionLaneHandle {
     view: Arc<Mutex<SessionDocView>>,
     /// This member's shadow log of the replicated ride stream (CLU-10).
     shadow: Arc<Mutex<Option<ShadowLog>>>,
+    /// The lifecycle events not yet taken by the cluster service (issue 670).
+    log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -1071,6 +1087,15 @@ impl SessionLaneHandle {
         self.outbound.has_link(device_id)
     }
 
+    /// Drain the session lifecycle events reported since the last call (issue
+    /// 670): the cluster service moves them into its cluster-log ring.
+    pub fn drain_log_events(&self) -> Vec<SessionLogEvent> {
+        let Ok(mut queue) = self.log.lock() else {
+            return Vec::new();
+        };
+        queue.drain(..).collect()
+    }
+
     /// Ask the lane to stop (the [`SessionLane`] drop does this and joins).
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -1120,6 +1145,7 @@ impl SessionLane {
         let state = SessionStateMachine::default();
         let view = Arc::new(Mutex::new(SessionDocView::default()));
         let shadow = Arc::new(Mutex::new(None));
+        let log = Arc::new(Mutex::new(VecDeque::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let handle = SessionLaneHandle {
             events: events_tx.clone(),
@@ -1128,6 +1154,7 @@ impl SessionLane {
             state: state.clone(),
             view: view.clone(),
             shadow: shadow.clone(),
+            log: log.clone(),
             stop: stop.clone(),
         };
         let thread = std::thread::Builder::new()
@@ -1195,6 +1222,7 @@ impl SessionLane {
                         sent_vv: BTreeMap::new(),
                         main_relay_epoch: None,
                         view,
+                        log,
                         cached_view: SessionDocView::default(),
                         view_at_ms: None,
                         view_version: None,
@@ -1430,6 +1458,8 @@ struct Lane {
     main_relay_epoch: Option<i64>,
     /// The view published for [`SessionLaneHandle::document_view`].
     view: Arc<Mutex<SessionDocView>>,
+    /// The lifecycle events not yet taken by the cluster service (issue 670).
+    log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
     /// The cached view: the document is read out when it changed or at most
     /// every drive tick, never on every fast tick.
     cached_view: SessionDocView,
@@ -1868,18 +1898,60 @@ impl Lane {
         }
     }
 
+    /// Record one session lifecycle event for the cluster log (issue 670): the
+    /// service drains it into the ring and stamps it with the injected clock.
+    fn log_event(&self, kind: ClusterLogKind, device_name: String, reason: Option<&str>) {
+        if let Ok(mut queue) = self.log.lock() {
+            queue.push_back(SessionLogEvent {
+                kind,
+                device_name,
+                reason: reason.map(str::to_owned),
+            });
+        }
+    }
+
+    /// The display name of a device for the cluster-log entries (issue 670):
+    /// this member's own name, the name of a peer that said hello on a link,
+    /// the name of a membership row, the id otherwise.
+    fn display_name(&self, device_id: &str) -> String {
+        if device_id == self.own.device_id {
+            return self.own.name.clone();
+        }
+        if let Some((name, _)) = self.identities.get(device_id) {
+            return name.clone();
+        }
+        if let Some(row) = self.machine.membership().members.get(device_id) {
+            return row.name.clone();
+        }
+        device_id.to_string()
+    }
+
     /// A peer's `SessHello`: record it (the status keeps device id → session
     /// id) and decide whether this member is the creator of the group — the
     /// smallest device id of the members it accepted (plan §4.8). A member
     /// that learns of a smaller peer adopts its session id and never forms.
     fn on_peer_hello(&mut self, from: String, session_id: String) {
+        let mut adopted_from: Option<String> = None;
         if let Ok(mut status) = self.status.lock() {
             status.peers.insert(from.clone(), session_id.clone());
-            if let Some((smallest, smallest_session)) = status.peers.iter().next()
-                && smallest.as_str() < self.own.device_id.as_str()
+            let smallest = status
+                .peers
+                .iter()
+                .next()
+                .map(|(id, session)| (id.clone(), session.clone()));
+            if let Some((smallest_id, smallest_session)) = smallest
+                && smallest_id.as_str() < self.own.device_id.as_str()
+                && status.session_id != smallest_session
             {
-                status.session_id = smallest_session.clone();
+                status.session_id = smallest_session;
+                adopted_from = Some(smallest_id);
             }
+        }
+        // Issue 670: this member adopted a smaller peer's session id instead
+        // of forming its own group.
+        if let Some(smallest) = adopted_from {
+            let name = self.display_name(&smallest);
+            self.log_event(ClusterLogKind::SessionAdopted, name, None);
         }
         let smallest_peer_is_smaller = self
             .status
@@ -3133,7 +3205,11 @@ impl Lane {
     async fn form_if_creator(&mut self) {
         if !self.formed {
             match self.raft.is_initialized().await {
-                Ok(true) => self.formed = true,
+                Ok(true) => {
+                    self.formed = true;
+                    // Issue 670: the group of this member is formed.
+                    self.log_event(ClusterLogKind::SessionFormed, self.own.name.clone(), None);
+                }
                 Ok(false) => {
                     let creator = self.creator;
                     let has_peer = self
@@ -3152,6 +3228,12 @@ impl Lane {
                         {
                             Ok(()) => {
                                 self.formed = true;
+                                // Issue 670: the creator formed the session group.
+                                self.log_event(
+                                    ClusterLogKind::SessionFormed,
+                                    self.own.name.clone(),
+                                    None,
+                                );
                                 self.join_requests.insert(self.own.device_id.clone());
                             }
                             Err(error) => set_error(
@@ -3559,6 +3641,15 @@ impl Lane {
                     .values()
                     .map(|row| (row.kind.as_str(), row.capability.as_str())),
             );
+        // Issue 670: the fence holder changed — the cluster log names the new
+        // Main and the basis word of the change.
+        if self.last_main != derived.main_device_id
+            && let Some(new_main) = derived.main_device_id.clone()
+        {
+            let basis = table.basis.unwrap_or(LeaderBasis::WeightElection);
+            let name = self.display_name(&new_main);
+            self.log_event(ClusterLogKind::LeaderChanged, name, Some(basis.word()));
+        }
         self.record_notice(&derived, epoch, no_eligible, record_only_now);
         // CLU-16 / LIVE-06: the proxied readings held for other members'
         // peripherals, aged against the clock — an entry of a peripheral that

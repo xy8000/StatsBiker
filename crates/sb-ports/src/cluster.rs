@@ -96,6 +96,11 @@ impl ClusterDiscoveryState {
 /// The cluster event log (issue 639, PLT-20, CLU-01): the in-memory ring cap
 /// of the cluster service — the newest 256 events are kept, the oldest drop
 /// off. Nothing is persisted and nothing is uploaded.
+///
+/// Issue 670: a consecutive repeat of the identical event (same kind, device,
+/// state and reason) collapses into the newest one instead of taking a second
+/// slot, so a repeating transition cycle cannot bury the newest cause under
+/// copies of itself. The ring itself stays at 256.
 pub const CLUSTER_LOG_LIMIT: usize = 256;
 
 /// The newest entries the diagnostics DTO carries (issue 639): the read-only
@@ -103,14 +108,19 @@ pub const CLUSTER_LOG_LIMIT: usize = 256;
 pub const CLUSTER_LOG_VIEW_LIMIT: usize = 50;
 
 /// The closed event vocabulary of the cluster log (issue 639, PLT-20,
-/// CLU-01, CLU-23): the six named event kinds the Diagnostics cluster log
-/// prints. No frame kind words here — the frame log stays in the core.
+/// CLU-01, CLU-23; issue 670 adds the dial and session events): the named
+/// event kinds the Diagnostics cluster log prints. No frame kind words here —
+/// the frame log stays in the core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClusterLogKind {
     /// A debounced link became present (first keepalive after silence or a
-    /// freshly installed trust link).
+    /// freshly installed trust link); the entry carries the origin word
+    /// (`paired` | `dial` | `inbound`, issue 670).
     LinkRestored,
-    /// The 5 s presence rule lost the link (CLU-01).
+    /// The 5 s presence rule lost the link (CLU-01); the entry carries the
+    /// cause word (issue 670): `peer closed` | `read error` | `frame error` |
+    /// `write error` | `keepalive silence` | `refused: <refusal word>` |
+    /// `disconnect` | `replaced`.
     LinkLost,
     /// A pairing attempt succeeded on this device.
     Paired,
@@ -123,11 +133,30 @@ pub enum ClusterLogKind {
     /// The per-peer cluster-state word changed (`synced` | `syncing` |
     /// `degraded` | `error`, CLU-23); the entry carries the new word.
     SyncState,
+    /// A dial to a paired peer did not install a link (issue 670); the entry
+    /// carries the failure word: `not nearby` | `unreachable` | `tls error` |
+    /// `hello failed` | `no reply` | `unexpected frame` |
+    /// `refused: <refusal word>`.
+    DialFailed,
+    /// This member formed the session group (issue 670, the creator
+    /// initialised the raft group).
+    SessionFormed,
+    /// This member learned of a smaller peer and adopted its session id
+    /// instead of forming its own (issue 670).
+    SessionAdopted,
+    /// The session's fence holder (Main) changed (issue 670); the entry names
+    /// the new Main and carries the basis word (`weight_election` |
+    /// `owner_loss_fallback`).
+    LeaderChanged,
+    /// A peer's session join was refused (issue 670); the entry carries the
+    /// refusal word (`protocol version` — the session sub-version differed).
+    JoinRefused,
 }
 
 impl ClusterLogKind {
     /// The contract word (`linkRestored`, `linkLost`, `paired`,
-    /// `pairingRefused`, `unpaired`, `syncState`).
+    /// `pairingRefused`, `unpaired`, `syncState`, `dialFailed`,
+    /// `sessionFormed`, `sessionAdopted`, `leaderChanged`, `joinRefused`).
     pub fn word(self) -> &'static str {
         match self {
             ClusterLogKind::LinkRestored => "linkRestored",
@@ -136,6 +165,11 @@ impl ClusterLogKind {
             ClusterLogKind::PairingRefused => "pairingRefused",
             ClusterLogKind::Unpaired => "unpaired",
             ClusterLogKind::SyncState => "syncState",
+            ClusterLogKind::DialFailed => "dialFailed",
+            ClusterLogKind::SessionFormed => "sessionFormed",
+            ClusterLogKind::SessionAdopted => "sessionAdopted",
+            ClusterLogKind::LeaderChanged => "leaderChanged",
+            ClusterLogKind::JoinRefused => "joinRefused",
         }
     }
 
@@ -148,17 +182,25 @@ impl ClusterLogKind {
             "pairingRefused" => Some(ClusterLogKind::PairingRefused),
             "unpaired" => Some(ClusterLogKind::Unpaired),
             "syncState" => Some(ClusterLogKind::SyncState),
+            "dialFailed" => Some(ClusterLogKind::DialFailed),
+            "sessionFormed" => Some(ClusterLogKind::SessionFormed),
+            "sessionAdopted" => Some(ClusterLogKind::SessionAdopted),
+            "leaderChanged" => Some(ClusterLogKind::LeaderChanged),
+            "joinRefused" => Some(ClusterLogKind::JoinRefused),
             _ => None,
         }
     }
 }
 
 /// One timestamped cluster event of the in-memory log (issue 639, PLT-20,
-/// CLU-01). `device_name` is the display name captured with the entry (a
-/// removed device keeps its name); `state` is the cluster-state word of a
-/// `syncState` event (`synced` | `syncing` | `degraded` | `error`), `reason`
-/// the reason word of a `pairingRefused` event. Local only, read-only, nothing
-/// uploaded.
+/// CLU-01; issue 670 adds the cause). `device_name` is the display name
+/// captured with the entry (a removed device keeps its name); `state` is the
+/// cluster-state word of a `syncState` event (`synced` | `syncing` |
+/// `degraded` | `error`); `reason` is the cause word of the event where it
+/// applies — the link-lost cause, the link-restored origin, the dial failure,
+/// the leader-change basis, the refusal word of a `pairingRefused` or
+/// `joinRefused` event (`None` where the kind names no cause). Local only,
+/// read-only, nothing uploaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterLogEntry {
     /// The event instant, epoch milliseconds of the injected clock.
@@ -169,7 +211,7 @@ pub struct ClusterLogEntry {
     pub device_name: String,
     /// The cluster-state word of a `syncState` event; `None` otherwise.
     pub state: Option<String>,
-    /// The reason word of a `pairingRefused` event; `None` otherwise.
+    /// The cause word of the event where it applies; `None` otherwise.
     pub reason: Option<String>,
 }
 
@@ -1277,6 +1319,11 @@ mod tests {
             (ClusterLogKind::PairingRefused, "pairingRefused"),
             (ClusterLogKind::Unpaired, "unpaired"),
             (ClusterLogKind::SyncState, "syncState"),
+            (ClusterLogKind::DialFailed, "dialFailed"),
+            (ClusterLogKind::SessionFormed, "sessionFormed"),
+            (ClusterLogKind::SessionAdopted, "sessionAdopted"),
+            (ClusterLogKind::LeaderChanged, "leaderChanged"),
+            (ClusterLogKind::JoinRefused, "joinRefused"),
         ];
         for (kind, word) in kinds {
             assert_eq!(kind.word(), word);
