@@ -24,9 +24,9 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 38: the link
-/// state of a sync destination, CLU-20/CLU-21).
-const CURRENT_VERSION: u32 = 38;
+/// The newest shipped migration this build carries (migration 39: the
+/// replaced-value table is dropped, plan §10.12).
+const CURRENT_VERSION: u32 = 39;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;
