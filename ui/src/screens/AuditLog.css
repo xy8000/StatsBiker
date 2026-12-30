@@ -74,7 +74,6 @@
 }
 
 .sb-screen-audit-log__table {
-  inline-size: 100%;
   border-collapse: collapse;
   table-layout: fixed;
 }

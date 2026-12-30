@@ -122,6 +122,7 @@
 import "./Summary.css";
 import "../lib/compactFooterBar.css";
 import "../lib/tableBand.css";
+import "../lib/tableSurface.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ChartPanel } from "../components/ChartPanel";
@@ -1825,7 +1826,7 @@ export class ScreenSummary extends SbElement {
    */
   private buildWideZoneTable(zones: readonly ZoneShareDto[]): HTMLTableElement {
     const table = document.createElement("table");
-    table.className = "sb-screen-summary__wide-zone-table";
+    table.className = "sb-screen-summary__wide-zone-table sb-table-surface sb-table-surface-lg";
 
     const colgroup = document.createElement("colgroup");
     for (const column of WIDE_ZONE_COLUMNS) {
@@ -1907,7 +1908,8 @@ export class ScreenSummary extends SbElement {
    */
   private buildWideHrZoneTable(bands: readonly HrZoneTimeDto[]): HTMLTableElement {
     const table = document.createElement("table");
-    table.className = "sb-screen-summary__wide-zone-table sb-screen-summary__wide-hr-zone-table";
+    table.className =
+      "sb-screen-summary__wide-zone-table sb-screen-summary__wide-hr-zone-table sb-table-surface sb-table-surface-lg";
 
     const colgroup = document.createElement("colgroup");
     for (const column of WIDE_HR_ZONE_COLUMNS) {
@@ -2167,7 +2169,8 @@ export class ScreenSummary extends SbElement {
     intervalsLabel.applyProps({ label: t("screens.summary.intervalsLabel") });
 
     const intervalTable = document.createElement("table");
-    intervalTable.className = "sb-screen-summary__interval-table";
+    intervalTable.className =
+      "sb-screen-summary__interval-table sb-table-surface sb-table-surface-lg";
 
     // Explicit column widths: the six columns share the phone column so no
     // header or value breaks mid-word (fixed layout; the shares are the

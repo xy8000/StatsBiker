@@ -928,6 +928,10 @@ describe("history read states and wide placeholder", () => {
     expect(screen?.getAttribute("data-layout")).toBe("wide");
     expect(screen?.querySelector(".sb-screen-history__wide-layout")).not.toBeNull();
     expect(screen?.querySelector(".sb-screen-history__wide-table")).not.toBeNull();
+    // The table block is the shared rounded surface (ui/src/lib/tableSurface.css).
+    expect(
+      screen?.querySelector(".sb-screen-history__wide-table")?.classList.contains("sb-table-surface")
+    ).toBe(true);
     // No phone header, tab bar or action sheet in the laptop composition.
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen?.querySelector("sb-tab-bar")).toBeNull();

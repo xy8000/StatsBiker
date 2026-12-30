@@ -7188,3 +7188,65 @@ Penpot).
   `""`), `ui/tests/cluster-css.test.ts`, `ui/src/fixtures/transport.test.ts`, and
   `ui/e2e/cluster.spec.ts` (six-width gate incl. the two new sets, head, both lists, per-list
   caption alignment, no state word on any row, the Pixel capture).
+
+## Rounded table surfaces aligned to the card edges (operator request 2026-12-30)
+
+One shared table-block component — `ui/src/lib/tableSurface.css` (`.sb-table-surface`,
+side-effect imported like `.sb-table-band`, non-contract because
+`docs/design-system/component-contract.json` names no table-surface component) — rounds every
+table block so its outer edges and corner radius read the same as the cards above, below and
+beside it.
+
+- **Owned by the component**: `box-sizing: border-box` + `inline-size: 100%` (outer edge on the
+  cards' x), `border-radius: var(--radius-md)` with the `.sb-table-surface-lg` opt-in
+  (`var(--radius-lg)`), `background-color: var(--color-bg-surface)`, `overflow: hidden` (the
+  `.sb-table-band` header's top corners, the first/last row, row hover fills and the History
+  selected-row outline clip to the radius; no table header is sticky), and the 1 px rim in the
+  card rim token `var(--color-border-surface)` (no highlighted rim, v0.1.4 rule).
+- **Rim without column shrink**: the rim is an inset `outline` (`outline-offset: -1px`), not a
+  `border`. A border would shrink the content box by 2 px and, with `border-collapse: collapse`,
+  shift the first column; an inset `box-shadow` sits below the cells and is covered by the accent
+  band / hover fills. The outline paints over the cells, follows the radius, and leaves every
+  column width and edge (ISSUE-259) untouched.
+- **Migrated surfaces** (`sb-table-surface` added to the table element; the per-screen
+  `inline-size: 100%` copies removed):
+  - History wide table — `ui/src/screens/History.ts` `.sb-screen-history__wide-table` (md).
+  - Summary — `Summary.ts` `.sb-screen-summary__wide-zone-table` (power and HR-zone tables) and
+    `.sb-screen-summary__interval-table` (one element for phone and wide) **lg**, matching the
+    `radius.lg` ChartPanel column they sit in.
+  - Devices — `Devices.ts` `.sb-screen-devices__table`, the `role="table"` element itself (md).
+  - Cluster — `Cluster.ts` `.sb-screen-cluster__devices-table` (both lists) and
+    `.sb-screen-cluster__leases-table`, the `role="table"` elements themselves in wide, the same
+    rounded blocks on the phone (md).
+  - AuditLog — `AuditLog.ts` `.sb-screen-audit-log__table` in the wide wrapper (md).
+- **Recorded style-guide conflict / reading**: `docs/style-guide.md` §5 lists `radius.none` for
+  "table cells" and §6 lists `elevation.0` for tables. Rounding the table **block** changes
+  neither: the cells stay square and the block stays flat — the guide now carries the reading in
+  §5 and §19 (one line each). `docs/penpot/*` is untouched.
+- **Measured edges** (Chromium, built `ui/dist`, 2026-12-30; table block edge x vs the card /
+  column it aligns to, computed `border-top-left-radius`):
+
+  | Screen | Width | Table block (left … right) | Aligned to | Radius |
+  |---|---|---|---|---|
+  | Summary (phone interval table) | 390 | 16.0 … 374.0 | stats column 16.0 … 374.0 | 12 px |
+  | Summary (zone + interval tables) | 1200 | 459.1 … 1176.0 | ChartPanel 459.1 … 1176.0 | 12 px (panel 12 px) |
+  | Summary (zone + interval tables) | 1440 | 656.0 … 1416.0 | ChartPanel 656.0 … 1416.0 | 12 px (panel 12 px) |
+  | History (wide table) | 1200 | 88.0 … 1176.0 | wide column 88.0 … 1176.0; chips 8 px | 8 px |
+  | History (wide table) | 1440 | 264.0 … 1416.0 | wide column 264.0 … 1416.0; chips 8 px | 8 px |
+  | Devices (wide table) | 1200 | 88.0 … 1176.0 | value grid 88.0 … 1176.0; value cards 8 px | 8 px |
+  | Devices (wide table) | 1440 | 264.0 … 1416.0 | value grid 264.0 … 1416.0; value cards 8 px | 8 px |
+  | Cluster (phone tables) | 390 | 16.0 … 374.0 | section column 16.0 … 374.0 | 8 px |
+  | Cluster (device + lease tables) | 1200 | 113.0 … 1151.0 | section column 113.0 … 1151.0; ClusterBlock 8 px | 8 px |
+  | Cluster (device + lease tables) | 1440 | 289.0 … 1391.0 | section column 289.0 … 1391.0; ClusterBlock 8 px | 8 px |
+  | AuditLog (wide table) | 1200 | 104.0 … 1160.0 | overline band 104.0 … 1160.0 | 8 px |
+  | AuditLog (wide table) | 1440 | 280.0 … 1400.0 | overline band 280.0 … 1400.0 | 8 px |
+
+  History, Devices and AuditLog have no table at 390 px (History and AuditLog are list
+  compositions on the phone, the Devices route mounts the compact Pair surface there); Summary
+  and Cluster carry a table at every measured width.
+- **Tests**: DOM assertions in `History.test.ts`, `Summary.test.ts`, `Devices.test.ts`,
+  `Cluster.test.ts`, `AuditLog.test.ts` (every table element carries `sb-table-surface`, Summary
+  also `sb-table-surface-lg`); `ui/tests/table-surface-css.test.ts` (CSS contract via
+  `css-contract.ts`: no colour literals, every `var()` resolves, the surface pins radius / fill /
+  rim / clip / border-box / full width, every screen imports the sheet, no screen keeps a copy);
+  `ui/e2e/table-surface.spec.ts` (edges + computed radius per table family at 390 / 1200 / 1440).

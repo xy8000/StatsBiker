@@ -37,6 +37,7 @@
 // no colour literal, no custom property defined locally, no `@media`.
 
 import "./AuditLog.css";
+import "../lib/tableSurface.css";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
@@ -504,7 +505,7 @@ export class ScreenAuditLog extends SbElement {
   /** The wide table of `DSN-07 · Audit log — laptop`. */
   private buildTable(entries: readonly SyncAuditEntryDto[]): HTMLTableElement {
     const table = document.createElement("table");
-    table.className = "sb-screen-audit-log__table";
+    table.className = "sb-screen-audit-log__table sb-table-surface";
     table.setAttribute("aria-label", t("screens.auditLog.title"));
 
     const colgroup = document.createElement("colgroup");

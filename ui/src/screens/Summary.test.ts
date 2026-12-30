@@ -392,6 +392,9 @@ describe("summary interval table (WKT-23)", () => {
     const screen = await renderDto(fixtureDto());
     const table = screen.querySelector("sb-screen-summary .sb-screen-summary__interval-table");
     expect(table).not.toBeNull();
+    // The phone table is the shared rounded card surface, lg like the L04 panel column.
+    expect(table?.classList.contains("sb-table-surface")).toBe(true);
+    expect(table?.classList.contains("sb-table-surface-lg")).toBe(true);
 
     const headers = [...(table?.querySelectorAll("thead th") ?? [])];
     expect(headers).toHaveLength(6);
@@ -2546,6 +2549,13 @@ describe("wide L04 Summary (UI-21)", () => {
     const intervalThead = screen.querySelector(".sb-screen-summary__interval-table thead");
     expect(zoneThead?.classList.contains("sb-table-band")).toBe(true);
     expect(intervalThead?.classList.contains("sb-table-band")).toBe(true);
+    // Both tables carry the shared rounded surface (lg, the ChartPanel column).
+    const zoneTable = screen.querySelector(".sb-screen-summary__wide-zone-table");
+    const intervalTable = screen.querySelector(".sb-screen-summary__interval-table");
+    expect(zoneTable?.classList.contains("sb-table-surface")).toBe(true);
+    expect(zoneTable?.classList.contains("sb-table-surface-lg")).toBe(true);
+    expect(intervalTable?.classList.contains("sb-table-surface")).toBe(true);
+    expect(intervalTable?.classList.contains("sb-table-surface-lg")).toBe(true);
     // ONE table in both compositions: the band class rides on the same thead.
     expect(screen.querySelectorAll(".sb-screen-summary__interval-table")).toHaveLength(1);
 
@@ -2962,6 +2972,8 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(table).not.toBeNull();
     if (table === null) return;
     expect(table.classList.contains("sb-screen-summary__wide-zone-table")).toBe(true);
+    expect(table.classList.contains("sb-table-surface")).toBe(true);
+    expect(table.classList.contains("sb-table-surface-lg")).toBe(true);
     const headers = [...table.querySelectorAll("thead th")];
     expect(headers.map((th) => th.getAttribute("data-column"))).toEqual([
       "band",
