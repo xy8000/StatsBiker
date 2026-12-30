@@ -242,6 +242,21 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   expect(Math.round(box.width)).toBe(390 - 64);
   expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
 
+  // Issue #656: the estimate card carries no `Estimate · no ride yet` caption
+  // and is smaller — the two cells alone in an 8 px padded card on the same
+  // 16 px content column as Choose (the 12 px padding + 14 px caption + 8 px
+  // gap made it 96 px tall before).
+  const estimate = detail.locator(".sb-screen-choose-workout__estimate");
+  await expect(estimate).toBeVisible();
+  await expect(estimate.locator("sb-section-label")).toHaveCount(0);
+  await expect(estimate).not.toContainText("no ride yet");
+  await expect(estimate.locator(".sb-screen-choose-workout__estimate-cell")).toHaveCount(2);
+  const estimateBox = await estimate.boundingBox();
+  if (estimateBox === null) throw new Error("no estimate box");
+  expect(Math.round(estimateBox.x)).toBe(32);
+  expect(Math.round(estimateBox.width)).toBe(390 - 64);
+  expect(Math.round(estimateBox.height)).toBeLessThanOrEqual(72);
+
   // A second tap on the card closes it and the thumbnail comes back.
   await row.locator("sb-list-tile").click();
   await expect(detail).toBeHidden();

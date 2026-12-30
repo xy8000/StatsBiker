@@ -187,7 +187,7 @@ file) names the same facts; `docs/architecture/README.md` records the port.
 holds the display awake while it is visible: `sb-shell-core` gains the Tauri
 command `set_screen_awake { awake }` → `()` (no DTO — `ui/src/ipc.generated.ts`
 does not change; the UI wrapper and the workout-screen call are BE-102), the
-registry counts **78** commands. `Shell::set_screen_awake(awake)` forwards the
+registry counts **103** commands. `Shell::set_screen_awake(awake)` forwards the
 argument to the `sb_ports::ScreenAwakePort`: on Android
 `sb-adapter-android::AndroidScreenAwake` calls `Probe.setScreenAwake(awake)`
 over the same JNI bridge pattern as BE-94/BE-100, which sets or clears
@@ -208,6 +208,21 @@ tokens (`setScreenAwake`, `FLAG_KEEP_SCREEN_ON`, `WindowManager.LayoutParams`,
 the shell over `sb_testkit::FakeScreenAwake` and assert the shell's own
 control on this platform answers both calls without a device or an error. **The screen actually staying on is proven on the device only**
 (operator acceptance, BE-105).
+
+**The desktop fullscreen command (issue 658).** The laptop ride screen's
+fullscreen toggle reaches the shared shell as `set_fullscreen { fullscreen }`
+→ `()` (no DTO — `ui/src/ipc.generated.ts` does not change; the wrapper, the
+button and the fixture transport are the UI card's), registered in
+`generate_handler!`; the registry counts **103** commands.
+`Shell::set_fullscreen(window, fullscreen)` forwards the requested state to the
+calling window over `sb_ports::FullscreenPort`: the command wraps the
+`tauri::WebviewWindow<R>` it was invoked on in `sb-shell-core::window::TauriWindow`,
+which answers Tauri's own `WebviewWindow::set_fullscreen` on the laptop;
+`sb-shell-core` tests drive the same shell method over
+`sb_testkit::FakeFullscreen`. The phone has no desktop window — its ride screen
+is the phone's own layout — so the request changes nothing and the command
+answers the non-retryable `ErrorDto` the way `leave_app` does for a
+platform-only command; the phone never calls it.
 
 **The reopen after a system-initiated kill (BE-103, DATA-01, DEV-06, PLT-22,
 CAP-07 AC5; D-APK-12 (6)).** The phone runs the same shared startup as the

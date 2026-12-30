@@ -467,6 +467,14 @@ describe("choose screen detail", () => {
     const open = detail(screen);
     const text = open?.textContent ?? "";
     expect(text).not.toMatch(/\bload\b/i);
+    // Issue #656: the `Estimate · no ride yet` caption node is gone — the card
+    // holds the row of two cells only (no section label above it).
+    expect(text).not.toContain("no ride yet");
+    const box = open?.querySelector<HTMLElement>(".sb-screen-choose-workout__estimate");
+    expect(box?.querySelector("sb-section-label")).toBeNull();
+    expect([...(box?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-choose-workout__estimate-row"
+    ]);
     const labels = [...(open?.querySelectorAll(".sb-screen-choose-workout__estimate-cell") ?? [])];
     expect(labels.map((cell) => cell.getAttribute("data-estimate"))).toEqual(["duration", "work"]);
   });
@@ -1370,6 +1378,63 @@ describe("choose-workout screen — edge paths", () => {
     );
     await flush();
     expect(screen.activeWorkoutId).toBeNull();
+  });
+
+  it("keeps a retry before any row, an unknown row id and a stale repeat refusal inert", async () => {
+    const calls = installTransport();
+    const { screen } = mountScreen();
+    screen.dto = libraryFixture();
+    await flush();
+    // A retry with no row ever opened is inert (`#activeId` is null).
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.retryDetail },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.activeWorkoutId).toBeNull();
+
+    // An open action on a row whose id the library does not hold resolves to
+    // no template and never issues `choose_workout`.
+    const ghost = document.createElement("div");
+    ghost.dataset.workoutId = "ghost-workout";
+    screen.append(ghost);
+    ghost.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: CHOOSE_WORKOUT_ACTIONS.open },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.activeWorkoutId).toBeNull();
+    expect(calls.some((call) => call.command === "choose_workout")).toBe(false);
+
+    // A repeat refusal that lands after the row was closed is dropped.
+    const answer = deferredAnswer();
+    installTransport({
+      choose: () => Promise.resolve(preRideFor(3)),
+      repeats: () => answer.promise
+    });
+    const second = mountScreen();
+    second.screen.dto = libraryFixture();
+    await flush();
+    click(rows(second.screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    click(
+      second.screen.querySelector<HTMLButtonElement>(
+        ".sb-screen-choose-workout__detail sb-stepper .sb-stepper__button-plus"
+      )
+    );
+    await flush();
+    click(rows(second.screen)[0]?.querySelector("sb-list-tile"));
+    await flush();
+    answer.reject({ message: "stale repeat refusal", retryable: false });
+    await flush();
+    expect(second.screen.preRide).toBeNull();
+    expect(
+      second.screen.querySelector(".sb-screen-choose-workout__detail-error")?.textContent ?? ""
+    ).not.toContain("stale repeat refusal");
   });
 
   it("keeps the module update() inert without a mount and drops it for non-DTO values", async () => {

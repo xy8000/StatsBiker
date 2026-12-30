@@ -1147,10 +1147,11 @@ export class ScreenChooseWorkout extends SbElement {
     setup.className = "sb-screen-choose-workout__setup";
     setup.append(controls, derived);
 
+    // Issue #656 (operator finding 2 on v0.1.27): the estimate card carries no
+    // `Estimate · no ride yet` section label any more — the two cells (Duration
+    // / Work) are the whole card.
     const estimate = document.createElement("div");
     estimate.className = "sb-screen-choose-workout__estimate";
-    const estimateLabel = document.createElement("sb-section-label") as SectionLabel;
-    estimateLabel.applyProps({ label: t("screens.chooseWorkout.estimateLabel") });
     const estimateRow = document.createElement("div");
     estimateRow.className = "sb-screen-choose-workout__estimate-row";
 
@@ -1175,7 +1176,7 @@ export class ScreenChooseWorkout extends SbElement {
     workCell.append(workName, estimateWork);
 
     estimateRow.append(durationCell, workCell);
-    estimate.append(estimateLabel, estimateRow);
+    estimate.append(estimateRow);
 
     // ISSUE-439: the compact detail ends with the `Choose` primary (after the
     // estimate block); attachDetail appends it in compact only — the wide
