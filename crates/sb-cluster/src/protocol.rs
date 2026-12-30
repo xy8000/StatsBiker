@@ -1,5 +1,5 @@
-//! The cluster wire protocol (plan §5.3, replication plan §4.4, wire protocol
-//! version 2).
+//! The cluster wire protocol (plan §5.3, replication plan §4.4, session plan
+//! §4.2, wire protocol version 4).
 //!
 //! One frame is a two-byte big-endian length followed by a JSON object with a
 //! `frame` discriminator. JSON over the mutually authenticated TLS stream;
@@ -9,16 +9,31 @@
 //!
 //! Protocol 2 adds the five replication frames — `RepHello`, `RepRecord`,
 //! `RepChunk`, `RepAck`, `RepDigest` — which travel **only** on a channel on
-//! which `Accepted` has flowed (never before trust). The trust handshake
-//! (`Hello` / `Accepted` / `Refuse`), the SPAKE2 pairing exchange (`PairOffer` /
-//! `PairMsg` / `PairConfirm` / `WrongCode`) and the keepalive (`Ping`) are
-//! unchanged. A record larger than one frame travels as `RepChunk` pieces of at
-//! most [`REP_CHUNK_RAW_BYTES`](sb_ports::REP_CHUNK_RAW_BYTES) raw bytes (hex).
+//! which `Accepted` has flowed (never before trust). Protocol 4 adds the two
+//! session frames of the Cluster-Session slice, allowed on that same accepted
+//! channel only: `SessHello { sess, session_id }` opens the session
+//! sub-version (`sess != SESSION_PROTO` is refused with `Refuse { reason:
+//! "protocol version" }`, no new refusal word) and `SessMsg { kind, index,
+//! total, hex }` carries one chunk of a serialized session message. A message
+//! is reassembled from `index 0…total-1` and capped at
+//! [`SESSION_MAX_MESSAGE_BYTES`]; each frame keeps the 4 KiB limit with
+//! [`SESSION_CHUNK_RAW_BYTES`] raw bytes per chunk (3800 hex characters), the
+//! same arithmetic as `RepChunk`. The trust handshake (`Hello` / `Accepted` /
+//! `Refuse`), the SPAKE2 pairing exchange (`PairOffer` / `PairMsg` /
+//! `PairConfirm` / `WrongCode`) and the keepalive (`Ping`) are unchanged. A
+//! record larger than one frame travels as `RepChunk` pieces of at most
+//! [`REP_CHUNK_RAW_BYTES`](sb_ports::REP_CHUNK_RAW_BYTES) raw bytes (hex).
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
-use sb_ports::CLUSTER_MAX_FRAME_BYTES;
+use sb_domain::cluster_session::{
+    SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO,
+};
+use sb_ports::{CLUSTER_MAX_FRAME_BYTES, RefusalReason};
 use serde::{Deserialize, Serialize};
+
+use crate::trust::{hex_decode, hex_encode};
 
 /// Why a dialer connects (`Hello.intent`, plan §5.3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +85,66 @@ pub struct RepHlc {
     pub device_id: String,
 }
 
-/// Every frame of wire protocol 3.
+/// The kind of one session message (`SessMsg.kind`, session plan §4.2): one of
+/// `raft`, `crdt`, `reading`, `command`, `ack`, `sync`. The kind is the wire
+/// word; a payload of the same kind from the same peer is reassembled before
+/// the next one of that kind starts (the sender writes the chunks of one
+/// message back to back).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessKind {
+    /// An openraft message (vote, append, snapshot) as JSON.
+    Raft,
+    /// A loro update of the replicated session document.
+    Crdt,
+    /// One published reading of the owner.
+    Reading,
+    /// A routed control command.
+    Command,
+    /// The acknowledgement of a one-shot action (CLU-10).
+    Ack,
+    /// A snapshot chunk for the joiner handshake (CS-09).
+    Sync,
+}
+
+impl SessKind {
+    /// Every kind, in the order of the contract table.
+    pub const ALL: [SessKind; 6] = [
+        SessKind::Raft,
+        SessKind::Crdt,
+        SessKind::Reading,
+        SessKind::Command,
+        SessKind::Ack,
+        SessKind::Sync,
+    ];
+
+    /// The wire word.
+    pub fn word(self) -> &'static str {
+        match self {
+            SessKind::Raft => "raft",
+            SessKind::Crdt => "crdt",
+            SessKind::Reading => "reading",
+            SessKind::Command => "command",
+            SessKind::Ack => "ack",
+            SessKind::Sync => "sync",
+        }
+    }
+
+    /// Parse a wire word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "raft" => Some(SessKind::Raft),
+            "crdt" => Some(SessKind::Crdt),
+            "reading" => Some(SessKind::Reading),
+            "command" => Some(SessKind::Command),
+            "ack" => Some(SessKind::Ack),
+            "sync" => Some(SessKind::Sync),
+            _ => None,
+        }
+    }
+}
+
+/// Every frame of wire protocol 4.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "snake_case")]
 pub enum Frame {
@@ -138,6 +212,19 @@ pub enum Frame {
         count: u64,
         newest_hlc: Option<RepHlc>,
     },
+    /// The first session frame on an accepted channel: the session sub-version
+    /// `sess` (`SESSION_PROTO`) and the `session_id` of the sender (32 hex).
+    /// `sess != SESSION_PROTO` is answered with `Refuse { reason: "protocol
+    /// version" }` and the channel closes, nothing written (session plan §4.2).
+    SessHello { sess: u16, session_id: String },
+    /// One chunk of a serialized session message: `total` chunks numbered
+    /// `index 0…total-1`, `hex` the hex-encoded raw bytes of the piece.
+    SessMsg {
+        kind: SessKind,
+        index: u32,
+        total: u32,
+        hex: String,
+    },
 }
 
 impl Frame {
@@ -159,7 +246,165 @@ impl Frame {
             Frame::RepChunk { .. } => "RepChunk",
             Frame::RepAck { .. } => "RepAck",
             Frame::RepDigest { .. } => "RepDigest",
+            Frame::SessHello { .. } => "SessHello",
+            Frame::SessMsg { .. } => "SessMsg",
         }
+    }
+}
+
+/// The session sub-version handshake rule (session plan §4.2): a peer whose
+/// `SessHello.sess` is not [`SESSION_PROTO`] is refused with the contract word
+/// `protocol version` — no new refusal word.
+pub fn check_session_version(sess: u16) -> Result<(), RefusalReason> {
+    if sess == SESSION_PROTO {
+        Ok(())
+    } else {
+        Err(RefusalReason::ProtocolVersion)
+    }
+}
+
+/// Split one serialized session message into `SessMsg` chunks of at most
+/// [`SESSION_CHUNK_RAW_BYTES`] raw bytes (3800 hex characters) so every frame
+/// stays within the 4 KiB limit. A message above [`SESSION_MAX_MESSAGE_BYTES`]
+/// is refused before a frame is built.
+pub fn session_chunks(kind: SessKind, payload: &[u8]) -> Result<Vec<Frame>, ProtocolError> {
+    if payload.len() > SESSION_MAX_MESSAGE_BYTES {
+        return Err(ProtocolError::SessionMessageTooLarge(payload.len()));
+    }
+    let pieces: Vec<&[u8]> = if payload.is_empty() {
+        vec![&[][..]]
+    } else {
+        payload.chunks(SESSION_CHUNK_RAW_BYTES).collect()
+    };
+    let total = u32::try_from(pieces.len()).map_err(|_| ProtocolError::Encode)?;
+    let mut frames = Vec::with_capacity(pieces.len());
+    for (index, piece) in pieces.iter().enumerate() {
+        let frame = Frame::SessMsg {
+            kind,
+            index: u32::try_from(index).map_err(|_| ProtocolError::Encode)?,
+            total,
+            hex: hex_encode(piece),
+        };
+        // A chunk that cannot fit its frame is a programming error of the
+        // chunk size, caught here instead of on the wire.
+        encode_frame(&frame)?;
+        frames.push(frame);
+    }
+    Ok(frames)
+}
+
+/// Why a `SessMsg` chunk could not be reassembled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionMessageError {
+    /// The reassembled message is larger than [`SESSION_MAX_MESSAGE_BYTES`].
+    TooLarge(usize),
+    /// The chunk was not well formed: `total == 0`, `index >= total` or a body
+    /// that is not hex.
+    Malformed,
+}
+
+impl std::fmt::Display for SessionMessageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SessionMessageError::TooLarge(size) => write!(
+                f,
+                "session message of {size} bytes exceeds {SESSION_MAX_MESSAGE_BYTES}"
+            ),
+            SessionMessageError::Malformed => f.write_str("malformed session chunk"),
+        }
+    }
+}
+
+/// The reassembly buffer of one peer: one message per [`SessKind`], complete
+/// once every chunk `0…total-1` has arrived. The sender writes the chunks of
+/// one message back to back and the trust link is FIFO, so chunks of two
+/// messages of the same kind never interleave; a chunk whose `total` differs
+/// from the open buffer starts a new message and drops the stale one, and the
+/// link going down clears the buffer.
+#[derive(Debug, Default)]
+pub struct SessionAssembly {
+    open: BTreeMap<SessKind, OpenSessionMessage>,
+}
+
+#[derive(Debug)]
+struct OpenSessionMessage {
+    total: u32,
+    chunks: BTreeMap<u32, Vec<u8>>,
+    bytes: usize,
+}
+
+impl SessionAssembly {
+    /// An empty assembly buffer.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Drop the incomplete message of one kind (the link went down).
+    pub fn discard(&mut self, kind: SessKind) {
+        self.open.remove(&kind);
+    }
+
+    /// Drop every incomplete message (the link went down).
+    pub fn clear(&mut self) {
+        self.open.clear();
+    }
+
+    /// Feed one `SessMsg` chunk. Answers the complete message bytes once every
+    /// chunk of that kind arrived, `None` while chunks are missing.
+    pub fn push(
+        &mut self,
+        kind: SessKind,
+        index: u32,
+        total: u32,
+        hex: &str,
+    ) -> Result<Option<Vec<u8>>, SessionMessageError> {
+        if total == 0 || index >= total {
+            return Err(SessionMessageError::Malformed);
+        }
+        let raw = hex_decode(hex).ok_or(SessionMessageError::Malformed)?;
+        let mut complete = false;
+        let mut too_large = None;
+        {
+            let open = self.open.entry(kind).or_insert_with(|| OpenSessionMessage {
+                total,
+                chunks: BTreeMap::new(),
+                bytes: 0,
+            });
+            // A chunk of another message of the same kind (another `total`):
+            // the stale buffer goes and a fresh one opens.
+            if open.total != total {
+                *open = OpenSessionMessage {
+                    total,
+                    chunks: BTreeMap::new(),
+                    bytes: 0,
+                };
+            }
+            if !open.chunks.contains_key(&index) {
+                open.bytes += raw.len();
+                if open.bytes > SESSION_MAX_MESSAGE_BYTES {
+                    too_large = Some(open.bytes);
+                } else {
+                    open.chunks.insert(index, raw);
+                    complete = open.chunks.len() as u32 == open.total;
+                }
+            }
+        }
+        if let Some(bytes) = too_large {
+            self.open.remove(&kind);
+            return Err(SessionMessageError::TooLarge(bytes));
+        }
+        if !complete {
+            return Ok(None);
+        }
+        let done = self.open.remove(&kind).expect("the buffer is open");
+        let mut message = Vec::with_capacity(done.bytes);
+        for (expected, (stored_index, chunk)) in done.chunks.into_iter().enumerate() {
+            if stored_index as usize != expected {
+                return Err(SessionMessageError::Malformed);
+            }
+            message.extend_from_slice(&chunk);
+        }
+        Ok(Some(message))
     }
 }
 
@@ -170,6 +415,8 @@ pub enum ProtocolError {
     TooLarge(usize),
     /// The frame could not be serialised.
     Encode,
+    /// A serialized session message is larger than `SESSION_MAX_MESSAGE_BYTES`.
+    SessionMessageTooLarge(usize),
 }
 
 impl std::fmt::Display for ProtocolError {
@@ -179,6 +426,10 @@ impl std::fmt::Display for ProtocolError {
                 write!(f, "frame of {size} bytes exceeds {CLUSTER_MAX_FRAME_BYTES}")
             }
             ProtocolError::Encode => f.write_str("frame could not be encoded"),
+            ProtocolError::SessionMessageTooLarge(size) => write!(
+                f,
+                "session message of {size} bytes exceeds {SESSION_MAX_MESSAGE_BYTES}"
+            ),
         }
     }
 }
@@ -252,7 +503,7 @@ pub fn decode_frame(payload: &[u8]) -> Result<Frame, ReadFrameError> {
 pub fn write_frame<W: Write>(writer: &mut W, frame: &Frame) -> Result<(), ReadFrameError> {
     let bytes = encode_frame(frame).map_err(|error| match error {
         ProtocolError::TooLarge(size) => ReadFrameError::TooLarge(size),
-        ProtocolError::Encode => ReadFrameError::Invalid,
+        ProtocolError::Encode | ProtocolError::SessionMessageTooLarge(_) => ReadFrameError::Invalid,
     })?;
     writer
         .write_all(&bytes)
@@ -514,5 +765,220 @@ mod tests {
         let error = write_frame(&mut out, &frame).unwrap_err();
         assert!(matches!(error, ReadFrameError::TooLarge(_)));
         assert!(out.is_empty());
+    }
+
+    // --- session frames (protocol 4, session plan §4.2) --------------------
+
+    #[test]
+    fn every_session_frame_round_trips_and_carries_its_wire_word() {
+        round_trip(Frame::SessHello {
+            sess: SESSION_PROTO,
+            session_id: "b41c0000000000000000000000000000".to_string(),
+        });
+        round_trip(Frame::SessMsg {
+            kind: SessKind::Raft,
+            index: 1,
+            total: 3,
+            hex: "aabbcc".to_string(),
+        });
+        let json = serde_json::to_value(Frame::SessMsg {
+            kind: SessKind::Crdt,
+            index: 0,
+            total: 1,
+            hex: String::new(),
+        })
+        .unwrap();
+        assert_eq!(json["frame"], "sess_msg");
+        assert_eq!(json["kind"], "crdt");
+        assert_eq!(json["total"], 1);
+        let hello = serde_json::to_value(Frame::SessHello {
+            sess: 1,
+            session_id: "s".to_string(),
+        })
+        .unwrap();
+        assert_eq!(hello["frame"], "sess_hello");
+        assert_eq!(hello["sess"], 1);
+        assert_eq!(
+            Frame::SessHello {
+                sess: 1,
+                session_id: String::new()
+            }
+            .kind(),
+            "SessHello"
+        );
+        assert_eq!(
+            Frame::SessMsg {
+                kind: SessKind::Ack,
+                index: 0,
+                total: 1,
+                hex: String::new()
+            }
+            .kind(),
+            "SessMsg"
+        );
+        for kind in SessKind::ALL {
+            assert_eq!(SessKind::parse(kind.word()), Some(kind));
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.word());
+        }
+        assert_eq!(SessKind::parse("other"), None);
+    }
+
+    #[test]
+    fn every_session_chunk_stays_under_the_4_kib_frame_limit() {
+        let payload: Vec<u8> = (0..(SESSION_CHUNK_RAW_BYTES * 2 + 7))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let frames = session_chunks(SessKind::Raft, &payload).unwrap();
+        assert_eq!(frames.len(), 3);
+        for frame in &frames {
+            let encoded = encode_frame(frame).expect("the chunk fits the 4 KiB frame");
+            assert!(encoded.len() <= CLUSTER_MAX_FRAME_BYTES + 2);
+            let Frame::SessMsg { hex, .. } = frame else {
+                panic!("expected a SessMsg frame");
+            };
+            assert!(hex.len() <= SESSION_CHUNK_RAW_BYTES * 2);
+        }
+        let Frame::SessMsg { hex, .. } = &frames[0] else {
+            panic!("expected a SessMsg frame");
+        };
+        assert_eq!(hex.len(), SESSION_CHUNK_RAW_BYTES * 2);
+        // An empty message is one empty chunk; a message above the cap is
+        // refused before a frame exists.
+        assert_eq!(session_chunks(SessKind::Sync, &[]).unwrap().len(), 1);
+        let error =
+            session_chunks(SessKind::Sync, &vec![0u8; SESSION_MAX_MESSAGE_BYTES + 1]).unwrap_err();
+        assert_eq!(
+            error,
+            ProtocolError::SessionMessageTooLarge(SESSION_MAX_MESSAGE_BYTES + 1)
+        );
+        assert!(error.to_string().contains("session message of"));
+        assert_eq!(
+            SessionMessageError::Malformed.to_string(),
+            "malformed session chunk"
+        );
+    }
+
+    #[test]
+    fn a_session_message_round_trips_through_its_chunks_out_of_order() {
+        let payload: Vec<u8> = (0..5_000).map(|index| (index % 251) as u8).collect();
+        let frames = session_chunks(SessKind::Raft, &payload).unwrap();
+        assert!(frames.len() >= 3);
+        let mut assembly = SessionAssembly::new();
+        // Deliver in reverse order: nothing completes until the last chunk.
+        for frame in frames.iter().rev() {
+            let Frame::SessMsg {
+                kind,
+                index,
+                total,
+                hex,
+            } = frame
+            else {
+                panic!("expected a SessMsg frame");
+            };
+            let done = assembly.push(*kind, *index, *total, hex).unwrap();
+            if *index == 0 {
+                assert_eq!(done.as_deref(), Some(payload.as_slice()));
+            } else {
+                assert!(done.is_none());
+            }
+        }
+        // A duplicate chunk of an open message is ignored; a restarted message
+        // (a fresh index 0) drops the incomplete buffer.
+        let first = match &frames[0] {
+            Frame::SessMsg {
+                kind,
+                index,
+                total,
+                hex,
+            } => (*kind, *index, *total, hex.clone()),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            assembly.push(first.0, first.1, first.2, &first.3).unwrap(),
+            None
+        );
+        assert_eq!(
+            assembly.push(first.0, first.1, first.2, &first.3).unwrap(),
+            None
+        );
+        assembly.discard(SessKind::Raft);
+        assembly.clear();
+        // A single-chunk message completes at once.
+        let chunks = session_chunks(SessKind::Ack, b"{\"applied\":true}").unwrap();
+        let Frame::SessMsg {
+            kind,
+            index,
+            total,
+            hex,
+        } = &chunks[0]
+        else {
+            panic!("expected a SessMsg frame");
+        };
+        assert_eq!(
+            assembly
+                .push(*kind, *index, *total, hex)
+                .unwrap()
+                .as_deref(),
+            Some(&b"{\"applied\":true}"[..])
+        );
+    }
+
+    #[test]
+    fn a_malformed_or_oversized_session_chunk_is_refused() {
+        let mut assembly = SessionAssembly::new();
+        assert_eq!(
+            assembly.push(SessKind::Raft, 0, 0, "").unwrap_err(),
+            SessionMessageError::Malformed
+        );
+        assert_eq!(
+            assembly.push(SessKind::Raft, 2, 2, "").unwrap_err(),
+            SessionMessageError::Malformed
+        );
+        assert_eq!(
+            assembly.push(SessKind::Raft, 0, 1, "zz").unwrap_err(),
+            SessionMessageError::Malformed
+        );
+        // Chunks that add up to more than SESSION_MAX_MESSAGE_BYTES are refused
+        // and the buffer is dropped.
+        let full = hex_encode(&vec![0u8; SESSION_CHUNK_RAW_BYTES]);
+        let chunks = SESSION_MAX_MESSAGE_BYTES / SESSION_CHUNK_RAW_BYTES + 1;
+        let mut refused = None;
+        for index in 0..chunks {
+            if let Err(error) = assembly.push(
+                SessKind::Sync,
+                u32::try_from(index).unwrap(),
+                u32::try_from(chunks + 1).unwrap(),
+                &full,
+            ) {
+                refused = Some(error);
+                break;
+            }
+        }
+        assert_eq!(
+            refused,
+            Some(SessionMessageError::TooLarge(
+                (SESSION_MAX_MESSAGE_BYTES / SESSION_CHUNK_RAW_BYTES + 1) * SESSION_CHUNK_RAW_BYTES
+            ))
+        );
+        assert!(
+            refusal_message().contains("exceeds"),
+            "the refusal names the cap"
+        );
+    }
+
+    fn refusal_message() -> String {
+        SessionMessageError::TooLarge(SESSION_MAX_MESSAGE_BYTES + 1).to_string()
+    }
+
+    #[test]
+    fn a_session_hello_of_another_sub_version_is_refused_with_protocol_version() {
+        assert_eq!(check_session_version(SESSION_PROTO), Ok(()));
+        let refused = check_session_version(SESSION_PROTO + 1).unwrap_err();
+        assert_eq!(refused, RefusalReason::ProtocolVersion);
+        assert_eq!(refused.word(), "protocol version");
+        assert_eq!(
+            check_session_version(SESSION_PROTO - 1).unwrap_err(),
+            RefusalReason::ProtocolVersion
+        );
     }
 }

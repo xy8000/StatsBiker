@@ -1699,7 +1699,8 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     .unwrap();
     assert_eq!(conn.read_frame().unwrap(), Frame::Accepted);
     // The first replication frame of the host is its RepHello (the current
-    // replication sub-version).
+    // replication sub-version); protocol 4 may also send session frames
+    // (`SessHello` / `SessMsg`) on the accepted channel.
     let first = conn.read_frame().unwrap();
     match &first {
         Frame::RepHello { rep, .. } => assert_eq!(*rep, sb_ports::REP_VERSION),
@@ -1712,8 +1713,14 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
         applied_seq: 0,
     })
     .unwrap();
+    let refused = loop {
+        match conn.read_frame().unwrap() {
+            Frame::SessHello { .. } | Frame::SessMsg { .. } => continue,
+            frame => break frame,
+        }
+    };
     assert_eq!(
-        conn.read_frame().unwrap(),
+        refused,
         Frame::Refuse {
             reason: "protocol version".to_string()
         }
