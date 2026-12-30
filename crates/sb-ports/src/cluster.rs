@@ -807,6 +807,12 @@ pub trait ClusterServicePort {
     /// is a no-op until the session lane is wired (CS-04 onward).
     fn publish_peripherals(&self, _peripherals: &[PublishedPeripheral]) {}
 
+    /// Publish this member's remembered device list into the read-only
+    /// `KNOWN` section of the session state (Q66 = b, CLU-15): names, roles
+    /// and priority only. The store's `remembered_devices` stays device-local.
+    /// The default is a no-op until the session lane is wired.
+    fn publish_known_devices(&self, _devices: &[crate::KnownDevice]) {}
+
     /// Publish one proxied reading from a peripheral this device owns
     /// (CLU-16): the owner receipt timestamp travels with the sample.
     fn publish_reading(&self, _reading: &ProxiedReading) {}

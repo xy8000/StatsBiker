@@ -109,19 +109,20 @@ use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
     GrantRefusal, LinkMeter, LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach,
     ReachMeter, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, WriteVerdict,
-    may_hold_permit,
+    may_hold_permit, record_only,
 };
 use sb_ports::cluster_session::{
-    ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
-    ClusterSessionQuorum, ClusterSessionState, NoticeSeverity, PeripheralCapability,
-    PeripheralState, PublishedPeripheral, SessionCommand, SessionMemberRole, SessionNoticeKind,
+    ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
+    ClusterSessionPermit, ClusterSessionQuorum, ClusterSessionState, KnownDevice, NoticeSeverity,
+    PeripheralCapability, PeripheralState, PublishedPeripheral, SessionCommand, SessionMemberRole,
+    SessionNoticeKind,
 };
 use sb_ports::{ClusterPlatform, ClusterTransportKind, ThisDevice};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
 use crate::session::membership::{
-    LeaderBasis, MemberRow, MembershipTable, MembershipView, PeripheralRow, PermitRow,
+    KnownRow, LeaderBasis, MemberRow, MembershipTable, MembershipView, PeripheralRow, PermitRow,
     SessionRequest, VoterPlan, fallback_holder, view, voter_plan,
 };
 use crate::session::raft::{
@@ -412,6 +413,9 @@ enum LaneEvent {
     Peripherals {
         peripherals: Vec<PublishedPeripheral>,
     },
+    /// This member's remembered device list for the read-only `KNOWN`
+    /// section (Q66 = b, CLU-15).
+    Known { devices: Vec<KnownDevice> },
     /// This member's own reach points (CLU-04).
     Reach { points: u8 },
     /// One measured session-RPC probe of this member's own link (CS-07): the
@@ -569,6 +573,16 @@ impl SessionLaneHandle {
     pub fn publish_peripherals(&self, peripherals: &[PublishedPeripheral]) {
         let _ = self.events.send(LaneEvent::Peripherals {
             peripherals: peripherals.to_vec(),
+        });
+    }
+
+    /// Publish this member's remembered device list into the read-only `KNOWN`
+    /// section of the session state (Q66 = b, CLU-15): names, roles and
+    /// priority only. `remembered_devices` itself stays device-local in the
+    /// store; the list is replaced as a whole and an empty list removes it.
+    pub fn publish_known_devices(&self, devices: &[KnownDevice]) {
+        let _ = self.events.send(LaneEvent::Known {
+            devices: devices.to_vec(),
         });
     }
 
@@ -915,6 +929,7 @@ impl SessionLane {
                         notice: None,
                         left: false,
                         published_peripherals: BTreeMap::new(),
+                        published_known: Vec::new(),
                         doc: None,
                         joined: false,
                         snapshot_seq: None,
@@ -935,6 +950,7 @@ impl SessionLane {
                         probes_in_flight: BTreeSet::new(),
                         last_no_eligible: None,
                         link_quality: BTreeMap::new(),
+                        last_record_only: None,
                     };
                     lane.run(events_rx).await;
                 });
@@ -1001,6 +1017,7 @@ fn pending_key(request: &SessionRequest) -> String {
         SessionRequest::Leader { .. } => "leader".to_string(),
         SessionRequest::Reach { .. } => "reach".to_string(),
         SessionRequest::Ride { .. } => "ride".to_string(),
+        SessionRequest::Known { device_id, .. } => format!("known:{device_id}"),
         SessionRequest::PermitRequest { peripheral_id, .. } => {
             format!("permit_request:{peripheral_id}")
         }
@@ -1119,6 +1136,8 @@ struct Lane {
     notice: Option<ClusterSessionNotice>,
     left: bool,
     published_peripherals: BTreeMap<String, PeripheralRow>,
+    /// The remembered device list this member last published (Q66 = b).
+    published_known: Vec<KnownDevice>,
     /// The replicated session document (CLU-08, CLU-09): `None` on a joiner
     /// until the Main's snapshot applied.
     doc: Option<SessionDocument>,
@@ -1171,6 +1190,10 @@ struct Lane {
     /// recompute of the meter feeds the level hysteresis and the debounced
     /// level is published into `SessionLaneStatus::link_levels`.
     link_quality: BTreeMap<String, PeerLinkQuality>,
+    /// The record-only state of the last published state (CLU-15), so the
+    /// record-only notice is raised at the transition and cleared once a
+    /// controllable trainer is published.
+    last_record_only: Option<bool>,
 }
 
 /// One linked peer's cluster link measurement: the CS-07 attempt window of
@@ -1368,6 +1391,9 @@ impl Lane {
             }
             LaneEvent::Peripherals { peripherals } => {
                 self.publish_peripherals(&peripherals);
+            }
+            LaneEvent::Known { devices } => {
+                self.publish_known(&devices);
             }
             LaneEvent::Reach { points } => {
                 self.queue(SessionRequest::Reach {
@@ -1922,6 +1948,30 @@ impl Lane {
             doc.put_session(state::KEY_LAST_ACTION, action.word());
             doc.bump_session(state::KEY_APPLIED_EVENTS);
         }
+    }
+
+    /// Diff this member's remembered device list against what it published
+    /// (Q66 = b, CLU-15): a changed list replaces the member's `KNOWN` rows,
+    /// an empty list removes them. Names, roles and priority only — the store's
+    /// `remembered_devices` stays device-local.
+    fn publish_known(&mut self, devices: &[KnownDevice]) {
+        if self.published_known == devices {
+            return;
+        }
+        let rows: Vec<KnownRow> = devices
+            .iter()
+            .map(|device| KnownRow {
+                device_id: device.device_id.clone(),
+                name: device.name.clone(),
+                role: device.role.clone(),
+                priority: device.priority,
+            })
+            .collect();
+        self.queue(SessionRequest::Known {
+            device_id: self.own.device_id.clone(),
+            devices: rows,
+        });
+        self.published_known = devices.to_vec();
     }
 
     /// CLU-07: one permit request at this member's own lane. Checked against
@@ -2803,7 +2853,14 @@ impl Lane {
             derived.own_role
         };
         let no_eligible = self.no_eligible_main(&table);
-        self.record_notice(&derived, epoch, no_eligible);
+        let record_only_now = table.ride_id.is_some()
+            && record_only(
+                table
+                    .peripherals
+                    .values()
+                    .map(|row| (row.kind.as_str(), row.capability.as_str())),
+            );
+        self.record_notice(&derived, epoch, no_eligible, record_only_now);
         let gates = self.update_write_gates(&table, &derived, epoch);
         let link_levels = self.publish_link_levels(now);
         let own_session_id = self
@@ -2859,17 +2916,25 @@ impl Lane {
     }
 
     /// The newest notice of the session (CLU-12): quorum loss and restoration
-    /// take the rail first, then a role or Main change, then the `no eligible
-    /// Main` warning of §8.7.1 rule 9 (CS-07) — raised when every member's
-    /// reach turns marginal and cleared on its own as soon as one member is
-    /// back at reach 2, without a click. The first published state raises no
-    /// notice.
-    fn record_notice(&mut self, view: &MembershipView, epoch_ms: i64, no_eligible: bool) {
+    /// take the rail first, then the record-only notice of CLU-15 (raised when
+    /// the ride starts with no controllable trainer in the inventory, cleared
+    /// without a click when one is published mid-ride), then a role or Main
+    /// change, then the `no eligible Main` warning of §8.7.1 rule 9 (CS-07).
+    /// The first published state raises no notice.
+    fn record_notice(
+        &mut self,
+        view: &MembershipView,
+        epoch_ms: i64,
+        no_eligible: bool,
+        record_only: bool,
+    ) {
         let held_changed = self.last_held.map(|held| (held, view.held));
         let role_changed = self
             .last_role
             .is_some_and(|role| role != view.own_role || self.last_main != view.main_device_id);
         let eligibility_changed = self.last_no_eligible != Some(no_eligible);
+        let entered_record_only = self.last_record_only == Some(false) && record_only;
+        let left_record_only = self.last_record_only == Some(true) && !record_only;
         if let Some((was, now)) = held_changed
             && was != now
         {
@@ -2886,6 +2951,14 @@ impl Lane {
             self.notice = Some(ClusterSessionNotice {
                 kind,
                 severity,
+                at_ms: epoch_ms,
+            });
+        } else if entered_record_only {
+            // CLU-15: no trainer in the inventory at Start — the notice names
+            // the missing trainer (`No trainer · record only`).
+            self.notice = Some(ClusterSessionNotice {
+                kind: SessionNoticeKind::RecordOnly,
+                severity: NoticeSeverity::Warning,
                 at_ms: epoch_ms,
             });
         } else if role_changed {
@@ -2908,11 +2981,21 @@ impl Lane {
         {
             // The first member back at reach 2 resolves the warning on its own.
             self.notice = None;
+        } else if left_record_only
+            && self
+                .notice
+                .as_ref()
+                .is_some_and(|notice| notice.kind == SessionNoticeKind::RecordOnly)
+        {
+            // The late trainer is published and controlled mid-ride: the
+            // record-only notice resolves on its own, without a click.
+            self.notice = None;
         }
         self.last_role = Some(view.own_role);
         self.last_main = view.main_device_id.clone();
         self.last_held = Some(view.held);
         self.last_no_eligible = Some(no_eligible);
+        self.last_record_only = Some(record_only);
     }
 }
 
@@ -3004,6 +3087,38 @@ fn build_state(
         .get(own_device)
         .map(MemberRow::kind)
         .unwrap_or(MemberKind::Standard);
+    // CLU-15: record-only while the ride runs with no controllable trainer in
+    // the inventory (clock and recording run, no setpoint written); a trainer
+    // published mid-ride clears it without restarting the ride.
+    let record_only_now = table.ride_id.is_some()
+        && record_only(
+            table
+                .peripherals
+                .values()
+                .map(|row| (row.kind.as_str(), row.capability.as_str())),
+        );
+    // Q66 = b: the read-only KNOWN section — every member's remembered device
+    // list, names/roles/priority only, in member order.
+    let known: Vec<ClusterSessionKnownDevice> = table
+        .known
+        .iter()
+        .flat_map(|(member_id, rows)| {
+            let member_name = view
+                .members
+                .iter()
+                .find(|member| &member.device_id == member_id)
+                .map(|member| member.name.clone())
+                .unwrap_or_default();
+            rows.iter().map(move |row| ClusterSessionKnownDevice {
+                device_id: row.device_id.clone(),
+                name: row.name.clone(),
+                role: row.role.clone(),
+                priority: row.priority,
+                remembered_by_device_id: member_id.clone(),
+                remembered_by_device_name: member_name.clone(),
+            })
+        })
+        .collect();
     Some(ClusterSessionState {
         session_id: session_id.to_string(),
         ride_id: table.ride_id.clone(),
@@ -3020,6 +3135,8 @@ fn build_state(
         // CLU-08 drop rule (Q19/Q20): `reconnecting cluster` while a non-Main
         // no longer receives the Main's updates.
         reconnecting,
+        record_only: record_only_now,
+        known,
         notice,
     })
 }

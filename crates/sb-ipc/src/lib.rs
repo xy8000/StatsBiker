@@ -38,9 +38,9 @@ pub use backup::*;
 pub use cluster::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
     ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterSessionDto,
-    ClusterSessionLeaseDto, ClusterSessionMemberDto, ClusterSessionNoticeDto,
-    ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto, ClusterThisDeviceDto,
-    cluster_session_dto, cluster_state_dto,
+    ClusterSessionKnownDto, ClusterSessionLeaseDto, ClusterSessionMemberDto,
+    ClusterSessionNoticeDto, ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto,
+    ClusterThisDeviceDto, cluster_session_dto, cluster_state_dto,
 };
 pub use common::*;
 pub use connection_log_export::*;

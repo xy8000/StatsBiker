@@ -30,7 +30,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sb_ipc::{ClusterStateDto, ErrorDto, cluster_state_dto};
-use sb_ports::{ClockPort, ClusterServicePort};
+use sb_ports::{ClockPort, ClusterServicePort, KnownDevice, PublishedPeripheral};
 
 /// How often the `sb-cluster` lane refreshes discovery and looks at the link
 /// state of the paired peers.
@@ -81,6 +81,10 @@ struct ClusterInner {
     /// at the same time open the service once, not twice (issue 492).
     open: Mutex<()>,
     clock: Arc<dyn ClockPort + Send + Sync>,
+    /// The peripheral inventory the session lane last fed (CLU-15): the lane
+    /// re-publishes it on every pass, so the inventory is refreshed at least
+    /// every `CLUSTER_POLL_INTERVAL` (≥ 1 Hz, `INVENTORY_REFRESH_MS`).
+    inventory: Mutex<Vec<PublishedPeripheral>>,
     poll_interval: Duration,
 }
 
@@ -235,6 +239,15 @@ impl ClusterInner {
         let service = self.lock_state().service.clone();
         if let Some(service) = service {
             service.refresh_discovery();
+            // CLU-15: the inventory is refreshed at least every pass (≥ 1 Hz);
+            // the session lane hands the live-linked peripherals of the device
+            // registry over as they change.
+            let inventory = self
+                .inventory
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            service.publish_peripherals(&inventory);
         }
     }
 }
@@ -317,6 +330,7 @@ impl ClusterRuntime {
                 }),
                 open: Mutex::new(()),
                 clock,
+                inventory: Mutex::new(Vec::new()),
                 poll_interval: CLUSTER_POLL_INTERVAL,
             }),
             runner: Mutex::new(None),
@@ -344,6 +358,7 @@ impl ClusterRuntime {
                 }),
                 open: Mutex::new(()),
                 clock,
+                inventory: Mutex::new(Vec::new()),
                 poll_interval,
             }),
             runner: Mutex::new(None),
@@ -449,6 +464,31 @@ impl ClusterRuntime {
     pub fn state(&self) -> Result<ClusterStateDto, ErrorDto> {
         let service = self.service()?;
         self.inner.state(&service)
+    }
+
+    /// Feed the peripheral inventory from the session lane (CLU-15, plan
+    /// §4.1): the list is published to the standing cluster service at once
+    /// and kept for the 1 Hz lane pass that refreshes it. A runtime without a
+    /// cluster service drops the list.
+    pub fn publish_peripherals(&self, peripherals: &[PublishedPeripheral]) {
+        *self
+            .inner
+            .inventory
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = peripherals.to_vec();
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.publish_peripherals(peripherals);
+        }
+    }
+
+    /// Feed this member's remembered device list into the read-only `KNOWN`
+    /// section (Q66 = b, CLU-15). A runtime without a cluster service drops it.
+    pub fn publish_known_devices(&self, devices: &[KnownDevice]) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.publish_known_devices(devices);
+        }
     }
 
     /// The adverts the discovery adapter dropped, with the reason (CLU-01,
@@ -911,6 +951,45 @@ mod tests {
         assert!(runtime.is_running(), "a second start replaces the lane");
         runtime.shutdown();
         assert!(!runtime.is_running());
+    }
+
+    /// CS-08/CLU-15, Q66 = b: the session lane feeds the peripheral inventory
+    /// and the read-only `KNOWN` list into the cluster port, and the 1 Hz lane
+    /// pass re-publishes the stored inventory (the ≥ 1 Hz refresh).
+    #[test]
+    fn the_inventory_and_known_feed_reach_the_port_and_the_pass_refreshes_the_inventory() {
+        let (service, runtime) = runtime_over_fake();
+        let peripherals = vec![sb_ports::PublishedPeripheral {
+            peripheral_id: "fake-kickr".to_string(),
+            name: "Fake Kickr".to_string(),
+            kind: "trainer".to_string(),
+            protocol: "ble".to_string(),
+            capability: sb_ports::PeripheralCapability::Control,
+            score: sb_ports::LinkScore::THREE,
+            rssi_dbm: Some(-58),
+            rtt_p95_ms: Some(18),
+            loss_permille: Some(2),
+        }];
+        runtime.publish_peripherals(&peripherals);
+        assert_eq!(service.published_peripherals(), peripherals);
+        let calls = service.peripheral_publish_calls();
+        runtime.inner.pass();
+        assert_eq!(
+            service.peripheral_publish_calls(),
+            calls + 1,
+            "the lane pass refreshes the inventory at least every second"
+        );
+        assert_eq!(service.published_peripherals(), peripherals);
+        let known = vec![sb_ports::KnownDevice {
+            device_id: "fake-kickr".to_string(),
+            name: "Fake Kickr".to_string(),
+            role: "control".to_string(),
+            priority: None,
+        }];
+        runtime.publish_known_devices(&known);
+        assert_eq!(service.published_known_devices(), known);
+        assert_eq!(service.known_publish_calls(), 1);
+        runtime.shutdown();
     }
 
     #[test]

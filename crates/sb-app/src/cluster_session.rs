@@ -21,9 +21,10 @@
 
 use sb_domain::Presence;
 use sb_ports::{
-    ClusterPlatform, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
-    ClusterSessionPermit, ClusterSessionState, ClusterTransportKind, LinkScore, NoticeSeverity,
-    PeripheralCapability, PeripheralState, SessionMemberRole, SessionNoticeKind,
+    ClusterPlatform, ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember,
+    ClusterSessionNotice, ClusterSessionPermit, ClusterSessionState, ClusterTransportKind,
+    LinkScore, NoticeSeverity, PeripheralCapability, PeripheralState, SessionMemberRole,
+    SessionNoticeKind,
 };
 
 /// The quorum block of the session view (`members` = N, `quorum`, `held`,
@@ -90,6 +91,20 @@ pub struct ClusterSessionNoticeView {
     pub at_ms: i64,
 }
 
+/// One row of the read-only `KNOWN` section on every member (Q66 = b): a
+/// remembered device of one member — name, role, priority, the member that
+/// remembers it. **No control affordance and no score**: there is no field
+/// for either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterSessionKnownView {
+    pub device_id: String,
+    pub name: String,
+    pub role: String,
+    pub priority: Option<u32>,
+    pub remembered_by_device_id: String,
+    pub remembered_by_device_name: String,
+}
+
 /// The session view (plan §4.6 session block): 1:1 into `ClusterSessionDto`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterSessionView {
@@ -101,6 +116,11 @@ pub struct ClusterSessionView {
     pub members: Vec<ClusterSessionMemberView>,
     pub leases: Vec<ClusterSessionLeaseView>,
     pub reconnecting: bool,
+    /// CLU-15: `true` while the ride runs with no controllable trainer in the
+    /// inventory (record-only: clock and recording run, no setpoint written).
+    pub record_only: bool,
+    /// The read-only `KNOWN` section (Q66 = b).
+    pub known: Vec<ClusterSessionKnownView>,
     pub notice: Option<ClusterSessionNoticeView>,
 }
 
@@ -124,6 +144,7 @@ pub fn notice_copy_key(kind: SessionNoticeKind) -> &'static str {
         SessionNoticeKind::ClaimConflict => "cluster.notice.claim_conflict",
         SessionNoticeKind::NoEligibleMain => "cluster.notice.no_eligible_main",
         SessionNoticeKind::PairingRequest => "cluster.notice.pairing_request",
+        SessionNoticeKind::RecordOnly => "cluster.notice.record_only",
     }
 }
 
@@ -180,6 +201,17 @@ fn notice_view(notice: &ClusterSessionNotice) -> ClusterSessionNoticeView {
     }
 }
 
+fn known_view(known: &ClusterSessionKnownDevice) -> ClusterSessionKnownView {
+    ClusterSessionKnownView {
+        device_id: known.device_id.clone(),
+        name: known.name.clone(),
+        role: known.role.clone(),
+        priority: known.priority,
+        remembered_by_device_id: known.remembered_by_device_id.clone(),
+        remembered_by_device_name: known.remembered_by_device_name.clone(),
+    }
+}
+
 /// The link score value 1–3 as the view carries it (the displayed bars).
 fn score_value(score: LinkScore) -> u8 {
     score.value()
@@ -206,6 +238,8 @@ pub fn session_view(state: &ClusterSessionState, now_ms: i64) -> ClusterSessionV
             .map(|lease| lease_view(lease, now_ms))
             .collect(),
         reconnecting: state.reconnecting,
+        record_only: state.record_only,
+        known: state.known.iter().map(known_view).collect(),
         notice: state.notice.as_ref().map(notice_view),
     }
 }
@@ -272,6 +306,15 @@ mod tests {
                 received_age_ms: None,
             }],
             reconnecting: false,
+            record_only: true,
+            known: vec![ClusterSessionKnownDevice {
+                device_id: "tacx-neo-2t".to_string(),
+                name: "Tacx NEO 2T".to_string(),
+                role: "control".to_string(),
+                priority: None,
+                remembered_by_device_id: "9c1f4a2b7d8e3f6051a2b3c4d5e6f708".to_string(),
+                remembered_by_device_name: "LP-XPS 15".to_string(),
+            }],
             notice: Some(ClusterSessionNotice {
                 kind: SessionNoticeKind::RoleChange,
                 severity: NoticeSeverity::Info,
@@ -327,6 +370,18 @@ mod tests {
         );
         assert_eq!(view.notice.as_ref().unwrap().severity, NoticeSeverity::Info);
         assert!(!view.reconnecting);
+        // CLU-15: the record-only flag and the read-only KNOWN section pass
+        // through with name, role and priority — no control and no score.
+        assert!(view.record_only);
+        assert_eq!(view.known.len(), 1);
+        assert_eq!(view.known[0].name, "Tacx NEO 2T");
+        assert_eq!(view.known[0].role, "control");
+        assert_eq!(view.known[0].priority, None);
+        assert_eq!(view.known[0].remembered_by_device_name, "LP-XPS 15");
+        let known_debug = format!("{:?}", view.known[0]).to_lowercase();
+        assert!(!known_debug.contains("control_device"), "{known_debug}");
+        assert!(!known_debug.contains("score"), "{known_debug}");
+        assert!(!known_debug.contains("permit"), "{known_debug}");
     }
 
     #[test]
@@ -426,6 +481,10 @@ mod tests {
         assert_eq!(
             notice_copy_key(SessionNoticeKind::ClaimConflict),
             "cluster.notice.claim_conflict"
+        );
+        assert_eq!(
+            notice_copy_key(SessionNoticeKind::RecordOnly),
+            "cluster.notice.record_only"
         );
     }
 }

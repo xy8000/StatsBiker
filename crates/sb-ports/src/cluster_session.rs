@@ -387,11 +387,15 @@ pub enum SessionNoticeKind {
     ClaimConflict,
     NoEligibleMain,
     PairingRequest,
+    /// CLU-15: the standing record-only notice — no trainer in the inventory
+    /// at Start (`No trainer · record only`), naming the missing trainer; it
+    /// clears itself when a controllable trainer is published mid-ride.
+    RecordOnly,
 }
 
 impl SessionNoticeKind {
     /// Every kind, in the order of the contract words.
-    pub const ALL: [SessionNoticeKind; 9] = [
+    pub const ALL: [SessionNoticeKind; 10] = [
         SessionNoticeKind::RoleChange,
         SessionNoticeKind::LinkStep,
         SessionNoticeKind::QuorumLoss,
@@ -401,6 +405,7 @@ impl SessionNoticeKind {
         SessionNoticeKind::ClaimConflict,
         SessionNoticeKind::NoEligibleMain,
         SessionNoticeKind::PairingRequest,
+        SessionNoticeKind::RecordOnly,
     ];
 
     /// The contract word (`role_change`, `link_step`, …).
@@ -415,6 +420,7 @@ impl SessionNoticeKind {
             SessionNoticeKind::ClaimConflict => "claim_conflict",
             SessionNoticeKind::NoEligibleMain => "no_eligible_main",
             SessionNoticeKind::PairingRequest => "pairing_request",
+            SessionNoticeKind::RecordOnly => "record_only",
         }
     }
 
@@ -480,8 +486,48 @@ pub struct ClusterSessionState {
     /// The drop rule (Q19/Q20): `true` while the overview states
     /// `reconnecting cluster`.
     pub reconnecting: bool,
+    /// CLU-15: the session runs record-only — the ride started with no
+    /// controllable trainer in the inventory (clock and recording run, no
+    /// setpoint written). It clears when a trainer is published mid-ride.
+    pub record_only: bool,
+    /// The read-only `KNOWN` section (Q66 = b): every member's remembered
+    /// device list, published for all members to see — names, roles and
+    /// priority only, never a control affordance and never a score.
+    pub known: Vec<ClusterSessionKnownDevice>,
     /// The newest notice, or `None`.
     pub notice: Option<ClusterSessionNotice>,
+}
+
+/// One remembered device a member publishes into the read-only `KNOWN`
+/// section (Q66 = b, CLU-15): its name, its DEV-04 role word and its
+/// per-metric source-priority rank. `remembered_devices` itself stays
+/// device-local in the store; only this read-only view travels. No control
+/// affordance and no score.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownDevice {
+    pub device_id: String,
+    pub name: String,
+    /// The DEV-04 role word (`control` | `power` | `cadence` | `heart_rate` |
+    /// `speed`).
+    pub role: String,
+    /// The 1-based rank in the per-metric source-priority list of the
+    /// device's role (`None` for `control` and for a device the priority does
+    /// not list).
+    pub priority: Option<u32>,
+}
+
+/// One row of the read-only `KNOWN` section on every member (Q66 = b): a
+/// remembered device of one member with the member that remembers it.
+/// Names, roles and priority only — **no control and no score**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterSessionKnownDevice {
+    pub device_id: String,
+    pub name: String,
+    pub role: String,
+    pub priority: Option<u32>,
+    /// The member whose remembered list this row comes from.
+    pub remembered_by_device_id: String,
+    pub remembered_by_device_name: String,
 }
 
 /// One peripheral this device holds a live link to, as the shell's cluster
@@ -622,7 +668,11 @@ mod tests {
             .iter()
             .map(|kind| kind.word())
             .collect();
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
+        assert_eq!(
+            SessionNoticeKind::parse("record_only"),
+            Some(SessionNoticeKind::RecordOnly)
+        );
         let mut unique = kinds.clone();
         unique.sort_unstable();
         unique.dedup();
