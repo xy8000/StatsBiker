@@ -48,8 +48,8 @@ use crate::{
 };
 use crate::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
-    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplacedValueDto, ClusterReplicationDto,
-    ClusterStateDto, ClusterThisDeviceDto,
+    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterStateDto,
+    ClusterThisDeviceDto,
 };
 use crate::{
     ConnectionLogExportDto, ConnectionLogPreviewDto, RideUploadDto, SyncSwitchDto, SyncSwitchesDto,
@@ -206,7 +206,6 @@ pub fn typescript() -> String {
         ClusterPeerDto::decl(&cfg),
         ClusterPairedPeerDto::decl(&cfg),
         ClusterHlcDto::decl(&cfg),
-        ClusterReplacedValueDto::decl(&cfg),
         ClusterReplicationDto::decl(&cfg),
         ClusterRefusedPeerDto::decl(&cfg),
         ClusterPairingDto::decl(&cfg),

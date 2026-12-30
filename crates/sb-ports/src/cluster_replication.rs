@@ -256,21 +256,6 @@ pub struct ReplicatedRecord {
     pub payload: Vec<u8>,
 }
 
-/// An applied foreign value replaced a value this device itself had written
-/// — what the later UI message names (plan §3 CLU-21, §4.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplacedValue {
-    pub kind: EntityKind,
-    pub entity_id: String,
-    /// The machine word of the value (`ftp`, `maxHrBpm`, … or the template
-    /// stem / planned key).
-    pub key: String,
-    pub old_value: String,
-    pub new_value: String,
-    pub from_device_id: String,
-    pub at_ms: i64,
-}
-
 /// One paired peer's replication state inside [`ClusterSnapshot`](crate::ClusterSnapshot).
 ///
 /// [`ClusterSnapshot`]: crate::ClusterSnapshot
@@ -281,7 +266,6 @@ pub struct PeerReplicationState {
     pub pending_count: u32,
     pub last_converged_at_ms: Option<i64>,
     pub last_hlc: Option<Hlc>,
-    pub last_replaced: Option<ReplacedValue>,
 }
 
 /// The persisted cursor of one paired peer (plan §4.3
@@ -442,8 +426,8 @@ pub trait ClusterReplicationStorePort {
     ) -> Result<Option<String>, PortError>;
 
     /// Apply one foreign `upsert` after the convergence rule; writes the data
-    /// row raw, updates the meta row and records a replaced own value when
-    /// the replaced value's `origin_device_id` is `own_device_id`.
+    /// row raw and updates the meta row. A newer scalar simply applies
+    /// (2026-12-29 operator decision, plan §10.12: no replaced-value statement).
     fn apply_remote(
         &mut self,
         record: &ReplicatedRecord,
@@ -482,17 +466,6 @@ pub trait ClusterReplicationStorePort {
 
     /// Count and newest HLC of one entity kind (meta rows **and** tombstones).
     fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError>;
-
-    /// The newest replaced value of one entity key.
-    fn last_replaced(
-        &self,
-        kind: EntityKind,
-        entity_id: &str,
-    ) -> Result<Option<ReplacedValue>, PortError>;
-
-    /// The newest replaced value of the whole store — what the DTO's single
-    /// `lastReplaced` per peer carries (plan §4.6).
-    fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError>;
 
     /// The link record of one destination (plan §10.3); `None` while no
     /// record exists for it.

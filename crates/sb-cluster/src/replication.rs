@@ -752,7 +752,7 @@ pub fn conflict_note(kind: EntityKind, entity_id: &str, payload: &[u8]) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{ApplyOutcome, PortError, ReplacedValue};
+    use sb_ports::{ApplyOutcome, PortError};
     use sb_testkit::InMemoryClusterReplication;
 
     fn hlc(phys: u64, logical: u32, device: &str) -> Hlc {
@@ -1119,18 +1119,6 @@ mod tests {
             } else {
                 self.inner.digest(kind)
             }
-        }
-
-        fn last_replaced(
-            &self,
-            kind: EntityKind,
-            entity_id: &str,
-        ) -> Result<Option<ReplacedValue>, PortError> {
-            self.inner.last_replaced(kind, entity_id)
-        }
-
-        fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
-            self.inner.latest_replaced()
         }
     }
 

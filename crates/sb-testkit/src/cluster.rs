@@ -959,7 +959,6 @@ mod tests {
             pending_count: pending,
             last_converged_at_ms: None,
             last_hlc: None,
-            last_replaced: None,
         };
         service.set_replication_state(state(1));
         service.set_replication_state(state(4));

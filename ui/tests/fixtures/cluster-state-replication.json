@@ -24,8 +24,7 @@
           "physMs": 1798342697318,
           "logical": 2,
           "deviceShortId": "8f3c"
-        },
-        "lastReplaced": null
+        }
       }
     },
     {
@@ -40,8 +39,7 @@
         "state": "blocked",
         "pendingCount": 2,
         "lastConvergedAtMs": null,
-        "lastHlc": null,
-        "lastReplaced": null
+        "lastHlc": null
       }
     }
   ],

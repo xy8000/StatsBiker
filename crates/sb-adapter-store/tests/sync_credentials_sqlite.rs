@@ -65,7 +65,7 @@ fn a_fresh_store_reads_no_credential_and_has_no_row() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 38, "migration 35 is recorded in user_version");
+    assert_eq!(version, 39, "migration 35 is recorded in user_version");
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
          ALTER TABLE ride_headers DROP COLUMN import_activity_id;
          ALTER TABLE ride_headers DROP COLUMN import_format;
          DROP TABLE setup_state;
-         DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers;
+         DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers;
          DROP TABLE cluster_self;
          PRAGMA user_version = 21;",
     )
@@ -111,7 +111,7 @@ fn migration_22_applies_on_a_fresh_store_and_on_a_store_at_21() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert_eq!(store.credential_record(DESTINATION).unwrap(), None);
     let saved = store
         .save_credential_record(DESTINATION, REFERENCE, "7f2a", 1_000)

@@ -115,11 +115,22 @@ fn temp(directory: &TempDir, tag: &str) -> (SqliteStore, TemplateFolder) {
 }
 
 #[test]
-fn migration_36_creates_the_four_tables_and_the_cursor_cascades_with_the_peer() {
+fn migration_36_creates_the_replication_tables_and_migration_39_drops_the_replaced_one() {
     let dir = TempDir::new("migration");
     let (mut store, _folder) = temp(&dir, "data");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 38);
-    assert_eq!(store_version(&store), 38);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 39);
+    assert_eq!(store_version(&store), 39);
+    // Migration 39 dropped the device-local replaced-value table: a newer
+    // scalar applies silently (plan §10.12).
+    let raw = raw_connection(&dir, "data");
+    let replaced: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'cluster_replication_replaced'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(replaced, 0, "the replaced-value table is gone");
 
     seed_identity(&mut store);
     store
@@ -328,19 +339,6 @@ fn a_foreign_setting_wins_by_its_hlc_and_names_the_replaced_own_value() {
         .unwrap()
         .unwrap();
     assert_eq!(stored.hlc, hlc(2_000, 0, PEER));
-    // The replaced value was this device's own: it is named.
-    let replaced = store.latest_replaced().unwrap().expect("replaced row");
-    assert_eq!(replaced.old_value, "285");
-    assert_eq!(replaced.new_value, "292");
-    assert_eq!(replaced.from_device_id, PEER);
-    assert_eq!(replaced.key, "ftp_w");
-    assert_eq!(
-        store
-            .last_replaced(EntityKind::Setting, "ftp_w")
-            .unwrap()
-            .unwrap(),
-        replaced
-    );
 
     // An older foreign value is stale and changes nothing.
     let stale = sb_ports::ReplicatedRecord {
@@ -354,7 +352,6 @@ fn a_foreign_setting_wins_by_its_hlc_and_names_the_replaced_own_value() {
         ApplyOutcome::RejectedStale
     );
     assert_eq!(store.load().unwrap().ftp_w, Watt::new(292).unwrap());
-    assert_eq!(store.latest_replaced().unwrap().unwrap().new_value, "292");
 }
 
 #[test]
@@ -590,6 +587,10 @@ fn the_format_3_document_carries_the_meta_and_tombstones_and_never_the_cursor() 
     assert_eq!(doc["format_version"], 3);
     assert!(!dump.contains("cluster_replication_cursors"));
     assert!(!dump.contains("cluster_replication_replaced"));
+    assert!(
+        !dump.contains("cluster_link_state"),
+        "the device-local link state never enters the document"
+    );
     let meta = doc["cluster_replication"]["meta"].as_array().unwrap();
     let tombstones = doc["cluster_replication"]["tombstones"].as_array().unwrap();
     assert!(
@@ -816,7 +817,7 @@ fn a_setting_record_of_each_shape_round_trips_and_bad_ones_are_store_errors() {
 }
 
 #[test]
-fn a_newer_foreign_template_over_an_own_file_names_the_replaced_value() {
+fn a_newer_foreign_template_over_an_own_file_applies_raw() {
     let dir = TempDir::new("replace");
     let (mut store, folder) = temp(&dir, "data");
     seed_identity(&mut store);
@@ -837,14 +838,8 @@ fn a_newer_foreign_template_over_an_own_file_names_the_replaced_value() {
         ApplyOutcome::Applied
     );
     assert_eq!(std::fs::read(&path).unwrap(), new_bytes);
-    let replaced = store
-        .last_replaced(EntityKind::Template, stem)
-        .unwrap()
-        .expect("the replaced own file is named");
-    assert_eq!(replaced.old_value, before);
-    assert_eq!(replaced.new_value, String::from_utf8_lossy(&new_bytes));
-    assert_eq!(replaced.from_device_id, PEER);
-    // A stale record leaves both the file and the replaced row alone.
+    assert_ne!(before, String::from_utf8_lossy(&new_bytes));
+    // A stale record leaves the file alone.
     let stale = sb_ports::ReplicatedRecord {
         kind: EntityKind::Template,
         entity_id: stem.to_string(),
@@ -856,13 +851,6 @@ fn a_newer_foreign_template_over_an_own_file_names_the_replaced_value() {
         ApplyOutcome::RejectedStale
     );
     assert_eq!(std::fs::read(&path).unwrap(), new_bytes);
-    assert_eq!(
-        store
-            .last_replaced(EntityKind::Template, stem)
-            .unwrap()
-            .unwrap(),
-        replaced
-    );
 }
 
 #[test]

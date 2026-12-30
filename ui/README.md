@@ -6395,17 +6395,13 @@ open, `remoteDeleteAvailable` table), `src/screens/SummaryDetails.test.ts`,
   at 390 px). With no paired peer the section shows the honest note `No paired
   device yet — replication runs only between paired devices.` in the slot of the
   list.
-- **Reconverged line** — while any peer carries `lastReplaced`, the screen states
-  `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`: wide puts it in
-  the shell header subtitle (replacing the discovery sentence for that state),
-  compact renders it above the sections. The age comes from `formatAge(now -
-  (lastConvergedAtMs ?? lastReplaced.atMs))` + `ago`; the sentence, the ten
-  `lastReplaced.key` label words, the units (`W`, `%`, `bpm`) and the device name
-  all come from `strings.ts` (`screens.cluster.replication.*`); the replaced side
-  prints only the unit (DSN-10 repeats no label).
-- **HLC line** — in the reconverged state, one line under the table: `Rides
-  append-only, never merged · deletions are tombstones · HLC 10:42:07.318,
-  tie-break 8f3c` (from `lastHlc`; the HLC clause is omitted without a stamp).
+- **No replaced-value line (2026-12-29 operator decision, plan §10.12)** — a newer
+  scalar simply applies: the `reconverged … · FTP 292 W replaced 285 W from Pixel
+  8` header/compact line and the HLC line under the table are removed together
+  with the DTO's `lastReplaced` field and its `strings.ts` keys. The wide header
+  subtitle is always the discovery sentence; the per-peer rows above stay the
+  one replication status surface (CLU-23: last convergence per paired device and
+  the pending count).
 - **`WHAT TRUST MEANS`** — the MVP sentence `Rides and settings do not move yet —
   this is the trust and connection surface.` (`screens.cluster.trust.mvp`) is
   gone; the sixth statement is the DSN-10 / coverage-matrix scope sentence
@@ -6413,11 +6409,12 @@ open, `remoteDeleteAvailable` table), `src/screens/SummaryDetails.test.ts`,
 - **`ui/src/lib/format.ts`** — `formatClockTimeSeconds` (`HH:MM:SS`) and
   `formatClockTimeMillis` (`HH:MM:SS.mmm`) for the convergence clock and the HLC
   stamp.
-- **`ui/src/ipc.ts`** — re-exports `ClusterHlcDto`, `ClusterReplacedValueDto`,
-  `ClusterReplicationDto` from `ipc.generated.ts` (the generated contract and the
-  Rust crates are untouched).
-- **Fixtures** — the default `cluster-state.json` keeps `lastReplaced` (reconverged
-  state); `cluster-state-connected.json` carries `current` + `stale`; the new
+- **`ui/src/ipc.ts`** — re-exports `ClusterHlcDto` and `ClusterReplicationDto`
+  from `ipc.generated.ts`; the generated contract carries no `lastReplaced`
+  (`ClusterReplacedValueDto` is gone).
+- **Fixtures** — the default `cluster-state.json` carries the converged peer
+  without any replaced-value field; `cluster-state-connected.json` carries
+  `current` + `stale`; the new
   `cluster-replication` set (`?route=cluster&fixture=cluster-replication`) carries
   `pending` with 3 pending and `blocked` with 2 pending and no convergence yet;
   empty / refused / pairing / wrong-code have no paired peer and stay unchanged.
@@ -6431,13 +6428,11 @@ open, `remoteDeleteAvailable` table), `src/screens/SummaryDetails.test.ts`,
   rhythm gate. (3) `ClusterReplicationDto.state` is the contract's four-word
   enum; DSN-10's session-era `sending` / `68 %` words do not occur.
 - **Tests**: `src/screens/Cluster.test.ts` (the four state words, pending count,
-  LAST CONVERGED clock / dash, replaced-value sentence across keys and units,
-  reconverged sentence + age, HLC line, newest replacement wins, per-state rows,
-  compact meta, wide header subtitle + column caption, empty note, row rebuild on
-  state change, trust copy), `src/lib/format.test.ts`, `src/fixtures/transport.test.ts`
-  (the new set), `e2e/cluster.spec.ts` (six-width gate over the new
-  `cluster-replication` set, reconverged wide subtitle + compact line, HLC line,
-  empty state).
+  LAST CONVERGED clock / dash, per-state rows, compact meta, wide table under the
+  discovery subtitle, empty note, row rebuild on state change, trust copy),
+  `src/lib/format.test.ts`, `src/fixtures/transport.test.ts` (the new set),
+  `e2e/cluster.spec.ts` (six-width gate over the new `cluster-replication` set,
+  wide table, empty state).
 
 ## Cold start paints first; the shell state exists before the window (issue 563, supersedes #507/#508/#543)
 

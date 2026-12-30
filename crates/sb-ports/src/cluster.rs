@@ -1001,7 +1001,6 @@ mod tests {
                 pending_count: 0,
                 last_converged_at_ms: Some(100_000),
                 last_hlc: None,
-                last_replaced: None,
             }],
             discovery: ClusterDiscoveryState::Settled,
         };

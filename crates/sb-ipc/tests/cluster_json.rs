@@ -4,9 +4,9 @@
 
 use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
-    ClusterPeerView, ClusterPlatform, ClusterReplacedValueView, ClusterReplicationView,
-    ClusterStateView, ClusterTransportKind, PairingFailure, PairingOutcome, PeerAdvert,
-    RefusalReason, RefusedPeer, ReplicationState, ThisDevice, TrustedPeer,
+    ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterStateView,
+    ClusterTransportKind, PairingFailure, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer,
+    ReplicationState, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -148,8 +148,7 @@ fn pairing_and_unknown_values_serialise_as_null() {
             "state": "stale",
             "pendingCount": 0,
             "lastConvergedAtMs": null,
-            "lastHlc": null,
-            "lastReplaced": null
+            "lastHlc": null
         })
     );
     assert_eq!(
@@ -190,14 +189,6 @@ fn a_filled_replication_object_serialises_the_documented_camel_case_fields() {
                 logical: 0,
                 device_short_id: "8f3c".to_string(),
             }),
-            last_replaced: Some(ClusterReplacedValueView {
-                key: "ftp".to_string(),
-                old_value: "285".to_string(),
-                new_value: "292".to_string(),
-                from_device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
-                from_device_name: "Pixel 8".to_string(),
-                at_ms: 1_798_342_697_000,
-            }),
         },
     }];
     let dto = cluster_state_dto(&view);
@@ -208,15 +199,7 @@ fn a_filled_replication_object_serialises_the_documented_camel_case_fields() {
             "state": "current",
             "pendingCount": 0,
             "lastConvergedAtMs": 1_798_342_697_318i64,
-            "lastHlc": {"physMs": 1_798_342_697_318i64, "logical": 0, "deviceShortId": "8f3c"},
-            "lastReplaced": {
-                "key": "ftp",
-                "oldValue": "285",
-                "newValue": "292",
-                "fromDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
-                "fromDeviceName": "Pixel 8",
-                "atMs": 1_798_342_697_000i64
-            }
+            "lastHlc": {"physMs": 1_798_342_697_318i64, "logical": 0, "deviceShortId": "8f3c"}
         })
     );
     // Every state word is the contract word.

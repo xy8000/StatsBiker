@@ -240,7 +240,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         .map(|peer| {
             let (connected, last_seen_age_ms) = snapshot.link_of(&peer.device_id);
             let replication = match snapshot.replication_of(&peer.device_id) {
-                Some(state) => peer_replication_view(state, &peer.name),
+                Some(state) => peer_replication_view(state),
                 None => ClusterReplicationView::default(),
             };
             ClusterPairedPeerView {
@@ -386,7 +386,6 @@ mod tests {
                 logical: 1,
                 device_id: "9c1f0b2c3d4e5f60718293a4b5c6d8f3c".to_string(),
             }),
-            last_replaced: None,
         });
         service.add_refused(RefusedPeer {
             device_id: "ffff".to_string(),
@@ -422,7 +421,6 @@ mod tests {
                 .map(|hlc| hlc.device_short_id.as_str()),
             Some("8f3c")
         );
-        assert!(replication.last_replaced.is_none());
         assert!(service.snapshot_reads() > 0);
     }
 
