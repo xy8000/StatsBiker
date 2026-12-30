@@ -1041,8 +1041,9 @@ fn the_live_graph_samples_carry_the_plan_clock_across_a_next_skip() {
             .iter()
             .map(|point| (point.t_ms, point.plan_t_ms))
             .collect::<Vec<_>>(),
-        vec![(1_000, Some(1_000)), (1_500, Some(1_500))],
-        "samples before the skip stay on the ride clock"
+        vec![(1_500, Some(1_500))],
+        "samples before the skip stay on the ride clock (the two 500 ms apart \
+         share one 1 s update window, LIVE-02, #678)"
     );
 
     clock.advance_ms(1_000);
@@ -1067,18 +1068,57 @@ fn the_live_graph_samples_carry_the_plan_clock_across_a_next_skip() {
     let plan_times: Vec<Option<i64>> = live.graph.iter().map(|point| point.plan_t_ms).collect();
     assert_eq!(
         plan_times,
-        vec![
-            Some(1_000),
-            Some(1_500),
-            Some(121_000),
-            Some(180_000),
-            Some(181_000)
-        ],
-        "plan time runs 118 s ahead of ride time after the skip, across the natural boundary"
+        vec![Some(1_500), Some(121_000), Some(180_000), Some(181_000)],
+        "the two pre-skip samples share one 1 s window (LIVE-02, #678); plan time runs 118 s ahead of ride time after the skip, across the natural boundary"
     );
     assert_eq!(
         live.graph.last().map(|point| point.t_ms),
         Some(63_000),
         "the ride clock stays the ride clock"
     );
+}
+
+#[test]
+fn live01_a_four_hz_batch_reads_the_mean_and_still_stores_every_raw_sample() {
+    // Issue #678: the shell pumps every reading of one 1 s tick as a batch
+    // stamped with the same ride time. The live read model reads the half-up
+    // mean of that 1 s window (LIVE-01) and draws one averaged graph point
+    // (LIVE-02), while the log keeps every raw sample (DATA-01).
+    let mut host = host_with(three_block_template());
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-three-blocks").unwrap();
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+
+    clock.advance_ms(1_000);
+    for (power, heart) in [(200u16, 140u8), (210, 150), (220, 140), (230, 150)] {
+        trainer
+            .samples
+            .push_back(tick(Some(power), Some(90), Some(heart)));
+    }
+    let pumped = with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 4)).unwrap();
+    assert_eq!(pumped, 4, "all four 4 Hz readings of the tick were pumped");
+
+    let snap = snapshot(&mut host, &mut trainer, &mut log, &clock);
+    let live = snap.live.as_ref().expect("a running ride");
+    assert_eq!(
+        live.power.value,
+        Some(watts(215)),
+        "LIVE-01: 200 + 210 + 220 + 230 W / 4 = 215 W, not the last 230 W"
+    );
+    assert_eq!(live.heart_rate.value, Some(145), "140 + 150 / 2");
+    assert_eq!(live.cadence.value, Some(90));
+    assert_eq!(
+        live.graph.len(),
+        1,
+        "LIVE-02: one graph point for the 1 s update window"
+    );
+    assert_eq!(live.graph[0].t_ms, 1_000);
+    assert_eq!(live.graph[0].power_w, Some(watts(215)));
+    assert_eq!(live.graph[0].heart_rate_bpm, Some(145));
+
+    assert_eq!(snap.samples, 4, "DATA-01: the log holds every raw sample");
+    let stored: usize = log.samples.iter().map(|(_, samples)| samples.len()).sum();
+    assert_eq!(stored, 4, "no raw sample was dropped by the averaging");
 }
