@@ -76,7 +76,12 @@ const FIXTURES = [
   "cluster-replication",
   "cluster-refused",
   "cluster-scanning",
-  "cluster-permission"
+  "cluster-permission",
+  // Cluster-Session CS-14: the session rows of the mirrored member, the drop
+  // rule and the record-only inventory at the six widths.
+  "cluster-mirror",
+  "cluster-reconnecting",
+  "cluster-record-only"
 ] as const;
 
 for (const fixture of FIXTURES) {
@@ -135,6 +140,92 @@ test("the wide cluster screen shows the sections, the 56 px rows and the footer 
   await assertLayout(page, "cluster pairing dialog at 1440 px");
   await shell.locator("sb-button-secondary").click();
   await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Cluster-Session CS-14 (CLU-10/12/19, NFR-50, NFR-55): the session rows of
+// the three session fixture sets — the mirrored member of a pair, the drop
+// rule's `reconnecting cluster` with a `lost · re-claim` row, and the
+// record-only inventory — on the phone and the laptop width.
+test("the session rows read the mirrored member, the drop rule and the record-only inventory (CS-14)", async ({
+  page
+}) => {
+  // Six fixture loads on two widths.
+  test.setTimeout(60_000);
+  const errors = watchErrors(page);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const screen = page.locator("sb-screen-cluster");
+
+    // The Mirrored member (CLU-10, CLU-16): the pair chip, the role word, a
+    // permitted trainer row and a proxied read row (`via <device>`).
+    await page.goto("/?route=cluster&fixture=cluster-mirror");
+    await expect(screen.locator(".sb-screen-cluster__quorum-chip")).toHaveText("Quorum 1 of 2 · pair");
+    await expect(screen.locator(".sb-screen-cluster__quorum-state")).toHaveText("held");
+    await expect(screen.locator(".sb-screen-cluster__quorum-role")).toHaveText("This device · Mirrored");
+    await expect(screen.locator(".sb-screen-cluster__quorum-reconnect")).toBeHidden();
+    await expect(screen.locator(".sb-screen-cluster__band")).toBeVisible();
+    const mirror = screen.locator(".sb-screen-cluster__lease");
+    await expect(mirror).toHaveCount(2);
+    await expect(mirror.nth(0).locator(".sb-screen-cluster__lease-owner")).toHaveText("LP-XPS 15 · control");
+    await expect(mirror.nth(0).locator(".sb-screen-cluster__lease-permit")).toContainText("permit · fence 7");
+    await expect(mirror.nth(0).locator(".sb-screen-cluster__lease-permit")).toContainText("s left");
+    await expect(mirror.nth(0).locator(".sb-screen-cluster__lease-state")).toHaveText("permit");
+    await expect(mirror.nth(0).locator(".sb-screen-cluster__bars")).toHaveAttribute(
+      "aria-label",
+      "link score 3 of 3"
+    );
+    await expect(mirror.nth(1).locator(".sb-screen-cluster__lease-owner")).toHaveText(
+      "LP-XPS 15 · read · via LP-XPS 15"
+    );
+    await expect(mirror.nth(1).locator(".sb-screen-cluster__lease-permit")).toHaveText("no permit");
+    await expect(mirror.nth(1).locator(".sb-screen-cluster__bars")).toHaveAttribute(
+      "aria-label",
+      "link score 2 of 3"
+    );
+    await expect(screen).not.toContainText("Take over");
+    await assertLayout(page, `cluster-mirror at ${width} px`);
+
+    // The drop rule (CLU-08) with a lost trainer (CLU-18): the `reconnecting
+    // cluster` word and `lost · re-claim` as words — no button, no Take over.
+    await page.goto("/?route=cluster&fixture=cluster-reconnecting");
+    await expect(screen.locator(".sb-screen-cluster__quorum-reconnect")).toHaveText(
+      "reconnecting cluster"
+    );
+    const lost = screen.locator(".sb-screen-cluster__lease");
+    await expect(lost).toHaveCount(1);
+    await expect(lost.locator(".sb-screen-cluster__lease-owner")).toHaveText(
+      "LP-XPS 15 · control · via LP-XPS 15"
+    );
+    await expect(lost.locator(".sb-screen-cluster__lease-permit")).toHaveText("no permit");
+    await expect(lost.locator(".sb-screen-cluster__lease-state")).toHaveText("lost · re-claim");
+    await expect(
+      screen.locator("button, sb-button-primary, sb-button-secondary").filter({ hasText: "re-claim" })
+    ).toHaveCount(0);
+    await expect(screen).not.toContainText("Take over");
+    await assertLayout(page, `cluster-reconnecting at ${width} px`);
+
+    // Record only (CLU-15): the notice band, no lease and no known row, the
+    // two empty notes — and no session empty state.
+    await page.goto("/?route=cluster&fixture=cluster-record-only");
+    await expect(screen.locator(".sb-screen-cluster__band")).toBeVisible();
+    await expect(screen.locator(".sb-screen-cluster__notice-label")).toHaveText(
+      "No trainer · record only"
+    );
+    if (width === 1440) {
+      // The reserved notice band keeps its 56 px (CS-12, DSN-10).
+      const band = await screen.locator(".sb-screen-cluster__band").boundingBox();
+      if (band === null) throw new Error("the notice band has no box");
+      expect(Math.round(band.height)).toBe(56);
+    }
+    await expect(screen.locator(".sb-screen-cluster__lease")).toHaveCount(0);
+    await expect(screen).toContainText(
+      "No peripheral in the inventory — a record-only ride until one connects."
+    );
+    await expect(screen).toContainText("No remembered device published yet.");
+    await expect(screen).not.toContainText("No session yet");
+    await assertLayout(page, `cluster-record-only at ${width} px`);
+  }
   expect(errors).toEqual([]);
 });
 

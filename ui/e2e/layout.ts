@@ -446,3 +446,94 @@ export async function assertBoxesStable(
 
   return { before, during, after };
 }
+
+// ---- NFR-50 text scaling (CS-14) -----------------------------------------
+
+/**
+ * The theme's font-size tokens (style-guide §3 rule 3: "at 200% text scaling
+ * every token doubles; the layout reflows"). The weight and line-height tokens
+ * (`--type-*-weight`, `--type-*-line-height`) stay — only sizes double.
+ */
+export const TYPE_SIZE_TOKENS = [
+  "--type-body",
+  "--type-body-small",
+  "--type-caption",
+  "--type-display-metric",
+  "--type-label",
+  "--type-metric-large",
+  "--type-metric-medium",
+  "--type-notice",
+  "--type-small",
+  "--type-table",
+  "--type-title-screen",
+  "--type-title-section",
+  "--type-unit"
+] as const;
+
+/**
+ * NFR-50 / NFR-23: scale the text by `factor` the way the style guide defines
+ * the 200 % state — every `--type-*` size token doubles on the root. Run it
+ * after the screen mounted: the tokens are read from the computed root style
+ * and written back inline, so `[data-theme]` blocks cannot win over them.
+ */
+export async function applyTextScale(page: Page, factor: number): Promise<void> {
+  await page.evaluate(
+    (options: { tokens: readonly string[]; factor: number }) => {
+      const root = document.documentElement;
+      for (const token of options.tokens) {
+        const inline = root.style.getPropertyValue(token);
+        const current =
+          inline !== "" ? parseFloat(inline) : parseFloat(getComputedStyle(root).getPropertyValue(token));
+        if (Number.isFinite(current)) root.style.setProperty(token, `${current * options.factor}px`);
+      }
+    },
+    { tokens: TYPE_SIZE_TOKENS, factor }
+  );
+}
+
+// ---- NFR-55 accessibility tree --------------------------------------------
+
+/** One accessible node's role and the text it exposes to assistive tech. */
+export interface AccessibilityText {
+  role: string;
+  text: string;
+}
+
+/** The Chromium accessibility tree of the current page: node count and every exposed name/description. */
+export interface AccessibilityTree {
+  /** The number of accessibility nodes (an unrendered page reports only the root). */
+  nodes: number;
+  /** Every non-empty name and description in tree order. */
+  texts: AccessibilityText[];
+}
+
+/**
+ * NFR-55: read the full Chromium accessibility tree over CDP — what a screen
+ * reader gets from the page, custom elements and the ride's strip included —
+ * with every node's accessible name and description.
+ */
+export async function collectAccessibilityTree(page: Page): Promise<AccessibilityTree> {
+  const client = await page.context().newCDPSession(page);
+  try {
+    const result = (await client.send("Accessibility.getFullAXTree")) as {
+      nodes?: Array<{
+        role?: { value?: unknown };
+        name?: { value?: unknown };
+        description?: { value?: unknown };
+      }>;
+    };
+    const nodes = Array.isArray(result.nodes) ? result.nodes : [];
+    const texts: AccessibilityText[] = [];
+    for (const node of nodes) {
+      const role = typeof node.role?.value === "string" ? node.role.value : "";
+      for (const field of [node.name?.value, node.description?.value]) {
+        if (typeof field !== "string") continue;
+        const text = field.trim();
+        if (text !== "") texts.push({ role, text });
+      }
+    }
+    return { nodes: nodes.length, texts };
+  } finally {
+    await client.detach();
+  }
+}
