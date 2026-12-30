@@ -47,12 +47,17 @@ describe("ClusterRowPhone rendering", () => {
       "sb-cluster-row-phone__trail",
       "sb-cluster-row-phone__rule"
     ]);
-    // issue 513: the trailing area holds the state word then the action slot.
+    // issue 513: the trailing area holds the connection slot, the state word
+    // then the action slot (issue 633: device rows carry the link indicator).
     expect(
       [...(el.querySelector(".sb-cluster-row-phone__trail")?.children ?? [])].map(
         (child) => child.className
       )
-    ).toEqual(["sb-cluster-row-phone__state", "sb-cluster-row-phone__action"]);
+    ).toEqual([
+      "sb-cluster-row-phone__connection",
+      "sb-cluster-row-phone__state",
+      "sb-cluster-row-phone__action"
+    ]);
     expect(el.querySelector(".sb-cluster-row-phone__name")?.textContent).toBe("Pixel 8");
     expect(el.querySelector(".sb-cluster-row-phone__meta")?.textContent).toBe(
       "phone · Wi-Fi · id a41f"

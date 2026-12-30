@@ -127,6 +127,21 @@ test("the wide cluster screen shows the Devices table with captions, the 56 px r
   for (const word of ["WHAT TRUST MEANS", "Wired", "Wi-Fi", "pending", "stale", "blocked", "current"]) {
     expect(text, word).not.toContain(word);
   }
+  // Issue 633: no manual connection word and no Connect / Disconnect button; the
+  // paired row's CONNECTION cell is the three-bar link indicator.
+  expect(text).not.toContain("not reachable");
+  expect(text).not.toMatch(/\b(Connect|Disconnect|connected)\b/);
+  const pairedWide = screen.locator('.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-wide');
+  await expect(
+    pairedWide.locator(".sb-cluster-row-wide__connection .sb-link-bars")
+  ).toHaveAttribute("aria-label", "link strength 3 of 3");
+  await expect(pairedWide.locator("sb-button-secondary")).toHaveText(["Unpair"]);
+  await expect(
+    screen.locator('.sb-screen-cluster__row[data-kind="this"] .sb-cluster-row-wide__owns')
+  ).toHaveText("—");
+  await expect(
+    screen.locator('.sb-screen-cluster__row[data-kind="nearby"] .sb-link-bars')
+  ).toHaveCount(0);
   expect(text).not.toMatch(/\bid [0-9a-f]{4}\b/);
   await expect(screen).not.toContainText("QR");
   await assertLayout(page, "cluster wide at 1440 px");
@@ -516,6 +531,47 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
         const ceiling = row.hasSubline ? base + 12 : base + 1;
         expect(rowBox.height, `${label}: row rhythm`).toBeGreaterThanOrEqual(base);
         expect(rowBox.height, `${label}: row rhythm`).toBeLessThanOrEqual(ceiling);
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test("no cluster fixture renders Connect, Disconnect or not reachable at 390 and 1440 (issue 633)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const fixture of FIXTURES) {
+    for (const width of [390, 1440] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?route=cluster&fixture=${fixture}`);
+      const screen = page.locator("sb-screen-cluster");
+      await expect(screen, `${fixture} @ ${width}`).toBeVisible();
+      const text = await screen.innerText();
+      expect(text, `${fixture} @ ${width}: not reachable`).not.toContain("not reachable");
+      expect(text, `${fixture} @ ${width}: connection words`).not.toMatch(
+        /\b(Connect|Disconnect|connected)\b/
+      );
+      const buttons = await screen
+        .locator("sb-button-secondary")
+        .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()));
+      expect(buttons, `${fixture} @ ${width}`).not.toContain("Connect");
+      expect(buttons, `${fixture} @ ${width}`).not.toContain("Disconnect");
+      // Every device row's bars sit on paired rows only; the accessible label
+      // is the catalogue `link strength N of 3` / `no link`.
+      const labels = await screen
+        .locator(".sb-screen-cluster__row .sb-link-bars")
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
+      for (const label of labels) {
+        expect(label, `${fixture} @ ${width}`).toMatch(
+          /^(link strength [123] of 3|no link)$/
+        );
+      }
+      if (width === 390) {
+        await expect(
+          screen.locator('.sb-screen-cluster__row:not([data-kind="paired"]) .sb-link-bars'),
+          `${fixture} @ ${width}: bars only on paired rows`
+        ).toHaveCount(0);
       }
     }
   }

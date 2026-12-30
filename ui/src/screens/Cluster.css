@@ -638,36 +638,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Three bars (4 / 8 / 12 px), never a number — the Devices signal cell's
- * geometry: the bars are the scan aid, the aria-label carries the score. */
-.sb-screen-cluster__bars {
+/* The shared three-bar link indicator (ui/src/lib/linkBars.css, issue 633)
+ * sits in the `bars` track beside the peripheral's name; its label
+ * (`link score N of 3`) carries the score, never a number on screen. */
+.sb-screen-cluster__lease-row > .sb-link-bars {
   grid-area: bars;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: flex-end;
-  gap: 2px;
-  block-size: 12px;
-}
-
-.sb-screen-cluster__bar {
-  inline-size: 3px;
-  background-color: var(--color-border-strong);
-}
-
-.sb-screen-cluster__bar:nth-child(1) {
-  block-size: 4px;
-}
-
-.sb-screen-cluster__bar:nth-child(2) {
-  block-size: 8px;
-}
-
-.sb-screen-cluster__bar:nth-child(3) {
-  block-size: 12px;
-}
-
-.sb-screen-cluster__bar[data-lit="true"] {
-  background-color: var(--color-status-success);
+  justify-self: start;
 }
 
 .sb-screen-cluster__lease-owner,

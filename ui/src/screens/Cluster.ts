@@ -78,8 +78,6 @@ import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
 import {
   clusterCancelPairing,
-  clusterConnect,
-  clusterDisconnect,
   clusterPairWithCode,
   clusterScan,
   clusterStartPairing,
@@ -96,6 +94,7 @@ import {
   type ClusterStateDto,
   type ErrorDto
 } from "../ipc";
+import { createLinkBars, deviceLinkLabel, linkBarsLevel, scoreLinkLabel } from "../lib/linkBars";
 import { SbElement } from "../lib/element";
 import { ErrorDialog } from "../lib/errorDialog";
 import { formatClockTime } from "../lib/format";
@@ -115,10 +114,16 @@ export const CLUSTER_POLL_MS = 1000;
 export const DISCOVERY_SCANNING = "scanning";
 
 /**
- * A paired row reads `not reachable` when it is not connected or its last
- * keepalive frame is older than 3 s (plan §4.4; the DTO carries the age in ms).
+ * Issue 633: the connection of a paired row is the three-bar link indicator
+ * drawn from `ClusterPairedPeerDto.linkLevel` (0…3, debounced in the core:
+ * 5 s silence for lost, two consecutive 2 s recomputes for a down step). The
+ * screen keeps no timer and no arithmetic — the DTO is the one source, and the
+ * raw `connected` flag never reaches the render (a flapping flag cannot repaint
+ * the row).
  */
-export const NOT_REACHABLE_AGE_MS = 3000;
+export function pairedLinkLevel(peer: ClusterPairedPeerDto): number {
+  return linkBarsLevel(peer.linkLevel);
+}
 
 /** The sb-action names the cluster screen handles. */
 export const CLUSTER_ACTIONS = {
@@ -128,8 +133,6 @@ export const CLUSTER_ACTIONS = {
   openPair: "clusterOpenPair",
   pair: "clusterPair",
   cancelPair: "clusterCancelPair",
-  connect: "clusterConnect",
-  disconnect: "clusterDisconnect",
   unpair: "clusterUnpair",
   closeRefusal: "clusterCloseRefusal",
   closePairing: "clusterClosePairing",
@@ -324,12 +327,6 @@ export function pairedMeta(peer: ClusterPairedPeerDto): string {
     : `${t("screens.cluster.words.paired")} ${date}`;
 }
 
-/** True while the paired peer answers keepalive (connected and seen in 3 s). */
-export function isReachable(peer: ClusterPairedPeerDto): boolean {
-  if (peer.connected !== true) return false;
-  return peer.lastSeenAgeMs === null || peer.lastSeenAgeMs <= NOT_REACHABLE_AGE_MS;
-}
-
 /** The refused entries without a paired row: the rows of the REFUSED section (CLU-02, issue 544). */
 export function refusedOnlyPeers(dto: ClusterStateDto): ClusterRefusedPeerDto[] {
   const pairedIds = new Set(dto.paired.map((peer) => peer.deviceId));
@@ -372,15 +369,18 @@ export interface ClusterDeviceRow {
   shortId: string;
   /** The ROLE cell: the session role word, `—` when the device is in no session. */
   role: string;
-  /** The CONNECTION cell: the connection state word, `—` on unpaired rows. */
-  connection: string;
+  /**
+   * The CONNECTION cell's level, 0…3 on a paired row and null on every other
+   * row (issue 633: `—` on this-device, nearby-only, refused-only and
+   * remembered rows — a device that was never paired has no link to show).
+   */
+  linkLevel: number | null;
   /** The STATE cell: the CLU-23 cluster state word, `—` on unpaired rows. */
   state: string;
   /** The wide PAIRED cell (`paired …` / `not paired` / `remembered` / `refused …`). */
   paired: string;
   /** The compact meta line (`this device` / the PAIRED cell text). */
   meta: string;
-  reachable: boolean;
   canPair: boolean;
   canUnpair: boolean;
   canForget: boolean;
@@ -417,17 +417,15 @@ export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
     platform: dto.thisDevice.platform,
     shortId: dto.thisDevice.shortId,
     role: session === null ? none : roleWord(session.role),
-    connection: none,
+    linkLevel: null,
     state: none,
     paired: none,
     meta: t("screens.cluster.words.thisDevice"),
-    reachable: false,
     canPair: false,
     canUnpair: false,
     canForget: false
   });
   for (const peer of dto.paired) {
-    const reachable = isReachable(peer);
     const base = pairedMeta(peer);
     const note = refusalNoteFor(dto, peer.deviceId);
     const text = note === null ? base : `${base}${join}${refusalNoteText(note)}`;
@@ -438,13 +436,10 @@ export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
       platform: peer.platform,
       shortId: nearbyById.get(peer.deviceId)?.shortId ?? "",
       role: roleOf(peer.deviceId),
-      connection: reachable
-        ? t("screens.cluster.words.connected")
-        : t("screens.cluster.words.notReachable"),
+      linkLevel: pairedLinkLevel(peer),
       state: clusterStateWord(peer.clusterState),
       paired: text,
       meta: text,
-      reachable,
       canPair: false,
       canUnpair: true,
       canForget: false
@@ -462,11 +457,10 @@ export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
       platform: peer.platform,
       shortId: peer.shortId,
       role: none,
-      connection: none,
+      linkLevel: null,
       state: none,
       paired: notPaired,
       meta: notPaired,
-      reachable: false,
       canPair: true,
       canUnpair: false,
       canForget: false
@@ -481,11 +475,10 @@ export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
       platform: peer.platform,
       shortId: nearbyById.get(peer.deviceId)?.shortId ?? "",
       role: none,
-      connection: none,
+      linkLevel: null,
       state: none,
       paired: text,
       meta: text,
-      reachable: false,
       canPair: nearbyById.has(peer.deviceId),
       canUnpair: false,
       canForget: true
@@ -501,11 +494,10 @@ export function clusterDeviceRows(dto: ClusterStateDto): ClusterDeviceRow[] {
       platform: "",
       shortId: "",
       role: none,
-      connection: none,
+      linkLevel: null,
       state: none,
       paired: remembered,
       meta: remembered,
-      reachable: false,
       canPair: false,
       canUnpair: false,
       canForget: false
@@ -1053,11 +1045,10 @@ export class ScreenCluster extends SbElement {
           row.platform,
           idText,
           row.role,
-          row.connection,
+          row.linkLevel === null ? "-" : String(row.linkLevel),
           row.state,
           row.paired,
           row.meta,
-          row.reachable ? 1 : 0,
           row.canPair ? 1 : 0,
           row.canUnpair ? 1 : 0,
           row.canForget ? 1 : 0
@@ -1130,7 +1121,9 @@ export class ScreenCluster extends SbElement {
         name: line,
         subline,
         role: row.role,
-        owns: row.connection,
+        // Issue 633: the CONNECTION cell shows the three-bar indicator on a
+        // paired row and `—` on every other row.
+        owns: row.linkLevel === null ? t("screens.cluster.words.none") : "",
         controls: row.state,
         fence: row.paired,
         // The contract's sixth text layer stays in the trail; the captioned
@@ -1144,6 +1137,11 @@ export class ScreenCluster extends SbElement {
         state: row.kind === "paired" ? row.state : ""
       });
     }
+    if (row.linkLevel !== null) {
+      rowEl.connectionSlot.append(
+        createLinkBars(row.linkLevel, deviceLinkLabel(row.linkLevel))
+      );
+    }
     item.append(rowEl);
     for (const entry of this.deviceActions(row)) {
       const button = document.createElement("sb-button-secondary") as ButtonSecondary;
@@ -1154,18 +1152,13 @@ export class ScreenCluster extends SbElement {
     return item;
   }
 
-  /** The actions a device row offers: `Pair…` | `Connect`/`Disconnect` + `Unpair` | `Forget`. */
+  /** The actions a device row offers: `Pair…` | `Unpair` | `Forget` (issue 633: no Connect/Disconnect — pairing is the only switch). */
   private deviceActions(row: ClusterDeviceRow): RowActionSpec[] {
     const actions: RowActionSpec[] = [];
     if (row.canPair) {
       actions.push({ label: t("screens.cluster.actions.pair"), action: CLUSTER_ACTIONS.openPair });
     }
     if (row.canUnpair) {
-      actions.push(
-        row.reachable
-          ? { label: t("screens.cluster.actions.disconnect"), action: CLUSTER_ACTIONS.disconnect }
-          : { label: t("screens.cluster.actions.connect"), action: CLUSTER_ACTIONS.connect }
-      );
       actions.push({ label: t("screens.cluster.actions.unpair"), action: CLUSTER_ACTIONS.unpair });
     }
     if (row.canForget) {
@@ -1301,24 +1294,7 @@ export class ScreenCluster extends SbElement {
     name.className = "sb-screen-cluster__lease-name";
     name.textContent = lease.name;
 
-    const bars = document.createElement("span");
-    bars.className = "sb-screen-cluster__bars";
-    bars.dataset.score = String(lease.score);
-    bars.setAttribute("role", "img");
-    bars.setAttribute(
-      "aria-label",
-      [
-        t("screens.cluster.session.scoreLabel"),
-        String(lease.score),
-        t("screens.cluster.session.scoreOutOf")
-      ].join(" ")
-    );
-    for (let index = 0; index < 3; index += 1) {
-      const bar = document.createElement("span");
-      bar.className = "sb-screen-cluster__bar";
-      bar.dataset.lit = index < lease.score ? "true" : "false";
-      bars.append(bar);
-    }
+    const bars = createLinkBars(lease.score, scoreLinkLabel(lease.score));
 
     const owner = document.createElement("span");
     owner.className = "sb-screen-cluster__lease-owner";
@@ -1570,12 +1546,6 @@ export class ScreenCluster extends SbElement {
         break;
       case CLUSTER_ACTIONS.cancelPair:
         this.closeEnterCode();
-        break;
-      case CLUSTER_ACTIONS.connect:
-        this.runRowAction(clusterConnect, event);
-        break;
-      case CLUSTER_ACTIONS.disconnect:
-        this.runRowAction(clusterDisconnect, event);
         break;
       case CLUSTER_ACTIONS.unpair:
         this.runRowAction(clusterUnpair, event);

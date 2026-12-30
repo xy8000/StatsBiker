@@ -39,7 +39,7 @@
       "keyPinned": true,
       "connected": true,
       "lastSeenAgeMs": 400,
-      "linkLevel": 3,
+      "linkLevel": 2,
       "clusterState": "synced",
       "replication": {
         "state": "current",

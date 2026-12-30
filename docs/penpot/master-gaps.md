@@ -749,3 +749,21 @@ table of DSN-10 (2026-12-30 section) needs a caption row and a second DEVICE lin
   `role="columnheader"`, the row host `role="row"` and the text slots `role="cell"`; the screen
   sets the row role on the host (not observed as an attribute, so the `role` prop keeps its role
   word in `data-role`). Compact renders no caption row and no table roles.
+
+## Cluster connection bars — the `connectionSlot` on both row components, issue 633 (2026-12-30)
+
+`cmp / cluster-row-wide` and `cmp / cluster-row-phone` carry text layers only; the three-bar link
+indicator of DSN-10 (2026-12-30 connection section) sits in a code-side slot like `actionSlot`:
+
+- **`ClusterRowWide.connectionSlot`** — a persistent `<div class="sb-cluster-row-wide__connection">`
+  inside the `owns` (CONNECTION) cell, beside the cell's text span (`owns` prop, `—` on unpaired
+  rows). The slot is never cleared by a render, an empty slot collapses (`:empty`), and the cell
+  collapses only when both the text and the slot are empty. The cell becomes a flex row
+  (`gap: var(--space-2)`, centred).
+- **`ClusterRowPhone.connectionSlot`** — a persistent `<div class="sb-cluster-row-phone__connection">`
+  ahead of the state word in the trail (order: connection slot, state, action slot); `:empty`
+  collapses so an unpaired row keeps the state word on the row edge.
+- **The indicator itself** is `ui/src/lib/linkBars.*` (three bars 4 px, gap 2 px, heights 6 / 10 /
+  14 px, filled `color.accent.brand` / empty `color.text.disabled`, wrapper `role="img"` with
+  `link strength N of 3` / `no link` or `link score N of 3`), shared by both row components, the
+  LEASES score column and the ride strip chips.

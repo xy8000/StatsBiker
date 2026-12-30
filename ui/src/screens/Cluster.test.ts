@@ -3,8 +3,9 @@
 // states (loading / error / ready), the five sections with their exact
 // wording, the 1 Hz poll and its late-answer guards, the pairing dialog (code
 // shown, cancel), the enter-the-code dialog (the six cells, the error lines,
-// the invalidated code, the refusal dialog), the connect / disconnect / unpair
-// payloads, the refused list and the wide composition.
+// the invalidated code, the refusal dialog), the unpair payloads, the three-bar
+// link indicator (issue 633: no Connect, no Disconnect, no `not reachable`),
+// the refused list and the wide composition.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -25,7 +26,6 @@ import { formatHistoryWideDate } from "./History";
 import {
   CLUSTER_ACTIONS,
   CLUSTER_POLL_MS,
-  NOT_REACHABLE_AGE_MS,
   PAIRING_STATES,
   ScreenCluster,
   attemptsLeftText,
@@ -37,9 +37,9 @@ import {
   displayNameCollisions,
   formatPairingCode,
   isPermissionFailure,
-  isReachable,
   leaseStateWord,
   noticeText,
+  pairedLinkLevel,
   pairedMeta,
   pairingFailureDialog,
   pairingFailureReasonText,
@@ -225,14 +225,18 @@ describe("Cluster helpers", () => {
     expect(undated).toBe("paired");
   });
 
-  it("decides reachability from connected and the 3 s keepalive age", () => {
+  it("maps a paired peer's linkLevel to the 0…3 indicator level and clamps (issue 633)", () => {
     const peer = defaultState().paired[0];
     if (peer === undefined) throw new Error("fixture has no paired peer");
-    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: 400 })).toBe(true);
-    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: null })).toBe(true);
-    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: NOT_REACHABLE_AGE_MS })).toBe(true);
-    expect(isReachable({ ...peer, connected: true, lastSeenAgeMs: 3001 })).toBe(false);
-    expect(isReachable({ ...peer, connected: false, lastSeenAgeMs: 100 })).toBe(false);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 0 })).toBe(0);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 1 })).toBe(1);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 2 })).toBe(2);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 3 })).toBe(3);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 9 })).toBe(3);
+    expect(pairedLinkLevel({ ...peer, linkLevel: -1 })).toBe(0);
+    expect(pairedLinkLevel({ ...peer, linkLevel: 2.4 })).toBe(2);
+    expect(pairedLinkLevel({ ...peer, linkLevel: Number.NaN })).toBe(0);
+    expect(pairedLinkLevel({ ...peer, linkLevel: "3" as unknown as number })).toBe(0);
   });
 
   it("separates refused-only rows from a refusal beside a pairing (CLU-02, issue 544)", () => {
@@ -548,7 +552,7 @@ describe("Cluster mounting and states", () => {
       [...(rows[1]?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
         b.textContent?.trim()
       )
-    ).toEqual(["Disconnect", "Unpair"]);
+    ).toEqual(["Unpair"]);
     expect(rows[1]?.dataset.state).toBe("synced");
 
     // The discovered peer that is not paired: no state word, `not paired`, `Pair…`.
@@ -575,7 +579,7 @@ describe("Cluster mounting and states", () => {
     expect(remembered?.getAttribute("name")).toBe("Wahoo Kickr");
     expect(remembered?.getAttribute("meta")).toBe("remembered");
     expect(rows[4]?.querySelector("sb-button-secondary")).toBeNull();
-    expect(rows[4]?.querySelector(".sb-screen-cluster__bars")).toBeNull();
+    expect(rows[4]?.querySelector(".sb-link-bars")).toBeNull();
 
     // No caption row and no table roles on compact (issue 634).
     expect(screen.querySelector("sb-cluster-row-wide")).toBeNull();
@@ -628,7 +632,7 @@ describe("Cluster mounting and states", () => {
     expect(tab?.dataset.state).toBe("degraded");
     expect(
       [...(tab?.querySelectorAll("sb-button-secondary") ?? [])].map((b) => b.textContent?.trim())
-    ).toEqual(["Connect", "Unpair"]);
+    ).toEqual(["Unpair"]);
     expect(second?.getAttribute("state")).toBe("degraded");
   });
 
@@ -691,14 +695,19 @@ describe("Cluster mounting and states", () => {
     expect(paired?.dataset.kind).toBe("paired");
     expect(cell(paired, "name-text")).toBe("Pixel 8 · phone");
     expect(cell(paired, "role")).toBe("Mirrored");
-    expect(cell(paired, "owns")).toBe("connected");
+    expect(cell(paired, "owns")).toBe("");
+    expect(
+      paired?.querySelector(".sb-cluster-row-wide__connection .sb-link-bars")?.getAttribute(
+        "aria-label"
+      )
+    ).toBe("link strength 3 of 3");
     expect(cell(paired, "controls")).toBe("synced");
     expect(cell(paired, "fence")).toBe(`paired ${formatHistoryWideDate(1798342697000)}`);
     expect(
       [...(paired?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
         b.textContent?.trim()
       )
-    ).toEqual(["Disconnect", "Unpair"]);
+    ).toEqual(["Unpair"]);
 
     const nearby = rows[2];
     expect(cell(nearby, "role")).toBe("—");
@@ -882,8 +891,10 @@ describe("Cluster mounting and states", () => {
     expect(second?.getAttribute("meta")).toBe(
       `refused ${formatClockTime(state.refused[1]?.askedAtMs ?? 0)} · data version`
     );
-    // Neither refused row shows a state word or a connection value.
+    // Neither refused row shows a state word or a link indicator.
     expect(first?.querySelector<HTMLElement>(".sb-cluster-row-phone__state")?.hidden).toBe(true);
+    expect(first?.querySelector(".sb-link-bars")).toBeNull();
+    expect(second?.querySelector(".sb-link-bars")).toBeNull();
   });
 
   it("shows the error EmptyState with the reason and Retry re-reads", async () => {
@@ -2077,11 +2088,11 @@ describe("Cluster fixture session", () => {
 });
 
 describe("Cluster row actions", () => {
-  it("sends cluster_connect / cluster_disconnect / cluster_unpair with the row's deviceId", async () => {
+  it("sends cluster_unpair with the row's deviceId and never cluster_connect / cluster_disconnect (issue 633)", async () => {
     const state = connectedState();
     const { calls, transport } = recordingTransport((command) => {
       if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
-      if (command === "cluster_connect" || command === "cluster_disconnect" || command === "cluster_unpair") {
+      if (command === "cluster_unpair") {
         return Promise.resolve(structuredClone(state));
       }
       return undefined;
@@ -2090,29 +2101,24 @@ describe("Cluster row actions", () => {
     const { screen } = mountScreen();
     await flush();
 
-    click(rowAction(screen, "paired", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Connect"));
-    await flush();
-    expect(calls.find((call) => call.command === "cluster_connect")?.args).toEqual({
-      deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"
-    });
-
-    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
-    await flush();
-    expect(calls.find((call) => call.command === "cluster_disconnect")?.args).toEqual({
-      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
-    });
-
-    click(rowAction(screen, "paired", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Connect"));
-    await flush();
-    expect(
-      calls.filter((call) => call.command === "cluster_connect").map((call) => call.args)
-    ).toContainEqual({ deviceId: "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b" });
+    // Issue 633: pairing is the only switch — no Connect / Disconnect button.
+    const labels = [...screen.querySelectorAll("sb-button-secondary")].map((b) =>
+      b.textContent?.trim()
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels).not.toContain("Connect");
+    expect(labels).not.toContain("Disconnect");
 
     click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Unpair"));
     await flush();
     expect(calls.find((call) => call.command === "cluster_unpair")?.args).toEqual({
       deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8"
     });
+    expect(
+      calls.filter(
+        (call) => call.command === "cluster_connect" || call.command === "cluster_disconnect"
+      )
+    ).toEqual([]);
   });
 
   it("lets a refused row forget its peer and pair again when the peer is nearby (CLU-02, issue 544)", async () => {
@@ -2201,7 +2207,7 @@ describe("Cluster row actions", () => {
       [...(pairedRow?.querySelectorAll("sb-button-secondary") ?? [])].map((b) =>
         b.textContent?.trim()
       )
-    ).toEqual(["Disconnect", "Unpair"]);
+    ).toEqual(["Unpair"]);
     expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="refused"]')).toHaveLength(0);
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
@@ -2225,7 +2231,7 @@ describe("Cluster row actions", () => {
       [...(paired?.querySelector(".sb-cluster-row-phone__action")?.children ?? [])].map(
         (child) => child.textContent
       )
-    ).toEqual(["Disconnect", "Unpair"]);
+    ).toEqual(["Unpair"]);
     // A row without an action leaves its slot empty.
     const self = compact.screen.querySelector('.sb-screen-cluster__row[data-kind="this"]');
     expect(self?.querySelector(".sb-cluster-row-phone__action")?.children.length).toBe(0);
@@ -2241,26 +2247,19 @@ describe("Cluster row actions", () => {
       wide.screen.querySelector(
         '.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-wide .sb-cluster-row-wide__action'
       )?.children.length
-    ).toBe(2);
+    ).toBe(1);
     Cluster.unmount();
   });
 
   it("shows a failed action at its control and never at the page foot (issue 515)", async () => {
     const state = defaultState();
-    const pixel = state.paired[0];
-    if (pixel === undefined) throw new Error("fixture has no paired peer");
-    pixel.connected = false; // the paired row offers `Connect` then
-    let disconnectFails = true;
+    let unpairFails = true;
     const { transport } = recordingTransport((command) => {
       if (isClusterRead(command)) return Promise.resolve(structuredClone(state));
-      if (command === "cluster_connect") {
-        return Promise.reject({ message: "link refused", retryable: true });
-      }
-      if (command === "cluster_disconnect" && disconnectFails) {
-        return Promise.reject({ message: "disconnect refused", retryable: false });
-      }
       if (command === "cluster_unpair") {
-        return Promise.reject({ message: "unpair refused", retryable: false });
+        return unpairFails
+          ? Promise.reject({ message: "unpair refused", retryable: false })
+          : Promise.resolve(structuredClone(state));
       }
       if (command === "cluster_start_pairing") {
         return Promise.reject({ message: "cannot listen", retryable: false });
@@ -2272,15 +2271,15 @@ describe("Cluster row actions", () => {
     await flush();
 
     // The row action fails: the line sits under its own row, inside its list.
-    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Connect"));
+    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Unpair"));
     await flush();
     expect(screen.rowError).toEqual({
       kind: "paired",
       deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8",
-      message: "link refused"
+      message: "unpair refused"
     });
     const line = screen.querySelector<HTMLElement>(".sb-screen-cluster__action-error");
-    expect(line?.textContent).toBe("link refused");
+    expect(line?.textContent).toBe("unpair refused");
     expect(line?.getAttribute("role")).toBe("alert");
     expect(line?.parentElement?.className).toContain("sb-screen-cluster__devices-list");
     expect(line?.previousElementSibling?.getAttribute("data-device-id")).toBe(
@@ -2313,31 +2312,14 @@ describe("Cluster row actions", () => {
     expect(screen.refusalOpen).toBe(false);
     expect(screen.getAttribute("data-phase")).toBe("ready");
 
-    // A failed unpair line replaces it with the next action's failure.
+    // And the next successful action clears the line (issue 633: `Unpair` is the
+    // one paired-row action).
+    unpairFails = false;
     click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Unpair"));
-    await flush();
-    expect(screen.rowError).toEqual({
-      kind: "paired",
-      deviceId: "a41f0b2c3d4e5f60718293a4b5c6d7e8",
-      message: "unpair refused"
-    });
-    // A connected paired row offers `Disconnect`; its failure lands under it too.
-    pixel.connected = true;
-    screen.applyState(structuredClone(state));
-    await flush();
-    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
-    await flush();
-    expect(screen.rowError?.message).toBe("disconnect refused");
-    expect(screen.querySelector(".sb-screen-cluster__action-error")?.textContent).toBe(
-      "disconnect refused"
-    );
-    // And the next successful action clears it — the fixture's disconnect answer
-    // turns the row `not reachable` (no keepalive age) before the refresh.
-    disconnectFails = false;
-    click(rowAction(screen, "paired", "a41f0b2c3d4e5f60718293a4b5c6d7e8", "Disconnect"));
     await flush();
     expect(screen.rowError).toBeNull();
     expect(screen.querySelector(".sb-screen-cluster__action-error")).toBeNull();
+    unpairFails = true;
 
     // A failed Forget sits under its refused row too (CLU-02, issue 544).
     click(rowAction(screen, "refused", "c5e2f7a1b3d4e5f60718293a4b5c6d7e", "Forget"));
@@ -2389,13 +2371,12 @@ describe("Cluster row actions", () => {
     await flush();
     const before = calls.length;
 
-    // No device id on the target: connect / unpair / openPair stay no-ops.
-    sendAction(screen, { name: CLUSTER_ACTIONS.connect });
-    sendAction(screen, { name: CLUSTER_ACTIONS.disconnect });
+    // No device id on the target: unpair / openPair stay no-ops (issue 633:
+    // there is no cluster_connect / cluster_disconnect action any more).
     sendAction(screen, { name: CLUSTER_ACTIONS.unpair });
     sendAction(screen, { name: CLUSTER_ACTIONS.openPair });
     // A routed detail is the screen's own re-emit: ignored here.
-    sendAction(screen, { name: CLUSTER_ACTIONS.connect, route: "cluster" });
+    sendAction(screen, { name: CLUSTER_ACTIONS.unpair, route: "cluster" });
     // No detail at all (happy-dom: detail === null).
     screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
     // Unknown action falls through.
@@ -2474,7 +2455,7 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       platform: "laptop",
       shortId: "8f3c",
       role: "Main",
-      connection: "—",
+      linkLevel: null,
       state: "—",
       paired: "—",
       meta: "this device",
@@ -2488,10 +2469,9 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       platform: "phone",
       shortId: "",
       role: "Mirrored",
-      connection: "connected",
+      linkLevel: 3,
       state: "synced",
       paired: `paired ${formatHistoryWideDate(1798342697000)}`,
-      reachable: true,
       canPair: false,
       canUnpair: true,
       canForget: false
@@ -2501,7 +2481,7 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       name: "Tab S6",
       shortId: "b07d",
       role: "—",
-      connection: "—",
+      linkLevel: null,
       state: "—",
       paired: "not paired",
       canPair: true,
@@ -2512,7 +2492,7 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       kind: "refused",
       name: "ThinkPad",
       role: "—",
-      connection: "—",
+      linkLevel: null,
       state: "—",
       canPair: false,
       canForget: true
@@ -2524,7 +2504,7 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       platform: "",
       shortId: "",
       role: "—",
-      connection: "—",
+      linkLevel: null,
       state: "—",
       paired: "remembered",
       canPair: false,
@@ -2543,9 +2523,9 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       "remembered"
     ]);
     const paired = rows.filter((row) => row.kind === "paired");
-    expect(paired.map((row) => [row.name, row.role, row.connection, row.state, row.reachable])).toEqual([
-      ["Pixel 8", "Mirrored", "connected", "synced", true],
-      ["Tab S6", "joining", "not reachable", "degraded", false]
+    expect(paired.map((row) => [row.name, row.role, row.linkLevel, row.state])).toEqual([
+      ["Pixel 8", "Mirrored", 2, "synced"],
+      ["Tab S6", "joining", 0, "degraded"]
     ]);
     // The short id comes from the nearby entry of the same deviceId.
     expect(paired.map((row) => row.shortId)).toEqual(["a41f", "b07d"]);
@@ -2690,7 +2670,11 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
       "pending",
       "stale",
       "blocked",
-      "current"
+      "current",
+      // issue 633: no `not reachable` word; the connection words are checked
+      // with word boundaries below (the caption `Connection` and `connects`
+      // stay).
+      "not reachable"
     ];
     for (const fixture of fixtures) {
       for (const wide of [false, true]) {
@@ -2701,6 +2685,10 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
         for (const word of forbidden) {
           expect(text, `${word} @ wide=${wide}`).not.toContain(word);
         }
+        // Issue 633: no Connect / Disconnect button and no `connected` word.
+        for (const word of ["Connect", "Disconnect", "connected"]) {
+          expect(text, `${word} @ wide=${wide}`).not.toMatch(new RegExp(`\\b${word}\\b`));
+        }
         // No fixture carries two devices of the same display name.
         expect(text, `stray id @ wide=${wide}`).not.toMatch(/\bid [0-9a-f]{4}\b/);
         expect(text).not.toContain("WHAT TRUST MEANS");
@@ -2710,6 +2698,129 @@ describe("Cluster Devices table facts (issues 632–638)", () => {
         expect(text).not.toContain("Replication copies the whole store");
       }
     }
+  });
+});
+
+describe("Cluster link indicator (issue 633)", () => {
+  const LEVELS: readonly (readonly [number, string, string[], unknown])[] = [
+    [3, "link strength 3 of 3", ["true", "true", "true"], clusterStateFixture],
+    [2, "link strength 2 of 3", ["true", "true", "false"], clusterStateConnectedFixture],
+    [1, "link strength 1 of 3", ["true", "false", "false"], clusterStateReplicationFixture],
+    [0, "no link", ["false", "false", "false"], clusterStateConnectedFixture]
+  ];
+
+  it("renders every level 0…3 from the fixtures on paired rows, wide and compact", async () => {
+    for (const [level, label, lit, fixture] of LEVELS) {
+      for (const wide of [false, true]) {
+        Cluster.unmount();
+        document.body.replaceChildren();
+        const { screen } = await mountReady(fixture, { wide });
+        const row = [
+          ...screen.querySelectorAll<HTMLElement>('.sb-screen-cluster__row[data-kind="paired"]')
+        ].find((entry) => entry.querySelector(".sb-link-bars")?.getAttribute("aria-label") === label);
+        expect(row, `${label} @ wide=${wide}`).toBeDefined();
+        const bars = row?.querySelector<HTMLElement>(".sb-link-bars");
+        expect(bars?.getAttribute("role")).toBe("img");
+        expect(bars?.dataset.level).toBe(String(level));
+        expect(
+          [...(bars?.querySelectorAll<HTMLElement>(".sb-link-bar") ?? [])].map(
+            (bar) => bar.dataset.lit
+          )
+        ).toEqual(lit);
+        for (const bar of [...(bars?.querySelectorAll(".sb-link-bar") ?? [])]) {
+          expect(bar.getAttribute("aria-hidden")).toBe("true");
+        }
+      }
+    }
+  });
+
+  it("shows — in the wide CONNECTION cell and no bars on unpaired rows; the compact trail carries the bars beside the state", async () => {
+    const wide = await mountReady(clusterStateFixture, { wide: true });
+    for (const kind of ["this", "nearby", "refused", "remembered"]) {
+      const row = wide.screen.querySelector<HTMLElement>(
+        `.sb-screen-cluster__row[data-kind="${kind}"]`
+      );
+      expect(row?.querySelector(".sb-cluster-row-wide__owns")?.textContent, kind).toBe("—");
+      expect(row?.querySelector(".sb-link-bars"), kind).toBeNull();
+    }
+    Cluster.unmount();
+    document.body.replaceChildren();
+
+    const compact = await mountReady(clusterStateFixture);
+    for (const kind of ["this", "nearby", "refused", "remembered"]) {
+      const row = compact.screen.querySelector<HTMLElement>(
+        `.sb-screen-cluster__row[data-kind="${kind}"]`
+      );
+      expect(row?.querySelector(".sb-link-bars"), kind).toBeNull();
+    }
+    const paired = compact.screen.querySelector<HTMLElement>(
+      '.sb-screen-cluster__row[data-kind="paired"]'
+    );
+    const bars = paired?.querySelector(
+      ".sb-cluster-row-phone__trail .sb-cluster-row-phone__connection .sb-link-bars"
+    );
+    expect(bars?.getAttribute("aria-label")).toBe("link strength 3 of 3");
+    expect(
+      [...(paired?.querySelector(".sb-cluster-row-phone__trail")?.children ?? [])].map(
+        (child) => child.className
+      )
+    ).toEqual([
+      "sb-cluster-row-phone__connection",
+      "sb-cluster-row-phone__state",
+      "sb-cluster-row-phone__action"
+    ]);
+  });
+
+  it("does not repaint when the raw connected flag flaps at 1 Hz (issue 633)", async () => {
+    const base = stateOf(clusterStateConnectedFixture);
+    const first = base.paired[0];
+    if (first === undefined) throw new Error("fixture has no paired peer");
+    const pixelId = first.deviceId;
+    first.linkLevel = 2;
+    first.clusterState = "synced";
+    let tick = 0;
+    const { transport } = recordingTransport((command) => {
+      if (!isClusterRead(command)) return undefined;
+      const answer = structuredClone(base);
+      const peer = answer.paired[0];
+      if (peer !== undefined) {
+        // The raw flag alternates every poll; the debounced level and state hold.
+        peer.connected = tick % 2 === 0;
+        peer.lastSeenAgeMs = tick % 2 === 0 ? 400 : 2500;
+      }
+      tick += 1;
+      return Promise.resolve(answer);
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+
+    const row = screen.querySelector<HTMLElement>(
+      `.sb-screen-cluster__row[data-device-id="${pixelId}"]`
+    );
+    expect(row?.querySelector(".sb-link-bars")?.getAttribute("aria-label")).toBe(
+      "link strength 2 of 3"
+    );
+    expect(row?.querySelector(".sb-cluster-row-phone__state")?.textContent).toBe("synced");
+    const nodes = [...(screen.querySelector(".sb-screen-cluster__devices-list")?.children ?? [])];
+
+    for (let step = 0; step < 4; step += 1) {
+      await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+      await flush();
+      // The same row nodes stay in the DOM: no rebuild, no repaint.
+      const children = [
+        ...(screen.querySelector(".sb-screen-cluster__devices-list")?.children ?? [])
+      ];
+      expect(children.length).toBe(nodes.length);
+      children.forEach((child, index) => expect(child).toBe(nodes[index]));
+      expect(row?.isConnected).toBe(true);
+      expect(row?.querySelector(".sb-link-bars")?.getAttribute("aria-label")).toBe(
+        "link strength 2 of 3"
+      );
+      expect(row?.querySelector(".sb-cluster-row-phone__state")?.textContent).toBe("synced");
+      expect(screen.textContent).not.toContain("not reachable");
+    }
+    expect(tick).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -2804,9 +2915,9 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
       "no permit"
     );
     expect(lease?.querySelector(".sb-screen-cluster__lease-state")?.textContent).toBe("permit");
-    const bars = [...(lease?.querySelectorAll(".sb-screen-cluster__bar") ?? [])];
+    const bars = [...(lease?.querySelectorAll(".sb-link-bar") ?? [])];
     expect(bars.map((bar) => bar.getAttribute("data-lit"))).toEqual(["true", "true", "true"]);
-    expect(lease?.querySelector(".sb-screen-cluster__bars")?.getAttribute("aria-label")).toBe(
+    expect(lease?.querySelector(".sb-link-bars")?.getAttribute("aria-label")).toBe(
       "link score 3 of 3"
     );
 
@@ -2815,7 +2926,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(known?.querySelector("sb-cluster-row-phone")?.getAttribute("name")).toBe("Wahoo Kickr");
     expect(known?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toBe("remembered");
     expect(known?.querySelector("sb-button-secondary")).toBeNull();
-    expect(known?.querySelector(".sb-screen-cluster__bars")).toBeNull();
+    expect(known?.querySelector(".sb-link-bars")).toBeNull();
 
     // No notice: the reserved band stays (56 px) and holds nothing.
     const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
@@ -2993,9 +3104,9 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(row?.querySelector(".sb-screen-cluster__lease-owner")?.textContent).toBe(
       "LP-XPS 15 · control · via Pixel 8"
     );
-    const bars = [...(row?.querySelectorAll(".sb-screen-cluster__bar") ?? [])];
+    const bars = [...(row?.querySelectorAll(".sb-link-bar") ?? [])];
     expect(bars.map((bar) => bar.getAttribute("data-lit"))).toEqual(["true", "true", "false"]);
-    expect(row?.querySelector(".sb-screen-cluster__bars")?.getAttribute("aria-label")).toBe(
+    expect(row?.querySelector(".sb-link-bars")?.getAttribute("aria-label")).toBe(
       "link score 2 of 3"
     );
 

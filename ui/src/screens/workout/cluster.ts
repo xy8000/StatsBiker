@@ -32,6 +32,7 @@ import type {
   SessionStateDto
 } from "../../ipc";
 import { setHiddenIfChanged } from "../../lib/element";
+import { createLinkBars, scoreLinkLabel } from "../../lib/linkBars";
 import { WORKOUT_ACTIONS } from "./actions";
 import type { WideParts } from "./parts";
 import { modeOf } from "./readouts";
@@ -383,20 +384,9 @@ function clusterChipElement(chip: ClusterChip): HTMLElement {
   host.className = "sb-screen-workout__chip";
   host.dataset.chip = chip.key;
 
-  const score = document.createElement("span");
-  score.className = "sb-screen-workout__chip-score";
-  score.dataset.score = String(chip.score);
-  score.setAttribute("role", "img");
-  score.setAttribute(
-    "aria-label",
-    `${t("screens.cluster.session.scoreLabel")} ${chip.score} ${t("screens.cluster.session.scoreOutOf")}`
-  );
-  for (let index = 1; index <= 3; index += 1) {
-    const bar = document.createElement("span");
-    bar.className = "sb-screen-workout__chip-bar";
-    bar.dataset.on = index <= chip.score ? "true" : "false";
-    score.append(bar);
-  }
+  // Issue 633: the one three-bar link indicator of the app (shared with the
+  // Cluster screen's device rows and LEASES rows) carries the score.
+  const score = createLinkBars(chip.score, scoreLinkLabel(chip.score));
   host.append(score);
 
   const label = document.createElement("sb-device-chip") as DeviceChip;
