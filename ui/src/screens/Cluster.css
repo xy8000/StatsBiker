@@ -329,3 +329,259 @@
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
+
+/* ---- session block (CS-12): the 56 px notice band and the session sections -- */
+
+/* The reserved 56 px notice band (DSN-10, CLU-12): one notice row inside. The
+ * band is always 56 px tall while a session runs, so a notice arriving or
+ * clearing moves nothing (style-guide §11 rule 2; the ride rail's anatomy —
+ * background of the raised surface, 1 px rule at the bottom). */
+.sb-screen-cluster__band {
+  display: flex;
+  align-items: center;
+  min-block-size: 56px;
+  padding-inline: var(--space-4);
+  background-color: var(--color-bg-raised);
+  border-block-end: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* 8 px state dot (the Notice master's dot): the severity tint is the scan aid,
+ * the label beside it carries the sentence (DSN-10 decision 3). */
+.sb-screen-cluster__notice-dot {
+  flex: 0 0 auto;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-cluster__notice[data-severity="warning"] .sb-screen-cluster__notice-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__notice-label {
+  margin: 0;
+  min-inline-size: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The screen's honest notes: no session yet, no peripheral in the inventory,
+ * no remembered device published (the NEARBY empty-note slot, issue 512). */
+.sb-screen-cluster__session-empty {
+  margin: 0;
+  padding-block: var(--space-2);
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- QUORUM block (CLU-06, CLU-20) --------------------------------------- */
+
+.sb-screen-cluster__quorum {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block: var(--space-3) var(--space-2);
+}
+
+.sb-screen-cluster__quorum-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The `Quorum 2 of 3` chip (DSN-10 decision 4: the chip only, worded as the
+ * requirement writes it). */
+.sb-screen-cluster__quorum-chip {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-3);
+  padding-block: var(--space-1);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-cluster__quorum-chip[data-held="false"] {
+  border-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__quorum-state {
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-status-success);
+}
+
+.sb-screen-cluster__quorum-state[data-held="false"] {
+  color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__quorum-role,
+.sb-screen-cluster__store {
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Q19/Q20: the drop rule's word, shown only while the overview states it. */
+.sb-screen-cluster__quorum-reconnect {
+  margin: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-status-warning);
+  overflow-wrap: anywhere;
+}
+
+/* ---- LEASES rows (CLU-15, CLU-19) ---------------------------------------- */
+
+/* The lease row is a screen-level row (not `ClusterRowWide`/`ClusterRowPhone`):
+ * it carries the three link-score bars beside the peripheral's name, which the
+ * contract rows' text cells cannot hold (recorded in the PR body / README). */
+.sb-screen-cluster__leases {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__lease {
+  display: block;
+  min-inline-size: 0;
+}
+
+.sb-screen-cluster__lease-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name bars"
+    "owner owner"
+    "permit state";
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+  min-block-size: 64px;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__lease-row {
+  grid-template-columns:
+    minmax(0, 1.4fr) auto minmax(0, 1.2fr) minmax(0, 1.4fr)
+    minmax(min-content, auto);
+  grid-template-areas: "name bars owner permit state";
+  min-block-size: 56px;
+}
+
+.sb-screen-cluster__lease-name {
+  grid-area: name;
+  min-inline-size: 0;
+  /* type.body 15/600 (style-guide §3; the row master's name step). */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Three bars (4 / 8 / 12 px), never a number — the Devices signal cell's
+ * geometry: the bars are the scan aid, the aria-label carries the score. */
+.sb-screen-cluster__bars {
+  grid-area: bars;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 12px;
+}
+
+.sb-screen-cluster__bar {
+  inline-size: 3px;
+  background-color: var(--color-border-strong);
+}
+
+.sb-screen-cluster__bar:nth-child(1) {
+  block-size: 4px;
+}
+
+.sb-screen-cluster__bar:nth-child(2) {
+  block-size: 8px;
+}
+
+.sb-screen-cluster__bar:nth-child(3) {
+  block-size: 12px;
+}
+
+.sb-screen-cluster__bar[data-lit="true"] {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-cluster__lease-owner,
+.sb-screen-cluster__lease-permit {
+  min-inline-size: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__lease-owner {
+  grid-area: owner;
+}
+
+.sb-screen-cluster__lease-permit {
+  grid-area: permit;
+}
+
+.sb-screen-cluster__lease-state {
+  grid-area: state;
+  justify-self: end;
+  min-inline-size: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__lease[data-state="lost"] .sb-screen-cluster__lease-state,
+.sb-screen-cluster__lease[data-state="halted"] .sb-screen-cluster__lease-state,
+.sb-screen-cluster__lease[data-state="stale"] .sb-screen-cluster__lease-state {
+  color: var(--color-status-warning);
+}

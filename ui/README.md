@@ -6667,3 +6667,132 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   `ui/src/fixtures/transport.test.ts` (`sync-cluster` set),
   `ui/e2e/sync-cluster.spec.ts` (390 px: read-only row + editable controls,
   takeover walk, NFR-63 layout gate).
+
+## Cluster session screen — MEMBERS, QUORUM, LEASES, KNOWN and the notice band (CS-12, DSN-10)
+
+- **`ui/src/screens/Cluster.ts` / `Cluster.css`** — the session block of the
+  Cluster screen from `ClusterStateDto.session`, drawn above `THIS DEVICE`
+  (DSN-10 order):
+  - the reserved **56 px notice band** (`sb-screen-cluster__band`) holding one
+    notice or none — never a stack; `data-kind` and `data-severity` carry the
+    DTO words, the label is the `screens.cluster.session.notice.<kind>` string.
+    Ten kinds are worded (the eight drawn DSN-10 kinds, `no_eligible_main` and
+    `record_only`); an unknown kind prints as-is.
+  - **`MEMBERS`** — one row per member: the role word, the presence word, the
+    transport word and the owned kinds (`Trainer, Heart rate`, `—` when none).
+    No weight, reach or score: the view carries none by construction (NFR-55).
+  - **`QUORUM`** — the `Quorum 2 of 3` chip (`Quorum 1 of 2 · pair` at N = 2),
+    the `held` / `no quorum` word, `This device · Main`, the drop rule's
+    `reconnecting cluster` word while `session.reconnecting` and the CLU-20
+    `STORE — complete replica on every member …` line.
+  - **`LEASES`** — one row per peripheral: three score bars (4/8/12 px, filled
+    by `lease.score`, `aria-label` `link score N of 3`), the owner with the
+    capability word and `· via <device>` on the proxied path, the active permit
+    as `permit · fence <n> · <x> s left` or `no permit` while nothing is
+    written, and the row state word (`permit` / `lost` / `halted` / `stale`);
+    `lost` reads `lost · re-claim` as words — the cluster re-claims the
+    peripheral itself, so there is no button (Q65 = a). An empty inventory
+    prints the record-only note instead of rows.
+  - **`KNOWN`** (Q66 = b, read-only) — one row per published remembered device:
+    the name, the role word, the source-priority rank when the role has one
+    (`priority 1`; `control` reports `null` and prints none) and
+    `remembered by <member>`. No control affordance and no bars.
+  - without a session the screen prints the session empty-state note and draws
+    none of the four sections.
+- **Helpers exported from `Cluster.ts`** — `roleWord`, `presenceWord`,
+  `capabilityWord`, `leaseStateWord`, `permitTtlText`, `quorumChipText`,
+  `noticeText`, `deviceKindWord`, `ownsText`.
+- **Copy** — `screens.cluster.session.*` (sections, roles, presence, quorum,
+  store, reconnecting, scoreLabel/scoreOutOf, lease.*, known.*, capability.*,
+  ttlLeft, via, notice.<kind>).
+- **No new command** (the registry stays at 8), no `cluster_take_over`, no Rust
+  change — the session and KNOWN DTOs landed with CS-03 and CS-08.
+- **Fixtures** — `cluster-state.json` carries one `known` row (control,
+  priority `null`); `cluster-state-connected.json` carries two (control with
+  `null`, heart-rate with priority 1); the other sets keep `known: []`.
+- **Tests** — `ui/src/screens/Cluster.test.ts` describe "Cluster session block
+  (CS-12 …)": the word helpers and pass-throughs, the pre-ride state (members,
+  pair chip, `STORE —` line, lease without an active permit, read-only KNOWN,
+  empty band), the running state (active permit with fence and TTL, TTL
+  rebuild on the 1 Hz tick, three members, two KNOWN rows), the notice band
+  (one notice, newest kind, every kind worded, cleared to hidden), reconnecting
+  cluster / no quorum / lost peripheral, record-only inventory with the
+  `record_only` notice and the empty KNOWN list, the no-session empty state,
+  the wide rows with both KNOWN shapes, and a failover + claim conflict.
+  `ui/e2e/cluster.spec.ts` — the six-width gate and the wide/compact row
+  counts now include the three session rows (8), the section labels start with
+  `Members`, `Quorum`, `Leases`, `Known`.
+
+## Ride surfaces: role slot, controls, notices, chips (Cluster-Session CS-13, CLU-10, CLU-12, CLU-19, PLT-03, 2026-12-30)
+
+The ride screen reads the `session` block of the shell's 1 Hz `cluster_state`
+read (no new command) and shows the cluster facts on the same workout layout
+every member has — no read-only mirror, no `Take over` row or dialog (Q16 = c,
+Q18 = c, Q65 = a).
+
+- **`ui/src/screens/workout/cluster.ts`** (new) — the pure mapping and the
+  surfaces: `roleSlotText` (the five CS-13 states `Main`,
+  `Mirrored · <device> leads`, `Main · no write`, `Record only`,
+  `reconnecting cluster`, plus the Cluster screen's `joining` / `display only`
+  for the remaining contract roles), `clusterChips` (one chip per live lease:
+  score 1–3 as three
+  bars, `<Kind> · <name> · <capability>`, `· via <device>` while proxied),
+  `sessionClusterNotice` (all ten session notice kinds through the Cluster
+  screen's one-line copy `noticeText` — one notice of one kind reads the same
+  in the band and the rail; severity → tone, no action),
+  `notAppliedClusterNotice`, `queuedClusterNotice`
+  (the local `not applied` notice wins while it stands), `pendingActionOf` /
+  `pendingControl` / `pendingAcknowledged` (the acknowledgement rule), and the
+  DOM writers `renderRoleSlot` / `renderClusterChips`. `isRecordOnly` reads the
+  DTO's `recordOnly` flag (the core owns the CLU-15 rule).
+- **`ui/src/app.ts`** — a 1 Hz `cluster_state` read beside the 100 ms ride poll
+  while the workout route is mounted (`CLUSTER_POLL_MS`, one read in flight,
+  best effort: a failed read keeps the last session and never touches the
+  ride's poll or recording). On a non-Main session a ride command
+  (`pause`/`resume`/`next_block`/`step_scale`/`set_free_target`/`set_gear`/
+  `set_control_mode`) first calls `Workout.beginPending(...)`; the scale tap
+  skips the optimistic scale buffer and the mode switch skips its optimistic
+  override — nothing is applied before the answer.
+- **`ui/src/screens/Workout.ts` / `Workout.css`** — the wide L03 topbar row
+  gained `.sb-screen-workout__role`: an absolutely positioned role/state slot
+  (right-aligned, 13/400 secondary copy) inside the 64 px topbar row, so it
+  moves nothing in any of the five states (NFR-27, NFR-50). The bottom bar
+  carries `.sb-screen-workout__chips` between the scale control and the
+  ERG | SIM switch; both the slot and the chips hide without a session, so a
+  standalone ride keeps its bar. The pending ring (`.sb-screen-workout__pending`,
+  the shared `createSpinner` + `Applying…`) is overlaid on the pressed control
+  — the Pause/Next slot, the scale stepper, the free stepper or the mode
+  switch — and takes no layout space. `beginPending` arms a 5 s timer
+  (`ACK_TIMEOUT_MS`); the polled DTO clears the wait when it shows the asked
+  state, the timer clears it with one quiet `Not applied` notice and the screen
+  unchanged. `dismissClusterNotice` (a tap on the row) clears the local notice;
+  a session cluster notice is a read-only status row whose tap emits the inert
+  `clusterNotice` word and never reopens an announcement.
+- **`ui/src/screens/workout/notices.ts`** — `showClusterNoticeRow` (phone
+  reserved row) and `showRailClusterNotice` (wide rail, 56 px kept, Pause/Sim
+  slots hidden): a cluster notice queues behind an open ERG setpoint notice or
+  standing state in both compositions and takes the box only when none stands.
+- **Copy** — the shared session vocabulary (role, kind, capability, score
+  label, `via`, the ten notice sentences) is the Cluster screen's catalogue
+  `screens.cluster.session.*` / `screens.cluster.words.join` (CS-12), reused
+  here so both surfaces name the same facts the same way; the ride's own words
+  live under `screens.workout.cluster.*` (`no write`, `leads`, `Record only`,
+  `reconnecting cluster`, `Applying…`, `Not applied`).
+- **Tests** — `ui/src/screens/workout/cluster.test.ts` (role words, chips,
+  notices, the acknowledgement rule, the wide slot/chips in the DOM, the notice
+  queueing behind an ERG notice, the ring on each control, the ~5 s timeout
+  with the quiet notice and the screen unchanged, the phone reserved row, role
+  change clearing a pending press), `ui/src/app-live.test.ts` (the 1 Hz read,
+  one read in flight, a non-Main scale and mode press held until the answer,
+  the best-effort failure keeping the ride mounted).
+- **Recorded conflicts / decisions** — (1) the role/state slot is the L03 wide
+  topbar slot the CS-13 scope names; the phone's 04 composition has no topbar
+  and its 844 frame fits only if nothing grows, so the compact screen keeps the
+  `data-cluster-role` attribute for tests/e2e and the phone surface stays the
+  reserved notice row plus the cluster screen (CS-12/CS-14 may revisit).
+  (2) `Stop` / `Ride end` keep their existing paths (`end_workout` /
+  `finish_ride`): the shell routes to the summary on the answer, so there is no
+  screen left to spin on; the pending ring covers the in-ride controls.
+  (3) A late command answer after the 5 s notice is painted as the core sends
+  it; the quiet notice stays until the athlete taps it (the notice is local
+  feedback, not a replicated state).

@@ -29,6 +29,12 @@ export const WORKOUT_ACTIONS = {
   // The local hint of a refused mode switch (operator report 2026-12-20): a
   // tap on the reserved notice row dismisses it without asking the core.
   dismissModeHint: "dismissModeHint",
+  // The local quiet `not applied` cluster notice (CS-13, PLT-03): a tap on
+  // the reserved row dismisses it — nothing is sent to the core or the Main.
+  dismissClusterNotice: "dismissClusterNotice",
+  // A session cluster notice is a read-only status display (CLU-12): a tap
+  // emits this inert word so the row never reopens an unrelated announcement.
+  clusterNotice: "clusterNotice",
   exit: "exit",
   window: "window",
   // The guarded mid-workout leave (UI-22, PLT-16): `exit` opens the

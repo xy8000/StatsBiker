@@ -240,7 +240,17 @@ fn clu04_the_measured_reach_lands_in_the_table_on_every_member_within_three_seco
     );
     // The internal diagnostics carry the measured reach and its measurements;
     // the session state (the DTO side) carries neither reach nor weight
-    // (NFR-55).
+    // (NFR-55). The lane publishes its own reach on the next fast tick after
+    // the recompute, so wait for the diagnostics to settle on the same value
+    // the table row carries (the row is committed a Raft round trip later).
+    assert!(
+        wait_until(2_000, || {
+            hub.service.session_handle().status().reach.points() == hub.reach_points().unwrap_or(0)
+        }),
+        "the published diagnostics agree with the table row: diagnostics {:?} row {:?}",
+        hub.service.session_handle().status().reach,
+        hub.reach_points()
+    );
     let status = hub.service.session_handle().status();
     assert_eq!(status.reach.points(), hub.reach_points().unwrap());
     let measurements = status

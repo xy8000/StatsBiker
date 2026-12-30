@@ -81,7 +81,11 @@ export interface WorkoutParts {
 
 /** The wide L03 Ride elements (UI-20): the Laptop-shell-free full-screen block. */
 export interface WideParts {
+  /** The topbar row: the contract RideTopbar plus the cluster role/state slot (CS-13). */
+  top: HTMLDivElement;
   topbar: RideTopbar;
+  /** The role/state slot word (`Main`, `Mirrored · <device> leads`, …); hidden without a session. */
+  roleSlot: HTMLSpanElement;
   body: HTMLDivElement;
   stats: HTMLElement;
   power: StatPower;
@@ -93,6 +97,8 @@ export interface WideParts {
   graph: RideGraph;
   overview: OverviewStrip;
   bar: HTMLDivElement;
+  /** The bottom-bar peripheral chips (CS-13, CLU-19); hidden when the inventory has none. */
+  chips: HTMLDivElement;
   railContent: HTMLDivElement;
   railNotice: Notice;
   railCount: HTMLSpanElement;

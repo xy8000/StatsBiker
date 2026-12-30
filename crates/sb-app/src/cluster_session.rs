@@ -145,6 +145,7 @@ pub fn notice_copy_key(kind: SessionNoticeKind) -> &'static str {
         SessionNoticeKind::NoEligibleMain => "cluster.notice.no_eligible_main",
         SessionNoticeKind::PairingRequest => "cluster.notice.pairing_request",
         SessionNoticeKind::RecordOnly => "cluster.notice.record_only",
+        SessionNoticeKind::NotApplied => "cluster.notice.not_applied",
     }
 }
 

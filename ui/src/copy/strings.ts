@@ -741,6 +741,34 @@ export const strings = {
       target: "TARGET",
       enforcedInErg: "ENFORCED IN ERG",
       notEnforced: "NOT ENFORCED",
+      // Cluster-Session CS-13: the ride's cluster surfaces — the topbar
+      // role/state slot, the bottom-bar peripheral chips, the cluster notices
+      // of the reserved rail and the `Applying…` word beside the pending ring
+      // (CLU-10, CLU-12, CLU-19, PLT-03, DSN-10). The shared session words and
+      // the notice copy are the Cluster screen's catalogue
+      // (`screens.cluster.session.*`, CS-12) so both surfaces say the same
+      // thing; only the ride-specific words live here.
+      cluster: {
+        role: {
+          // `Main · no write` (DSN-10 ride frames): the leading member without
+          // quorum, and the two fragments the other role words are built from.
+          noWrite: "no write",
+          leads: "leads",
+          recordOnly: "Record only",
+          reconnecting: "reconnecting cluster"
+        },
+        pending: {
+          applying: "Applying…"
+        },
+        // The quiet `not applied` notice of a control the Main never
+        // acknowledged (PLT-03) — local feedback, not a session notice.
+        notice: {
+          notApplied: {
+            label: "Not applied",
+            cause: "no acknowledgement from the Main · the screen stays as it was"
+          }
+        }
+      },
       // The guarded mid-workout leave (UI-22, PLT-16): the `DialogDanger` the
       // exit control opens. It warns, names what happens to the ride (it keeps
       // recording while the dialog is open; confirming ends and saves it and
@@ -1248,6 +1276,97 @@ export const strings = {
         // DSN-10's REPLICATION column caption (wide table; the compact meta
         // line carries the same words inline).
         caption: "LAST CONVERGED · PENDING · STATE",
+      },
+      // CS-12 (CLU-03, CLU-06, CLU-07, CLU-12, CLU-15, CLU-18, CLU-19,
+      // CLU-20, NFR-55): the session block of the screen — the 56 px notice
+      // band and the MEMBERS / QUORUM / LEASES / KNOWN sections above
+      // REPLICATION in the DSN-10 order. The DTO supplies the machine words,
+      // the names and the numbers; every label is a catalogue string.
+      session: {
+        sections: {
+          members: "Members",
+          quorum: "Quorum",
+          leases: "Leases",
+          known: "Known"
+        },
+        // Q66 = b: no session yet — it forms by itself (plan §4.8).
+        empty: "No session yet — it forms by itself when a paired device is on the local network.",
+        // This device's own role word (`session.role`) in the QUORUM block.
+        roleLead: "This device",
+        roles: {
+          main: "Main",
+          mirrored: "Mirrored",
+          joining: "joining",
+          lost: "lost",
+          displayOnly: "display only"
+        },
+        presence: {
+          current: "current",
+          silent: "silent",
+          lost: "lost"
+        },
+        // `Quorum 2 of 3` ("Quorum 1 of 2 · pair" at N = 2, CLU-06).
+        quorum: {
+          lead: "Quorum",
+          of: "of",
+          pair: "pair",
+          held: "held",
+          noQuorum: "no quorum"
+        },
+        // CLU-20's completeness statement — the DSN-10 `STORE —` line.
+        store:
+          "STORE — complete replica on every member · any one device works alone with the others off · a joiner is complete when its snapshot lands",
+        // Q19/Q20: the drop rule's overview word.
+        reconnecting: "reconnecting cluster",
+        // CLU-15 / CLU-19: the link score as three bars, never a number.
+        scoreLabel: "link score",
+        scoreOutOf: "of 3",
+        lease: {
+          // CLU-15: record-only while no trainer is in the inventory.
+          empty: "No peripheral in the inventory — a record-only ride until one connects.",
+          owner: "owner",
+          permit: "permit",
+          noPermit: "no permit",
+          fence: "fence",
+          // CLU-18: a lost peripheral is re-claimed by the cluster itself
+          // (Q16 = c: no user action) — the row says so in words, no button.
+          reclaim: "re-claim",
+          state: {
+            permit: "permit",
+            lost: "lost",
+            halted: "halted",
+            stale: "stale"
+          }
+        },
+        known: {
+          empty: "No remembered device published yet.",
+          priority: "priority",
+          // The member whose remembered list carries the row (CS-08).
+          rememberedBy: "remembered by"
+        },
+        capability: {
+          control: "control",
+          read: "read"
+        },
+        // `2.1 s left` — the remaining permit validity the DTO carries.
+        ttlLeft: "s left",
+        // CLU-16: the proxied path word (`via Pixel 8`).
+        via: "via",
+        // CLU-12: the ten notice kinds (the eight drawn DSN-10 kinds plus
+        // `no eligible Main`, CLU-05, and `record only`, CLU-15). One line
+        // each, no action slot.
+        notice: {
+          role_change: "Role changed · a new Main holds the session",
+          link_step: "A peripheral link stepped down",
+          quorum_loss: "No quorum · writing stopped, recording continues",
+          quorum_restored: "Quorum restored · writes resumed",
+          controller_change: "Controller changed · a peripheral has a new controller",
+          peripheral_lost: "Peripheral lost · no samples",
+          claim_conflict: "Claim conflict · one peripheral, two claimants",
+          no_eligible_main: "No eligible Main · every link is marginal",
+          pairing_request: "Pairing request · a device wants to pair",
+          record_only: "No trainer · record only"
+        }
       },
       transport: {
         wired: "Wired",

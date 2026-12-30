@@ -115,6 +115,14 @@ export type {
   ClusterPairingOutcomeDto,
   ClusterPeerDto,
   ClusterRefusedPeerDto,
+  // Cluster-Session (CS-03 / CS-12): the session block of the cluster state.
+  ClusterSessionDto,
+  ClusterSessionKnownDto,
+  ClusterSessionLeaseDto,
+  ClusterSessionMemberDto,
+  ClusterSessionNoticeDto,
+  ClusterSessionPermitDto,
+  ClusterSessionQuorumDto,
   ClusterStateDto,
   ClusterThisDeviceDto,
   // Issue 639 (PLT-20, CLU-01): the Diagnostics read-only cluster log.

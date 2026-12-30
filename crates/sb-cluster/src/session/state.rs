@@ -72,6 +72,13 @@ pub const KEY_TICK: &str = "tick";
 pub const KEY_NOW_MS: &str = "now_ms";
 pub const KEY_LAST_ACTION: &str = "last_action";
 pub const KEY_APPLIED_EVENTS: &str = "applied_events";
+/// CLU-10: the one finalisation of the session's ride — the ride id the Main
+/// finalised, the digest of the Main's shadow log it finalised from, the log's
+/// row count and the instant. Written once per ride by the Main.
+pub const KEY_FINALISED_RIDE: &str = "finalised_ride";
+pub const KEY_FINALISED_DIGEST: &str = "finalised_digest";
+pub const KEY_FINALISED_ROWS: &str = "finalised_rows";
+pub const KEY_FINALISED_AT: &str = "finalised_at";
 
 /// The phase word of a paused session.
 pub const PHASE_RUNNING: &str = "running";

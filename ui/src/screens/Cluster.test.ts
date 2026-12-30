@@ -16,7 +16,7 @@ import clusterStatePairingFixture from "../../tests/fixtures/cluster-state-pairi
 import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
 import clusterStateReplicationFixture from "../../tests/fixtures/cluster-state-replication.json";
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
-import { t } from "../copy/strings";
+import { t, type StringKey } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type ClusterPairingOutcomeDto, type ClusterStateDto, type Transport } from "../ipc";
 import { formatClockTimeSeconds } from "../lib/format";
@@ -29,24 +29,33 @@ import {
   ScreenCluster,
   TRUST_KEYS,
   attemptsLeftText,
+  capabilityWord,
+  deviceKindWord,
   formatPairingCode,
   isPermissionFailure,
   isReachable,
   lastConvergedClockText,
   lastConvergedText,
+  leaseStateWord,
   nearbyAction,
   nearbyStateWord,
+  noticeText,
+  ownsText,
   pairedMeta,
   pairingFailureDialog,
   pairingFailureReasonText,
   pairingOutcomeLine,
   pendingCountText,
+  permitTtlText,
+  presenceWord,
+  quorumChipText,
   refusalForOutcome,
   refusalNoteFor,
   refusalNoteText,
   refusalReasonText,
   refusedOnlyPeers,
   replicationStateWord,
+  roleWord,
   shortIdText,
   transportWord
 } from "./Cluster";
@@ -546,6 +555,10 @@ describe("Cluster mounting and states", () => {
       (entry) => entry.textContent
     );
     expect(labels).toEqual([
+      "Members",
+      "Quorum",
+      "Leases",
+      "Known",
       "This device",
       "Nearby",
       "Paired devices",
@@ -2112,6 +2125,10 @@ describe("Cluster row actions", () => {
       (entry) => entry.textContent
     );
     expect(labels).toEqual([
+      "Members",
+      "Quorum",
+      "Leases",
+      "Known",
       "This device",
       "Nearby",
       "Paired devices",
@@ -2528,5 +2545,355 @@ describe("Cluster replication status (CLU-23, DSN-10)", () => {
       "Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone."
     );
     expect(trust.join(" ")).not.toContain("do not move yet");
+  });
+});
+
+describe("Cluster session block (CS-12: MEMBERS, QUORUM, LEASES, KNOWN, notice band)", () => {
+  const NOTICE_KEYS_LIST: readonly StringKey[] = [
+    "screens.cluster.session.notice.role_change",
+    "screens.cluster.session.notice.link_step",
+    "screens.cluster.session.notice.quorum_loss",
+    "screens.cluster.session.notice.quorum_restored",
+    "screens.cluster.session.notice.controller_change",
+    "screens.cluster.session.notice.peripheral_lost",
+    "screens.cluster.session.notice.claim_conflict",
+    "screens.cluster.session.notice.no_eligible_main",
+    "screens.cluster.session.notice.pairing_request",
+    "screens.cluster.session.notice.record_only"
+  ];
+
+  const sessionOf = (state: ClusterStateDto): NonNullable<ClusterStateDto["session"]> => {
+    const session = state.session;
+    if (session === null || session === undefined) throw new Error("fixture has no session");
+    return session;
+  };
+
+  it("maps the session words and passes unknown words through", () => {
+    expect(roleWord("main")).toBe("Main");
+    expect(roleWord("mirrored")).toBe("Mirrored");
+    expect(roleWord("joining")).toBe("joining");
+    expect(roleWord("lost")).toBe("lost");
+    expect(roleWord("displayOnly")).toBe("display only");
+    expect(roleWord("odd")).toBe("odd");
+    expect(presenceWord("current")).toBe("current");
+    expect(presenceWord("silent")).toBe("silent");
+    expect(presenceWord("odd")).toBe("odd");
+    expect(capabilityWord("control")).toBe("control");
+    expect(capabilityWord("read")).toBe("read");
+    expect(capabilityWord("odd")).toBe("odd");
+    expect(leaseStateWord("permit")).toBe("permit");
+    expect(leaseStateWord("halted")).toBe("halted");
+    expect(leaseStateWord("stale")).toBe("stale");
+    expect(leaseStateWord("lost")).toBe("lost · re-claim");
+    expect(leaseStateWord("odd")).toBe("odd");
+    expect(permitTtlText(2100)).toBe("2.1 s left");
+    expect(permitTtlText(0)).toBe("0.0 s left");
+    expect(permitTtlText(-40)).toBe("0.0 s left");
+    expect(permitTtlText(Number.NaN)).toBe("0.0 s left");
+    expect(quorumChipText({ members: 3, quorum: 2, held: true, pair: false })).toBe("Quorum 2 of 3");
+    expect(quorumChipText({ members: 2, quorum: 1, held: true, pair: true })).toBe(
+      "Quorum 1 of 2 · pair"
+    );
+    expect(deviceKindWord("trainer")).toBe("Trainer");
+    expect(deviceKindWord("heart_rate")).toBe("Heart rate");
+    expect(deviceKindWord("power")).toBe("Power");
+    expect(deviceKindWord("cadence")).toBe("Cadence");
+    expect(deviceKindWord("speed")).toBe("Speed");
+    expect(deviceKindWord("odd")).toBe("odd");
+    expect(ownsText(["trainer", "heart_rate"])).toBe("Trainer, Heart rate");
+    expect(ownsText([])).toBe("—");
+    for (const key of NOTICE_KEYS_LIST) {
+      const kind = key.split(".").at(-1) ?? "";
+      expect(noticeText(kind)).toBe(t(key));
+    }
+    expect(noticeText("odd")).toBe("odd");
+  });
+
+  it("renders the pre-ride session: MEMBERS, the pair chip, LEASES without an active permit and the read-only KNOWN list", async () => {
+    const { screen } = await mountReady();
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels.slice(0, 4)).toEqual(["Members", "Quorum", "Leases", "Known"]);
+
+    // CLU-03: the membership rows carry role, presence and transport — and no
+    // device rating (NFR-55).
+    const members = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="member"]')];
+    expect(members).toHaveLength(2);
+    const first = members[0]?.querySelector("sb-cluster-row-phone");
+    expect(first?.getAttribute("name")).toBe("LP-XPS 15");
+    expect(first?.getAttribute("meta")).toBe("laptop · Main · Wired");
+    expect(first?.getAttribute("state")).toBe("current");
+    expect(members[1]?.querySelector("sb-cluster-row-phone")?.getAttribute("meta")).toBe(
+      "phone · Mirrored · Wi-Fi"
+    );
+    expect(members.every((row) => row.querySelector("sb-button-secondary") === null)).toBe(true);
+    const memberText = members.map((row) => row.textContent ?? "").join(" ").toLowerCase();
+    expect(memberText).not.toContain("weight");
+    expect(memberText).not.toContain("reach");
+    expect(memberText).not.toContain("score");
+
+    // CLU-06: the pair chip and the CLU-20 `STORE —` line.
+    expect(screen.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
+      "Quorum 1 of 2 · pair"
+    );
+    expect(screen.querySelector(".sb-screen-cluster__quorum-state")?.textContent).toBe("held");
+    expect(screen.querySelector(".sb-screen-cluster__quorum-role")?.textContent).toBe(
+      "This device · Main"
+    );
+    const reconnect = screen.querySelector<HTMLElement>(".sb-screen-cluster__quorum-reconnect");
+    expect(reconnect?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-cluster__store")?.textContent).toBe(
+      "STORE — complete replica on every member · any one device works alone with the others off · a joiner is complete when its snapshot lands"
+    );
+
+    // CLU-07 / CLU-15: nothing is written, so the row shows NO active permit.
+    const lease = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');
+    expect(lease?.getAttribute("data-peripheral-id")).toBe("tacx-neo-2t");
+    expect(lease?.getAttribute("data-state")).toBe("permit");
+    expect(lease?.querySelector(".sb-screen-cluster__lease-name")?.textContent).toBe("Tacx NEO 2T");
+    expect(lease?.querySelector(".sb-screen-cluster__lease-owner")?.textContent).toBe(
+      "LP-XPS 15 · control"
+    );
+    expect(lease?.querySelector(".sb-screen-cluster__lease-permit")?.textContent).toBe(
+      "no permit"
+    );
+    expect(lease?.querySelector(".sb-screen-cluster__lease-state")?.textContent).toBe("permit");
+    const bars = [...(lease?.querySelectorAll(".sb-screen-cluster__bar") ?? [])];
+    expect(bars.map((bar) => bar.getAttribute("data-lit"))).toEqual(["true", "true", "true"]);
+    expect(lease?.querySelector(".sb-screen-cluster__bars")?.getAttribute("aria-label")).toBe(
+      "link score 3 of 3"
+    );
+
+    // Q66 = b: the remembered list is read-only — no control, no score.
+    const known = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="known"]')];
+    expect(known).toHaveLength(1);
+    const knownRow = known[0]?.querySelector("sb-cluster-row-phone");
+    expect(knownRow?.getAttribute("name")).toBe("Wahoo Kickr");
+    expect(knownRow?.getAttribute("meta")).toBe("Trainer · remembered by LP-XPS 15");
+    expect(known[0]?.querySelector("sb-button-secondary")).toBeNull();
+    expect(known[0]?.querySelector(".sb-screen-cluster__bars")).toBeNull();
+
+    // No notice: the reserved band stays (56 px) and holds nothing.
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    expect(band).not.toBeNull();
+    expect(band?.getAttribute("data-notice")).toBe("");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.hidden).toBe(true);
+  });
+
+  it("renders the running session with the active permit and the notice band", async () => {
+    const { screen } = await mountReady(connectedState());
+    const notice = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    expect(notice?.hidden).toBe(false);
+    expect(notice?.getAttribute("data-kind")).toBe("role_change");
+    expect(notice?.getAttribute("data-severity")).toBe("info");
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.role_change")
+    );
+    expect(screen.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
+      "Quorum 2 of 3"
+    );
+    // CLU-07: the owner + active permit with fence and TTL state.
+    const lease = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');
+    expect(lease?.querySelector(".sb-screen-cluster__lease-permit")?.textContent).toBe(
+      "permit · fence 7 · 2.1 s left"
+    );
+    expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="member"]')).toHaveLength(3);
+    expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="known"]')).toHaveLength(2);
+
+    // The 1 Hz poll rebuilds only when a field changed: a new TTL updates the row.
+    const next = connectedState();
+    const nextSession = sessionOf(next);
+    const permit = nextSession.leases[0]?.activePermit ?? null;
+    if (permit === null) throw new Error("fixture lease has no permit");
+    permit.expiresInMs = 900;
+    screen.applyState(next);
+    await flush();
+    expect(
+      screen.querySelector(".sb-screen-cluster__lease-permit")?.textContent
+    ).toBe("permit · fence 7 · 0.9 s left");
+  });
+
+  it("holds one notice in the band and follows the newest kind", async () => {
+    const { screen } = await mountReady(connectedState());
+    expect(screen.querySelectorAll(".sb-screen-cluster__notice")).toHaveLength(1);
+    const state = connectedState();
+    const session = sessionOf(state);
+    session.notice = { kind: "no_eligible_main", severity: "warning", atMs: 1798342700000 };
+    screen.applyState(state);
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-cluster__notice")).toHaveLength(1);
+    const notice = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    expect(notice?.getAttribute("data-kind")).toBe("no_eligible_main");
+    expect(notice?.getAttribute("data-severity")).toBe("warning");
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.no_eligible_main")
+    );
+    session.notice = null;
+    screen.applyState(state);
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe("");
+  });
+
+  it("words every notice kind in the band", async () => {
+    const { screen } = await mountReady(connectedState());
+    for (const key of NOTICE_KEYS_LIST) {
+      const kind = key.split(".").at(-1) ?? "";
+      const state = connectedState();
+      sessionOf(state).notice = { kind, severity: "warning", atMs: 1798342700000 };
+      screen.applyState(state);
+      await flush();
+      expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(t(key));
+      expect(
+        screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.getAttribute("data-kind")
+      ).toBe(kind);
+    }
+  });
+
+  it("states reconnecting cluster, no quorum and a lost peripheral", async () => {
+    const state = connectedState();
+    const session = sessionOf(state);
+    session.reconnecting = true;
+    session.quorum = { members: 3, quorum: 2, held: false, pair: false };
+    session.notice = { kind: "quorum_loss", severity: "warning", atMs: 1798342700000 };
+    const lease = session.leases[0];
+    if (lease === undefined) throw new Error("fixture has no lease");
+    lease.activePermit = null;
+    lease.state = "lost";
+    const { screen } = await mountReady(state);
+
+    const reconnect = screen.querySelector<HTMLElement>(".sb-screen-cluster__quorum-reconnect");
+    expect(reconnect?.hidden).toBe(false);
+    expect(reconnect?.textContent).toBe("reconnecting cluster");
+    expect(screen.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
+      "Quorum 2 of 3"
+    );
+    const chip = screen.querySelector<HTMLElement>(".sb-screen-cluster__quorum-chip");
+    expect(chip?.getAttribute("data-held")).toBe("false");
+    const quorumState = screen.querySelector<HTMLElement>(".sb-screen-cluster__quorum-state");
+    expect(quorumState?.textContent).toBe("no quorum");
+    expect(quorumState?.getAttribute("data-held")).toBe("false");
+    const row = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');
+    expect(row?.getAttribute("data-state")).toBe("lost");
+    expect(row?.querySelector(".sb-screen-cluster__lease-state")?.textContent).toBe(
+      "lost · re-claim"
+    );
+    expect(row?.querySelector(".sb-screen-cluster__lease-permit")?.textContent).toBe("no permit");
+  });
+
+  it("states the record-only inventory and the empty KNOWN list", async () => {
+    const state = connectedState();
+    const session = sessionOf(state);
+    session.leases = [];
+    session.known = [];
+    session.recordOnly = true;
+    session.notice = { kind: "record_only", severity: "info", atMs: 1798342700000 };
+    const { screen } = await mountReady(state);
+    const leasesEmpty = [...screen.querySelectorAll<HTMLElement>(".sb-screen-cluster__session-empty")];
+    const notes = leasesEmpty.map((entry) => entry.textContent);
+    expect(notes).toContain(t("screens.cluster.session.lease.empty"));
+    expect(notes).toContain(t("screens.cluster.session.known.empty"));
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__leases")?.hidden).toBe(true);
+    const knownList = screen.querySelector<HTMLElement>(".sb-screen-cluster__known-list");
+    expect(knownList?.hidden).toBe(true);
+    expect(screen.querySelectorAll('.sb-screen-cluster__lease[data-kind="lease"]')).toHaveLength(0);
+    // CLU-15: the standing record-only notice words itself in the band.
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.record_only")
+    );
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.getAttribute("data-kind")
+    ).toBe("record_only");
+  });
+
+  it("shows the session empty state and no session sections without a session", async () => {
+    const { screen } = await mountReady(emptyState());
+    expect(screen.querySelector(".sb-screen-cluster__band")).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__lease")).toBeNull();
+    expect(screen.querySelectorAll('.sb-screen-cluster__row[data-kind="member"]')).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-cluster__session-empty")?.textContent).toBe(
+      t("screens.cluster.session.empty")
+    );
+    const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
+      (entry) => entry.textContent
+    );
+    expect(labels).toEqual([
+      "This device",
+      "Nearby",
+      "Paired devices",
+      "Replication",
+      "What trust means"
+    ]);
+  });
+
+  it("renders the wide session rows, the score bars and the proxied path", async () => {
+    const state = connectedState();
+    const session = sessionOf(state);
+    const lease = session.leases[0];
+    if (lease === undefined) throw new Error("fixture has no lease");
+    lease.score = 2;
+    lease.viaDeviceName = "Pixel 8";
+    lease.viaDeviceId = "a41f0b2c3d4e5f60718293a4b5c6d7e8";
+    const { screen } = await mountReady(state, { wide: true });
+    const members = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="member"]')];
+    const wide = members[0]?.querySelector("sb-cluster-row-wide");
+    expect(wide).not.toBeNull();
+    expect(wide?.getAttribute("name")).toBe("LP-XPS 15");
+    expect(wide?.querySelector(".sb-cluster-row-wide__role")?.textContent).toBe("Main");
+    expect(wide?.getAttribute("owns")).toBe("Trainer");
+    expect(wide?.getAttribute("controls")).toBe("Wired");
+    expect(wide?.getAttribute("state")).toBe("current");
+    const leaseRow = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');
+    expect(leaseRow?.querySelector(".sb-screen-cluster__lease-owner")?.textContent).toBe(
+      "LP-XPS 15 · control · via Pixel 8"
+    );
+    const bars = [...(leaseRow?.querySelectorAll(".sb-screen-cluster__bar") ?? [])];
+    expect(bars.map((bar) => bar.getAttribute("data-lit"))).toEqual(["true", "true", "false"]);
+    expect(leaseRow?.querySelector(".sb-screen-cluster__bars")?.getAttribute("aria-label")).toBe(
+      "link score 2 of 3"
+    );
+    const knownRows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="known"] sb-cluster-row-wide')];
+    // Control roles carry no source-priority rank (`null`); the heart-rate
+    // row carries its remembered rank 1.
+    expect(knownRows[0]?.getAttribute("name")).toBe("Wahoo Kickr");
+    expect(knownRows[0]?.querySelector(".sb-cluster-row-wide__role")?.textContent).toBe("Trainer");
+    expect(knownRows[0]?.getAttribute("fence")).toBe("");
+    expect(knownRows[0]?.getAttribute("state")).toBe("remembered by LP-XPS 15");
+    expect(knownRows[1]?.getAttribute("name")).toBe("Garmin HRM");
+    expect(knownRows[1]?.querySelector(".sb-cluster-row-wide__role")?.textContent).toBe("Heart rate");
+    expect(knownRows[1]?.getAttribute("fence")).toBe("priority 1");
+    expect(knownRows[1]?.getAttribute("state")).toBe("remembered by Pixel 8");
+  });
+
+  it("renders a failover and a claim conflict from the same rows", async () => {
+    const state = connectedState();
+    const session = sessionOf(state);
+    session.role = "mirrored";
+    session.notice = { kind: "claim_conflict", severity: "warning", atMs: 1798342700000 };
+    const members = session.members;
+    const second = members[1];
+    if (second === undefined) throw new Error("fixture has one member only");
+    second.role = "main";
+    second.owns = ["trainer"];
+    members[0] && (members[0].role = "mirrored");
+    const lease = session.leases[0];
+    if (lease === undefined) throw new Error("fixture has no lease");
+    lease.state = "stale";
+    lease.activePermit = null;
+    const { screen } = await mountReady(state);
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.claim_conflict")
+    );
+    expect(screen.querySelector(".sb-screen-cluster__quorum-role")?.textContent).toBe(
+      "This device · Mirrored"
+    );
+    const rows = [...screen.querySelectorAll('.sb-screen-cluster__row[data-kind="member"] sb-cluster-row-phone')];
+    expect(rows[0]?.getAttribute("meta")).toBe("laptop · Mirrored · Wired");
+    expect(rows[1]?.getAttribute("meta")).toBe("phone · Main · Wi-Fi");
+    expect(
+      screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"] .sb-screen-cluster__lease-state')
+        ?.textContent
+    ).toBe("stale");
   });
 });

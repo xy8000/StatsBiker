@@ -153,7 +153,24 @@
     ],
     "reconnecting": false,
     "recordOnly": false,
-    "known": [],
+    "known": [
+      {
+        "deviceId": "11aa22bb33cc44dd55ee66ff77889900",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "priority": null,
+        "rememberedByDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "rememberedByDeviceName": "LP-XPS 15"
+      },
+      {
+        "deviceId": "22bb33cc44dd55ee66ff77889900aabb",
+        "name": "Garmin HRM",
+        "role": "heart_rate",
+        "priority": 1,
+        "rememberedByDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+        "rememberedByDeviceName": "Pixel 8"
+      }
+    ],
     "notice": {
       "kind": "role_change",
       "severity": "info",
