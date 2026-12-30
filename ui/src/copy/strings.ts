@@ -1258,10 +1258,17 @@ export const strings = {
       // (issue 499, issue 509; CLU-01): one state, one word — the same word Pair
       // uses for its scan window (`screens.pair.capability.scanning`).
       scanning: "Scanning",
+      // Issue 633: the accessible label of the three-bar link indicator on a
+      // device row (CLU-04/CLU-19 amendment 2026-12-30) — never a rating word
+      // and never a number other than "N of 3".
+      link: {
+        none: "no link",
+        level1: "link strength 1 of 3",
+        level2: "link strength 2 of 3",
+        level3: "link strength 3 of 3"
+      },
       words: {
         thisDevice: "this device",
-        connected: "connected",
-        notReachable: "not reachable",
         paired: "paired",
         // The PAIRED cell of a discovered, unpaired device and of a
         // remembered-only (KNOWN) row (issue 632).
@@ -1356,8 +1363,8 @@ export const strings = {
         pair: "Pair…",
         pairConfirm: "Pair",
         cancel: "Cancel",
-        connect: "Connect",
-        disconnect: "Disconnect",
+        // Issue 633: no manual connect or disconnect — pairing is the only
+        // switch (CLU-02/CLU-22); the verbatim copy keys are gone.
         unpair: "Unpair",
         // CLU-02 (issue 544): undo for a refused-only row (same `cluster_unpair`
         // command; the peer was never paired, so the word is Forget).

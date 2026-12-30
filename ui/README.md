@@ -6895,3 +6895,37 @@ surfaces.
   resolved-notice helper), `ui/e2e/cluster.spec.ts` (the extended six-width
   gate and the session-rows test), `ui/e2e/cluster-session.spec.ts` (the six
   tests above). No Rust change, no new command (the registry stays at 8).
+
+## Cluster link indicator — three bars, no Connect/Disconnect, no `not reachable` (issue 633)
+
+Operator finding 2 on the v0.1.27 Cluster screen (the paired row flickered between `not reachable`
+and `connected` and carried a manual `Connect` button):
+
+- **One shared indicator** — `ui/src/lib/linkBars.ts` + `.css`: three bars 4 px wide, 2 px gap,
+  heights 6 / 10 / 14 px, bottom-aligned, 16 × 14 px box, filled `color.accent.brand` / empty
+  `color.text.disabled`. `createLinkBars(level, label)` returns the `role="img"` wrapper with the
+  three `aria-hidden` bars; `deviceLinkLabel(level)` reads `link strength N of 3` / `no link`
+  (`screens.cluster.link.*`), `scoreLinkLabel(score)` reads `link score N of 3`. It is drawn by the
+  wide CONNECTION cell (`ClusterRowWide.connectionSlot`), the compact trail
+  (`ClusterRowPhone.connectionSlot`), the LEASES score column and the ride strip chips (CS-13).
+- **No connection word, no manual switch** — `Connect` and `Disconnect` leave the Cluster screen
+  (pairing is the only switch, CLU-02/CLU-22); `cluster_connect` / `cluster_disconnect` stay
+  registered and are never called; `screens.cluster.words.connected`, `words.notReachable`,
+  `actions.connect`, `actions.disconnect` are removed. `ClusterDeviceRow.connection` / `reachable`
+  become `linkLevel: number | null` (paired rows only; `—` in the wide CONNECTION cell and no bars
+  in the compact trail on this-device, nearby-only, refused-only and remembered rows).
+- **Flicker stays in the core** — the screen renders `ClusterPairedPeerDto.linkLevel` and
+  `clusterState` (both debounced in `sb-cluster`: 5 s silence for lost, two consecutive 2 s
+  recomputes for a down step) and keeps no timer; the raw `connected` flag is not in a row's render
+  signature, so a 1 Hz flap does not repaint the row (DOM test in `Cluster.test.ts`, e2e across all
+  fixtures).
+- **Contract additions** — `connectionSlot` on both row components (persistent, never cleared,
+  `:empty` collapses), recorded in `docs/penpot/master-gaps.md` convention like `actionSlot`;
+  `ClusterRowWide`'s `owns` cell holds the slot beside the text prop.
+- **Docs** — `CLU-19` last clause and `NFR-55` amended in `docs/requirements.md`; the dated
+  `2026-12-30` section appended in `docs/penpot/dsn-10-cluster.md`; OpenProject CSV regenerated.
+- **Tests** — `ui/src/lib/linkBars.test.ts` (clamp, labels, bars, stylesheet contract);
+  `ui/src/screens/Cluster.test.ts` (every level 0…3 from the fixtures wide + compact, `—` on
+  unpaired rows, the flapping-`connected` DOM test, unpair-only actions, forbidden words across all
+  fixtures); `ui/e2e/cluster.spec.ts` (no connection word / button on every fixture at 390 and
+  1440, paired bars label, `Unpair` only).

@@ -1,0 +1,39 @@
+/* Shared three-bar link indicator (CLU-04, CLU-19, issue 633; DSN-10
+ * 2026-12-30): the device row CONNECTION cell, the LEASES score column and
+ * the ride strip chips draw this sheet.
+ *
+ * Geometry: three bars 4 px wide, 2 px gap, heights 6 / 10 / 14 px,
+ * bottom-aligned, 16 x 14 px box; filled = color.accent.brand, empty =
+ * color.text.disabled. The bars are the scan aid, the wrapper carries the
+ * label (`link strength N of 3` / `no link` / `link score N of 3`).
+ */
+
+.sb-link-bars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 2px;
+  inline-size: 16px;
+  block-size: 14px;
+}
+
+.sb-link-bar {
+  inline-size: 4px;
+  background-color: var(--color-text-disabled);
+}
+
+.sb-link-bar:nth-child(1) {
+  block-size: 6px;
+}
+
+.sb-link-bar:nth-child(2) {
+  block-size: 10px;
+}
+
+.sb-link-bar:nth-child(3) {
+  block-size: 14px;
+}
+
+.sb-link-bar[data-lit="true"] {
+  background-color: var(--color-accent-brand);
+}

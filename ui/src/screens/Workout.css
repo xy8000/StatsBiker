@@ -595,23 +595,6 @@
   min-inline-size: 0;
 }
 
-.sb-screen-workout__chip-score {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  block-size: 12px;
-}
-
-.sb-screen-workout__chip-bar {
-  inline-size: 3px;
-  block-size: 8px;
-  background-color: var(--color-border-strong);
-}
-
-.sb-screen-workout__chip-bar[data-on="true"] {
-  background-color: var(--color-status-success);
-}
-
 .sb-screen-workout__chip-via {
   font-size: var(--type-caption);
   font-weight: 400;

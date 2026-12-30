@@ -440,13 +440,13 @@ describe("CS-13 — the wide ride surfaces in the DOM", () => {
     expect(chip?.dataset.chip).toBe("tacx-neo-2t");
     const label = chip?.querySelector("sb-device-chip");
     expect(label?.getAttribute("label")).toBe("Trainer · Tacx NEO 2T · control");
-    const score = chip?.querySelector<HTMLElement>(".sb-screen-workout__chip-score");
+    const score = chip?.querySelector<HTMLElement>(".sb-link-bars");
     expect(score?.getAttribute("aria-label")).toBe(
       `${t("screens.cluster.session.scoreLabel")} 3 ${t("screens.cluster.session.scoreOutOf")}`
     );
     expect(
-      [...(score?.querySelectorAll<HTMLElement>(".sb-screen-workout__chip-bar") ?? [])].map(
-        (bar) => bar.dataset.on
+      [...(score?.querySelectorAll<HTMLElement>(".sb-link-bar") ?? [])].map(
+        (bar) => bar.dataset.lit
       )
     ).toEqual(["true", "true", "true"]);
 
@@ -461,8 +461,8 @@ describe("CS-13 — the wide ride surfaces in the DOM", () => {
       " · via LP-XPS 15"
     );
     expect(
-      [...(proxied?.querySelectorAll<HTMLElement>(".sb-screen-workout__chip-bar") ?? [])].map(
-        (bar) => bar.dataset.on
+      [...(proxied?.querySelectorAll<HTMLElement>(".sb-link-bar") ?? [])].map(
+        (bar) => bar.dataset.lit
       )
     ).toEqual(["true", "true", "false"]);
 

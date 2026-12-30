@@ -104,11 +104,12 @@ test("the wide ride shows the role slot and the chip strip on every member state
   await expect(chips).toBeVisible();
   const trainer = chips.locator('.sb-screen-workout__chip[data-chip="tacx-neo-2t"]');
   await expect(trainer).toContainText("Trainer · Tacx NEO 2T · control");
-  const score = trainer.locator(".sb-screen-workout__chip-score");
-  await expect(score).toHaveAttribute("data-score", "3");
+  // Issue 633: the one three-bar link indicator of the app carries the score.
+  const score = trainer.locator(".sb-link-bars");
+  await expect(score).toHaveAttribute("data-level", "3");
   await expect(score).toHaveAttribute("aria-label", "link score 3 of 3");
-  await expect(score.locator(".sb-screen-workout__chip-bar")).toHaveCount(3);
-  await expect(score.locator('.sb-screen-workout__chip-bar[data-on="true"]')).toHaveCount(3);
+  await expect(score.locator(".sb-link-bar")).toHaveCount(3);
+  await expect(score.locator('.sb-link-bar[data-lit="true"]')).toHaveCount(3);
   await expect(trainer.locator(".sb-screen-workout__chip-via")).toHaveCount(0);
 
   // A Mirrored member of the pair: the lead is named, the trainer is proxied
@@ -119,12 +120,9 @@ test("the wide ride shows the role slot and the chip strip on every member state
   const heart = chips.locator('.sb-screen-workout__chip[data-chip="garmin-hrm-dual"]');
   await expect(heart).toContainText("Heart rate · Garmin HRM · read");
   await expect(heart.locator(".sb-screen-workout__chip-via")).toHaveText("· via LP-XPS 15");
-  await expect(heart.locator(".sb-screen-workout__chip-score")).toHaveAttribute("data-score", "2");
-  await expect(heart.locator(".sb-screen-workout__chip-score")).toHaveAttribute(
-    "aria-label",
-    "link score 2 of 3"
-  );
-  await expect(heart.locator('.sb-screen-workout__chip-bar[data-on="true"]')).toHaveCount(2);
+  await expect(heart.locator(".sb-link-bars")).toHaveAttribute("data-level", "2");
+  await expect(heart.locator(".sb-link-bars")).toHaveAttribute("aria-label", "link score 2 of 3");
+  await expect(heart.locator('.sb-link-bar[data-lit="true"]')).toHaveCount(2);
 
   // Record only (CLU-15): the slot says so and the rail carries the notice.
   await openRide(page, LAPTOP, "cluster-record-only", "main");

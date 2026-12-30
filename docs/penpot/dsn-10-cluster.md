@@ -643,3 +643,39 @@ technical ids are noise. The screen now follows the one-table layout of issue 63
 - **Open items**: the connection indicator (three bars, no `Connect`/`Disconnect`, no
   `not reachable`) is the follow-up UI card (issue 633); the DSN-10 frames are not redrawn
   (Penpot is off), the written record above is the source.
+
+## 2026-12-30 — connection bars on the device rows, no Connect/Disconnect, no `not reachable` (issue 633)
+
+Operator finding 2: the paired row flickered between `not reachable` and `connected` and carried a
+manual `Connect` button. The record above (`TRANSPORT` column, "no device-level rating") is
+amended for the Cluster screen only; the peripheral scores on `LEASES` and the ride strip stay as
+drawn.
+
+- **Auto-connect, no manual connect or disconnect.** A paired peer that is reachable on the local
+  network connects without a click; the core redials a dropped link (1 → 2 → 4 → 8 → 15 s cap,
+  reset on a successful connection). `Connect` and `Disconnect` both leave the screen; pairing is
+  the only switch (CLU-02 / CLU-22). `cluster_connect` / `cluster_disconnect` stay registered in
+  the command registry, the screen never calls them.
+- **One three-bar indicator for device rows and peripheral scores.** Bars 4 px wide, 2 px gap,
+  heights 6 / 10 / 14 px, bottom-aligned, 16 × 14 px box; filled `color.accent.brand`, empty
+  `color.text.disabled`; one shared module (`ui/src/lib/linkBars.*`) draws it for the wide
+  `CONNECTION` cell, the compact row trail, the `LEASES` score column and the ride strip chips.
+  Levels 0–3 on paired rows come from the DTO's `linkLevel` (the cluster link's own measurements
+  on the CLU-04 1–3 scale: RTT p95 ≤ 30 ms / loss ≤ 0.5 % / no reconnect in 5 min → 3; ≤ 80 ms /
+  ≤ 2 % / at most one reconnect → 2; worse → 1; no link → 0), flagged `wired` when both ends are
+  wired. This-device, nearby-only, refused-only and remembered rows show `—` (no link to show);
+  compact shows bars on paired rows only. No connection word anywhere: the row's word is the
+  `STATE` word of #635.
+- **Accessibility.** The bars are `aria-hidden`, the wrapper is `role="img"` with the catalogue
+  label `link strength 1|2|3 of 3` / `no link` (device rows) or `link score N of 3` (peripheral
+  scores); no rating words, no number other than "N of 3", and the device list is never ordered by
+  strength. `CLU-19` and `NFR-55` carry the matching amendment in `docs/requirements.md`.
+- **Flicker rule lives in the core, not the UI.** Connected → lost only after 5 s without an
+  answered keepalive (`LINK_LOST_SILENCE_MS`), lost → connected on the first answered keepalive;
+  the level steps down only after two consecutive 2 s recomputes and up on the first one; level 0
+  only by the lost rule. The UI renders the debounced `linkLevel` and `clusterState` and keeps no
+  timer; the raw `connected` flag never reaches a row's render signature, so a flapping flag does
+  not repaint. A link flap never raises a notice (the 56 px band stays reserved for the CLU-12
+  kinds).
+- **Requirements:** `CLU-19` last clause amended (three bars on a device row allowed, without a
+  word and without a number); `NFR-55` exception added with the five permitted labels.

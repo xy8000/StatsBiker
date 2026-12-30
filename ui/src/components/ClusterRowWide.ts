@@ -65,6 +65,8 @@ interface ClusterRowWideParts {
   subline: HTMLSpanElement;
   role: HTMLSpanElement;
   owns: HTMLSpanElement;
+  ownsText: HTMLSpanElement;
+  connection: HTMLDivElement;
   controls: HTMLSpanElement;
   fence: HTMLSpanElement;
   trail: HTMLDivElement;
@@ -121,17 +123,32 @@ export class ClusterRowWide extends SbElement {
     return this.ensureParts().action;
   }
 
+  /**
+   * The CONNECTION cell's slot (issue 633): a persistent `<div>` inside the
+   * `owns` cell that holds the three-bar link indicator of a paired row. Like
+   * `actionSlot` a re-render never clears it; an empty slot collapses and the
+   * cell falls back to its text prop (`—` on unpaired rows).
+   */
+  get connectionSlot(): HTMLDivElement {
+    return this.ensureParts().connection;
+  }
+
   protected render(): void {
     this.classList.add("sb-cluster-row-wide");
     const parts = this.ensureParts();
 
     this.writeSlots(parts, {
       role: this.role,
-      owns: this.owns,
       controls: this.controls,
       fence: this.fence,
       state: this.state
     });
+    // The CONNECTION cell: the text prop (`—` on unpaired rows) beside the
+    // optional connection slot carrying the indicator; the cell collapses only
+    // when both are empty.
+    parts.ownsText.hidden = this.owns === "";
+    parts.ownsText.textContent = this.owns;
+    parts.owns.hidden = this.owns === "" && parts.connection.childNodes.length === 0;
     // The DEVICE cell holds the name line and the optional second line
     // (`this device` / `id d47e`, issue 638) — written as one text node plus
     // the subline span, so `textContent` stays the name while the subline is
@@ -166,6 +183,11 @@ export class ClusterRowWide extends SbElement {
     const owns = document.createElement("span");
     owns.className = "sb-cluster-row-wide__owns";
     owns.setAttribute("role", "cell");
+    const connection = document.createElement("div");
+    connection.className = "sb-cluster-row-wide__connection";
+    const ownsText = document.createElement("span");
+    ownsText.className = "sb-cluster-row-wide__owns-text";
+    owns.append(connection, ownsText);
     const controls = document.createElement("span");
     controls.className = "sb-cluster-row-wide__controls";
     controls.setAttribute("role", "cell");
@@ -186,7 +208,7 @@ export class ClusterRowWide extends SbElement {
     rule.setAttribute("aria-hidden", "true");
 
     this.replaceChildren(dot, name, role, owns, controls, fence, trail, rule);
-    this.#parts = { dot, name, nameText, subline, role, owns, controls, fence, trail, state, action, rule };
+    this.#parts = { dot, name, nameText, subline, role, owns, ownsText, connection, controls, fence, trail, state, action, rule };
     return this.#parts;
   }
 }
