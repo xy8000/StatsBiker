@@ -1265,8 +1265,13 @@ export class ScreenDevices extends SbElement {
 
     // issue 553: the contention suspicion is one page-level hint above the
     // table, never repeated beside every device row (the DEV-14 connection
-    // limit sentence stays on the refused device's own line).
-    const contention = contentionNote(this.#rows.map((row) => row.line));
+    // limit sentence stays on the refused device's own line). The device
+    // overview prints the `busy` sentence only: a line that merely stopped
+    // answering (`noAnswer`) leaves the hint hidden and empty, no other
+    // wording replaces it.
+    const contention = contentionNote(
+      this.#rows.map((row) => row.line).filter((line) => line.contention === "busy")
+    );
     parts.contention.hidden = contention === null;
     parts.contention.textContent = contention?.label ?? "";
     parts.contention.dataset.contention = contention?.word ?? "";
@@ -1908,7 +1913,7 @@ export class ScreenDevices extends SbElement {
     regulation.hidden = true;
 
     // issue 553: one page-level contention hint above the table (hidden until
-    // a device line carries a contention word).
+    // a device line reports the adapter busy; `noAnswer` never fills it).
     const contention = document.createElement("p");
     contention.className = "sb-screen-devices__contention-note";
     contention.hidden = true;

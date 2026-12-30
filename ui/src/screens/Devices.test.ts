@@ -3014,7 +3014,7 @@ describe("Devices live values and value types (ISSUE-238)", () => {
 });
 
 describe("Devices Bluetooth contention note (issue 553)", () => {
-  it("prints the contention hint once on the page for two stuck devices, never in the rows", async () => {
+  it("prints no contention hint at all for two devices that stopped answering", async () => {
     const stuckA = row(
       {
         id: "ble:kickr",
@@ -3046,9 +3046,54 @@ describe("Devices Bluetooth contention note (issue 553)", () => {
       ...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__contention-note")
     ];
     expect(notes).toHaveLength(1);
+    // The device overview keeps only the `busy` sentence: `noAnswer` leaves the
+    // hint hidden and empty, no other wording replaces it.
+    expect(notes[0]?.hidden).toBe(true);
+    expect(notes[0]?.textContent).toBe("");
+    expect(notes[0]?.getAttribute("data-contention")).toBe("");
+    expect(mounted.screen.querySelectorAll(".sb-screen-devices__connection-note")).toHaveLength(0);
+  });
+
+  it("prints the busy contention hint once above the table, never in the rows", async () => {
+    const stuck = row(
+      {
+        id: "ble:hrm",
+        name: "Garmin HRM",
+        role: "heartRate",
+        state: "reconnecting",
+        ready: false,
+        heartRate: true,
+        contention: "noAnswer"
+      },
+      "heartRate",
+      "fair"
+    );
+    const busy = row(
+      {
+        id: "ble:kickr",
+        name: "Wahoo Kickr",
+        role: "control",
+        state: "reconnecting",
+        ready: false,
+        contention: "busy"
+      },
+      "trainer",
+      "good"
+    );
+    const world = deviceWorld(dtoWith([stuck, busy]));
+    const mounted = await mountScreen({ world });
+    const notes = [
+      ...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__contention-note")
+    ];
+    expect(notes).toHaveLength(1);
     expect(notes[0]?.hidden).toBe(false);
-    expect(notes[0]?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
-    expect(notes[0]?.getAttribute("data-contention")).toBe("noAnswer");
+    expect(notes[0]?.textContent).toBe(t("common.bluetoothContention.busy"));
+    expect(notes[0]?.getAttribute("data-contention")).toBe("busy");
+    const table = mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__table");
+    expect(table).not.toBeNull();
+    expect(
+      notes[0]!.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(mounted.screen.querySelectorAll(".sb-screen-devices__connection-note")).toHaveLength(0);
   });
 
@@ -3100,7 +3145,9 @@ describe("Devices adapter connection limit note (DEV-14 / F4)", () => {
     const pageNote = mounted.screen.querySelector<HTMLElement>(
       ".sb-screen-devices__contention-note"
     );
-    expect(pageNote?.hidden).toBe(false);
-    expect(pageNote?.textContent).toBe(t("common.bluetoothContention.noAnswer"));
+    // The stuck `noAnswer` device adds no page hint: the core's limit sentence
+    // stays the only note on the page.
+    expect(pageNote?.hidden).toBe(true);
+    expect(pageNote?.textContent).toBe("");
   });
 });

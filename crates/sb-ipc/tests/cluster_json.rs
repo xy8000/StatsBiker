@@ -7,9 +7,9 @@ use sb_app::{
     ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterSessionLeaseView,
     ClusterSessionMemberView, ClusterSessionNoticeView, ClusterSessionPermitView,
     ClusterSessionQuorumView, ClusterSessionView, ClusterStateView, ClusterStateWord,
-    ClusterTransportKind, NoticeSeverity, PairingFailure, PairingOutcome, PeerAdvert,
-    PeripheralCapability, PeripheralState, RefusalReason, RefusedPeer, ReplicationState,
-    SessionMemberRole, SessionNoticeKind, ThisDevice, TrustedPeer,
+    ClusterStatus, ClusterTransportKind, NoticeSeverity, PairingFailure, PairingOutcome,
+    PeerAdvert, PeripheralCapability, PeripheralState, RefusalReason, RefusedPeer,
+    ReplicationState, SessionMemberRole, SessionNoticeKind, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -56,6 +56,7 @@ fn view_with_pairing() -> ClusterStateView {
         data_version: 36,
         discovery: ClusterDiscoveryState::Settled,
         cluster_state: None,
+        cluster_status: ClusterStatus::NoSession,
         session: None,
     }
 }
@@ -97,6 +98,7 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
         "dataVersion": 36,
         "discovery": "settled",
         "clusterState": null,
+        "clusterStatus": "no session",
         "session": null
     });
     assert_eq!(json, expected);
@@ -650,4 +652,46 @@ fn clu19_the_link_level_and_cluster_state_fields_round_trip_the_json_contract() 
         assert_eq!(ClusterStateWord::parse(word), Some(state));
     }
     assert_eq!(ClusterStateWord::parse("current"), None);
+}
+
+/// Issue 668 (design comment §3.1/§3.3, NFR-53): `clusterStatus` is the one
+/// word of the big cluster status head — never null, exactly the eight words,
+/// and independent of the aggregate `clusterState` the Diagnostics cluster log
+/// reads.
+#[test]
+fn nfr53_the_cluster_status_head_words_round_trip_the_json_contract() {
+    let words = [
+        "no session",
+        "joining",
+        "reconnecting",
+        "no quorum",
+        "synced",
+        "syncing",
+        "degraded",
+        "error",
+    ];
+    for (status, word) in ClusterStatus::ALL.into_iter().zip(words) {
+        assert_eq!(status.word(), word);
+        assert_eq!(ClusterStatus::parse(word), Some(status));
+        let mut view = view_with_pairing();
+        view.cluster_status = status;
+        let dto = cluster_state_dto(&view);
+        assert_eq!(dto.cluster_status, word);
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["clusterStatus"], serde_json::json!(word));
+        assert!(
+            !json["clusterStatus"].is_null(),
+            "the head word is never null ({word})"
+        );
+    }
+    assert_eq!(ClusterStatus::parse(""), None);
+    assert_eq!(ClusterStatus::parse("connected"), None);
+    // The head reads `clusterStatus` only: the aggregate `clusterState` may be
+    // worse while the settled head still prints its own word.
+    let mut view = view_with_pairing();
+    view.cluster_state = Some(ClusterStateWord::Degraded);
+    view.cluster_status = ClusterStatus::Synced;
+    let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+    assert_eq!(json["clusterState"], serde_json::json!("degraded"));
+    assert_eq!(json["clusterStatus"], serde_json::json!("synced"));
 }

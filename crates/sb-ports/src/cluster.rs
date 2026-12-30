@@ -20,6 +20,7 @@ use crate::cluster_session::{
     ClusterSessionState, ProxiedReading, PublishedPeripheral, SessionCommand, SessionCommandAck,
 };
 use crate::error::PortError;
+use sb_domain::cluster_status::ClusterStatus;
 
 /// The DNS-SD service type both sides advertise and browse (plan §5.2).
 pub const CLUSTER_SERVICE_TYPE: &str = "_statsbiker._tcp.local.";
@@ -685,6 +686,11 @@ pub struct ClusterSnapshot {
     /// renews it on that interval), `settled` when the look has not been
     /// refreshed for an interval.
     pub discovery: ClusterDiscoveryState,
+    /// The settled cluster status head of the Cluster screen (issue 668,
+    /// design comment §3.1/§3.3): the precedence word of the session block and
+    /// the replication aggregate, held by the service's settle latch on the
+    /// 2 s recompute. Never empty; the head reads this word only.
+    pub cluster_status: ClusterStatus,
     /// The session block of the snapshot (Cluster-Session plan §4.1, §4.6,
     /// CLU-03, CLU-15, CLU-19): `Some` whenever a session exists.
     pub session: Option<ClusterSessionState>,
@@ -1203,6 +1209,7 @@ mod tests {
             }],
             discovery: ClusterDiscoveryState::Settled,
             session: None,
+            cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
         };
         assert!(snapshot.is_paired("p1"));
         assert_eq!(
@@ -1254,6 +1261,7 @@ mod tests {
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Settled,
             session: None,
+            cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
         }
     }
 

@@ -124,44 +124,11 @@ impl ChangeOp {
 }
 
 /// The state word of one paired peer's replication (plan §3 PLT-05, §4.6):
-/// exactly the four words the DSN-10 REPLICATION table shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplicationState {
-    /// Connected, nothing pending, the digests agree.
-    Current,
-    /// Connected with changes this peer has not confirmed yet, or a running
-    /// exchange.
-    Pending,
-    /// Not connected.
-    Stale,
-    /// The last exchange ended in an error (the cursor keeps the state).
-    Blocked,
-}
-
-impl ReplicationState {
-    /// Every state, in the order of the DTO words.
-    pub const ALL: [ReplicationState; 4] = [
-        ReplicationState::Current,
-        ReplicationState::Pending,
-        ReplicationState::Stale,
-        ReplicationState::Blocked,
-    ];
-
-    /// The contract word (`current` | `pending` | `stale` | `blocked`).
-    pub fn word(self) -> &'static str {
-        match self {
-            ReplicationState::Current => "current",
-            ReplicationState::Pending => "pending",
-            ReplicationState::Stale => "stale",
-            ReplicationState::Blocked => "blocked",
-        }
-    }
-
-    /// Parse a contract word; an unknown word is `None`.
-    pub fn parse(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.word() == word)
-    }
-}
+/// exactly the four words the DSN-10 REPLICATION table shows. The rule that
+/// reads them into the CLU-23 sample words and the cluster status head lives
+/// in the domain (`sb_domain::cluster_status`), so the service, the use case
+/// and the Diagnostics cluster log cannot drift apart.
+pub use sb_domain::cluster_status::ReplicationState;
 
 /// A hybrid logical clock stamp (plan §4.5): wall-clock milliseconds, the
 /// logical counter of the same millisecond and the device that produced it

@@ -889,7 +889,9 @@ fn a_record_only_free_ride_switches_to_erg_and_shows_its_target_without_writing(
     assert_eq!(live.samples, 2);
     assert_eq!(
         live.live.as_ref().map(|readout| readout.graph.len()),
-        Some(2)
+        Some(1),
+        "both samples carry the same frozen ride time inside the 5 s resume \
+         lead-in, so they share one 1 s update window (LIVE-02, #678)"
     );
     let finalised = with_ports(&mut trainer, &mut log, &clock, |ports| host.finish(ports)).unwrap();
     assert_eq!(finalised.ride, ride);

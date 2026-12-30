@@ -82,10 +82,10 @@ pub use backup::{
 };
 pub use cluster::{
     ClusterPairedPeerView, ClusterPairingView, ClusterPeerView, ClusterStateView, ClusterStateWord,
-    PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, aggregate_cluster_state, build_view,
-    cancel_pairing, cluster_state, connect, disconnect, ensure_identity, link_class_word, link_of,
-    pair_with_code, pairing_is_live, peer_cluster_state, platform_word, refresh_discovery,
-    scan_discovery, short_id, start_pairing, unpair,
+    ClusterStatus, PAIRING_ROLL_EVERY_MS, PAIRING_VALID_FOR_MS, aggregate_cluster_state,
+    build_view, cancel_pairing, cluster_state, connect, disconnect, ensure_identity,
+    link_class_word, link_of, pair_with_code, pairing_is_live, peer_cluster_state, platform_word,
+    refresh_discovery, scan_discovery, short_id, start_pairing, unpair,
 };
 pub use cluster_inventory::{
     PERIPHERAL_PROTOCOL, known_devices, owned_proxied_readings, peripheral_kind_word,
