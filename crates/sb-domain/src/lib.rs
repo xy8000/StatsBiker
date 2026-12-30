@@ -16,6 +16,7 @@
 
 pub mod athlete_name;
 pub mod athlete_value;
+pub mod cluster_session;
 pub mod connection_limit;
 pub mod connection_log;
 pub mod content_hash;
@@ -58,6 +59,25 @@ pub use athlete_name::{ATHLETE_NAME_MAX_CHARS, normalize_athlete_name};
 pub use athlete_value::{
     AthleteValueConflict, AthleteValueDirection, AthleteValueNewer, AthleteValueSource,
     AthleteValueWinner, LocalAthleteValue, RemoteAthleteValue, compare_athlete_value, newer_of,
+};
+pub use cluster_session::{
+    ACTION_ACK_TIMEOUT_MS, ApplyOutcome, AuthorityBasis, CLAIM_REPUBLISH_MS, ChallengerFacts,
+    ClaimOutcome, ClusterDeviceId, DEMOTE_MS, DISPLAY_ONLY_WORD, ELECTION_COOLDOWN_MS,
+    ElectionCandidate, ElectionDecision, ElectionObservation, ElectionTrigger, EventLedger,
+    GrantAuthority, GrantOutcome, GrantRefusal, HYSTERESIS_TICKS, INVENTORY_REFRESH_MS,
+    IncumbentFacts, MemberKind, NO_ELIGIBLE_MAIN, PERMIT_TTL_MS, PROXY_STALE_MS, Permit,
+    PermitTable, Presence, REACH_ELIGIBLE_MIN, REACH_GOOD_LOSS_PERMILLE_MAX,
+    REACH_GOOD_RTT_P95_MAX_MS, REACH_USABLE_RTT_P95_MAX_MS, REACH_WIRED_MIN_MBPS,
+    REACH_WIRED_RTT_P95_MAX_MS, RECONNECT_WINDOW_MS, Reach, ReachMeasurements, RenewOutcome,
+    SCORE_FULL_LOSS_PERMILLE_MAX, SCORE_FULL_RSSI_MIN_DBM, SCORE_FULL_RTT_P95_MAX_MS,
+    SCORE_RECOMPUTE_MS, SCORE_USABLE_LOSS_PERMILLE_MAX, SCORE_USABLE_RECONNECTS_MAX,
+    SCORE_USABLE_RSSI_MIN_DBM, SCORE_USABLE_RTT_P95_MAX_MS, SCORE_WINDOW_MS,
+    SESSION_CHUNK_RAW_BYTES, SESSION_HEARTBEAT_MS, SESSION_LOST_AFTER_BEATS,
+    SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SNAPSHOT_METRICS_MS, STOP_WRITES_MS, SessionAction,
+    SessionEvent, SessionRole, SubmitOutcome, UNSEAT_MARGIN, UnseatTracker, Weight, WriteVerdict,
+    challenger_beats_incumbent, clean_leave_accepted, competing_claim, cooldown_remaining_ms,
+    decide_election, link_score, may_hold_permit, members_after_clean_leave, owner_loss_fallback,
+    preferred_candidate, presence_from_heartbeat, quorum_held, rank_candidates, reach, weight_of,
 };
 pub use connection_limit::ConnectionLimit;
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
