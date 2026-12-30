@@ -12,14 +12,15 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use sb_cluster::protocol::{Frame, HelloIntent};
+use sb_cluster::protocol::{Frame, FrameReader, HelloIntent, encode_frame};
 use sb_cluster::test_support::StepClock;
 use sb_cluster::transport::{TlsConn, generate_device_certificate};
 use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
-    CLUSTER_IDENTITY_KEY_REF, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
-    ClusterTrustStorePort, PeerAdvert, SecretPort, ThisDevice, TrustedPeer, short_id,
+    CLUSTER_IDENTITY_KEY_REF, ClockPort, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
+    ClusterTrustStorePort, EntityKind, Hlc, PeerAdvert, REP_VERSION, SecretPort, ThisDevice,
+    TrustedPeer, short_id,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -479,5 +480,261 @@ fn clu19_the_snapshot_carries_the_link_level_of_a_live_link() {
         host.service.snapshot().link_level_of("not-a-peer"),
         0,
         "a device without a link has level 0"
+    );
+}
+
+/// A clock that advances with wall time (issue 669): the debounced presence
+/// must age out for real when no keepalive arrives, unlike a `StepClock`.
+struct WallClock {
+    epoch_ms: u64,
+    start: Instant,
+}
+
+impl WallClock {
+    fn new() -> Self {
+        Self {
+            epoch_ms: 1_700_000_000_000,
+            start: Instant::now(),
+        }
+    }
+}
+
+impl ClockPort for WallClock {
+    fn epoch_millis(&self) -> u64 {
+        self.epoch_ms + self.start.elapsed().as_millis() as u64
+    }
+
+    fn monotonic_millis(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+}
+
+/// Send one frame on the scripted peer without `Stream::write`'s read
+/// coupling: feeding plaintext and flushing are separate steps, so a backlog
+/// of undrained frames on the peer's reader never blocks its keepalive.
+fn peer_send(conn: &mut TlsConn, frame: &Frame) {
+    let Ok(bytes) = encode_frame(frame) else {
+        return;
+    };
+    let mut offset = 0;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while offset < bytes.len() && Instant::now() < deadline {
+        match conn.write_plain(&bytes[offset..]) {
+            Ok(written) => offset += written,
+            Err(_) => return,
+        }
+        if let Err(error) = conn.flush_out()
+            && error.kind() != std::io::ErrorKind::WouldBlock
+            && error.kind() != std::io::ErrorKind::TimedOut
+        {
+            return;
+        }
+        if offset < bytes.len() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let _ = conn.flush_out();
+}
+
+/// A scripted peer that answers the rejoin, sends its 1 s keepalive and
+/// drains the node's catch-up one frame per 10 ms (issue 669): the node's
+/// socket window fills while the pending set is still being pushed.
+fn slow_draining_peer(tcp: std::net::TcpStream, cert_der: &[u8], key_der: &[u8]) {
+    let Ok((mut conn, _)) = TlsConn::accept(tcp, cert_der, key_der) else {
+        return;
+    };
+    let Ok(Frame::Hello { intent, .. }) = conn.read_frame() else {
+        return;
+    };
+    assert_eq!(intent, HelloIntent::Rejoin);
+    peer_send(&mut conn, &Frame::Accepted);
+    conn.set_read_timeout(Some(Duration::from_millis(20)));
+    let mut reader = FrameReader::new();
+    let mut buffer = [0u8; 4_100];
+    let mut rep_hello = false;
+    let mut last_ping = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        if last_ping.elapsed() >= Duration::from_secs(1) {
+            peer_send(&mut conn, &Frame::Ping);
+            last_ping = Instant::now();
+        }
+        match conn.read_bytes(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                let mut next = match reader.push(&buffer[..read]) {
+                    Ok(frame) => frame,
+                    Err(_) => return,
+                };
+                while let Some(frame) = next {
+                    if let Frame::RepHello { .. } = &frame
+                        && !rep_hello
+                    {
+                        rep_hello = true;
+                        peer_send(
+                            &mut conn,
+                            &Frame::RepHello {
+                                rep: REP_VERSION,
+                                applied_seq: 0,
+                            },
+                        );
+                    }
+                    // Drain slowly: the node's send window fills.
+                    std::thread::sleep(Duration::from_millis(10));
+                    next = match reader.next_frame() {
+                        Ok(frame) => frame,
+                        Err(_) => return,
+                    };
+                }
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    || error.kind() == std::io::ErrorKind::TimedOut => {}
+            Err(_) => break,
+        }
+    }
+}
+
+/// CLU-01 / CLU-23 (issue 669): a large first-contact catch-up on a link whose
+/// peer drains slowly keeps the 1 s keepalive and the debounced presence alive
+/// and is never replaced by a redial. Before the fix the whole pending set
+/// went out in one locked write burst: the loop read nothing, presence aged
+/// out at 5 s, the reconnect driver dialled again 1 s later and `install_link`
+/// replaced the live link — the 6 s flap of the device log.
+#[test]
+fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_redial() {
+    let cert = generate_device_certificate("scripted-slow-peer").unwrap();
+    let fingerprint = sha256_hex(&cert.cert_der);
+    let pem = der_to_pem(&cert.cert_der);
+    let cert_der = cert.cert_der.clone();
+    let key_der = cert.key_der.clone();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let accepted_thread = accepted.clone();
+    let stop_thread = stop.clone();
+    let host = std::thread::spawn(move || {
+        while !stop_thread.load(std::sync::atomic::Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((tcp, _)) => {
+                    let count = accepted_thread.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if count > 0 {
+                        // A redial while the catch-up is in flight: drop it.
+                        continue;
+                    }
+                    tcp.set_nonblocking(false).ok();
+                    let cert_der = cert_der.clone();
+                    let key_der = key_der.clone();
+                    std::thread::spawn(move || slow_draining_peer(tcp, &cert_der, &key_der));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    });
+
+    let mut trust = InMemoryClusterTrust::new();
+    trust
+        .save_self_identity(&ThisDevice {
+            id: ONE.to_string(),
+            short_id: short_id(ONE),
+            name: "LP-XPS 15".to_string(),
+            platform: ClusterPlatform::Laptop,
+            transport: ClusterTransportKind::Unknown,
+        })
+        .unwrap();
+    trust
+        .upsert_paired(&TrustedPeer {
+            device_id: TWO.to_string(),
+            name: "Scripted".to_string(),
+            platform: ClusterPlatform::Phone,
+            cert_fingerprint: fingerprint,
+            cert_pem: pem,
+            paired_at_ms: 1_699_999_000_000,
+        })
+        .unwrap();
+    let discovery = InMemoryClusterDiscovery::new();
+    discovery.inject(PeerAdvert {
+        id: TWO.to_string(),
+        name: "Scripted".to_string(),
+        platform: ClusterPlatform::Phone,
+        proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
+        data_version: DATA_VERSION,
+        port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    let replication = InMemoryClusterReplication::new();
+    // A first-contact set far larger than the socket buffers: 300 records of
+    // 25 KB each (14 `RepChunk` frames per record).
+    for index in 0..300u64 {
+        let hlc = Hlc {
+            phys_ms: 1_700_000_000_000 + index,
+            logical: 0,
+            device_id: ONE.to_string(),
+        };
+        replication.write_local(
+            EntityKind::Ride,
+            &format!("ride-{index:04}"),
+            &[b'x'; 25_000],
+            &hlc,
+        );
+    }
+    let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, DATA_VERSION)
+        .with_bind("127.0.0.1", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(WallClock::new());
+    let node = ClusterService::open(
+        config,
+        Box::new(trust),
+        Box::new(InMemorySecrets::new()),
+        Box::new(discovery),
+        Box::new(replication),
+        clock,
+    )
+    .unwrap();
+    assert!(
+        wait_until(3_000, || node.snapshot().link_of(TWO).0),
+        "the paired peer connects without a button"
+    );
+    let started = Instant::now();
+    let mut seen_rx_ping = false;
+    let mut seen_tx_ping = false;
+    let mut lost_samples = 0usize;
+    let mut samples = 0usize;
+    while started.elapsed() < Duration::from_millis(6_000) {
+        let snapshot = node.snapshot();
+        if !snapshot.link_of(TWO).0 {
+            lost_samples += 1;
+        }
+        samples += 1;
+        let log = node.frame_log();
+        if log.iter().any(|entry| entry == "rx>Ping") {
+            seen_rx_ping = true;
+        }
+        if log.iter().any(|entry| entry == "tx>Ping") {
+            seen_tx_ping = true;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let connections = accepted.load(std::sync::atomic::Ordering::SeqCst);
+    let _ = host.join();
+    assert_eq!(
+        lost_samples, 0,
+        "the debounced presence never aged out during the catch-up ({samples} samples)"
+    );
+    assert!(
+        seen_rx_ping,
+        "the peer's 1 s keepalive was read while the catch-up drained"
+    );
+    assert!(
+        seen_tx_ping,
+        "the 1 s keepalive was sent while the catch-up drained"
+    );
+    assert_eq!(
+        connections, 1,
+        "no redial replaced the link that was still installed and writing"
     );
 }

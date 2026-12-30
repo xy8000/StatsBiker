@@ -35,6 +35,13 @@ use sb_ports::{
 use crate::protocol::{Frame, RepHlc};
 use crate::trust::{hex_decode, hex_encode, sha256_hex};
 
+/// The frames one `push_changes` step may produce (issue 669). A first-contact
+/// catch-up of a large pending set is sent in bounded batches between the
+/// link loop's reads and its 1 s `Ping` (plan §4.4 step 3: a `Ping` may stand
+/// between two entries), never as one unbounded write burst that starves
+/// both. One record with its chunks is never split across steps.
+pub const PUSH_BATCH_FRAMES: usize = 32;
+
 /// One engine step's answer: the frames to put on the wire right now, and
 /// whether the channel has to be refused / closed.
 #[derive(Debug, Default)]
@@ -540,13 +547,17 @@ impl ReplicationEngine {
         }
     }
 
-    /// Send every own change above the send cursor. Answers whether the lane
-    /// failed (the caller stops sending then).
+    /// Send own changes above the send cursor, at most
+    /// [`PUSH_BATCH_FRAMES`] frames per step (issue 669): the next step
+    /// continues from the cursor, so the link loop reads and sends its
+    /// keepalive between the batches (plan §4.4 step 3). Answers whether the
+    /// lane failed (the caller stops sending then).
     fn push_changes(
         &mut self,
         store: &mut dyn ClusterReplicationStorePort,
         out: &mut EngineOutput,
     ) -> bool {
+        let budget_start = out.frames.len();
         let changes = match store.changes_after(self.send_cursor) {
             Ok(changes) => changes,
             Err(_) => {
@@ -556,6 +567,9 @@ impl ReplicationEngine {
             }
         };
         for change in changes {
+            if out.frames.len() - budget_start >= PUSH_BATCH_FRAMES {
+                break;
+            }
             if change.local_seq <= self.send_cursor {
                 continue;
             }
@@ -1501,6 +1515,67 @@ mod tests {
         assert_eq!(
             store.cursor_of("bb").unwrap().state,
             ReplicationState::Blocked
+        );
+    }
+
+    #[test]
+    fn issue669_a_large_pending_set_is_pushed_in_bounded_batches_until_the_cursor_catches_up() {
+        let mut store = InMemoryClusterReplication::new();
+        let records = 200u64;
+        for index in 0..records {
+            store.write_local(
+                EntityKind::Ride,
+                &format!("ride-{index:04}"),
+                &[b'x'; 64],
+                &hlc(1_000 + index, 0, "aa"),
+            );
+        }
+        assert!(
+            store.pending_count(0).unwrap() > PUSH_BATCH_FRAMES as u32,
+            "the test needs more than one batch of pending changes"
+        );
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let began = engine.begin(&mut store, 2_000);
+        assert_eq!(began.frames.len(), 1, "the lane opens with RepHello");
+        let first = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        assert!(
+            first.frames.len() <= PUSH_BATCH_FRAMES + 2,
+            "one step sends a bounded batch, not the whole set: {} frames of {} records",
+            first.frames.len(),
+            records
+        );
+        let mut sent_records = 0usize;
+        let mut steps = 1usize;
+        let mut batch = first.frames;
+        loop {
+            sent_records += batch
+                .iter()
+                .filter(|frame| matches!(frame, Frame::RepRecord { .. }))
+                .count();
+            let next = engine.tick(&mut store, 2_000);
+            steps += 1;
+            if next.frames.is_empty() {
+                break;
+            }
+            assert!(
+                next.frames.len() <= PUSH_BATCH_FRAMES + 2,
+                "every step stays bounded: {} frames",
+                next.frames.len()
+            );
+            assert!(steps < 100, "the catch-up must finish in bounded steps");
+            batch = next.frames;
+        }
+        assert!(steps >= 2, "the set took more than one step");
+        assert_eq!(
+            sent_records, records as usize,
+            "every record arrived exactly once across the batches"
         );
     }
 }
