@@ -216,6 +216,7 @@ import { StatTrio } from "../components/StatTrio";
 import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
+  setFullscreen,
   setScreenAwake,
   type ClusterSessionDto,
   type ErrorDto,
@@ -224,6 +225,7 @@ import {
   type SessionStateDto
 } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
+import { createIconButton } from "../lib/iconButton";
 import { LeadInCountdown } from "../lib/leadInCountdown";
 import { createSpinner } from "../lib/spinner";
 import { tones } from "../lib/tone";
@@ -404,6 +406,9 @@ export class ScreenWorkout extends SbElement {
   #wide = false;
   #wideParts: WideParts | null = null;
   #graphWindow: GraphWindowMode = "whole";
+  // The laptop ride's fullscreen state (#658): the wide toggle's aria-pressed
+  // and label follow it; a refused set_fullscreen leaves it untouched.
+  #fullscreen = false;
   // ---- the cluster surfaces (Cluster-Session CS-13) -------------------------
   // The session block of the shell's 1 Hz `cluster_state` read: the role
   // slot word, the bottom-bar chips and the cluster notice. null = no session
@@ -435,6 +440,36 @@ export class ScreenWorkout extends SbElement {
     this.#wide = next;
     this.reflectBoolean("wide", next);
     this.requestRender();
+  }
+
+  /**
+   * Toggle the laptop ride window's OS fullscreen (issue 658). The state flips
+   * only after the shell accepts the command, so a refusal (the Android phone
+   * has no desktop window) leaves the button and the screen unchanged; the
+   * error is swallowed like `set_screen_awake`.
+   */
+  private toggleFullscreen(): void {
+    const next = !this.#fullscreen;
+    void setFullscreen(next)
+      .then(() => {
+        this.#fullscreen = next;
+        this.syncFullscreenButton();
+      })
+      .catch(() => undefined);
+  }
+
+  /** Write the fullscreen toggle's accessible name, glyph and pressed state. */
+  private syncFullscreenButton(): void {
+    const { fullscreen } = this.ensureWideParts();
+    const on = this.#fullscreen;
+    fullscreen.button.setAttribute("aria-pressed", String(on));
+    fullscreen.button.setAttribute(
+      "aria-label",
+      t(on ? "screens.workout.fullscreen.exitLabel" : "screens.workout.fullscreen.label")
+    );
+    fullscreen.glyph.textContent = t(
+      on ? "screens.workout.fullscreen.exitGlyph" : "screens.workout.fullscreen.glyph"
+    );
   }
 
   /** The cluster session block of the shell's 1 Hz `cluster_state` read (CS-13). */
@@ -1059,6 +1094,19 @@ export class ScreenWorkout extends SbElement {
     const topbar = document.createElement("sb-ride-topbar") as RideTopbar;
     topbar.classList.add("sb-screen-workout__topbar");
 
+    // The screen-level fullscreen toggle (#658): the contract RideTopbar has
+    // no fullscreen slot (its trailing slot is the nested ScaleStepper, hidden
+    // since v0.1.6), so the button lives beside the contract component in the
+    // screen's own top row — the contract and its baseline entry stay as they
+    // are (recorded in ui/README.md). Glyph-only, 44 px at analysis density.
+    const fullscreen = createIconButton(
+      "sb-screen-workout__fullscreen",
+      "sb-screen-workout__fullscreen-glyph",
+      t("screens.workout.fullscreen.label"),
+      t("screens.workout.fullscreen.glyph")
+    );
+    fullscreen.button.addEventListener("click", () => this.toggleFullscreen());
+
     // The topbar role/state slot (CS-13): `Main`, `Mirrored · <device> leads`,
     // `Main · no write`, `Record only`, `reconnecting cluster` — absolutely
     // positioned in the topbar row, so the ride's value row and chart plot
@@ -1066,7 +1114,7 @@ export class ScreenWorkout extends SbElement {
     const roleSlot = document.createElement("span");
     roleSlot.className = "sb-screen-workout__role";
     roleSlot.hidden = true;
-    top.append(topbar, roleSlot);
+    top.append(topbar, fullscreen.button, roleSlot);
 
     const body = document.createElement("div");
     body.className = "sb-screen-workout__wide-body";
@@ -1133,6 +1181,7 @@ export class ScreenWorkout extends SbElement {
     this.#wideParts = {
       top,
       topbar,
+      fullscreen,
       roleSlot,
       body,
       stats,
@@ -1152,6 +1201,7 @@ export class ScreenWorkout extends SbElement {
       railPause,
       railSim
     };
+    this.syncFullscreenButton();
     return this.#wideParts;
   }
 

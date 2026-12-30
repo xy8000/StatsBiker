@@ -420,6 +420,7 @@ describe("fixture transport", () => {
       "complete_setup",
       "open_permission_settings",
       "set_screen_awake",
+      "set_fullscreen",
       "leave_app",
       "cluster_state",
       "cluster_scan",
@@ -436,6 +437,12 @@ describe("fixture transport", () => {
       const value = await transport(command);
       expect(value, command).toBeDefined();
     }
+  });
+
+  it("answers set_fullscreen with a stateless ack (the laptop ride toggle, issue 658)", async () => {
+    const transport = createFixtureTransport("default");
+    await expect(transport("set_fullscreen", { fullscreen: true })).resolves.toBeNull();
+    await expect(transport("set_fullscreen", { fullscreen: false })).resolves.toBeNull();
   });
 
   it("returns the DTO shapes the screens read", async () => {

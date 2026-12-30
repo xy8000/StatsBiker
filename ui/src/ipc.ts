@@ -1339,6 +1339,18 @@ export const openPermissionSettings = (row: string) =>
 export const setScreenAwake = (awake: boolean) =>
   invoke<void>("set_screen_awake", { awake });
 
+// ---- Fullscreen wrapper (issue 658) ----------------------------------------
+
+/**
+ * Switch the laptop ride window to and from OS fullscreen (issue 658). The
+ * shell's `set_fullscreen` command takes the calling window from Tauri and
+ * answers `()`; a platform without a desktop window (the Android phone)
+ * refuses with a non-retryable `ErrorDto`, which the caller swallows like
+ * `set_screen_awake` — the button keeps its state. Payload `{ fullscreen }`.
+ */
+export const setFullscreen = (fullscreen: boolean) =>
+  invoke<void>("set_fullscreen", { fullscreen });
+
 // ---- System back (Android hardware key / gesture; issue 437) --------------
 
 /**

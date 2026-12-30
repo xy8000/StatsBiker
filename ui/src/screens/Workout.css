@@ -561,10 +561,28 @@
   min-inline-size: 0;
 }
 
+/* The screen-level fullscreen toggle in the wide ride's own top row (issue
+ * 658): a glyph-only control beside the contract RideTopbar — the contract's
+ * trailing slot is its hidden ScaleStepper, so the contract stays untouched
+ * (conflict recorded in ui/README.md). The shared icon-button geometry gives
+ * it the 44 px target of --density-target-min at analysis density; the topbar's
+ * own 24 px end inset and the button's same margin keep the master's right
+ * inset. aria-pressed carries the state with a raised fill, never a new rim. */
+.sb-screen-workout__fullscreen {
+  align-self: center;
+  margin-inline-end: var(--space-5);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-workout__fullscreen[aria-pressed="true"] {
+  background-color: var(--color-bg-raised);
+}
+
 .sb-screen-workout__role {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: var(--space-5);
+  /* Left of the fullscreen toggle so the cluster word never sits on the glyph. */
+  inset-inline-end: calc(var(--space-5) + var(--density-target-min) + var(--space-3));
   display: flex;
   align-items: center;
   font-size: var(--type-small);

@@ -802,6 +802,19 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
     page.locator("sb-screen-workout .sb-screen-workout__wide-bar .sb-scale-stepper__value")
   ).toHaveText("100");
   await expect(page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
+  // The screen-level fullscreen toggle sits in the ride's own top row beside
+  // the contract topbar (issue #658); the fixture transport acks the command
+  // so the click flips the pressed state and the accessible name.
+  const fullscreen = page.locator("sb-screen-workout .sb-screen-workout__fullscreen");
+  await expect(fullscreen).toBeVisible();
+  await expect(fullscreen).toHaveAttribute("aria-label", "Fullscreen");
+  await expect(fullscreen).toHaveAttribute("aria-pressed", "false");
+  await fullscreen.click();
+  await expect(fullscreen).toHaveAttribute("aria-pressed", "true");
+  await expect(fullscreen).toHaveAttribute("aria-label", "Exit fullscreen");
+  await fullscreen.click();
+  await expect(fullscreen).toHaveAttribute("aria-pressed", "false");
+  await expect(fullscreen).toHaveAttribute("aria-label", "Fullscreen");
   // The phone 04 parts are gone, not duplicated.
   await expect(page.locator("sb-gauge")).toHaveCount(0);
   await expect(page.locator("sb-ride-header")).toHaveCount(0);
