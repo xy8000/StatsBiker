@@ -2,14 +2,14 @@
 // Q32 = c).
 //
 // One shared dialog used by both Settings compositions (the phone 09 Settings
-// and the wide L07 Settings): the `Backup & restore` card's `Back up now` and
-// `Restore…` actions mount it with `mode="backup"` and `mode="restore"` (the
-// export flow's pattern, UI-29).
+// and the wide L07 Settings): the `Backup & restore` dialog's `Back up now`
+// and `Restore…` actions mount it with `mode="backup"` and `mode="restore"`
+// (the export flow's pattern, UI-29). The DATA-10 sentence lives in that
+// dialog, not in this flow.
 //
 // **Backup** (`mode="backup"`): reads `backup_preview` for the core's
 // suggested file name (`statsbiker-backup-YYYYMMDD-HHMMSS.json` — the UI
-// formats no date), shows the store's whole-document scope, the
-// `A replica is not a backup: a deletion replicates.` note (DATA-10) and the
+// formats no date), shows the store's whole-document scope and the
 // `A backup carries no API key — sync asks for it again.` note (D-V4-12). The
 // primary action opens the native OS save dialog through
 // `pickExportDestination(suggestedFileName)`; only a returned path calls
@@ -543,7 +543,6 @@ export class BackupFlow extends SbElement {
     const nodes: HTMLElement[] = [];
     nodes.push(
       this.paragraph("sb-backup-flow__lead", t("screens.backupFlow.backup.lead")),
-      this.paragraph("sb-backup-flow__note", t("screens.backupFlow.backup.replica")),
       this.paragraph("sb-backup-flow__note", t("screens.backupFlow.backup.key"))
     );
     const destination = this.paragraph(

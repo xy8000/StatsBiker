@@ -62,14 +62,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows five sections with six cards and eight pref rows: no inline edit, no Scale row", async ({
+test("the compact Settings shows five sections with five cards and nine pref rows: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
-  await expect(page.locator("sb-settings-card")).toHaveCount(6);
-  await expect(page.locator("sb-pref-row-phone")).toHaveCount(8);
+  await expect(page.locator("sb-settings-card")).toHaveCount(5);
+  await expect(page.locator("sb-pref-row-phone")).toHaveCount(9);
   await expect(page.locator("sb-pref-row-wide")).toHaveCount(0);
 
   // Issue 497: five labelled sections in the drawn order; each SectionLabel is
@@ -246,7 +246,7 @@ test("the compact Settings shows five sections with six cards and eight pref row
       return { width: Math.round(box.width), height: Math.round(box.height), clipped };
     })
   );
-  expect(rowBoxes).toHaveLength(8);
+  expect(rowBoxes).toHaveLength(9);
   for (const box of rowBoxes) {
     expect(box.width).toBe(358);
     expect(box.height).toBe(48);
@@ -287,13 +287,23 @@ test("the compact Settings shows five sections with six cards and eight pref row
     "nothing is uploaded until you connect"
   );
 
-  // PRIVACY & DATA: the Retention row over the Backup & restore card.
+  // PRIVACY & DATA: the Retention row over the value-less Backup & restore
+  // row (issue 677 — the section has no card any more).
   const privacy = page.locator('section.sb-screen-settings__section[data-section="privacy"]');
-  await expect(privacy.locator(".sb-pref-row-phone__label")).toHaveText(["Retention"]);
+  await expect(privacy.locator(".sb-pref-row-phone__label")).toHaveText([
+    "Retention",
+    "Backup & restore"
+  ]);
   const retention = page.locator(".sb-screen-settings__retention");
   await expect(retention.locator(".sb-pref-row-phone__value")).toHaveText("Keep raw forever");
   await expect(retention).toHaveAttribute("action", "editRetention");
   await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
+  await expect(privacy.locator("sb-settings-card")).toHaveCount(0);
+  const backup = page.locator(".sb-screen-settings__backup");
+  await expect(backup.locator(".sb-pref-row-phone__value")).toBeHidden();
+  await expect(backup).toHaveAttribute("action", "openBackup");
+  await expect(backup).toHaveAttribute("role", "button");
+  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
   // APP: the Diagnostics and Setup rows (no value column).
   const appSection = page.locator('section.sb-screen-settings__section[data-section="app"]');
@@ -303,26 +313,6 @@ test("the compact Settings shows five sections with six cards and eight pref row
   await expect(diagnosticsRow).toHaveAttribute("action", "openDiagnostics");
   await expect(diagnosticsRow).toHaveAttribute("role", "button");
   await expect(page.locator(".sb-screen-settings__setup")).toHaveAttribute("action", "openSetup");
-
-  // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three actions in
-  // the card's body slot, the DSN-06 caption, no counts line before a call.
-  const backup = page.locator(".sb-screen-settings__backup");
-  await expect(backup.locator(".sb-settings-card__label")).toHaveText("Backup & restore");
-  await expect(backup.locator(".sb-settings-card__caption")).toHaveText(
-    "A replica is not a backup: a deletion replicates."
-  );
-  await expect(backup.locator(".sb-settings-card__action")).toBeHidden();
-  const backupActions = backup.locator(".sb-screen-settings__backup-action");
-  await expect(backupActions).toHaveCount(3);
-  expect(
-    await backupActions.evaluateAll((elements) => elements.map((el) => el.getAttribute("label")))
-  ).toEqual(["Back up now", "Restore…", "Restore starter workouts"]);
-  expect(
-    await backupActions.evaluateAll((elements) => elements.map((el) => el.getAttribute("action")))
-  ).toEqual(["backupNow", "restoreBackup", "restoreStarters"]);
-  await expect(backup.locator(".sb-screen-settings__starter-status")).toBeHidden();
-  await expect(backup.locator(".sb-screen-settings__starter-error")).toBeHidden();
-  await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
   // No dialog is attached while nothing is open.
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
@@ -732,8 +722,8 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   expect(boxes.power.height).toBeGreaterThan(boxes.ftp.height + 40);
 
   // DEVICES / SYNC / PRIVACY & DATA / APP follow as full 1152 columns: every
-  // wide row is the 1152 x 56 master, the Backup card spans the column, and
-  // the rows stack in the drawn order without gaps.
+  // wide row is the 1152 x 56 master and the rows stack in the drawn order
+  // without gaps.
   const fullWidth = boxes.sections.width;
   expect(Math.abs(fullWidth - 1152)).toBeLessThanOrEqual(1);
   for (const box of [
@@ -741,13 +731,13 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
     boxes.cluster,
     boxes.syncRow,
     boxes.retention,
+    boxes.backup,
     boxes.diagnostics,
     boxes.setup
   ]) {
     expect(Math.abs(box.width - fullWidth)).toBeLessThanOrEqual(1);
     expect(Math.round(box.height)).toBe(56);
   }
-  expect(Math.abs(boxes.backup.width - fullWidth)).toBeLessThanOrEqual(1);
   expect(boxes.paired.top).toBeGreaterThanOrEqual(boxes.power.top + boxes.power.height);
   expect(boxes.cluster.top).toBeGreaterThanOrEqual(boxes.paired.top + boxes.paired.height);
   expect(boxes.syncRow.top).toBeGreaterThanOrEqual(boxes.cluster.top + boxes.cluster.height);
@@ -1168,39 +1158,80 @@ test("the Devices card opens the Pair device screen compact and the Devices scre
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Devices");
 });
 
-// ---- UI-42: Backup & restore entry and Restore starter workouts (DATA-10, WKT-25) ----
+// ---- UI-42 / issue 677: Backup & restore row, dialog and Restore starter workouts ----
 
-test("the Backup & restore card opens the flows and restores the starter workouts at 390 px", async ({
+test("the Backup & restore row opens its dialog, the flows and restores the starter workouts at 390 px", async ({
   page
 }) => {
   await openSettings(page, 390);
   const backup = page.locator(".sb-screen-settings__backup");
-  const actions = backup.locator(".sb-screen-settings__backup-action");
+  const dialog = dialogForm(page, "sb-screen-settings__backup-shell");
 
-  // Back up now mounts the backup flow (UI-44): one element, mode backup.
-  // The flow is a modal dialog over the page, so its own ✕ closes it before the
-  // next entry is pressed.
-  await actions.nth(0).click();
+  // The row is the control: tapping it opens the Backup & restore dialog.
+  await backup.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-form__title")).toHaveText("Backup & restore");
+  await expect(dialog.locator(".sb-screen-settings__hint")).toHaveText(
+    "A replica is not a backup: a deletion replicates."
+  );
+  const actions = dialog.locator(".sb-screen-settings__backup-action");
+  await expect(actions).toHaveCount(2);
+  expect(
+    await actions.evaluateAll((elements) => elements.map((el) => el.getAttribute("label")))
+  ).toEqual(["Restore…", "Restore starter workouts"]);
+  expect(
+    await actions.evaluateAll((elements) => elements.map((el) => el.getAttribute("action")))
+  ).toEqual(["restoreBackup", "restoreStarters"]);
+  await expect(dialog.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Close"
+  );
+  await expect(dialog.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
+    "label",
+    "Back up now"
+  );
+  await expect(dialog.locator(".sb-screen-settings__starter-status")).toBeHidden();
+  await expect(dialog.locator(".sb-screen-settings__starter-error")).toBeHidden();
+
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings Backup & restore dialog at 390", openViolations)
+  ).toEqual([]);
+
+  // Back up now closes the dialog and mounts the backup flow (UI-44).
+  await dialog.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(page.locator("sb-backup-flow")).toHaveCount(1);
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
   await page.locator("sb-backup-flow .sb-backup-flow__close").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+  await expect(backup).toBeFocused();
 
-  // Restore… mounts the restore flow: the single element switches its mode.
-  await actions.nth(1).click();
+  // Restore… re-enters through the row → dialog → body secondary.
+  await backup.click();
+  await dialog.locator(".sb-screen-settings__backup-action").nth(0).click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(1);
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "restore");
   await page.locator("sb-backup-flow .sb-backup-flow__close").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+  await expect(backup).toBeFocused();
 
-  // Restore starter workouts calls the command and renders the counts.
-  await actions.nth(2).click();
-  const status = backup.locator(".sb-screen-settings__starter-status");
+  // Restore starter workouts calls the command and renders the counts inside
+  // the dialog.
+  await backup.click();
+  await dialog.locator(".sb-screen-settings__backup-action").nth(1).click();
+  const status = dialog.locator(".sb-screen-settings__starter-status");
   await expect(status).toBeVisible();
   await expect(status).toHaveText("2 added · 3 kept");
   await expect(status).toHaveAttribute("data-added", "2");
   await expect(status).toHaveAttribute("data-kept", "3");
-  await expect(backup.locator(".sb-screen-settings__starter-error")).toBeHidden();
+  await expect(dialog.locator(".sb-screen-settings__starter-error")).toBeHidden();
+
+  // Close returns to the hub with focus on the row.
+  await dialog.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(backup).toBeFocused();
 
   // The retention entry on Privacy & data is unchanged and still opens.
   await page.locator(".sb-screen-settings__retention").click();
@@ -1216,20 +1247,33 @@ test("the Backup & restore card opens the flows and restores the starter workout
   ).toEqual([]);
 });
 
-test("the wide Settings carries the Backup & restore card at 1440 px", async ({ page }) => {
+test("the wide Settings opens the Backup & restore dialog from its row at 1440 px", async ({ page }) => {
   await openSettings(page, 1440);
   const backup = page.locator("sb-laptop-shell .sb-screen-settings__backup");
-  await expect(backup.locator(".sb-settings-card__label")).toHaveText("Backup & restore");
-  await expect(backup.locator(".sb-screen-settings__backup-action")).toHaveCount(3);
+  await expect(backup.locator(".sb-pref-row-wide__label")).toHaveText("Backup & restore");
+  await expect(backup.locator(".sb-pref-row-wide__value")).toBeHidden();
 
-  await backup.locator(".sb-screen-settings__backup-action").nth(0).click();
+  await backup.click();
+  const dialog = dialogForm(page, "sb-screen-settings__backup-shell");
+  await expect(dialog).toBeVisible();
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings Backup & restore dialog wide at 1440", openViolations)
+  ).toEqual([]);
+
+  await dialog.locator(".sb-dialog-form__actions sb-button-primary").click();
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("mode", "backup");
   await page.locator("sb-backup-flow .sb-backup-flow__close").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
-  await backup.locator(".sb-screen-settings__backup-action").nth(2).click();
-  await expect(backup.locator(".sb-screen-settings__starter-status")).toHaveText(
+
+  await backup.click();
+  await dialog.locator(".sb-screen-settings__backup-action").nth(1).click();
+  await expect(dialog.locator(".sb-screen-settings__starter-status")).toHaveText(
     "2 added · 3 kept"
   );
+  await dialog.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
   const violations = await collectLayoutViolations(page);
   expect(
@@ -1244,12 +1288,20 @@ test("the backup flow writes through the save dialog and the restore flow confir
   page
 }) => {
   await openSettings(page, 390);
-  const backup = page.locator(".sb-screen-settings__backup");
-  const actions = backup.locator(".sb-screen-settings__backup-action");
+  const openBackupDialog = async () => {
+    await page.locator(".sb-screen-settings__backup").click();
+    const dialog = dialogForm(page, "sb-screen-settings__backup-shell");
+    await expect(dialog).toBeVisible();
+    return dialog;
+  };
 
-  // Backup: the choice state names the core's file in the native save dialog,
-  // the store scope, the replica note and the no-key note.
-  await actions.nth(0).click();
+  // Backup: the dialog carries the DATA-10 caption once; the flow names the
+  // core's file in the native save dialog and the no-key note.
+  const backupDialog = await openBackupDialog();
+  await expect(backupDialog.locator(".sb-screen-settings__hint")).toHaveText(
+    "A replica is not a backup: a deletion replicates."
+  );
+  await backupDialog.locator(".sb-dialog-form__actions sb-button-primary").click();
   const flow = page.locator("sb-backup-flow");
   await expect(flow).toHaveAttribute("data-mode", "backup");
   await expect(flow).toHaveAttribute("data-state", "choose");
@@ -1257,7 +1309,7 @@ test("the backup flow writes through the save dialog and the restore flow confir
   await expect(flow.locator(".sb-backup-flow__destination")).toHaveText(
     "Native save dialog · statsbiker-backup-20261224-223000.json"
   );
-  await expect(flow).toContainText("A replica is not a backup: a deletion replicates.");
+  await expect(flow).not.toContainText("A replica is not a backup: a deletion replicates.");
   await expect(flow).toContainText("A backup carries no API key — sync asks for it again.");
   await expect(flow).not.toContainText("%");
   await expect(flow).not.toContainText("Show in folder");
@@ -1278,9 +1330,11 @@ test("the backup flow writes through the save dialog and the restore flow confir
   await flow.locator(".sb-backup-flow__done").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
 
-  // Restore: Choose file… opens the fixture open dialog, the facts and the
-  // fresh-instance rule render, Restore confirms and the report follows.
-  await actions.nth(1).click();
+  // Restore: the dialog's `Restore…` opens the restore flow; Choose file… opens
+  // the fixture open dialog, the facts and the fresh-instance rule render,
+  // Restore confirms and the report follows.
+  const restoreDialog = await openBackupDialog();
+  await restoreDialog.locator(".sb-screen-settings__backup-action").nth(0).click();
   const restore = page.locator("sb-backup-flow");
   await expect(restore).toHaveAttribute("data-mode", "restore");
   await expect(restore).toHaveAttribute("data-state", "choose");
@@ -1320,7 +1374,9 @@ test("a newer backup document is refused naming the version and the store stays 
   await page.goto("/?route=settings&fixture=backup-newer");
   await expect(page.locator(".sb-screen-settings__ftp")).toBeVisible();
 
-  await page.locator(".sb-screen-settings__backup-action").nth(1).click();
+  await page.locator(".sb-screen-settings__backup").click();
+  const dialog = dialogForm(page, "sb-screen-settings__backup-shell");
+  await dialog.locator(".sb-screen-settings__backup-action").nth(0).click();
   const flow = page.locator("sb-backup-flow");
   await expect(flow).toHaveAttribute("data-mode", "restore");
   await flow.locator(".sb-backup-flow__choose").click();
@@ -1347,9 +1403,10 @@ test("a newer backup document is refused naming the version and the store stays 
 test("the backup and restore flow renders in the wide Settings at 1440 px", async ({ page }) => {
   await openSettings(page, 1440);
   const backup = page.locator("sb-laptop-shell .sb-screen-settings__backup");
-  const actions = backup.locator(".sb-screen-settings__backup-action");
+  const dialog = dialogForm(page, "sb-screen-settings__backup-shell");
 
-  await actions.nth(0).click();
+  await backup.click();
+  await dialog.locator(".sb-dialog-form__actions sb-button-primary").click();
   const flow = page.locator("sb-backup-flow");
   await expect(flow).toHaveAttribute("data-mode", "backup");
   await expect(flow).toHaveAttribute("data-state", "choose");
@@ -1362,7 +1419,8 @@ test("the backup and restore flow renders in the wide Settings at 1440 px", asyn
 
   await flow.locator(".sb-backup-flow__done").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
-  await actions.nth(1).click();
+  await backup.click();
+  await dialog.locator(".sb-screen-settings__backup-action").nth(0).click();
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("data-mode", "restore");
   await page.locator("sb-backup-flow .sb-backup-flow__choose").click();
   await expect(page.locator("sb-backup-flow")).toHaveAttribute("data-state", "confirm");

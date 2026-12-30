@@ -19,8 +19,9 @@
 //     words (`credentialSummaryText`), each opening `sync`; the section
 //     footnote carries DSN-08 decision 8 (`nothing is uploaded until you
 //     connect`).
-//   PRIVACY & DATA — the Retention row (`retentionPolicyLabel`; opens the
-//     Retention dialog) and the Backup & restore card (three actions).
+//   PRIVACY & DATA — two pref rows: Retention (`retentionPolicyLabel`; opens
+//     the Retention dialog) and Backup & restore (value-less; opens the
+//     Backup & restore dialog holding the three actions, issue 677).
 //   APP — the Diagnostics (`diagnostics` route) and Setup (`setup` route) rows.
 //
 // A row is the phone's `<sb-pref-row-phone>` (358 x 48, label 15/600 + value
@@ -35,11 +36,11 @@
 // empty value. The version line closes the page (unchanged).
 //
 // Dialogs: Athlete name, FTP (the shared four-button stepper), Max heart rate
-// (Measured / Estimate from age) and Retention (`Delete old rides…`
-// DialogDanger inside). Esc and Cancel close the topmost dialog without
-// saving; Tab
-// stays inside it; Esc/Cancel returns focus to the card button or the row that
-// opened it.
+// (Measured / Estimate from age), Retention (`Delete old rides…`
+// DialogDanger inside) and Backup & restore (`Back up now` / `Restore…` open
+// the backup flow, `Restore starter workouts` runs in place). Esc and Cancel
+// close the topmost dialog without saving; Tab stays inside it; Esc/Cancel
+// returns focus to the card button or the row that opened it.
 //
 // State lives in the module: `mount(root, ctx)` creates the element and reads
 // `athlete_settings`, `retention_state`, `devices_state` and `diagnostics`
@@ -524,11 +525,11 @@ export class ScreenSettings extends SbElement {
     const zones = Array.isArray(dto.hrZones) ? dto.hrZones : [];
     this.renderZones(parts, zones);
 
-    // ---- DEVICES, SYNC, PRIVACY & DATA (row + card), APP --------------------
+    // ---- DEVICES, SYNC, PRIVACY & DATA (rows), APP --------------------------
     this.renderDevicesRows(parts);
     this.renderSyncRows(parts);
     this.renderRetentionRow(parts);
-    this.renderBackupCard(parts);
+    parts.backupRow.hidden = false;
     this.renderDialogs(parts);
     this.markRowDividers(parts);
   }
@@ -599,37 +600,36 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The Backup & restore card (UI-42, DATA-10, WKT-25 — the operator's
-   * Feature-Creep decision of 2026-12-24): `Back up now` and `Restore…` mount
-   * the backup / restore flow (`<sb-backup-flow mode="backup|restore">`,
-   * UI-44) and `Restore starter workouts` calls `restore_starter_workouts`
-   * (BE-74), showing the `added` / `kept` counts. No OUTBOUND switch row, no
-   * second Sync entry, no storage facts and no schema/version row exist on
-   * this screen: the one `Ride upload` switch lives on the Sync screen and the
-   * Sync rows above are the only Sync entry.
+   * The Backup & restore row of PRIVACY & DATA (issue 677, DATA-10, WKT-25 —
+   * the operator's Feature-Creep decision of 2026-12-24): it carries no value
+   * (no DTO holds a backup fact) and opens the Backup & restore dialog. No
+   * OUTBOUND switch row, no second Sync entry, no storage facts and no
+   * schema/version row exist on this screen: the one `Ride upload` switch
+   * lives on the Sync screen and the Sync rows above are the only Sync entry.
    */
-  private renderBackupCard(parts: SettingsParts): void {
-    parts.backupCard.applyProps({
-      label: t("screens.settings.cards.backup.label"),
-      value: "",
-      unit: "",
-      caption: t("screens.settings.cards.backup.caption"),
-      muted: false,
-      actionLabel: "",
-      actionName: ""
+  private renderBackupDialog(parts: SettingsParts): void {
+    if (this.#openDialog !== "backup") {
+      detach(this, parts.backupShell);
+      return;
+    }
+    parts.backupForm.applyProps({
+      title: t("screens.settings.backupDialog.title"),
+      body: "",
+      closable: false,
+      primaryLabel: t("screens.settings.backupDialog.backupNow"),
+      primaryName: SETTINGS_ACTIONS.backupNow,
+      primaryDisabled: this.#starterBusy,
+      secondaryLabel: t("screens.settings.backupDialog.close"),
+      secondaryName: SETTINGS_ACTIONS.backupClose
     });
-    parts.backupNowButton.applyProps({
-      label: t("screens.settings.cards.backup.backupNow"),
-      action: SETTINGS_ACTIONS.backupNow,
-      disabled: false
-    });
-    parts.restoreBackupButton.applyProps({
-      label: t("screens.settings.cards.backup.restore"),
+    parts.backupCaption.textContent = t("screens.settings.backupDialog.replica");
+    parts.backupRestoreButton.applyProps({
+      label: t("screens.settings.backupDialog.restore"),
       action: SETTINGS_ACTIONS.restoreBackup,
-      disabled: false
+      disabled: this.#starterBusy
     });
-    parts.restoreStartersButton.applyProps({
-      label: t("screens.settings.cards.backup.restoreStarters"),
+    parts.backupRestoreStartersButton.applyProps({
+      label: t("screens.settings.backupDialog.restoreStarters"),
       action: SETTINGS_ACTIONS.restoreStarters,
       disabled: this.#starterBusy
     });
@@ -641,6 +641,7 @@ export class ScreenSettings extends SbElement {
     parts.starterStatus.dataset.kept = String(answer !== null && Array.isArray(answer.kept) ? answer.kept.length : 0);
     parts.starterError.textContent = this.#starterError ?? "";
     parts.starterError.hidden = this.#starterError === null;
+    attach(this, parts.backupShell);
   }
 
   /**
@@ -746,6 +747,7 @@ export class ScreenSettings extends SbElement {
     this.renderMaxHrDialog(parts);
     this.renderRetentionDialog(parts);
     this.renderDeleteDialog(parts);
+    this.renderBackupDialog(parts);
   }
 
   private renderAthleteNameDialog(parts: SettingsParts): void {
@@ -1003,6 +1005,18 @@ export class ScreenSettings extends SbElement {
     this.focusDialog("retention");
   }
 
+  /** The `Backup & restore` row opens its dialog (issue 677); a fresh open clears the last answer. */
+  private openBackupDialog(): void {
+    if (this.#dto === null) return;
+    this.#openDialog = "backup";
+    this.#starterToken += 1;
+    this.#starterBusy = false;
+    this.#starterRestore = null;
+    this.#starterError = null;
+    this.requestRender();
+    this.focusDialog("backup");
+  }
+
   /**
    * The Devices card's action (UI-35): compact opens the Pair device surface
    * (`pair`, the only BLE surface at phone widths — S1), wide opens the L08
@@ -1080,6 +1094,13 @@ export class ScreenSettings extends SbElement {
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openSetup, route: "setup" });
   }
 
+  /** `Back up now` / `Restore…`: close the hub dialog, then mount the flow. */
+  private openBackupFromDialog(mode: BackupFlowMode): void {
+    if (this.#openDialog !== "backup" || this.#starterBusy) return;
+    this.closeDialog("backup");
+    this.openBackupFlow(mode);
+  }
+
   /**
    * `Back up now` / `Restore…` (UI-42 -> UI-44): mount one
    * `<sb-backup-flow mode="backup|restore">` element on the screen host. The
@@ -1089,7 +1110,6 @@ export class ScreenSettings extends SbElement {
    * A second press replaces the mounted flow.
    */
   private openBackupFlow(mode: BackupFlowMode): void {
-    if (this.#dto === null) return;
     this.removeBackupFlow();
     const flow = document.createElement(BACKUP_FLOW_TAG);
     flow.classList.add("sb-screen-settings__backup-flow");
@@ -1118,7 +1138,7 @@ export class ScreenSettings extends SbElement {
     if (this.#backupFlow === null) return;
     this.removeBackupFlow();
     this.requestRender();
-    this.ensureParts().backupNowButton.focus();
+    this.ensureParts().backupRow.focus();
     if (restored) this.retry?.();
   }
 
@@ -1129,7 +1149,7 @@ export class ScreenSettings extends SbElement {
    * deleted or overwritten by the core.
    */
   private runRestoreStarters(): void {
-    if (this.#dto === null || this.#starterBusy) return;
+    if (this.#dto === null || this.#starterBusy || this.#openDialog !== "backup") return;
     const token = ++this.#starterToken;
     this.#starterBusy = true;
     this.#starterError = null;
@@ -1146,7 +1166,7 @@ export class ScreenSettings extends SbElement {
         if (token !== this.#starterToken || !this.isConnected) return;
         this.#starterBusy = false;
         this.#starterRestore = null;
-        this.#starterError = `${t("screens.settings.cards.backup.restoreStartersFailed")} (${toErrorDto(error).message})`;
+        this.#starterError = `${t("screens.settings.backupDialog.restoreStartersFailed")} (${toErrorDto(error).message})`;
         this.requestRender();
       }
     );
@@ -1170,7 +1190,7 @@ export class ScreenSettings extends SbElement {
       this.#maxHrToken += 1;
       this.#estimatedAge = null;
       this.#estimatedBpm = null;
-    } else {
+    } else if (kind === "retention") {
       this.#deleteOpen = false;
       this.#deleteError = null;
       this.#retentionError = null;
@@ -1178,6 +1198,12 @@ export class ScreenSettings extends SbElement {
       this.#previewToken += 1;
       this.#selectedPolicy = this.#storedPolicy;
       this.#preview = this.#storedPreview;
+    } else {
+      // Backup & restore: a close drops a late answer and the last counts.
+      this.#starterToken += 1;
+      this.#starterBusy = false;
+      this.#starterRestore = null;
+      this.#starterError = null;
     }
     this.requestRender();
     this.restoreFocus(kind);
@@ -1195,6 +1221,7 @@ export class ScreenSettings extends SbElement {
     if (this.#openDialog === "ftp") return parts.ftpShell;
     if (this.#openDialog === "maxHr") return parts.maxHrShell;
     if (this.#openDialog === "retention") return parts.retentionShell;
+    if (this.#openDialog === "backup") return parts.backupShell;
     return null;
   }
 
@@ -1207,11 +1234,13 @@ export class ScreenSettings extends SbElement {
       else if (kind === "maxHr") {
         if (this.#maxHrMode === "estimate") parts.ageInput.focus();
         else parts.bpmInput.focus();
-      } else {
+      } else if (kind === "retention") {
         const row =
           parts.policyRows.find((candidate) => candidate.getAttribute("aria-checked") === "true") ??
           parts.deleteButton;
         row.focus();
+      } else {
+        parts.backupNowButton.focus();
       }
     });
   }
@@ -1220,6 +1249,10 @@ export class ScreenSettings extends SbElement {
     const parts = this.ensureParts();
     if (kind === "retention") {
       parts.retentionRow.focus();
+      return;
+    }
+    if (kind === "backup") {
+      parts.backupRow.focus();
       return;
     }
     let card = parts.maxHrCard;
@@ -1635,6 +1668,9 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.editRetention:
         this.openRetentionDialog();
         break;
+      case SETTINGS_ACTIONS.openBackup:
+        this.openBackupDialog();
+        break;
       case SETTINGS_ACTIONS.athleteNameSave:
         this.saveAthleteNameDialog();
         break;
@@ -1699,13 +1735,16 @@ export class ScreenSettings extends SbElement {
         this.openSetupSurface();
         break;
       case SETTINGS_ACTIONS.backupNow:
-        this.openBackupFlow("backup");
+        this.openBackupFromDialog("backup");
         break;
       case SETTINGS_ACTIONS.restoreBackup:
-        this.openBackupFlow("restore");
+        this.openBackupFromDialog("restore");
         break;
       case SETTINGS_ACTIONS.restoreStarters:
         this.runRestoreStarters();
+        break;
+      case SETTINGS_ACTIONS.backupClose:
+        this.closeDialog("backup");
         break;
       case BACKUP_FLOW_CLOSE_ACTION:
         this.closeBackupFlow((detail as { restored?: unknown }).restored === true);

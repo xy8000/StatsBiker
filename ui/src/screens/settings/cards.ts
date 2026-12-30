@@ -1,7 +1,7 @@
 // Settings card copy: the value and caption formatters of the ATHLETE,
 // DEVICES, PRIVACY & DATA and APP cards — split out of
-// `screens/Settings.ts` (pure move: every string still comes from the
-// same `screens.settings.cards.*` catalogue keys).
+// `screens/Settings.ts` (every string comes from the
+// `screens.settings.*` catalogue keys).
 
 import { t } from "../../copy/strings";
 import { capabilityAvailable } from "../../lib/capabilities";
@@ -53,17 +53,17 @@ export function clusterCardValue(dto: Pick<ClusterStateDto, "paired">): string {
   )}${connected} ${t("screens.settings.cards.cluster.connected")}`;
 }
 
-// ---- UI-42: the Backup & restore card (DATA-10, WKT-25) -------------------
+// ---- UI-42: the Backup & restore dialog (DATA-10, WKT-25) ----------------
 
 /**
  * The counts line after `Restore starter workouts` (WKT-25, BE-74):
  * `2 added · 3 kept`. The DTO's `added` / `kept` are the starter template
- * ids; the card shows their lengths.
+ * ids; the dialog shows their lengths.
  */
 export function starterRestoreText(answer: Pick<StarterRestoreDto, "added" | "kept">): string {
   const added = Array.isArray(answer.added) ? answer.added.length : 0;
   const kept = Array.isArray(answer.kept) ? answer.kept.length : 0;
-  return `${added} ${t("screens.settings.cards.backup.added")}${t("screens.settings.cards.backup.join")}${kept} ${t("screens.settings.cards.backup.kept")}`;
+  return `${added} ${t("screens.settings.backupDialog.added")}${t("screens.settings.backupDialog.join")}${kept} ${t("screens.settings.backupDialog.kept")}`;
 }
 
 /** The FTP card's caption: `defaults to 200 W` while ftpIsDefault, else the boundary line. */

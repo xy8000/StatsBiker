@@ -1,7 +1,7 @@
 // The persistent DOM parts of <sb-screen-settings> — split out of
-// `screens/Settings.ts` (pure move: same elements, same classes, same
+// `screens/Settings.ts` (same elements, same classes, same
 // labels, same order, same listeners). `createSettingsParts` builds every
-// node once and `createSettingsRowSet` builds the eight entry rows per
+// node once and `createSettingsRowSet` builds the nine entry rows per
 // layout master (phone <-> laptop).
 
 import { t, type StringKey } from "../../copy/strings";
@@ -46,6 +46,7 @@ export interface SettingsRowSet {
   clusterRow: PrefRowBase;
   syncRows: PrefRowBase[];
   retentionRow: PrefRowBase;
+  backupRow: PrefRowBase;
   diagnosticsRow: PrefRowBase;
   setupRow: PrefRowBase;
 }
@@ -63,10 +64,14 @@ export interface SettingsParts extends SettingsRowSet {
   sweetSpot: HTMLParagraphElement;
   sweetSpotText: HTMLSpanElement;
   zonesCard: SettingsCard;
-  backupCard: SettingsCard;
-  backupNowButton: ButtonSecondary;
-  restoreBackupButton: ButtonSecondary;
-  restoreStartersButton: ButtonSecondary;
+  // The Backup & restore dialog (issue 677)
+  backupShell: DialogShell;
+  backupForm: DialogForm;
+  backupFields: HTMLDivElement;
+  backupCaption: HTMLParagraphElement;
+  backupNowButton: HTMLElement;
+  backupRestoreButton: ButtonSecondary;
+  backupRestoreStartersButton: ButtonSecondary;
   starterStatus: HTMLParagraphElement;
   starterError: HTMLParagraphElement;
   zonesHost: HTMLDivElement;
@@ -134,7 +139,7 @@ export function detach(host: HTMLElement, node: HTMLElement): void {
 }
 
 /**
- * Build the eight entry rows for one layout (issue 497): the phone's
+ * Build the nine entry rows for one layout (issue 497): the phone's
  * `<sb-pref-row-phone>` or the laptop's `<sb-pref-row-wide>`. Label and
  * action name are static; value, `hidden` and `data-credential-state` are
  * applied per render.
@@ -187,6 +192,14 @@ export function createSettingsRowSet(
   });
   retentionRow.hidden = true;
 
+  const backupRow = make("sb-screen-settings__backup");
+  backupRow.applyProps({
+    label: t("screens.settings.rows.backup"),
+    value: "",
+    action: SETTINGS_ACTIONS.openBackup
+  });
+  backupRow.hidden = true;
+
   const diagnosticsRow = make("sb-screen-settings__diagnostics");
   diagnosticsRow.applyProps({
     label: t("screens.settings.rows.diagnostics"),
@@ -202,13 +215,14 @@ export function createSettingsRowSet(
 
   devicesHost.replaceChildren(pairedRow, clusterRow);
   syncHost.replaceChildren(...syncRows);
-  privacyHost.replaceChildren(retentionRow);
+  privacyHost.replaceChildren(retentionRow, backupRow);
   appHost.replaceChildren(diagnosticsRow, setupRow);
   return {
     pairedRow,
     clusterRow,
     syncRows,
     retentionRow,
+    backupRow,
     diagnosticsRow,
     setupRow
   };
@@ -239,27 +253,6 @@ export function createSettingsParts(
   powerZonesCard.classList.add("sb-screen-settings__power-zones");
   const zonesCard = document.createElement("sb-settings-card") as SettingsCard;
   zonesCard.classList.add("sb-screen-settings__zones");
-  // UI-42: the Backup & restore card — one template, three actions in its
-  // body slot (Back up now, Restore…, Restore starter workouts).
-  const backupCard = document.createElement("sb-settings-card") as SettingsCard;
-  backupCard.classList.add("sb-screen-settings__backup");
-  const backupActions = document.createElement("div");
-  backupActions.className = "sb-screen-settings__backup-actions";
-  const backupNowButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-  backupNowButton.classList.add("sb-screen-settings__backup-action");
-  const restoreBackupButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-  restoreBackupButton.classList.add("sb-screen-settings__backup-action");
-  const restoreStartersButton = document.createElement("sb-button-secondary") as ButtonSecondary;
-  restoreStartersButton.classList.add("sb-screen-settings__backup-action");
-  backupActions.append(backupNowButton, restoreBackupButton, restoreStartersButton);
-  const starterStatus = document.createElement("p");
-  starterStatus.className = "sb-screen-settings__starter-status";
-  starterStatus.hidden = true;
-  const starterError = document.createElement("p");
-  starterError.className = "sb-screen-settings__starter-error";
-  starterError.setAttribute("role", "alert");
-  starterError.hidden = true;
-  backupCard.bodySlot.append(backupActions, starterStatus, starterError);
 
   const powerList = document.createElement("ul");
   powerList.className = "sb-screen-settings__power-list";
@@ -322,7 +315,7 @@ export function createSettingsParts(
 
   const privacySection = section("privacy", "screens.settings.sections.privacy");
   const privacyRows = rowsHost();
-  privacySection.append(privacyRows, backupCard);
+  privacySection.append(privacyRows);
 
   const appSection = section("app", "screens.settings.sections.app");
   const appRows = rowsHost();
@@ -569,6 +562,42 @@ export function createSettingsParts(
   deleteError.hidden = true;
   deleteShell.cardSlot.append(deleteDialog, deleteError);
 
+  // ---- Backup & restore dialog (issue 677) --------------------------------
+  const backupShell = document.createElement("sb-dialog-shell") as DialogShell;
+  backupShell.classList.add(
+    "sb-screen-settings__dialog-shell",
+    "sb-screen-settings__backup-shell"
+  );
+  backupShell.dismissName = SETTINGS_ACTIONS.backupClose;
+  const backupForm = document.createElement("sb-dialog-form") as DialogForm;
+  backupForm.classList.add("sb-screen-settings__dialog-form");
+  backupShell.cardSlot.append(backupForm);
+
+  const backupFields = document.createElement("div");
+  backupFields.className = "sb-screen-settings__fields";
+  const backupCaption = document.createElement("p");
+  backupCaption.className = "sb-screen-settings__hint";
+  const backupActions = document.createElement("div");
+  backupActions.className = "sb-screen-settings__backup-actions";
+  const backupRestoreButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+  backupRestoreButton.classList.add("sb-screen-settings__backup-action");
+  const backupRestoreStartersButton =
+    document.createElement("sb-button-secondary") as ButtonSecondary;
+  backupRestoreStartersButton.classList.add("sb-screen-settings__backup-action");
+  backupActions.append(backupRestoreButton, backupRestoreStartersButton);
+  const starterStatus = document.createElement("p");
+  starterStatus.className = "sb-screen-settings__starter-status";
+  starterStatus.hidden = true;
+  const starterError = document.createElement("p");
+  starterError.className = "sb-screen-settings__starter-error";
+  starterError.setAttribute("role", "alert");
+  starterError.hidden = true;
+  backupFields.append(backupCaption, backupActions, starterStatus, starterError);
+  backupForm.bodySlot.append(backupFields);
+  // The dialog's action-row primary is the `Back up now` button DialogForm
+  // owns; bodySlot triggered its parts build, so the node exists here.
+  const backupNowButton = backupForm.querySelector(".sb-dialog-form__primary") as HTMLElement;
+
   host.replaceChildren(header, body, errorView);
   const parts: SettingsParts = {
     header,
@@ -583,10 +612,13 @@ export function createSettingsParts(
     sweetSpot,
     sweetSpotText: sweetSpotTextEl,
     zonesCard,
-    backupCard,
+    backupShell,
+    backupForm,
+    backupFields,
+    backupCaption,
     backupNowButton,
-    restoreBackupButton,
-    restoreStartersButton,
+    backupRestoreButton,
+    backupRestoreStartersButton,
     starterStatus,
     starterError,
     zonesHost,

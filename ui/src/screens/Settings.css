@@ -9,7 +9,8 @@
  * wide two-column composition, one shared min-block-size token and one shared
  * inner padding on every card) — no card is click-editable. The other sections
  * hold pref rows (`<sb-pref-row-phone>` / `<sb-pref-row-wide>`, their own
- * stylesheets) and, in PRIVACY & DATA, the Backup & restore card.
+ * stylesheets); PRIVACY & DATA holds the Retention and Backup & restore rows
+ * and every option's actions live in a dialog (issue 677).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer. The neutral HR-band palette is the HrZoneRow component's
@@ -79,7 +80,7 @@
 /* ATHLETE: the cards in one column compact; the wide composition pairs them
  * explicitly (see the placement rules below: Athlete name across the full
  * raster, FTP | Max HR, Power zones | Heart-rate zones). The other sections
- * hold rows (and the Backup & restore card) at the full column width. */
+ * hold rows at the full column width. */
 .sb-screen-settings__cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -402,18 +403,22 @@
   border-radius: var(--radius-sm);
 }
 
-/* ---- UI-42: the Backup & restore card (DATA-10, WKT-25) ------------------- */
+/* ---- UI-42 / issue 677: the Backup & restore dialog (DATA-10, WKT-25) ------ */
 
+/* The dialog body's two full-width secondary actions (Restore…, Restore
+ * starter workouts) in one column, the Retention dialog's `Delete old rides…`
+ * slot. */
 .sb-screen-settings__backup-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--space-2);
   min-inline-size: 0;
 }
 
-/* The three actions reach the NFR-63 floor at analysis density too (the
- * shared button box follows --density-control-height, 40 px wide). */
+/* They reach the NFR-63 floor at analysis density too (the shared button box
+ * follows --density-control-height, 40 px wide). */
 .sb-screen-settings__backup-actions > .sb-screen-settings__backup-action {
+  inline-size: 100%;
   min-block-size: var(--density-target-min);
 }
 

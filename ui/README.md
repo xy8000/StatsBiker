@@ -4820,34 +4820,48 @@ hidden, `name`, unit), `e2e/free-ride.spec.ts` (wide and phone bounding boxes �
 190 × 44 in SIM and ERG, same `y`, band 56 px; the six NFR-63 widths in SIM and
 ERG). Screenshots: `docs/penpot/exports/issue-349-freeride-{wide,phone}-{sim,erg}-*.png`.
 
-## Settings — Backup & restore entry and Restore starter workouts (UI-42, v0.4 plan order 34, Feature-Creep-geschnitten)
+## Settings — Backup & restore row and dialog (UI-42 / issue 677, v0.4 plan order 34, Feature-Creep-geschnitten)
 
 The operator's Feature-Creep decision of 2026-12-24 trimmed card UI-42 to the
-Export/Import entry points on the shipped Settings: **one new `Backup & restore`
-card** (the v0.1.6 read-only card template, last card of the grid; full raster
-row on the laptop) with three actions in its body slot — `Back up now` and
-`Restore…` open the backup / restore flow (UI-44, the export flow's pattern),
-`Restore starter workouts` calls BE-74 and shows the `added` / `kept` counts
-(`2 added · 3 kept`). The retention entry on `Privacy & data` is unchanged; the
-wired store's cards keep their order (Athlete name … Sync, Privacy & data,
-Backup & restore).
+Export/Import entry points on the shipped Settings, and issue 677 made the
+entry read like the other Settings options: **`Backup & restore` is the
+second `pref-row-phone` (358×48) / `pref-row-wide` (1152×56) row of
+`PRIVACY & DATA`** under `Retention`, with its value column hidden (no DTO
+holds a backup status or last-backup fact) and opening one **`Backup &
+restore` dialog** (`DialogShell` + `DialogForm`, the Retention dialog's
+pattern: 358 wide @390 / 406 wide @1440, 18/600/24 title, 13/400/18 caption,
+13/600 action labels). The dialog holds the DATA-10 sentence once as its
+caption (`A replica is not a backup: a deletion replicates.`), `Back up now`
+as the one **primary** beside `Close` (secondary) in the action row, and
+`Restore…` + `Restore starter workouts` as two full-width secondary rows in
+the body column. `Back up now` / `Restore…` close the dialog and mount
+`<sb-backup-flow mode="backup|restore">` (UI-44, the export flow's pattern);
+`Restore starter workouts` calls BE-74 in place and shows the `added` /
+`kept` counts (`2 added · 3 kept`) or its one-line error inside the dialog.
+The hub keeps **five `sb-settings-card`s** (ATHLETE only) and **nine pref
+rows**; the old `Backup & restore` card and its three-button `bodySlot`
+composition are gone. The retention entry on `Privacy & data` is unchanged.
 
 **Recorded deviation (S2):** the wired Settings is the v0.1.6 card grid +
 dialogs, not the `09 Settings` / `L07 Settings` list of the Penpot masters;
-the card lives in that composition. **Cut and deliberately NOT built:** the
-`OUTBOUND` section and four destination switches (the one `Ride upload` switch
-lives on the Sync screen, Q49 = a), any second Sync entry (the Sync card is the
-one entry, `openSync`), storage facts, and every schema/version row (UI-43 is
-dropped; PLT-09's rollback is `docs/architecture/migrations.md` + the
-`rollback_schema` command). No switch command and no further IPC type is added.
+the row and its dialog live in that composition. **Cut and deliberately NOT
+built:** the `OUTBOUND` section and four destination switches (the one `Ride
+upload` switch lives on the Sync screen, Q49 = a), any second Sync entry (the
+Sync card is the one entry, `openSync`), storage facts, and every
+schema/version row (UI-43 is dropped; PLT-09's rollback is
+`docs/architecture/migrations.md` + the `rollback_schema` command). No switch
+command and no further IPC type is added. No file under
+`ui/src/components/` changed for issue 677 and no new token was added.
 
 **Contract for UI-44:** the screen appends one
 `<sb-backup-flow mode="backup|restore">` element (`sb-screen-settings__backup-flow`)
-on the host when a flow entry is pressed, replaces it on a second press and
-removes it when the flow emits `sb-action { name: "backupFlowClose" }`
+on the host when `Back up now` or `Restore…` is pressed inside the dialog
+(the dialog closes first; one overlay at a time), replaces it on a second
+press and removes it when the flow emits `sb-action { name: "backupFlowClose" }`
 (`BACKUP_FLOW_TAG` / `BACKUP_FLOW_CLOSE_ACTION` exported from
 `src/screens/Settings.ts`); the flow itself owns its dialog/sheet, its reads
-and its close. A wide/compact layout switch re-attaches the mounted element.
+and its close. Closing the flow focuses the `Backup & restore` row; a
+wide/compact layout switch re-attaches the mounted element.
 
 **BE-74 had no command yet:** `restore_starter_workouts {}` was added to the
 shell (`Shell::restore_starter_workouts`, `commands.rs` + `main.rs`), the wire
@@ -4860,23 +4874,34 @@ running.
 
 | Piece | Change |
 |---|---|
-| `src/screens/Settings.ts` | `backupCard` (SettingsCard, 10th card) with `sb-screen-settings__backup-actions` (three `sb-button-secondary`), `starterRestoreText`, `openBackupFlow`/`removeBackupFlow`/`closeBackupFlow`, `runRestoreStarters` (busy guard, stale-answer token), `BACKUP_FLOW_TAG` / `BACKUP_FLOW_CLOSE_ACTION` / `BackupFlowMode`. |
-| `src/screens/Settings.css` | full-width wide card rule, wrapping action row, `--density-target-min` on the three actions, `__starter-status` and `__starter-error` (the shared error style). |
-| `src/copy/strings.ts` | `screens.settings.cards.backup.*` (`Backup & restore`, DSN-06 caption `A replica is not a backup: a deletion replicates.`, `Back up now`, `Restore…`, `Restore starter workouts`, `added` / `kept`, the failure prefix). |
+| `src/screens/Settings.ts` | the `openBackup` row action and the `backup` dialog state (`openBackupDialog`, `openBackupFromDialog`, `renderBackupDialog`, `closeDialog("backup")`, `focusDialog("backup")`, `restoreFocus("backup")`, `topShell` arm), `starterRestoreText`, `openBackupFlow`/`removeBackupFlow`/`closeBackupFlow` (focus returns to the row), `runRestoreStarters` (busy guard, stale-answer token, dialog-only guard), `BACKUP_FLOW_TAG` / `BACKUP_FLOW_CLOSE_ACTION` / `BackupFlowMode`. |
+| `src/screens/settings/parts.ts` | `backupRow` in `createSettingsRowSet` (`sb-screen-settings__backup`, `value: ""`, `action: openBackup`) after `retentionRow`; the `backupShell`/`backupForm` (`sb-screen-settings__dialog-form`), caption hint, `__backup-actions` column with the two `__backup-action` secondaries, `__starter-status` and `__starter-error` (`role="alert"`). |
+| `src/screens/Settings.css` | `__backup-actions` as a column (`gap: var(--space-2)`), `inline-size: 100%` + `--density-target-min` floor on the two body actions, `__starter-status` and `__starter-error` (the shared error style); no `@media`, no literals. |
+| `src/copy/strings.ts` | `screens.settings.rows.backup` (`Backup & restore`), `screens.settings.backupDialog.*` (`title`, `replica` — the DATA-10 sentence's one home —, `close`, `backupNow`, `restore`, `restoreStarters`, `added`, `kept`, `join`, `restoreStartersFailed`); the `cards.backup.*` group and `screens.backupFlow.backup.replica` are deleted. |
+| `src/screens/BackupFlow.ts` | the backup state drops the duplicate replica note paragraph (lead, no-key note, destination line, confirm and report text unchanged). |
+| `src/screens/settings/actions.ts` | `SETTINGS_ACTIONS.openBackup` / `backupClose` and the fifth `SettingsDialog` member `backup`. |
 | `src/ipc.ts` + `ipc.generated.ts` | `restoreStarterWorkouts()` (`restore_starter_workouts`) and the regenerated `StarterRestoreDto`. |
 | `src/fixtures/transport.ts` + `tests/fixtures/restore-starter-workouts.json` | the default set answers `restore_starter_workouts` with 2 added / 3 kept (ids mirror the five starter seeds). |
 | `crates/sb-ipc`, `apps/laptop/src-tauri` | `StarterRestoreDto` + mapping + golden, `ShellInner/Shell::restore_starter_workouts`, the Tauri command and its `generate_handler!` entry, `tests/starter_restore_service.rs`. |
 | `docs/architecture/README.md` | the `sb-ipc` and `sb-shell-laptop` rows name the new DTO and command. |
 
-Tests: `src/screens/Settings.test.ts` (ten cards + order, the backup card's
-three actions and caption, flow mount/replace/close/focus/self-removal/layout
-reattach, pending-read guards, starter counts, malformed answer zeros, failure
-line, double-press and late-answer guards, the Feature-Creep absence assertions:
-no OUTBOUND/toggle row, one Sync entry, no schema/migrated/storage words),
-`tests/settings-css.test.ts` (full-width wide row + 44 px action floor),
+Tests: `src/screens/Settings.test.ts` (five cards + order, nine rows,
+`PRIVACY & DATA` rows `[Retention, Backup & restore]` with the backup row
+value-less, `data-last`, `role="button"`, `openBackup`; the row → dialog →
+flow journey: dialog title/caption/Close/Back up now/Restore…/Restore starter
+workouts, the three buttons' disabled states while busy, flow
+mount/replace/close/focus/self-removal/layout reattach, reopen reset, close
+during a pending call, pending-read guards, starter counts, malformed answer
+zeros, failure line, late-answer guards, the `restored: true` re-read, the
+Feature-Creep absence assertions: no OUTBOUND/toggle row, one Sync entry, no
+schema/migrated/storage words),
+`src/screens/settings/parts.test.ts` (nine rows, two privacy rows),
+`src/screens/BackupFlow.test.ts` (the replica sentence is no longer in the
+flow), `tests/settings-css.test.ts` (dialog body column + 44 px action floor),
 `src/fixtures/transport.test.ts` (the wrapped-command list),
-`e2e/settings.spec.ts` (compact 390 and wide 1440: card, flow modes, counts,
-retention unchanged, NFR-63 layout gate, full-raster wide row),
+`e2e/settings.spec.ts` (compact 390 and wide 1440: row, dialog, flow modes,
+counts, retention unchanged, NFR-63 layout gate with the dialog open, the
+1152×56 wide row),
 `crates/sb-ipc/tests/starter_restore_json.rs` (golden + mapping),
 `apps/laptop/src-tauri/tests/starter_restore_service.rs` (missing starter
 re-added, edited copy byte-identical, chooser lists all five, second call adds
@@ -4886,13 +4911,14 @@ nothing).
 
 One shared `<sb-backup-flow mode="backup|restore">` dialog (`src/screens/BackupFlow.ts`
 + `BackupFlow.css`, the export flow's pattern, Q32 = c) mounted by the Settings
-`Backup & restore` card (UI-42) in both compositions: a 406 px card centred on the
-dialog family's scrim.
+`Backup & restore` dialog (UI-42 / issue 677) in both compositions: a 406 px card
+centred on the dialog family's scrim.
 
 **Backup** reads `backup_preview` for the core's name
 (`statsbiker-backup-YYYYMMDD-HHMMSS.json` — the UI formats no date, D-V4-16), shows
-the whole-document scope, `A replica is not a backup: a deletion replicates.` and
-`A backup carries no API key — sync asks for it again.` (D-V4-12). `Back up now`
+the whole-document scope and `A backup carries no API key — sync asks for it
+again.` (D-V4-12); the DATA-10 sentence lives once, in the Settings `Backup &
+restore` dialog's caption. `Back up now`
 opens the native OS save dialog through `pickExportDestination(suggestedFileName)`
 and calls `backupStore(path)` only with a returned path; a cancelled dialog writes
 nothing and is not an error. Written state: success Notice `Backup written`
@@ -5757,9 +5783,9 @@ the 09/L07 master, `docs/style-guide.md` §20 rule 7 and
   per destination (Intervals.icu, Strava, Garmin Connect; `SYNC_PROVIDERS`
   order, `credentialSummaryText`) plus the DSN-08 decision 8 note
   (`screens.settings.sections.syncNote`); PRIVACY & DATA holds the `Retention`
-  row over the Backup & restore card; APP holds the `Diagnostics` and `Setup`
-  rows. A section whose rows are all hidden hides whole (never an empty
-  overline).
+  row and the value-less `Backup & restore` row (issue 677: the row opens the
+  Backup & restore dialog); APP holds the `Diagnostics` and `Setup` rows. A
+  section whose rows are all hidden hides whole (never an empty overline).
 - **Two new contract components** (`cmp / pref-row-phone` 358x48,
   `cmp / pref-row-wide` 1152x56; baseline entries removed):
   `ui/src/components/PrefRowPhone.ts/.css`, `PrefRowWide.ts/.css` share
