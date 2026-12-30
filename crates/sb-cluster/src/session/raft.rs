@@ -89,6 +89,24 @@ pub fn session_config() -> Config {
         heartbeat_interval: beat,
         election_timeout_min: beat * 2,
         election_timeout_max: beat * 3,
+        // Issue 676: the session log lives in memory only, so a member that
+        // reopens comes back with an empty log while the surviving leader
+        // still tracks it at the last index it matched — a log reversion,
+        // which openraft 0.10 aborts by `debug_assert!` unless it is allowed
+        // (`follower log reversion is not allowed without
+        // allow_log_reversion`, `progress/entry/update.rs`). The openraft docs
+        // (FAQ "How to restore a cluster from a snapshot backup?") name this
+        // setting to bring a pristine node into a running cluster: the leader
+        // resets the follower's progress and replicates the log from the
+        // start. It adds no quorum-safety check, which is safe here only
+        // because no session data outlives the process: every member's log
+        // and state are in memory and a reopened member has lost them anyway
+        // (plan §4.5), so the reversion gives the leader back a follower that
+        // holds nothing committed. The one-shot `Trigger::allow_next_revert`
+        // was rejected because a rejoin gives the leader no reliable "this
+        // peer restarted" signal apart from the very link flaps that must not
+        // be read as a restart.
+        allow_log_reversion: Some(true),
         ..Config::default()
     }
 }
@@ -252,6 +270,14 @@ impl RaftLogReader<SessionTypeConfig> for SessionLogReader {
     }
 }
 
+impl SessionLogStore {
+    /// Drop a poisoned log lock after a dead lane (issue 676): the supervisor
+    /// restarts the node on this store, whose one owner it is again.
+    pub fn clear_poison(&self) {
+        self.inner.clear_poison();
+    }
+}
+
 impl RaftLogStorage<SessionTypeConfig> for SessionLogStore {
     type LogReader = SessionLogReader;
 
@@ -361,6 +387,12 @@ struct StateInner {
 }
 
 impl SessionStateMachine {
+    /// Drop a poisoned state lock after a dead lane (issue 676): the restarted
+    /// lane applies into this state machine again.
+    pub fn clear_poison(&self) {
+        self.inner.clear_poison();
+    }
+
     /// The applied value of one key, `None` while nothing was applied for it.
     pub fn value(&self, key: &str) -> Option<String> {
         self.inner
@@ -828,6 +860,44 @@ mod tests {
     use openraft::raft::{VoteRequest, VoteResponse};
     use openraft::storage::{IOFlushed, SnapshotMeta};
     use sb_domain::cluster_session::{SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES};
+
+    /// Issue 676: a lock poisoned by a dead lane is usable again after
+    /// `clear_poison`, so the restarted lane writes into the same log and state
+    /// machine the handle still reads.
+    #[test]
+    fn issue676_clear_poison_hands_the_store_and_the_state_machine_back_to_the_lane() {
+        let machine = SessionStateMachine::default();
+        let poisoned = machine.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned.inner.lock().expect("the fresh lock");
+            panic!("poison the state machine lock");
+        })
+        .join();
+        assert!(machine.inner.lock().is_err(), "the state lock is poisoned");
+        machine.clear_poison();
+        machine.apply_entry(
+            1,
+            &crate::session::SessionRequest::Set {
+                key: "k".to_string(),
+                value: "v".to_string(),
+            },
+        );
+        assert_eq!(machine.value("k").as_deref(), Some("v"));
+
+        let store = SessionLogStore::default();
+        let poisoned = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned.inner.lock().expect("the fresh lock");
+            panic!("poison the log store lock");
+        })
+        .join();
+        assert!(store.inner.lock().is_err(), "the log lock is poisoned");
+        store.clear_poison();
+        assert!(
+            store.inner.lock().is_ok(),
+            "the restarted lane owns the log"
+        );
+    }
 
     fn lid(index: u64) -> LogIdOf<SessionTypeConfig> {
         openraft::LogId::new(

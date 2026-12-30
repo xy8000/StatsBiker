@@ -187,6 +187,14 @@ pub const SYNC_REQUEST_AGAIN_MS: i64 = 250;
 /// metric series to the last 120 s (`SNAPSHOT_METRICS_MS`).
 pub const SESSION_DOC_TICK_MS: u64 = 1_000;
 
+/// Issue 676: the supervisor of the session lane waits this long after the
+/// first fault of its lane thread before it starts the lane again; every
+/// further fault of the same thread doubles the wait up to
+/// [`SESSION_LANE_RESTART_MAX_MS`].
+pub const SESSION_LANE_RESTART_MIN_MS: u64 = 500;
+/// Issue 676: the longest wait between two restarts of a dead session lane.
+pub const SESSION_LANE_RESTART_MAX_MS: u64 = 8_000;
+
 /// One message of the late-join handshake (CLU-09) over
 /// `SessMsg { kind: "sync" }`: the joiner's request, the Main's atomic
 /// snapshot with the sequence it was taken at.
@@ -571,6 +579,11 @@ enum LaneEvent {
     },
     /// The link to a peer went down.
     LinkDown { device_id: String },
+    /// A fault raised on purpose inside the lane thread (issue 676): the seam
+    /// of the lane supervision ([`SessionLaneHandle::inject_lane_fault`])
+    /// panics the lane thread so a test can prove that a dead lane surfaces,
+    /// reads unavailable and comes back. Nothing in the app sends it.
+    Fault { message: String },
     /// A frame arrived from a peer on its trust link.
     Frame { from: String, frame: Frame },
     /// A synchronous caller proposed an entry.
@@ -1100,6 +1113,17 @@ impl SessionLaneHandle {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
+
+    /// Raise a panic inside the lane thread (issue 676): the seam a test uses
+    /// to prove that a dead lane surfaces as a fault, reads unavailable and
+    /// restarts with backoff. Nothing in the app calls it — the panic takes the
+    /// lane thread down the way a panic inside openraft does.
+    #[doc(hidden)]
+    pub fn inject_lane_fault(&self, message: &str) {
+        let _ = self.events.send(LaneEvent::Fault {
+            message: message.to_string(),
+        });
+    }
 }
 
 /// The session lane of one member: the private current-thread runtime on its
@@ -1141,112 +1165,31 @@ impl SessionLane {
             session_id: fresh_session_id(),
             ..SessionLaneStatus::default()
         }));
-        let log_store = SessionLogStore::default();
-        let state = SessionStateMachine::default();
-        let view = Arc::new(Mutex::new(SessionDocView::default()));
-        let shadow = Arc::new(Mutex::new(None));
-        let log = Arc::new(Mutex::new(VecDeque::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let handle = SessionLaneHandle {
+        let share = LaneShare {
             events: events_tx.clone(),
             outbound: outbound.clone(),
             status: status.clone(),
-            state: state.clone(),
-            view: view.clone(),
-            shadow: shadow.clone(),
-            log: log.clone(),
-            stop: stop.clone(),
+            log_store: SessionLogStore::default(),
+            machine: SessionStateMachine::default(),
+            view: Arc::new(Mutex::new(SessionDocView::default())),
+            shadow: Arc::new(Mutex::new(None)),
+            doc: Arc::new(Mutex::new(None)),
+            log: Arc::new(Mutex::new(VecDeque::new())),
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        let handle = SessionLaneHandle {
+            events: events_tx,
+            outbound,
+            status,
+            state: share.machine.clone(),
+            view: share.view.clone(),
+            shadow: share.shadow.clone(),
+            log: share.log.clone(),
+            stop: share.stop.clone(),
         };
         let thread = std::thread::Builder::new()
             .name(format!("sb-session-{}", own.device_id))
-            .spawn(move || {
-                let runtime = match session_runtime() {
-                    Ok(runtime) => runtime,
-                    Err(error) => {
-                        set_error(&status, format!("session runtime: {error}"));
-                        return;
-                    }
-                };
-                runtime.block_on(async move {
-                    let factory = SessionNetworkFactory::new(outbound.clone());
-                    let raft = match SessionRaftNode::new(
-                        node_id,
-                        Arc::new(raft::session_config()),
-                        factory,
-                        log_store,
-                        state.clone(),
-                    )
-                    .await
-                    {
-                        Ok(raft) => Arc::new(raft),
-                        Err(error) => {
-                            set_error(&status, format!("raft node: {error}"));
-                            return;
-                        }
-                    };
-                    let mut lane = Lane {
-                        raft,
-                        outbound: outbound.clone(),
-                        events: events_tx,
-                        status: status.clone(),
-                        machine: state,
-                        own,
-                        own_node: node_id,
-                        started: Instant::now(),
-                        epoch_ms,
-                        stop,
-                        assemblies: BTreeMap::new(),
-                        identities: BTreeMap::new(),
-                        last_heard: BTreeMap::new(),
-                        pending: Vec::new(),
-                        in_flight: BTreeSet::new(),
-                        join_requests: BTreeSet::new(),
-                        creator: false,
-                        formed: false,
-                        leader_term: None,
-                        leader_seen_ms: None,
-                        no_leader_since: None,
-                        last_trigger_ms: None,
-                        last_held: None,
-                        last_role: None,
-                        last_main: None,
-                        notice: None,
-                        left: false,
-                        published_peripherals: BTreeMap::new(),
-                        published_known: Vec::new(),
-                        doc: None,
-                        joined: false,
-                        snapshot_seq: None,
-                        snapshot_discards: 0,
-                        last_sync_request_ms: None,
-                        sent_vv: BTreeMap::new(),
-                        main_relay_epoch: None,
-                        view,
-                        log,
-                        cached_view: SessionDocView::default(),
-                        view_at_ms: None,
-                        view_version: None,
-                        pending_actions: Vec::new(),
-                        action_seq: 0,
-                        shadow: None,
-                        shadow_shared: shadow,
-                        permit_waiters: BTreeMap::new(),
-                        gate_allowed: BTreeMap::new(),
-                        gate_stopped: BTreeMap::new(),
-                        lapsed_permits: BTreeMap::new(),
-                        reach: ReachMeter::new(),
-                        transport: ClusterTransportKind::Unknown,
-                        probes_in_flight: BTreeSet::new(),
-                        last_no_eligible: None,
-                        link_quality: BTreeMap::new(),
-                        last_record_only: None,
-                        proxied_readings: BTreeMap::new(),
-                        own_readings: BTreeMap::new(),
-                        command_acks: VecDeque::new(),
-                    };
-                    lane.run(events_rx).await;
-                });
-            })
+            .spawn(move || supervise_session_lane(share, own, node_id, epoch_ms, events_rx))
             .ok();
         Self { handle, thread }
     }
@@ -1270,6 +1213,281 @@ fn set_error(status: &Arc<Mutex<SessionLaneStatus>>, message: String) {
     if let Ok(mut status) = status.lock() {
         status.error = Some(message);
     }
+}
+
+/// The fault that ended one run of the session lane (issue 676).
+enum LaneFault {
+    /// The lane thread panicked; the supervisor's panic boundary caught it.
+    Panic(String),
+    /// The openraft core task of the lane stopped under a running lane thread.
+    Core(String),
+    /// The lane's runtime or its openraft node could not be started.
+    Start(String),
+}
+
+impl LaneFault {
+    /// The fault word the cluster log entry carries: `panic`, `core` or
+    /// `start`.
+    fn word(&self) -> &'static str {
+        match self {
+            LaneFault::Panic(_) => "panic",
+            LaneFault::Core(_) => "core",
+            LaneFault::Start(_) => "start",
+        }
+    }
+
+    /// The fault text, published as the lane's error.
+    fn text(&self) -> &str {
+        match self {
+            LaneFault::Panic(message) | LaneFault::Core(message) | LaneFault::Start(message) => {
+                message
+            }
+        }
+    }
+}
+
+/// The pieces of one session lane that outlive its thread (issue 676): the
+/// handle's synchronisation surface, the in-memory Raft log and state machine,
+/// the session document and the shadow log the lane holds. A restarted lane
+/// resumes its openraft node from them instead of starting empty, so a fault
+/// of the lane thread does not cost the session.
+struct LaneShare {
+    events: tokio_mpsc::UnboundedSender<LaneEvent>,
+    outbound: Arc<SessionOutbound>,
+    status: Arc<Mutex<SessionLaneStatus>>,
+    log_store: SessionLogStore,
+    machine: SessionStateMachine,
+    view: Arc<Mutex<SessionDocView>>,
+    shadow: Arc<Mutex<Option<ShadowLog>>>,
+    doc: Arc<Mutex<Option<SessionDocument>>>,
+    log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl LaneShare {
+    /// A panic of a dead lane may have poisoned the shared locks the handle
+    /// still reads; the restarted lane is their one owner again.
+    fn clear_poison(&self) {
+        self.status.clear_poison();
+        self.view.clear_poison();
+        self.shadow.clear_poison();
+        self.doc.clear_poison();
+        self.log.clear_poison();
+        self.log_store.clear_poison();
+        self.machine.clear_poison();
+    }
+}
+
+/// Supervise the session lane thread (issue 676): run the openraft node of the
+/// lane, and when a run ends in a fault — a panic of the lane thread, an
+/// openraft core that stopped under it, a node that cannot start — publish the
+/// fault, clear the derived session state to unavailable and start the lane
+/// again after a bounded backoff. The app is never restarted and the session
+/// is not lost: [`LaneShare`] carries the log, the state machine and the
+/// document into the next run.
+fn supervise_session_lane(
+    share: LaneShare,
+    own: SessionSelf,
+    node_id: u64,
+    epoch_ms: i64,
+    mut events: tokio_mpsc::UnboundedReceiver<LaneEvent>,
+) {
+    let mut backoff_ms = SESSION_LANE_RESTART_MIN_MS;
+    loop {
+        if share.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_session_lane(&share, &own, node_id, epoch_ms, &mut events)
+        }));
+        let fault = match run {
+            Ok(None) => return,
+            Ok(Some(fault)) => fault,
+            Err(payload) => LaneFault::Panic(panic_message(payload)),
+        };
+        publish_lane_fault(&share, &own, &fault);
+        if share.stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let retry_at = Instant::now() + Duration::from_millis(backoff_ms);
+        while Instant::now() < retry_at {
+            if share.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        backoff_ms = (backoff_ms * 2).min(SESSION_LANE_RESTART_MAX_MS);
+    }
+}
+
+/// One run of the lane's openraft node on the lane thread's private runtime.
+/// `None` when the lane stopped on request; `Some(fault)` when it died.
+fn run_session_lane(
+    share: &LaneShare,
+    own: &SessionSelf,
+    node_id: u64,
+    epoch_ms: i64,
+    events: &mut tokio_mpsc::UnboundedReceiver<LaneEvent>,
+) -> Option<LaneFault> {
+    let runtime = match session_runtime() {
+        Ok(runtime) => runtime,
+        Err(error) => return Some(LaneFault::Start(format!("session runtime: {error}"))),
+    };
+    share.clear_poison();
+    if let Ok(mut status) = share.status.lock() {
+        status.error = None;
+    }
+    runtime.block_on(async move {
+        let factory = SessionNetworkFactory::new(share.outbound.clone());
+        let raft = match SessionRaftNode::new(
+            node_id,
+            Arc::new(raft::session_config()),
+            factory,
+            share.log_store.clone(),
+            share.machine.clone(),
+        )
+        .await
+        {
+            Ok(raft) => Arc::new(raft),
+            Err(error) => return Some(LaneFault::Start(format!("raft node: {error}"))),
+        };
+        let doc = share.doc.lock().ok().and_then(|slot| slot.clone());
+        let shadow = share.shadow.lock().ok().and_then(|slot| slot.clone());
+        let mut lane = Lane {
+            raft,
+            outbound: share.outbound.clone(),
+            events: share.events.clone(),
+            status: share.status.clone(),
+            machine: share.machine.clone(),
+            own: own.clone(),
+            own_node: node_id,
+            started: Instant::now(),
+            epoch_ms,
+            stop: share.stop.clone(),
+            assemblies: BTreeMap::new(),
+            identities: BTreeMap::new(),
+            last_heard: BTreeMap::new(),
+            pending: Vec::new(),
+            in_flight: BTreeSet::new(),
+            join_requests: BTreeSet::new(),
+            creator: false,
+            formed: false,
+            leader_term: None,
+            leader_seen_ms: None,
+            no_leader_since: None,
+            last_trigger_ms: None,
+            last_held: None,
+            last_role: None,
+            last_main: None,
+            notice: None,
+            left: false,
+            published_peripherals: BTreeMap::new(),
+            published_known: Vec::new(),
+            joined: doc.is_some(),
+            doc,
+            snapshot_seq: None,
+            snapshot_discards: 0,
+            last_sync_request_ms: None,
+            sent_vv: BTreeMap::new(),
+            main_relay_epoch: None,
+            view: share.view.clone(),
+            log: share.log.clone(),
+            cached_view: SessionDocView::default(),
+            view_at_ms: None,
+            view_version: None,
+            pending_actions: Vec::new(),
+            action_seq: 0,
+            shadow,
+            shadow_shared: share.shadow.clone(),
+            doc_shared: share.doc.clone(),
+            permit_waiters: BTreeMap::new(),
+            gate_allowed: BTreeMap::new(),
+            gate_stopped: BTreeMap::new(),
+            lapsed_permits: BTreeMap::new(),
+            reach: ReachMeter::new(),
+            transport: ClusterTransportKind::Unknown,
+            probes_in_flight: BTreeSet::new(),
+            last_no_eligible: None,
+            link_quality: BTreeMap::new(),
+            last_record_only: None,
+            proxied_readings: BTreeMap::new(),
+            own_readings: BTreeMap::new(),
+            command_acks: VecDeque::new(),
+        };
+        // Issue 676: a lane that starts again knows the peers it already said
+        // hello to (the shared status keeps them) and the links that are still
+        // up, so it forms or joins the session without waiting for a new hello.
+        let known: Vec<(String, String)> = share
+            .status
+            .lock()
+            .map(|status| {
+                status
+                    .peers
+                    .iter()
+                    .map(|(device_id, session_id)| (device_id.clone(), session_id.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (peer, session_id) in known {
+            lane.on_peer_hello(peer, session_id);
+        }
+        for peer in share.outbound.link_ids() {
+            lane.last_heard.insert(peer, 0);
+        }
+        lane.run(events).await
+    })
+}
+
+/// Publish the fault of a dead lane (issue 676): the lane's error text, a
+/// derived session state that reads unavailable (never the stale block of the
+/// dead lane) and one `sessionFault` entry in the cluster log the operator
+/// reads in Diagnostics.
+fn publish_lane_fault(share: &LaneShare, own: &SessionSelf, fault: &LaneFault) {
+    if let Ok(mut status) = share.status.lock() {
+        status.error = Some(fault.text().to_string());
+        clear_derived(&mut status);
+    }
+    if let Ok(mut log) = share.log.lock() {
+        log.push_back(SessionLogEvent {
+            kind: ClusterLogKind::SessionFault,
+            device_name: own.name.clone(),
+            reason: Some(fault.word().to_string()),
+        });
+    }
+}
+
+/// Clear what the dead lane derived (issue 676): the session block, the role,
+/// the quorum, the fence holder, the write gates, the link levels and the
+/// proxied readings read unavailable until a restarted lane publishes again —
+/// never stale.
+fn clear_derived(status: &mut SessionLaneStatus) {
+    status.state = None;
+    status.role = SessionRole::Joining;
+    status.leader = None;
+    status.members.clear();
+    status.learners.clear();
+    status.joint = false;
+    status.quorum = None;
+    status.main_device_id = None;
+    status.fence = 0;
+    status.write_gates.clear();
+    status.link_levels.clear();
+    status.proxied_readings.clear();
+    status.command_acks.clear();
+    status.reach = Reach::UNMEASURED;
+    status.reach_measurements = None;
+}
+
+/// The text of a panic payload caught at the lane boundary: the `&str` or
+/// `String` an ordinary panic carries, a generic word otherwise.
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        return (*text).to_string();
+    }
+    if let Some(text) = payload.downcast_ref::<String>() {
+        return text.clone();
+    }
+    "session lane panicked".to_string()
 }
 
 /// The lane's own executor (ADR-0005 §2): one private current-thread `tokio`
@@ -1460,6 +1678,10 @@ struct Lane {
     view: Arc<Mutex<SessionDocView>>,
     /// The lifecycle events not yet taken by the cluster service (issue 670).
     log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
+    /// Where the lane keeps the session document it holds, so a lane restarted
+    /// after a fault (issue 676) finds it again instead of starting from an
+    /// empty document.
+    doc_shared: Arc<Mutex<Option<SessionDocument>>>,
     /// The cached view: the document is read out when it changed or at most
     /// every drive tick, never on every fast tick.
     cached_view: SessionDocView,
@@ -1551,14 +1773,31 @@ impl Lane {
     }
 
     /// The body of the lane thread: receive events, publish, drive the
-    /// membership.
-    async fn run(&mut self, mut events: tokio_mpsc::UnboundedReceiver<LaneEvent>) {
+    /// membership. Ends with `None` when the lane was asked to stop, and with
+    /// the fault when the openraft core of the lane stopped under the running
+    /// thread (issue 676) — a panic inside openraft is caught by its tokio task
+    /// and does not unwind this thread, so the lane hears its core end through
+    /// the metrics channel openraft closes with the core task.
+    async fn run(
+        &mut self,
+        events: &mut tokio_mpsc::UnboundedReceiver<LaneEvent>,
+    ) -> Option<LaneFault> {
         let mut fast = tokio::time::interval(Duration::from_millis(SESSION_LANE_TICK_MS));
         let mut slow = tokio::time::interval(Duration::from_millis(SESSION_LANE_DRIVE_MS));
         let mut beat = tokio::time::interval(Duration::from_millis(SESSION_LANE_BEAT_MS));
         let mut second = tokio::time::interval(Duration::from_millis(SESSION_DOC_TICK_MS));
+        // Issue 676: openraft 0.10 `Raft::wait` with a condition that never
+        // holds ends with `WaitError::ShuttingDown` when the core task is gone
+        // — including a core that stopped on a panic (`Fatal::Panicked`).
+        let wait = self.raft.wait(None);
+        let mut core_gone = std::pin::pin!(wait.metrics(|_| false, "the session lane core"));
         loop {
             tokio::select! {
+                _ = &mut core_gone => {
+                    return Some(LaneFault::Core(
+                        "the openraft core of the session lane stopped".to_string(),
+                    ));
+                }
                 event = events.recv() => match event {
                     Some(event) => self.on_event(event),
                     None => break,
@@ -1589,6 +1828,7 @@ impl Lane {
                 }
             }
         }
+        None
     }
 
     /// The 500 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
@@ -1706,6 +1946,12 @@ impl Lane {
                     // reset the shown level to the fresh baseline.
                     quality.hysteresis.reset();
                 }
+            }
+            LaneEvent::Fault { message } => {
+                // Issue 676: the fault seam of the lane (`inject_lane_fault`).
+                // The panic takes the lane thread down; the supervisor's panic
+                // boundary catches it, publishes the fault and restarts.
+                panic!("{message}");
             }
             LaneEvent::Propose { key, value, reply } => {
                 self.spawn_propose(SessionRequest::Set { key, value }, reply);
@@ -3600,6 +3846,13 @@ impl Lane {
                 self.doc = Some(SessionDocument::new(self.own_node));
             }
         }
+        // Issue 676: the document this member holds is where a lane restarted
+        // after a fault finds it again.
+        if self.joined
+            && let Ok(mut slot) = self.doc_shared.lock()
+        {
+            *slot = self.doc.clone();
+        }
         // CLU-08: the drop rule of Q19/Q20 applied to the document view.
         let drop_rule = DropRule {
             is_main: own_is_main,
@@ -4720,6 +4973,70 @@ mod tests {
         })
         .join();
         set_error(&poisoned, "after poison".to_string());
+    }
+
+    #[test]
+    fn issue676_the_lane_fault_words_and_the_panic_text() {
+        assert_eq!(LaneFault::Panic("p".to_string()).word(), "panic");
+        assert_eq!(LaneFault::Panic("p".to_string()).text(), "p");
+        assert_eq!(LaneFault::Core("c".to_string()).word(), "core");
+        assert_eq!(LaneFault::Core("c".to_string()).text(), "c");
+        assert_eq!(LaneFault::Start("s".to_string()).word(), "start");
+        assert_eq!(LaneFault::Start("s".to_string()).text(), "s");
+
+        let literal: Box<dyn std::any::Any + Send> = Box::new("a literal");
+        assert_eq!(panic_message(literal), "a literal");
+        let owned: Box<dyn std::any::Any + Send> = Box::new("an owned text".to_string());
+        assert_eq!(panic_message(owned), "an owned text");
+        let other: Box<dyn std::any::Any + Send> = Box::new(7_u8);
+        assert_eq!(panic_message(other), "session lane panicked");
+    }
+
+    #[test]
+    fn issue676_the_session_config_allows_the_log_reversion_of_a_reopened_member() {
+        assert_eq!(raft::session_config().allow_log_reversion, Some(true));
+    }
+
+    #[test]
+    fn issue676_clear_derived_reads_unavailable_and_keeps_the_lane_identity() {
+        let mut status = SessionLaneStatus {
+            device_id: "dev-a".to_string(),
+            node_id: 7,
+            session_id: "abcd".to_string(),
+            leader: Some(7),
+            members: vec![7],
+            learners: vec![9],
+            joint: true,
+            fence: 4,
+            main_device_id: Some("dev-a".to_string()),
+            quorum: Some(ClusterSessionQuorum {
+                members: 2,
+                quorum: 1,
+                held: true,
+                pair: true,
+            }),
+            link_levels: BTreeMap::from([("dev-b".to_string(), 3)]),
+            ..SessionLaneStatus::default()
+        };
+        status.peers.insert("dev-b".to_string(), "abcd".to_string());
+        clear_derived(&mut status);
+        assert!(
+            status.state.is_none(),
+            "the session block reads unavailable"
+        );
+        assert_eq!(status.role, SessionRole::Joining);
+        assert!(status.quorum.is_none());
+        assert!(status.leader.is_none());
+        assert!(status.members.is_empty());
+        assert!(status.learners.is_empty());
+        assert!(!status.joint);
+        assert!(status.main_device_id.is_none());
+        assert_eq!(status.fence, 0);
+        assert!(status.link_levels.is_empty());
+        assert_eq!(status.device_id, "dev-a");
+        assert_eq!(status.node_id, 7);
+        assert_eq!(status.session_id, "abcd");
+        assert_eq!(status.peers.len(), 1, "the known peers stay");
     }
 
     #[test]
