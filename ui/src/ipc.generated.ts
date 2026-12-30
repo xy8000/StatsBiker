@@ -2715,9 +2715,21 @@ pairingOutcome: ClusterPairingOutcomeDto | null, protocolVersion: number, dataVe
 /**
  * `synced` | `syncing` | `degraded` | `error` | `null` — the cluster word
  * (CLU-23, issue 635): the worst of the paired rows, `null` when nothing
- * is paired.
+ * is paired. It stays for the Diagnostics cluster log; the Cluster screen
+ * prints `clusterStatus` only.
  */
 clusterState: string | null, 
+/**
+ * The big cluster status head of the Cluster screen (issue 668, design
+ * comment §3.1/§3.3): never null, one of `no session`, `joining`,
+ * `reconnecting`, `no quorum`, `synced`, `syncing`, `degraded`, `error`.
+ * Built by the core's precedence table and held by the core's settle latch
+ * on the 2 s recompute (discrete words at once, a worse sample word after
+ * 2 recomputes, a better one after 5 recomputes and 10 s of dwell), so the
+ * head never flickers on a single sample (NFR-53). The UI reads this word
+ * only — no timer on the client.
+ */
+clusterStatus: string, 
 /**
  * The session block (Cluster-Session plan §4.6): `null` when no session
  * runs. It carries no weight and no reach (NFR-55 by construction).

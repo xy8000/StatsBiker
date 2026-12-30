@@ -35,5 +35,6 @@
   "dataVersion": 36,
   "discovery": "settled",
   "clusterState": null,
+  "clusterStatus": "no session",
   "session": null
 }

@@ -12,6 +12,8 @@
 //! metric carries its own age and stale flag, so one silent source never
 //! hides the others (LIVE-06, LIVE-10).
 
+use std::collections::BTreeMap;
+
 use sb_domain::{
     Block, DeviceId, FtpScale, Metric, Millis, Plan, Sample, Watt, Zone, erg_tolerance,
     momentary_target, zone_of_permille,
@@ -211,34 +213,97 @@ pub struct LiveReadout {
     pub signals: Vec<RideSignal>,
 }
 
-/// The newest sample that carried one metric: value, source device, age at
-/// `now_ms`, and whether that age reached `stale_after_ms`.
+/// The ride-time window of a sample: whole ride-time seconds, so every
+/// reading inside `[start_ms, start_ms + 1 000)` belongs to one workout/graph
+/// update window (LIVE-01, LIVE-02, issue #678).
+fn window_of(at_ms: i64) -> (i64, i64) {
+    let start_ms = at_ms.div_euclid(1_000) * 1_000;
+    (start_ms, start_ms.saturating_add(1_000))
+}
+
+/// A sampled metric value the live read model can average: the whole watts of
+/// power and the `u8` cadence/heart-rate counts.
+pub trait SampleValue: Copy {
+    fn to_u32(self) -> u32;
+    fn from_u32(value: u32) -> Self;
+}
+
+impl SampleValue for Watt {
+    fn to_u32(self) -> u32 {
+        u32::from(self.value())
+    }
+
+    fn from_u32(value: u32) -> Self {
+        Watt::saturating(u16::try_from(value).unwrap_or(u16::MAX))
+    }
+}
+
+impl SampleValue for u8 {
+    fn to_u32(self) -> u32 {
+        u32::from(self)
+    }
+
+    fn from_u32(value: u32) -> Self {
+        u8::try_from(value).unwrap_or(u8::MAX)
+    }
+}
+
+/// The half-up mean of `sum` over `count` values (LIVE-01, #678).
+fn half_up_mean(sum: u64, count: u64) -> u32 {
+    u32::try_from((sum + count / 2) / count).unwrap_or(u32::MAX)
+}
+
+/// The newest sample that carried one metric, with its value averaged over the
+/// 1 s ride-time window of that sample: source device, age at `now_ms`, and
+/// whether that age reached `stale_after_ms` (LIVE-01, LIVE-06, #678).
 ///
 /// `resolved` is the device the registry resolved for this metric (DEV-04,
 /// BE-16): when set, only samples whose `source.device` is that device count.
 /// When `None`, the newest sample carrying the metric is used.
-pub fn metric_reading<T: Copy>(
+///
+/// A sensor that delivers faster than the 1 s workout/graph update (a 4 Hz
+/// batch stamped with one ride time) contributes every measurement of the
+/// metric from the same source inside the window aligned to whole ride-time
+/// seconds: the value is their half-up mean, never the last reading. A 1 Hz
+/// source has one sample per window, so it reads its sample unchanged. The
+/// source, `age_ms` and `stale` stay those of the newest sample.
+pub fn metric_reading<T: SampleValue>(
     samples: &[Sample],
     now_ms: i64,
     stale_after_ms: i64,
     resolved: Option<&DeviceId>,
     pick: impl Fn(&Sample) -> Option<T>,
 ) -> MetricReading<T> {
-    for sample in samples.iter().rev() {
-        if resolved.is_some_and(|device| &sample.source.device != device) {
+    let Some(newest) = samples.iter().rev().find(|sample| {
+        !resolved.is_some_and(|device| &sample.source.device != device) && pick(sample).is_some()
+    }) else {
+        return MetricReading::absent();
+    };
+    let device = &newest.source.device;
+    let at_ms = newest.at.as_millis();
+    let (start_ms, end_ms) = window_of(at_ms);
+    let mut sum: u64 = 0;
+    let mut count: u64 = 0;
+    for sample in samples {
+        if &sample.source.device != device {
+            continue;
+        }
+        let sample_ms = sample.at.as_millis();
+        if sample_ms < start_ms || sample_ms >= end_ms {
             continue;
         }
         if let Some(value) = pick(sample) {
-            let age = now_ms.saturating_sub(sample.at.as_millis()).max(0);
-            return MetricReading {
-                value: Some(value),
-                source: Some(sample.source.device.clone()),
-                age_ms: Some(age),
-                stale: age >= stale_after_ms,
-            };
+            sum += u64::from(value.to_u32());
+            count += 1;
         }
     }
-    MetricReading::absent()
+    let age = now_ms.saturating_sub(at_ms).max(0);
+    MetricReading {
+        value: Some(T::from_u32(half_up_mean(sum, count))),
+        source: Some(device.clone()),
+        age_ms: Some(age),
+        stale: age >= stale_after_ms,
+    }
 }
 
 /// The sources whose displayed readings are stale right now (NTC-01, LIVE-06):
@@ -482,20 +547,58 @@ pub fn overview(plan: &Plan, base_ftp: Watt, scale: &FtpScale) -> Vec<OverviewBl
 }
 
 /// The live graph series from the ride's recorded samples (LIVE-02, LIVE-10):
-/// one point per sample carrying power and/or heart rate, cadence excluded.
-/// `plan_offsets` is the ride's plan-clock table (`None` on a free ride, where
-/// every point carries `plan_t_ms = None`).
+/// one point per 1 s ride-time window carrying power and/or heart rate,
+/// cadence excluded (#678).
+///
+/// Power and heart rate are each averaged (half-up) over the samples of that
+/// window that carried the channel; `t_ms` is the newest sample's timestamp in
+/// the window, so a 1 Hz source keeps its exact timestamps. `plan_offsets` is
+/// the ride's plan-clock table (`None` on a free ride, where every point
+/// carries `plan_t_ms = None`).
 pub fn live_graph(samples: &[Sample], plan_offsets: Option<&[(i64, i64)]>) -> Vec<LiveSample> {
-    samples
-        .iter()
-        .filter(|sample| sample.power.is_some() || sample.heart_rate_bpm.is_some())
-        .map(|sample| {
-            let t_ms = sample.at.as_millis();
+    struct Window {
+        t_ms: i64,
+        power_sum: u64,
+        power_count: u64,
+        heart_sum: u64,
+        heart_count: u64,
+    }
+    let mut windows: BTreeMap<i64, Window> = BTreeMap::new();
+    for sample in samples {
+        if sample.power.is_none() && sample.heart_rate_bpm.is_none() {
+            continue;
+        }
+        let t_ms = sample.at.as_millis();
+        let window = windows.entry(t_ms.div_euclid(1_000)).or_insert(Window {
+            t_ms,
+            power_sum: 0,
+            power_count: 0,
+            heart_sum: 0,
+            heart_count: 0,
+        });
+        if t_ms > window.t_ms {
+            window.t_ms = t_ms;
+        }
+        if let Some(power) = sample.power {
+            window.power_sum += u64::from(power.value());
+            window.power_count += 1;
+        }
+        if let Some(heart_rate) = sample.heart_rate_bpm {
+            window.heart_sum += u64::from(heart_rate);
+            window.heart_count += 1;
+        }
+    }
+    windows
+        .into_values()
+        .map(|window| {
+            let t_ms = window.t_ms;
             LiveSample {
                 t_ms,
                 plan_t_ms: plan_offsets.map(|offsets| plan_time_of(offsets, t_ms)),
-                power_w: sample.power,
-                heart_rate_bpm: sample.heart_rate_bpm,
+                power_w: (window.power_count > 0)
+                    .then(|| Watt::from_u32(half_up_mean(window.power_sum, window.power_count))),
+                heart_rate_bpm: (window.heart_count > 0)
+                    .then(|| u8::from_u32(half_up_mean(window.heart_sum, window.heart_count))),
             }
         })
         .collect()
@@ -1077,5 +1180,173 @@ mod tests {
         assert_eq!(blocks[0].height_permille, 3_000);
         assert_eq!(blocks[0].from_permille, 3_000);
         assert_eq!(blocks[0].to_permille, 3_000);
+    }
+
+    fn full_sample(
+        seq: u64,
+        at_ms: i64,
+        device: &str,
+        power: Option<u16>,
+        cadence: Option<u8>,
+        heart_rate: Option<u8>,
+    ) -> Sample {
+        Sample {
+            seq,
+            at: Millis::from_millis(at_ms),
+            source: source(device),
+            power: power.map(watts),
+            cadence_rpm: cadence,
+            heart_rate_bpm: heart_rate,
+            speed_kmh: None,
+        }
+    }
+
+    #[test]
+    fn live01_four_hz_power_reads_the_mean_of_the_one_second_window() {
+        // LIVE-01: a 4 Hz sensor delivers 200/210/220/230 W inside one 1 s
+        // update window; the readout shows their mean, never the last reading.
+        let samples = [
+            sample(1, 1_000, "kickr", Some(200)),
+            sample(2, 1_000, "kickr", Some(210)),
+            sample(3, 1_000, "kickr", Some(220)),
+            sample(4, 1_000, "kickr", Some(230)),
+        ];
+        let reading = metric_reading(&samples, 2_000, STALE_AFTER_MS, None, |s| s.power);
+        assert_eq!(reading.value, Some(watts(215)), "860 / 4 = 215 W");
+        assert_eq!(reading.source, Some(DeviceId::new("kickr")));
+        assert_eq!(
+            reading.age_ms,
+            Some(1_000),
+            "age stays from the newest sample"
+        );
+        assert!(!reading.stale);
+
+        // Half-up: 201.5 rounds to 202, and the window is aligned to whole
+        // ride-time seconds (3 500 ms still belongs to the 3 000 … 4 000 ms
+        // window of the newest sample).
+        let odd = [
+            sample(1, 3_000, "kickr", Some(201)),
+            sample(2, 3_500, "kickr", Some(202)),
+        ];
+        assert_eq!(
+            metric_reading(&odd, 4_000, STALE_AFTER_MS, None, |s| s.power).value,
+            Some(watts(202))
+        );
+    }
+
+    #[test]
+    fn live01_one_hz_source_reads_its_single_sample_unchanged() {
+        let samples = [
+            sample(1, 1_000, "kickr", Some(200)),
+            sample(2, 2_000, "kickr", Some(210)),
+            sample(3, 3_000, "kickr", Some(220)),
+        ];
+        let reading = metric_reading(&samples, 3_000, STALE_AFTER_MS, None, |s| s.power);
+        assert_eq!(reading.value, Some(watts(220)), "one sample per window");
+        assert_eq!(reading.source, Some(DeviceId::new("kickr")));
+        assert_eq!(reading.age_ms, Some(0));
+        assert!(!reading.stale);
+    }
+
+    #[test]
+    fn live01_resolved_source_filter_excludes_other_devices_from_the_mean() {
+        // LIVE-01 with DEV-04: a second meter in the same window never pulls
+        // the resolved source's mean.
+        let samples = [
+            sample(1, 1_000, "kickr", Some(200)),
+            sample(2, 1_000, "other-meter", Some(400)),
+            sample(3, 1_000, "kickr", Some(210)),
+            sample(4, 1_000, "other-meter", Some(500)),
+        ];
+        let kickr = DeviceId::new("kickr");
+        let reading = metric_reading(&samples, 2_000, STALE_AFTER_MS, Some(&kickr), |s| s.power);
+        assert_eq!(reading.value, Some(watts(205)), "only kickr's 200 + 210 W");
+        assert_eq!(reading.source, Some(kickr));
+        assert_eq!(reading.age_ms, Some(1_000));
+    }
+
+    #[test]
+    fn live01_cadence_and_heart_rate_average_the_same_window() {
+        let samples = [
+            full_sample(1, 5_000, "kickr", None, Some(80), Some(140)),
+            full_sample(2, 5_250, "kickr", None, Some(90), Some(150)),
+            full_sample(3, 5_500, "kickr", None, Some(100), None),
+            full_sample(4, 5_750, "kickr", None, Some(90), None),
+        ];
+        let cadence = metric_reading(&samples, 6_000, STALE_AFTER_MS, None, |s| s.cadence_rpm);
+        assert_eq!(cadence.value, Some(90), "80 + 90 + 100 + 90 = 360 / 4");
+        let heart = metric_reading(&samples, 6_000, STALE_AFTER_MS, None, |s| s.heart_rate_bpm);
+        assert_eq!(
+            heart.value,
+            Some(145),
+            "140 + 150 = 290 / 2, averaged over the samples carrying heart rate"
+        );
+        assert_eq!(heart.source, Some(DeviceId::new("kickr")));
+    }
+
+    #[test]
+    fn live02_live_graph_emits_one_averaged_point_per_update_window() {
+        // LIVE-02: one graph point per 1 s window, each channel averaged over
+        // the samples of the window that carried it, stamped with the newest
+        // sample's ride time.
+        let samples = [
+            full_sample(1, 1_000, "kickr", Some(200), None, Some(140)),
+            full_sample(2, 1_250, "kickr", Some(210), None, None),
+            full_sample(3, 1_500, "kickr", Some(220), None, Some(150)),
+            full_sample(4, 1_750, "kickr", Some(230), None, None),
+            full_sample(5, 2_000, "kickr", Some(300), None, Some(160)),
+        ];
+        let graph = live_graph(&samples, None);
+        assert_eq!(graph.len(), 2, "one point per window, not one per sample");
+        assert_eq!(
+            graph[0],
+            LiveSample {
+                t_ms: 1_750,
+                plan_t_ms: None,
+                power_w: Some(watts(215)),
+                heart_rate_bpm: Some(145),
+            }
+        );
+        assert_eq!(
+            graph[1],
+            LiveSample {
+                t_ms: 2_000,
+                plan_t_ms: None,
+                power_w: Some(watts(300)),
+                heart_rate_bpm: Some(160),
+            }
+        );
+    }
+
+    #[test]
+    fn live02_one_hz_samples_keep_their_exact_timestamp_and_plan_time() {
+        let offsets = [(0i64, 0i64), (2_000, 118_000)];
+        let samples = [
+            sample(1, 1_000, "kickr", Some(200)),
+            sample(2, 2_000, "kickr", Some(210)),
+            sample(3, 3_000, "kickr", Some(220)),
+        ];
+        let free = live_graph(&samples, None);
+        assert_eq!(
+            free.iter().map(|point| point.t_ms).collect::<Vec<_>>(),
+            vec![1_000, 2_000, 3_000],
+            "a 1 Hz source keeps its exact timestamps"
+        );
+        assert!(free.iter().all(|point| point.plan_t_ms.is_none()));
+        let planned = live_graph(&samples, Some(&offsets));
+        assert_eq!(
+            planned
+                .iter()
+                .map(|point| (point.t_ms, point.plan_t_ms))
+                .collect::<Vec<_>>(),
+            vec![
+                (1_000, Some(1_000)),
+                (2_000, Some(120_000)),
+                (3_000, Some(121_000))
+            ],
+            "plan time stays derived from the newest sample's ride time"
+        );
+        assert_eq!(planned[0].power_w, Some(watts(200)));
+        assert_eq!(planned[2].power_w, Some(watts(220)));
     }
 }
