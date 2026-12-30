@@ -106,6 +106,14 @@ android-native-keyring-store = "2.0.0"
 # Already in the lockfile through tauri 2.13 on `cfg(target_os = "android")`;
 # only sb-adapter-android names it (scripts/arch-rules.py R3/R5).
 jni = "0.22"
+# The Linux laptop's screen-awake inhibition (issue 659, BE-101, PLT-22): the
+# session-bus D-Bus client — `org.freedesktop.ScreenSaver` /
+# `org.gnome.SessionManager` `Inhibit`/`UnInhibit` behind `ScreenAwakePort`.
+# Already in the lockfile through `keyring` 4.2's Secret Service store on Linux
+# (zbus 5.19, MIT), so the shipped Linux graph gains no crate; only
+# sb-shell-core names it (scripts/arch-rules.py R3/R5), and only on the Linux
+# target — the Windows and macOS desktops keep the no-op.
+zbus = "5.19"
 # The free-space read of the diagnostics storage facts (BE-78, PLT-10): a
 # safe `statvfs` wrapper — the shell edge reads the volume's free bytes, no
 # `unsafe` in the shell crate. Already in the lockfile through the desktop

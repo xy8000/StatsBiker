@@ -1332,8 +1332,9 @@ export const openPermissionSettings = (row: string) =>
  * BE-101, BE-102): `true` on the workout screen's mount, `false` on its
  * unmount, so the flag is set exactly while the screen is on show. On the
  * phone the shell sets `FLAG_KEEP_SCREEN_ON` on the activity window; on the
- * laptop the command is a no-op success. No answer is read and a refusal is
- * the caller's to swallow — the ride never depends on the screen flag.
+ * Linux laptop it holds the desktop session's D-Bus inhibition (issue 659).
+ * No answer is read and a refusal is the caller's to swallow — the ride never
+ * depends on the screen flag.
  * Payload `{ awake }`.
  */
 export const setScreenAwake = (awake: boolean) =>
