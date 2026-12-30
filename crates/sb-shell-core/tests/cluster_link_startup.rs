@@ -206,6 +206,10 @@ fn a_displaced_link_loses_its_key_row_and_queue_at_the_next_start() {
     let ride_id = finish_a_ride(&shell, &clock);
     let status = shell.sync_status().expect("the status reads");
     assert_eq!(status.queued_count, 1, "the owner queues the ride");
+    // The owner's earlier-ride answer queues through the owner's queue loop.
+    shell
+        .enqueue_earlier_rides("upload")
+        .expect("the answer applies on the owner");
     assert!(
         status.destinations[0].link.owned_here,
         "this device holds the link: ownedHere"

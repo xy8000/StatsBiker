@@ -401,8 +401,7 @@ mod tests {
         assert!(
             !secrets
                 .references()
-                .iter()
-                .any(|r| r == "statsbiker.sync.intervals")
+                .contains(&"statsbiker.sync.intervals".to_string())
         );
         // Idempotent: a second run finds nothing left to release.
         let again = reconcile_link_ownership(OWN, &mut store, &mut secrets).unwrap();
@@ -415,30 +414,64 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_refused_keystore_delete_aborts_the_reconcile_loudly() {
-        struct Refusing;
-        impl SecretPort for Refusing {
-            fn availability(&self) -> sb_ports::KeystoreAvailability {
-                sb_ports::KeystoreAvailability::Available
-            }
-            fn store(
-                &mut self,
-                _reference: &str,
-                _secret: &sb_ports::Secret,
-            ) -> Result<(), PortError> {
-                Ok(())
-            }
-            fn read(&self, reference: &str) -> Result<Option<sb_ports::Secret>, PortError> {
-                Ok((reference == "statsbiker.sync.intervals")
-                    .then(|| sb_ports::Secret::new(reference)))
-            }
-            fn delete(&mut self, _reference: &str) -> Result<(), PortError> {
-                Err(PortError::SecretUnavailable)
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Read {
+        /// The one Intervals key is stored; the other destinations hold none.
+        Key,
+        None,
+        /// No keystore at all.
+        Unavailable,
+        Broken,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Delete {
+        Ok,
+        /// No keystore at all: nothing to delete.
+        Unavailable,
+        Broken,
+    }
+
+    struct TestKeystore {
+        read: Read,
+        delete: Delete,
+    }
+
+    impl TestKeystore {
+        fn new(read: Read, delete: Delete) -> Self {
+            Self { read, delete }
+        }
+    }
+
+    impl SecretPort for TestKeystore {
+        fn availability(&self) -> sb_ports::KeystoreAvailability {
+            sb_ports::KeystoreAvailability::Available
+        }
+        fn store(&mut self, _reference: &str, _secret: &sb_ports::Secret) -> Result<(), PortError> {
+            Ok(())
+        }
+        fn read(&self, reference: &str) -> Result<Option<sb_ports::Secret>, PortError> {
+            match self.read {
+                Read::Key => Ok((reference == "statsbiker.sync.intervals")
+                    .then(|| sb_ports::Secret::new(reference))),
+                Read::None => Ok(None),
+                Read::Unavailable => Err(PortError::SecretUnavailable),
+                Read::Broken => Err(PortError::Store("the keystore is unreadable".to_string())),
             }
         }
-        let mut store = InMemoryClusterReplication::new();
-        let mut secrets = Refusing;
+        fn delete(&mut self, _reference: &str) -> Result<(), PortError> {
+            match self.delete {
+                Delete::Ok => Ok(()),
+                Delete::Unavailable => Err(PortError::SecretUnavailable),
+                Delete::Broken => Err(PortError::Store(
+                    "the keystore refused the delete".to_string(),
+                )),
+            }
+        }
+    }
+
+    fn store_with_foreign_intervals() -> InMemoryClusterReplication {
+        let store = InMemoryClusterReplication::new();
         store.set_credential_row("intervals");
         store.put_link_record(&LinkRecord {
             destination: "intervals".to_string(),
@@ -446,43 +479,28 @@ mod tests {
             owner_device_name: Some("Pixel".to_string()),
             taken_at_ms: 5,
         });
-        // `SecretUnavailable` means "no keystore, no key stored": the release
-        // still clears the database half.
+        store
+    }
+
+    #[test]
+    fn a_refused_keystore_delete_aborts_the_reconcile_loudly() {
+        // `SecretUnavailable` on the read and on the delete: no keystore, no
+        // stored key — the release still clears the database half.
+        let mut store = store_with_foreign_intervals();
+        let mut secrets = TestKeystore::new(Read::Unavailable, Delete::Broken);
         let report = reconcile_link_ownership(OWN, &mut store, &mut secrets).unwrap();
         assert_eq!(report.released, vec!["intervals".to_string()]);
         assert!(!store.has_credential_row("intervals"));
 
-        struct Broken;
-        impl SecretPort for Broken {
-            fn availability(&self) -> sb_ports::KeystoreAvailability {
-                sb_ports::KeystoreAvailability::Available
-            }
-            fn store(
-                &mut self,
-                _reference: &str,
-                _secret: &sb_ports::Secret,
-            ) -> Result<(), PortError> {
-                Ok(())
-            }
-            fn read(&self, reference: &str) -> Result<Option<sb_ports::Secret>, PortError> {
-                Ok((reference == "statsbiker.sync.intervals")
-                    .then(|| sb_ports::Secret::new(reference)))
-            }
-            fn delete(&mut self, _reference: &str) -> Result<(), PortError> {
-                Err(PortError::Store(
-                    "the keystore refused the delete".to_string(),
-                ))
-            }
-        }
-        let mut store = InMemoryClusterReplication::new();
-        let mut secrets = Broken;
-        store.set_credential_row("intervals");
-        store.put_link_record(&LinkRecord {
-            destination: "intervals".to_string(),
-            owner_device_id: Some(OTHER.to_string()),
-            owner_device_name: Some("Pixel".to_string()),
-            taken_at_ms: 5,
-        });
+        // A keystore that is there and refuses: loud, and the row stays.
+        let mut store = store_with_foreign_intervals();
+        let mut secrets = TestKeystore::new(Read::Key, Delete::Unavailable);
+        let report = reconcile_link_ownership(OWN, &mut store, &mut secrets).unwrap();
+        assert_eq!(report.released, vec!["intervals".to_string()]);
+        assert!(!store.has_credential_row("intervals"));
+
+        let mut store = store_with_foreign_intervals();
+        let mut secrets = TestKeystore::new(Read::Key, Delete::Broken);
         let error = reconcile_link_ownership(OWN, &mut store, &mut secrets).unwrap_err();
         assert!(error.to_string().contains("refused the delete"), "{error}");
         // The row is still there: never a silent "carry on".
@@ -500,26 +518,35 @@ mod tests {
         assert!(report.released.is_empty());
         assert!(secrets.deletions().is_empty());
         // A keystore that cannot be read is loud, never a silent release.
-        struct Unreadable;
-        impl SecretPort for Unreadable {
-            fn availability(&self) -> sb_ports::KeystoreAvailability {
-                sb_ports::KeystoreAvailability::Available
-            }
-            fn store(
-                &mut self,
-                _reference: &str,
-                _secret: &sb_ports::Secret,
-            ) -> Result<(), PortError> {
-                Ok(())
-            }
-            fn read(&self, _reference: &str) -> Result<Option<sb_ports::Secret>, PortError> {
-                Err(PortError::Store("the keystore is unreadable".to_string()))
-            }
-            fn delete(&mut self, _reference: &str) -> Result<(), PortError> {
-                Ok(())
-            }
-        }
-        let error = reconcile_link_ownership(OWN, &mut store, &mut Unreadable).unwrap_err();
+        let error = reconcile_link_ownership(
+            OWN,
+            &mut store,
+            &mut TestKeystore::new(Read::Broken, Delete::Ok),
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("unreadable"), "{error}");
+        // A keystore that holds nothing: nothing to release either.
+        let report = reconcile_link_ownership(
+            OWN,
+            &mut store,
+            &mut TestKeystore::new(Read::None, Delete::Ok),
+        )
+        .unwrap();
+        assert!(report.released.is_empty());
+        // The double's own trait surface answers the way the real keystore does.
+        let mut keystore = TestKeystore::new(Read::None, Delete::Ok);
+        assert_eq!(
+            keystore.availability(),
+            sb_ports::KeystoreAvailability::Available
+        );
+        keystore
+            .store(
+                "statsbiker.sync.intervals",
+                &sb_ports::Secret::new("test-key-not-real"),
+            )
+            .unwrap();
+        keystore
+            .delete("statsbiker.sync.intervals")
+            .expect("Delete::Ok answers");
     }
 }
