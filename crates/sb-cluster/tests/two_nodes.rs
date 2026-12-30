@@ -2510,8 +2510,7 @@ fn replication_a_link_record_naming_the_peer_deletes_this_devices_key() {
 }
 
 /// CLU-20/CLU-21 (plan §10.6 point 2): a keystore that refuses the delete is
-/// loud — the replication lane of that peer stops, the link goes down and
-/// nothing further is sent.
+/// loud — the replication lane of that peer stops and sends nothing further.
 #[test]
 fn replication_a_refused_key_delete_stops_the_lane() {
     let clock = clock_at(71_000_000);
@@ -2529,7 +2528,6 @@ fn replication_a_refused_key_delete_stops_the_lane() {
     // The keystore turns unavailable: the delete of the released key fails.
     host.secrets.set_available(false);
     let joiner_id = joiner.device_id();
-    let host_id = host.device_id();
     let payload = link_payload(Some((&joiner_id, "Pixel 8")), 71_000_001);
     rep_write(
         &joiner,
@@ -2539,18 +2537,37 @@ fn replication_a_refused_key_delete_stops_the_lane() {
         71_000_001,
     );
     assert!(
-        wait_until(8_000, || !host.snapshot().link_of(&joiner_id).0),
-        "the lane with the refused delete ends: {:?}",
-        host.snapshot().link_of(&joiner_id)
+        wait_until(6_000, || host
+            .replication
+            .payload(EntityKind::Link, "intervals")
+            == Some(payload.as_bytes().to_vec())),
+        "the link record applied on the host"
     );
     assert!(
         host.secrets.deletions().is_empty(),
         "the refused delete is not recorded as done: {:?}",
         host.secrets.deletions()
     );
-    assert!(
-        !host.snapshot().link_of(&joiner_id).0,
-        "the host's link to the peer is down"
+    // The lane of the failed delete sends nothing further: no ping, no ack,
+    // no record after the step that failed.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let sent = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| entry.starts_with("tx>"))
+        .count();
+    std::thread::sleep(std::time::Duration::from_millis(2_600));
+    let sent_later = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| entry.starts_with("tx>"))
+        .count();
+    assert_eq!(
+        sent,
+        sent_later,
+        "the lane of the refused key delete sent nothing further: {:?}",
+        host.service.frame_log()
     );
-    let _ = host_id;
 }
