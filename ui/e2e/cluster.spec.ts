@@ -4,8 +4,12 @@
 //
 //   - the six-width NFR-63 gate on every cluster fixture set: `cluster`,
 //     `cluster-empty`, `cluster-pairing`, `cluster-connected`,
-//     `cluster-refused`, `cluster-scanning`, `cluster-permission` (no horizontal
+//     `cluster-refused`, `cluster-scanning`, `cluster-permission`,
+//     `cluster-paired-only`, `cluster-nonmember` (no horizontal
 //     overflow, no clipped text, every control >= 44 px);
+//   - issue 668: the big cluster status head (`clusterStatus`, no per-device
+//     state word, no STATE column), the two device lists (members vs. not in
+//     the cluster), the remembered section and the Pixel capture;
 //   - issue 499: the `NEARBY` scanning line carries the shared `.sb-spinner`
 //     ring and the word `Scanning`, and swaps to the empty note in the same
 //     slot (no layout shift at 390 and 1440);
@@ -50,12 +54,11 @@ async function nearbyLine(locator: Locator) {
     const paddingTop = parseFloat(style.paddingTop);
     const row = document.querySelector("sb-cluster-row-phone, sb-cluster-row-wide");
     const rowStyle = row === null ? null : getComputedStyle(row);
-    const dot = row?.querySelector(".sb-cluster-row-phone__dot, .sb-cluster-row-wide__dot") ?? null;
     return {
       top: box.top,
       height: box.height,
       left: box.left,
-      // The line starts right under the Devices table (no margin between the
+      // The line starts right under the list table (no margin between the
       // table and the status line); its first ink row is the rows' own
       // padding-block below that edge.
       contentInset: table === undefined ? 0 : box.top + paddingTop - table.bottom,
@@ -63,8 +66,7 @@ async function nearbyLine(locator: Locator) {
       paddingTop,
       paddingBottom: parseFloat(style.paddingBottom),
       rowPaddingTop: rowStyle === null ? 0 : parseFloat(rowStyle.paddingTop),
-      rowPaddingBottom: rowStyle === null ? 0 : parseFloat(rowStyle.paddingBottom),
-      rowDotLeft: dot === null ? 0 : dot.getBoundingClientRect().left
+      rowPaddingBottom: rowStyle === null ? 0 : parseFloat(rowStyle.paddingBottom)
     };
   });
 }
@@ -83,7 +85,11 @@ const FIXTURES = [
   // rule and the record-only inventory at the six widths.
   "cluster-mirror",
   "cluster-reconnecting",
-  "cluster-record-only"
+  "cluster-record-only",
+  // Issue 668: the live Pixel capture (paired, no session) and a paired
+  // non-member beside a formed session.
+  "cluster-paired-only",
+  "cluster-nonmember"
 ] as const;
 
 for (const fixture of FIXTURES) {
@@ -96,7 +102,7 @@ for (const fixture of FIXTURES) {
   });
 }
 
-test("the wide cluster screen shows the Devices table with captions, the 56 px rows and the footer Pair a device", async ({
+test("the wide cluster screen shows the status head, the two captioned lists, the 56 px rows and the footer Pair a device", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -109,38 +115,69 @@ test("the wide cluster screen shows the Devices table with captions, the 56 px r
     page.locator("sb-laptop-shell .sb-nav-rail__button[data-item='settings']")
   ).toHaveAttribute("aria-current", "page");
 
-  // Issue 632: two sections only — Devices and Leases; one row per device.
-  await expect(screen.locator(".sb-section-label__label")).toHaveText(["Devices", "Leases"]);
+  // Issue 668: the big status head is the first block, then the two lists.
+  const status = screen.locator(".sb-screen-cluster__status");
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute("data-status", "synced");
+  await expect(status).toHaveAttribute("data-mark", "dot");
+  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  await expect(screen.locator(".sb-section-label__label")).toHaveText([
+    "Cluster members",
+    "Not in the cluster",
+    "Leases",
+    "Remembered"
+  ]);
   await expect(screen.locator("sb-cluster-block")).toBeVisible();
-  const rows = screen.locator(".sb-screen-cluster__devices-list .sb-screen-cluster__row");
-  await expect(rows).toHaveCount(5);
-  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(5);
-  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(0);
-  const row = rows.first();
-  expect(Math.round((await row.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(56);
 
-  // Issue 634: table semantics and the caption row over the cells.
-  const devices = screen.locator('[role="table"][aria-label="Devices"]');
-  await expect(devices).toBeVisible();
-  for (const name of ["Device", "Role", "Connection", "State", "Paired"]) {
-    await expect(devices.getByRole("columnheader", { name })).toHaveCount(1);
+  const rows = screen.locator(".sb-screen-cluster__row");
+  await expect(rows).toHaveCount(4);
+  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(4);
+  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(0);
+  expect(Math.round((await rows.first().boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(56);
+  await expect(
+    screen.locator(".sb-screen-cluster__members-list .sb-screen-cluster__row")
+  ).toHaveCount(2);
+  await expect(
+    screen.locator(".sb-screen-cluster__nonmembers-list .sb-screen-cluster__row")
+  ).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-cluster__remembered")).toHaveCount(1);
+
+  // Issue 634 / 668: one captioned table per list, `State` caption gone.
+  const memberTable = screen.locator('[role="table"][aria-label="Cluster members"]');
+  await expect(memberTable).toBeVisible();
+  for (const name of ["Device", "Role", "Connection"]) {
+    await expect(memberTable.getByRole("columnheader", { name })).toHaveCount(1);
   }
-  await expect(screen.locator('.sb-screen-cluster__devices-list [role="row"]')).toHaveCount(5);
+  await expect(memberTable.getByRole("columnheader", { name: "State" })).toHaveCount(0);
+  const nonmemberTable = screen.locator('[role="table"][aria-label="Not in the cluster"]');
+  await expect(nonmemberTable).toBeVisible();
+  for (const name of ["Device", "Paired", "Connection"]) {
+    await expect(nonmemberTable.getByRole("columnheader", { name })).toHaveCount(1);
+  }
+  await expect(screen.locator('.sb-screen-cluster__members-list [role="row"]')).toHaveCount(2);
+  await expect(screen.locator('.sb-screen-cluster__nonmembers-list [role="row"]')).toHaveCount(2);
 
   // Issues 636–638: no trust block, no transport word, no wire word, no stray id.
   const text = await screen.innerText();
   for (const word of ["WHAT TRUST MEANS", "Wired", "Wi-Fi", "pending", "stale", "blocked", "current"]) {
     expect(text, word).not.toContain(word);
   }
+  // Issue 668 §4.4: no per-device state word on any row; the head carries the only one.
+  const rowText = await rows.evaluateAll((nodes) => nodes.map((node) => node.textContent ?? "").join("\n"));
+  for (const word of ["synced", "syncing", "degraded", "error"]) {
+    expect(rowText, word).not.toContain(word);
+  }
   // Issue 633: no manual connection word and no Connect / Disconnect button; the
-  // paired row's CONNECTION cell is the three-bar link indicator.
+  // member row's CONNECTION cell is the three-bar link indicator.
   expect(text).not.toContain("not reachable");
   expect(text).not.toMatch(/\b(Connect|Disconnect|connected)\b/);
-  const pairedWide = screen.locator('.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-wide');
+  const memberWide = screen.locator(
+    '.sb-screen-cluster__members-list .sb-screen-cluster__row[data-kind="member"] sb-cluster-row-wide'
+  );
   await expect(
-    pairedWide.locator(".sb-cluster-row-wide__connection .sb-link-bars")
+    memberWide.locator(".sb-cluster-row-wide__connection .sb-link-bars")
   ).toHaveAttribute("aria-label", "link strength 3 of 3");
-  await expect(pairedWide.locator("sb-button-secondary")).toHaveText(["Unpair"]);
+  await expect(memberWide.locator("sb-button-secondary")).toHaveText(["Unpair"]);
   await expect(
     screen.locator('.sb-screen-cluster__row[data-kind="this"] .sb-cluster-row-wide__owns')
   ).toHaveText("—");
@@ -168,48 +205,64 @@ test("the wide cluster screen shows the Devices table with captions, the 56 px r
   expect(errors).toEqual([]);
 });
 
-test("the wide Devices caption row sits over its cells (issue 634)", async ({ page }) => {
+test("the wide caption rows sit over their cells per list (issue 634/668)", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster");
   const screen = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(screen.locator(".sb-screen-cluster__devices-list .sb-screen-cluster__row")).toHaveCount(5);
 
-  const headers = await screen
-    .locator('.sb-screen-cluster__devices-table [role="columnheader"]')
-    .evaluateAll((cells) =>
-      cells.map((cell) => {
-        const rect = cell.getBoundingClientRect();
-        return {
-          text: (cell.textContent ?? "").trim().toLowerCase(),
-          x: rect.x,
-          width: rect.width
+  const headersOf = async (tableLabel: string) =>
+    screen
+      .locator(`[role="table"][aria-label="${tableLabel}"] [role="columnheader"]`)
+      .evaluateAll((cells) =>
+        cells.map((cell) => {
+          const rect = cell.getBoundingClientRect();
+          return {
+            text: (cell.textContent ?? "").trim().toLowerCase(),
+            x: rect.x,
+            width: rect.width
+          };
+        })
+      );
+  const boxesOf = async (rowSelector: string) =>
+    screen
+      .locator(rowSelector)
+      .first()
+      .evaluate((row) => {
+        const box = (selector: string) => {
+          const el = row.querySelector(selector);
+          if (el === null) return { x: 0, width: 0 };
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x, width: rect.width };
         };
-      })
-    );
-  const cells = await screen
-    .locator(".sb-screen-cluster__devices-list .sb-cluster-row-wide")
-    .first()
-    .evaluate((row) => {
-      const box = (selector: string) => {
-        const el = row.querySelector(selector);
-        if (el === null) return { x: 0, width: 0 };
-        const rect = el.getBoundingClientRect();
-        return { x: rect.x, width: rect.width };
-      };
-      return {
-        device: box(".sb-cluster-row-wide__name"),
-        role: box(".sb-cluster-row-wide__role"),
-        connection: box(".sb-cluster-row-wide__owns"),
-        state: box(".sb-cluster-row-wide__controls"),
-        paired: box(".sb-cluster-row-wide__fence")
-      };
-    });
-  for (const column of ["device", "role", "connection", "state", "paired"] as const) {
-    const header = headers.find((entry) => entry.text === column);
+        return {
+          device: box(".sb-cluster-row-wide__name"),
+          role: box(".sb-cluster-row-wide__role"),
+          connection: box(".sb-cluster-row-wide__owns"),
+          paired: box(".sb-cluster-row-wide__fence")
+        };
+      });
+
+  // Cluster members: Device · Role · Connection.
+  const memberHeaders = await headersOf("Cluster members");
+  expect(memberHeaders.map((entry) => entry.text)).toEqual(["device", "role", "connection"]);
+  const memberCells = await boxesOf(".sb-screen-cluster__members-list .sb-cluster-row-wide");
+  for (const column of ["device", "role", "connection"] as const) {
+    const header = memberHeaders.find((entry) => entry.text === column);
     expect(header, column).toBeDefined();
-    expect(header?.x, `${column} x`).toBeCloseTo(cells[column].x, 0);
-    expect(header?.width, `${column} width`).toBeCloseTo(cells[column].width, 0);
+    expect(header?.x, `${column} x`).toBeCloseTo(memberCells[column].x, 0);
+    expect(header?.width, `${column} width`).toBeCloseTo(memberCells[column].width, 0);
+  }
+
+  // Not in the cluster: Device · Paired · Connection.
+  const nonmemberHeaders = await headersOf("Not in the cluster");
+  expect(nonmemberHeaders.map((entry) => entry.text)).toEqual(["device", "paired", "connection"]);
+  const nonmemberCells = await boxesOf(".sb-screen-cluster__nonmembers-list .sb-cluster-row-wide");
+  for (const column of ["device", "paired", "connection"] as const) {
+    const header = nonmemberHeaders.find((entry) => entry.text === column);
+    expect(header, column).toBeDefined();
+    expect(header?.x, `${column} x`).toBeCloseTo(nonmemberCells[column].x, 0);
+    expect(header?.width, `${column} width`).toBeCloseTo(nonmemberCells[column].width, 0);
   }
 
   // The LEASES table is captioned in the same style and shares its tracks too.
@@ -263,25 +316,31 @@ test("the session rows read the mirrored member, the drop rule and the record-on
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const screen = page.locator("sb-screen-cluster");
-    const devices = screen.locator(".sb-screen-cluster__devices-list > li");
+    const members = screen.locator(".sb-screen-cluster__members-list > li");
 
-    // The Mirrored member (CLU-10, CLU-16): the pair chip, this device in the
-    // Devices table with its `Mirrored` role, the Main's row and the
-    // remembered device — then a permitted trainer row and a proxied read row.
+    // The Mirrored member (CLU-10, CLU-16): the head word, role and pair chip,
+    // this device's member row with its `Mirrored` role, the Main's row and the
+    // remembered section — then a permitted trainer row and a proxied read row.
     await page.goto("/?route=cluster&fixture=cluster-mirror");
-    await expect(screen.locator(".sb-screen-cluster__quorum-chip")).toHaveText("Quorum 1 of 2 · pair");
-    await expect(screen.locator(".sb-screen-cluster__quorum-state")).toHaveText("held");
-    await expect(screen.locator(".sb-screen-cluster__quorum-reconnect")).toBeHidden();
+    const status = screen.locator(".sb-screen-cluster__status");
+    await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+    await expect(status.locator(".sb-screen-cluster__status-role")).toHaveText("Mirrored · ");
+    await expect(screen.locator(".sb-screen-cluster__quorum-chip")).toHaveText(
+      "Quorum 1 of 2 · pair"
+    );
     await expect(screen.locator(".sb-screen-cluster__band")).toBeVisible();
-    await expect(devices).toHaveCount(3);
-    await expect(devices.nth(0)).toContainText("Pixel 8 · phone");
-    await expect(devices.nth(0)).toContainText("this device");
-    await expect(devices.nth(1)).toContainText("LP-XPS 15 · laptop");
-    await expect(devices.nth(2)).toContainText("Garmin HRM");
-    await expect(devices.nth(2)).toContainText("remembered");
+    await expect(members).toHaveCount(2);
+    // DTO order (the core sorts by deviceId): LP-XPS 15 (Main) then own row.
+    await expect(members.nth(0)).toContainText("LP-XPS 15 · laptop");
+    await expect(members.nth(1)).toContainText("Pixel 8 · phone");
+    await expect(members.nth(1)).toContainText("this device");
+    const remembered = screen.locator(".sb-screen-cluster__remembered");
+    await expect(remembered).toHaveCount(1);
+    await expect(remembered).toContainText("Garmin HRM");
+    await expect(remembered).toContainText("Heart rate · priority 1 · remembered by Pixel 8");
     if (width === 1440) {
-      await expect(devices.nth(0).locator(".sb-cluster-row-wide__role")).toHaveText("Mirrored");
-      await expect(devices.nth(1).locator(".sb-cluster-row-wide__role")).toHaveText("Main");
+      await expect(members.nth(0).locator(".sb-cluster-row-wide__role")).toHaveText("Main");
+      await expect(members.nth(1).locator(".sb-cluster-row-wide__role")).toHaveText("Mirrored");
     }
     const mirror = screen.locator(".sb-screen-cluster__lease");
     await expect(mirror).toHaveCount(2);
@@ -298,13 +357,15 @@ test("the session rows read the mirrored member, the drop rule and the record-on
     await expect(screen).not.toContainText("Take over");
     await assertLayout(page, `cluster-mirror at ${width} px`);
 
-    // The drop rule (CLU-08) with a lost trainer (CLU-18): the `reconnecting
-    // cluster` word and `lost · re-claim` as words — no button, no Take over.
+    // The drop rule (CLU-08) with a lost trainer (CLU-18): the head word is
+    // `reconnecting cluster` and the row reads `lost · re-claim` as words —
+    // no button, no Take over.
     await page.goto("/?route=cluster&fixture=cluster-reconnecting");
-    await expect(screen.locator(".sb-screen-cluster__quorum-reconnect")).toHaveText(
+    await expect(screen.locator(".sb-screen-cluster__status-word")).toHaveText(
       "reconnecting cluster"
     );
-    await expect(devices).toHaveCount(2);
+    await expect(screen.locator(".sb-screen-cluster__status-role")).toHaveText("Mirrored · ");
+    await expect(members).toHaveCount(2);
     const lost = screen.locator(".sb-screen-cluster__lease");
     await expect(lost).toHaveCount(1);
     await expect(lost.locator(".sb-screen-cluster__lease-owner")).toHaveText(
@@ -335,8 +396,8 @@ test("the session rows read the mirrored member, the drop rule and the record-on
     await expect(screen.locator(".sb-screen-cluster__session-empty")).toContainText(
       "No peripheral in the inventory — a record-only ride until one connects."
     );
-    await expect(devices).toHaveCount(2);
-    await expect(devices.nth(0)).toContainText("this device");
+    await expect(members).toHaveCount(2);
+    await expect(members.nth(0)).toContainText("this device");
     await expect(screen).not.toContainText("No session yet");
     await assertLayout(page, `cluster-record-only at ${width} px`);
   }
@@ -409,7 +470,7 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen.locator("sb-screen-header-phone")).toContainText(
     "on local network · no server, no internet"
   );
-  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(5);
+  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(4);
   await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(0);
 
   const pairButton = screen.locator(".sb-screen-cluster__pair");
@@ -433,8 +494,14 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await assertLayout(page, "cluster enter-code dialog with code at 390 px");
   await shell.locator("sb-button-primary").click();
   await expect(screen.locator("sb-dialog-shell")).toHaveCount(0);
-  // The stateful fixture moved Tab S6 into PAIRED DEVICES.
-  await expect(screen.locator('.sb-screen-cluster__row[data-kind="paired"]')).toHaveCount(2);
+  // The stateful fixture paired Tab S6: it stays a paired non-member row in
+  // `Not in the cluster` with its Unpair action (issue 668).
+  await expect(screen.locator(".sb-screen-cluster__members-list > li")).toHaveCount(2);
+  const tab = screen.locator(
+    '.sb-screen-cluster__row[data-kind="paired"][data-device-id="b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b"]'
+  );
+  await expect(tab).toContainText("paired ");
+  await expect(tab.locator("sb-button-secondary")).toHaveText(["Unpair"]);
   expect(errors).toEqual([]);
 });
 
@@ -522,7 +589,6 @@ test("the discovery scanning line shows the shared ring and the word and swaps t
     expect(scanLine.paddingBottom).toBe(scanLine.rowPaddingBottom);
     expect(scanLine.contentInset).toBeCloseTo(scanLine.rowPaddingTop, 0);
     expect(scanLine.left).toBeCloseTo(scanLine.ruleLeft, 0);
-    expect(scanLine.left).toBeCloseTo(scanLine.rowDotLeft, 0);
     expect(noteLine.paddingTop).toBe(noteLine.rowPaddingTop);
     expect(noteLine.paddingBottom).toBe(noteLine.rowPaddingBottom);
     expect(noteLine.contentInset).toBeCloseTo(noteLine.rowPaddingTop, 0);
@@ -573,7 +639,6 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
         const slot = row?.querySelector(
           ".sb-cluster-row-phone__action, .sb-cluster-row-wide__action"
         );
-        const state = row?.querySelector(".sb-cluster-row-phone__state, .sb-cluster-row-wide__state");
         const name = row?.querySelector(".sb-cluster-row-phone__name, .sb-cluster-row-wide__name");
         const meta = row?.querySelector(".sb-cluster-row-phone__meta, .sb-cluster-row-wide__owns");
         const subline = row?.querySelector(".sb-cluster-row-wide__subline") ?? null;
@@ -583,7 +648,6 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
           hasSubline: subline !== null && !(subline as HTMLElement).hidden,
           children: li.children.length,
           rowBox: row === null ? null : box(row),
-          stateBox: state == null ? null : box(state),
           slotButtons: slot?.querySelectorAll("sb-button-secondary").length ?? 0,
           buttons: [...li.querySelectorAll("sb-button-secondary")].map(box),
           nameClipped: clipped(name ?? null),
@@ -591,7 +655,7 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
         };
       });
     });
-    expect(rows.length, `${width}: five rows`).toBe(5);
+    expect(rows.length, `${width}: four rows`).toBe(4);
     for (const row of rows) {
       const label = `${width} ${row.kind}`;
       const rowBox = row.rowBox;
@@ -616,11 +680,6 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
           );
         }
         expect(button.height, `${label}: 44 px target`).toBeGreaterThanOrEqual(44);
-        if (row.stateBox !== null) {
-          expect(button.left, `${label}: right of the state word`).toBeGreaterThanOrEqual(
-            row.stateBox.right - 0.5
-          );
-        }
       }
       if (row.buttons.length === 0) {
         const base = row.wide ? 56 : 64;
@@ -656,8 +715,8 @@ test("no cluster fixture renders Connect, Disconnect or not reachable at 390 and
         .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()));
       expect(buttons, `${fixture} @ ${width}`).not.toContain("Connect");
       expect(buttons, `${fixture} @ ${width}`).not.toContain("Disconnect");
-      // Every device row's bars sit on paired rows only; the accessible label
-      // is the catalogue `link strength N of 3` / `no link`.
+      // Every device row's bars sit on member and paired rows only; the
+      // accessible label is the catalogue `link strength N of 3` / `no link`.
       const labels = await screen
         .locator(".sb-screen-cluster__row .sb-link-bars")
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
@@ -668,7 +727,9 @@ test("no cluster fixture renders Connect, Disconnect or not reachable at 390 and
       }
       if (width === 390) {
         await expect(
-          screen.locator('.sb-screen-cluster__row:not([data-kind="paired"]) .sb-link-bars'),
+          screen.locator(
+            '.sb-screen-cluster__row:not([data-kind="member"]):not([data-kind="paired"]) .sb-link-bars'
+          ),
           `${fixture} @ ${width}: bars only on paired rows`
         ).toHaveCount(0);
       }
@@ -682,9 +743,9 @@ test("the refused set keeps one row per refused peer and the empty set shows the
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster-refused");
   const screen = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(screen.locator(".sb-section-label__label")).toHaveText(["Devices"]);
+  await expect(screen.locator(".sb-section-label__label")).toHaveText(["Not in the cluster"]);
   const refused = screen.locator(
-    '.sb-screen-cluster__devices-list .sb-screen-cluster__row[data-kind="refused"]'
+    '.sb-screen-cluster__nonmembers-list .sb-screen-cluster__row[data-kind="refused"]'
   );
   await expect(refused).toHaveCount(2);
   // CLU-02 (issue 544): every refused row offers its undo (`Forget`), and the
@@ -697,17 +758,18 @@ test("the refused set keeps one row per refused peer and the empty set shows the
 
   await page.goto("/?route=cluster&fixture=cluster-empty");
   const empty = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(empty.locator(".sb-section-label__label")).toHaveText(["Devices"]);
+  await expect(empty.locator(".sb-section-label__label")).toHaveText(["Not in the cluster"]);
   await expect(empty.locator(".sb-screen-cluster__empty")).toHaveText(
     "No other StatsBiker device on this local network yet."
   );
-  await expect(empty.locator(".sb-screen-cluster__devices-list .sb-screen-cluster__row")).toHaveCount(1);
+  await expect(empty.locator(".sb-screen-cluster__row")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
-// CLU-23 (issue 635): one state word per paired row and one cluster word on
-// the Devices line; no pending count, no wire word.
-test("the cluster screen shows the CLU-23 state words and no wire words (issue 635)", async ({
+// Issue 668 (design comment §3/§4): the big cluster status head reads the
+// core-owned `clusterStatus` word; no per-device state word and no STATE
+// column on any row, no pending count, no wire word.
+test("the cluster screen shows the big status head and no per-device state word (issue 668)", async ({
   page
 }) => {
   const errors = watchErrors(page);
@@ -719,59 +781,137 @@ test("the cluster screen shows the CLU-23 state words and no wire words (issue 6
     page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__subtitle")
   ).toHaveText("on local network · no server, no internet");
   await expect(screen.locator(".sb-screen-cluster__reconverged")).toHaveCount(0);
-  const stateLine = screen.locator(".sb-screen-cluster__cluster-state");
-  await expect(stateLine).toHaveAttribute("data-state", "synced");
-  await expect(stateLine).toHaveText("synced");
-  const paired = screen.locator('.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-wide');
-  await expect(paired).toHaveCount(1);
-  await expect(paired.locator(".sb-cluster-row-wide__controls")).toHaveText("synced");
-  await expect(paired.locator(".sb-cluster-row-wide__state")).toBeHidden();
-  await assertLayout(page, "cluster state words at 1440 px");
+  const status = screen.locator(".sb-screen-cluster__status");
+  await expect(status).toHaveAttribute("data-status", "synced");
+  await expect(status).toHaveAttribute("data-mark", "dot");
+  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  const member = screen.locator(
+    '.sb-screen-cluster__members-list .sb-screen-cluster__row[data-kind="member"] sb-cluster-row-wide'
+  );
+  await expect(member).toHaveCount(1);
+  await expect(member.locator(".sb-cluster-row-wide__controls")).toHaveText("");
+  await expect(member.locator(".sb-cluster-row-wide__controls")).toBeHidden();
+  await expect(member.locator(".sb-cluster-row-wide__state")).toBeHidden();
+  await expect(
+    screen
+      .locator(
+        '[role="table"][aria-label="Cluster members"] [role="columnheader"], [role="table"][aria-label="Not in the cluster"] [role="columnheader"]'
+      )
+      .filter({ hasText: /^State$/ })
+  ).toHaveCount(0);
+  await assertLayout(page, "cluster status head at 1440 px");
 
-  // Compact carries the same word in the row trail and no caption row.
+  // Compact carries the same head and no caption row.
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster");
   const compact = page.locator("sb-screen-cluster");
   await expect(compact.locator('[role="columnheader"]')).toHaveCount(0);
-  const compactPaired = compact.locator(
-    '.sb-screen-cluster__row[data-kind="paired"] sb-cluster-row-phone'
+  const compactStatus = compact.locator(".sb-screen-cluster__status");
+  await expect(compactStatus.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  const compactMember = compact.locator(
+    '.sb-screen-cluster__row[data-kind="member"] sb-cluster-row-phone'
   );
-  await expect(compactPaired).toHaveAttribute("state", "synced");
-  await expect(compact.locator(".sb-screen-cluster__cluster-state")).toHaveText("synced");
-  await assertLayout(page, "cluster state words at 390 px");
+  await expect(compactMember).toHaveAttribute("state", "");
+  await expect(compactMember.locator(".sb-cluster-row-phone__state")).toBeHidden();
+  await assertLayout(page, "cluster status head at 390 px");
 
-  // Connected: synced + degraded, cluster word degraded.
+  // Connected: the head reads the fixture's settled word `degraded` and no
+  // row carries a per-device word.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?route=cluster&fixture=cluster-connected");
   const connected = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(connected.locator(".sb-screen-cluster__cluster-state")).toHaveAttribute(
-    "data-state",
+  await expect(connected.locator(".sb-screen-cluster__status")).toHaveAttribute(
+    "data-status",
     "degraded"
   );
+  await expect(connected.locator(".sb-screen-cluster__status-word")).toHaveText("degraded");
   await expect(
-    connected.locator('.sb-screen-cluster__row[data-kind="paired"] .sb-cluster-row-wide__controls')
-  ).toHaveText(["synced", "degraded"]);
+    connected.locator(".sb-screen-cluster__row .sb-cluster-row-wide__controls")
+  ).toHaveText(["", "", ""]);
 
-  // Replication fixture: syncing + error, cluster word error.
+  // Replication fixture: the head reads `error` (no per-device words, no wire word).
   await page.goto("/?route=cluster&fixture=cluster-replication");
   const replication = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(replication.locator(".sb-screen-cluster__cluster-state")).toHaveText("error");
-  await expect(
-    replication.locator('.sb-screen-cluster__row[data-kind="paired"] .sb-cluster-row-wide__controls')
-  ).toHaveText(["syncing", "error"]);
-  const replicationText = await replication.innerText();
-  for (const word of ["pending", "stale", "blocked", "current"]) {
-    expect(replicationText, word).not.toContain(word);
+  await expect(replication.locator(".sb-screen-cluster__status")).toHaveAttribute(
+    "data-status",
+    "error"
+  );
+  await expect(replication.locator(".sb-screen-cluster__status-word")).toHaveText("error");
+  const replicationRows = await replication
+    .locator(".sb-screen-cluster__row")
+    .evaluateAll((nodes) => nodes.map((node) => node.textContent ?? "").join("\n"));
+  for (const word of ["synced", "syncing", "degraded", "error", "pending", "stale", "blocked", "current"]) {
+    expect(replicationRows, word).not.toContain(word);
   }
 
-  // Nothing paired: no cluster word at all.
+  // Nothing paired, no session: the head rests on `No session yet` with its caption.
   await page.goto("/?route=cluster&fixture=cluster-empty");
   const empty = page.locator("sb-laptop-shell sb-screen-cluster");
-  await expect(empty.locator(".sb-screen-cluster__cluster-state")).toBeHidden();
+  const emptyStatus = empty.locator(".sb-screen-cluster__status");
+  await expect(emptyStatus).toHaveAttribute("data-status", "no session");
+  await expect(emptyStatus.locator(".sb-screen-cluster__status-word")).toHaveText("No session yet");
+  await expect(emptyStatus.locator(".sb-screen-cluster__status-caption")).toHaveText(
+    "It forms by itself when a paired device is on the local network."
+  );
   const emptyText = await empty.innerText();
   for (const word of ["pending", "Wired", "Wi-Fi", "WHAT TRUST MEANS"]) {
     expect(emptyText, word).not.toContain(word);
   }
+  expect(errors).toEqual([]);
+});
+
+test("the Pixel capture rests on No session yet with the paired laptop in Not in the cluster (issue 668)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=cluster&fixture=cluster-paired-only");
+  const screen = page.locator("sb-screen-cluster");
+  await expect(screen.locator(".sb-screen-cluster__status")).toHaveAttribute("data-status", "no session");
+  await expect(screen.locator(".sb-screen-cluster__status-word")).toHaveText("No session yet");
+  // A member list does not attach without a session; the second list holds
+  // this device and the paired laptop (with its three bars and Unpair).
+  await expect(screen.locator(".sb-section-label__label")).toHaveText(["Not in the cluster"]);
+  await expect(screen.locator(".sb-screen-cluster__members-list")).toHaveCount(0);
+  const rows = screen.locator(".sb-screen-cluster__nonmembers-list .sb-screen-cluster__row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("this device");
+  await expect(rows.nth(1)).toContainText("LP-XPS 15 · laptop");
+  await expect(rows.nth(1).locator(".sb-link-bars")).toHaveAttribute(
+    "aria-label",
+    "link strength 3 of 3"
+  );
+  await expect(rows.nth(1).locator("sb-button-secondary")).toHaveText(["Unpair"]);
+
+  // Wide: the two caption rows per list; a paired non-member keeps the PAIRED
+  // cell and its bars in `Not in the cluster`.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?route=cluster&fixture=cluster-nonmember");
+  const wide = page.locator("sb-laptop-shell sb-screen-cluster");
+  await expect(wide.locator(".sb-screen-cluster__status")).toHaveAttribute("data-status", "synced");
+  await expect(wide.locator(".sb-section-label__label")).toHaveText([
+    "Cluster members",
+    "Not in the cluster",
+    "Leases",
+    "Remembered"
+  ]);
+  await expect(wide.locator(".sb-screen-cluster__members-list .sb-screen-cluster__row")).toHaveCount(1);
+  const nonmembers = wide.locator(".sb-screen-cluster__nonmembers-list .sb-screen-cluster__row");
+  await expect(nonmembers).toHaveCount(3);
+  const paired = nonmembers.nth(0);
+  await expect(paired).toContainText("Pixel 8 · phone");
+  await expect(paired.locator(".sb-cluster-row-wide__fence")).toContainText("paired ");
+  await expect(paired.locator(".sb-cluster-row-wide__connection .sb-link-bars")).toHaveAttribute(
+    "aria-label",
+    "link strength 2 of 3"
+  );
+  await expect(paired.locator("sb-button-secondary")).toHaveText(["Unpair"]);
+  await expect(nonmembers.nth(1)).toContainText("Tab S6 · phone");
+  await expect(nonmembers.nth(1).locator("sb-button-secondary")).toHaveText(["Pair…"]);
+  await expect(nonmembers.nth(2)).toContainText("ThinkPad · laptop");
+  await expect(nonmembers.nth(2).locator("sb-button-secondary")).toHaveText(["Forget"]);
+  await expect(wide.locator(".sb-screen-cluster__remembered")).toHaveCount(1);
+  await assertLayout(page, "cluster nonmember set at 1440 px");
   expect(errors).toEqual([]);
 });
 

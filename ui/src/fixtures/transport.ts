@@ -102,6 +102,8 @@ import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refus
 import clusterStateMirrorFixture from "../../tests/fixtures/cluster-state-mirror.json";
 import clusterStateReconnectingFixture from "../../tests/fixtures/cluster-state-reconnecting.json";
 import clusterStateRecordOnlyFixture from "../../tests/fixtures/cluster-state-record-only.json";
+import clusterStatePairedOnlyFixture from "../../tests/fixtures/cluster-state-paired-only.json";
+import clusterStateNonmemberFixture from "../../tests/fixtures/cluster-state-nonmember.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
@@ -196,6 +198,10 @@ export const FIXTURE_SETS = [
   "cluster-mirror",
   "cluster-reconnecting",
   "cluster-record-only",
+  // Issue 668 (design comment §8): the live Pixel capture (`cluster-paired-only`)
+  // and a paired non-member beside a formed session (`cluster-nonmember`).
+  "cluster-paired-only",
+  "cluster-nonmember",
   "cluster-queued",
   "cluster-resolved",
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting —
@@ -852,6 +858,22 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   "cluster-record-only": {
     ...fixtureSet(sessionStateFixture),
     cluster_state: clusterStateRecordOnlyFixture
+  },
+  // Issue 668 (design comment §8): the live Pixel capture — paired and
+  // connected with no session formed (`clusterStatus: "no session"`): the head
+  // rests, no members list attaches, `Not in the cluster` holds this device
+  // and the paired laptop with its bars.
+  "cluster-paired-only": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStatePairedOnlyFixture
+  },
+  // Issue 668: a formed session with a paired peer that is NOT in the
+  // replicated membership table — it sits in `Not in the cluster` with the
+  // PAIRED cell, its three bars and `Unpair`, beside a nearby-only and a
+  // refused-only row.
+  "cluster-nonmember": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateNonmemberFixture
   },
   "cluster-queued": {
     ...fixtureSet(sessionStateStandingFixture),

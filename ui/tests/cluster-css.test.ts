@@ -134,4 +134,39 @@ describe("Cluster CSS contract", () => {
       /\.sb-screen-cluster__action-error\s*\{[^}]*padding-block:\s*var\(--space-2\);[^}]*color:\s*var\(--color-status-danger\);/
     );
   });
+
+  it("styles the big status head, drops the per-row dots and splits the two list grids (issue 668)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    const base = stripComments(readCss("src/theme/base.css"));
+    // §3.2: 32/600 word, line-height 1.125 (the 36 px line box), never toned.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__status-word\s*\{[^}]*font-size:\s*var\(--type-metric-medium\);/
+    );
+    expect(css).toMatch(/\.sb-screen-cluster__status-word\s*\{[^}]*font-weight:\s*600;/);
+    expect(css).toMatch(/\.sb-screen-cluster__status-word\s*\{[^}]*line-height:\s*1\.125;/);
+    expect(css).toMatch(
+      /\.sb-screen-cluster__status-word\s*\{[^}]*color:\s*var\(--color-text-primary\);/
+    );
+    // The mark box is always 16 x 16 and the shared ring sits in it (§11 rule 2/6).
+    expect(css).toMatch(
+      /\.sb-screen-cluster__status-mark\s*\{[^}]*inline-size:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__status-mark\s*\{[^}]*block-size:\s*var\(--space-4\);/
+    );
+    expect(css).toContain(".sb-screen-cluster__status-spinner");
+    // §4.4: the per-row dots are hidden on both lists; no rules for the removed word.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__list\s+\.sb-cluster-row-wide__dot,[\s\S]*?\.sb-screen-cluster__list\s+\.sb-cluster-row-phone__dot\s*\{\s*display:\s*none;\s*\}/
+    );
+    expect(css).not.toContain(".sb-screen-cluster__cluster-state");
+    // The two wide list grids live once in base.css and both lists read them.
+    expect(base).toContain("--cluster-member-columns");
+    expect(base).toContain("--cluster-nonmember-columns");
+    expect(css).toContain("var(--cluster-member-columns)");
+    expect(css).toContain("var(--cluster-nonmember-columns)");
+    // No @keyframes and no animation of its own: the ring is the shared .sb-spinner.
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toMatch(/animation\s*:/);
+  });
 });

@@ -116,74 +116,123 @@
   min-inline-size: 0;
 }
 
-/* CLU-23 (issue 635): the 8 px dot takes the state colour; the state word is
- * always present beside it (never colour alone). An unpaired row keeps the
- * disabled dot. */
-.sb-screen-cluster__row[data-state="synced"] .sb-cluster-row-wide__dot,
-.sb-screen-cluster__row[data-state="synced"] .sb-cluster-row-phone__dot {
-  background-color: var(--color-status-success);
+/* Issue 668 (design comment §4.4): the per-device state word is gone, so the
+ * 8 px per-row scan dot has no job — hidden on both lists and the dot track
+ * dropped from the grids below. What still says connected or not is the three
+ * link bars; the head carries the only tone. */
+
+/* ---- the big cluster status head (issue 668, design comment §3.2) ------- */
+
+/* One DOM block for both widths: the mark box, the word and the subline.
+ * Compact sits on the canvas in the page gutter; wide is the first child of
+ * the raised ClusterBlock. The 1 px rule separates it from the lists. */
+.sb-screen-cluster__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding-block: var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
 }
 
-.sb-screen-cluster__row[data-state="syncing"] .sb-cluster-row-wide__dot,
-.sb-screen-cluster__row[data-state="syncing"] .sb-cluster-row-phone__dot {
-  background-color: var(--color-status-info);
+.sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__status {
+  gap: var(--space-4);
+  padding-block: 0 var(--space-4);
 }
 
-.sb-screen-cluster__row[data-state="degraded"] .sb-cluster-row-wide__dot,
-.sb-screen-cluster__row[data-state="degraded"] .sb-cluster-row-phone__dot {
-  background-color: var(--color-status-warning);
+/* Always 16 x 16 px (space-4): the two mark kinds never resize the box
+ * (style-guide §11 rule 2). The 10 px top offset centres the 16 px box on the
+ * 36 px word line (32 x 1.125): (36 - 16) / 2. */
+.sb-screen-cluster__status-mark {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  margin-block-start: 10px;
+  min-inline-size: 0;
 }
 
-.sb-screen-cluster__row[data-state="error"] .sb-cluster-row-wide__dot,
-.sb-screen-cluster__row[data-state="error"] .sb-cluster-row-phone__dot {
-  background-color: var(--color-status-danger);
-}
-
-.sb-screen-cluster__row[data-state="none"] .sb-cluster-row-wide__dot,
-.sb-screen-cluster__row[data-state="none"] .sb-cluster-row-phone__dot {
+/* 12 px dot (space-3); the tone is the scan aid only — the word is always
+ * printed in color.text.primary and never toned (§2 rule 3). */
+.sb-screen-cluster__status-dot {
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  border-radius: var(--radius-full);
   background-color: var(--color-text-disabled);
 }
 
-/* The cluster state word on the Devices line (issue 635): 8 px dot + word in
- * the same colours as the rows. */
-.sb-screen-cluster__cluster-state {
-  display: inline-flex;
-  align-items: center;
+.sb-screen-cluster__status[data-status="synced"] .sb-screen-cluster__status-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-cluster__status[data-status="degraded"] .sb-screen-cluster__status-dot,
+.sb-screen-cluster__status[data-status="no quorum"] .sb-screen-cluster__status-dot,
+.sb-screen-cluster__status[data-status="reconnecting"] .sb-screen-cluster__status-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__status[data-status="error"] .sb-screen-cluster__status-dot {
+  background-color: var(--color-status-danger);
+}
+
+/* The shared busy ring sits in the mark box for `joining` / `syncing`; its
+ * reduced-motion resting picture is the global base.css rule (§11 rule 4). */
+.sb-screen-cluster__status-spinner {
+  flex: 0 0 auto;
+}
+
+.sb-screen-cluster__status-text {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
   min-inline-size: 0;
 }
 
-.sb-screen-cluster__cluster-state-dot {
-  flex: 0 0 auto;
-  inline-size: var(--space-2);
-  block-size: var(--space-2);
-  border-radius: var(--radius-full);
-  background-color: var(--color-status-success);
+/* Wide: the subline sits on the word's baseline row and wraps under the word
+ * when the row is tight (design comment §3.2). */
+.sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__status-text {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
 }
 
-.sb-screen-cluster__cluster-state[data-state="syncing"] .sb-screen-cluster__cluster-state-dot {
-  background-color: var(--color-status-info);
-}
-
-.sb-screen-cluster__cluster-state[data-state="degraded"] .sb-screen-cluster__cluster-state-dot {
-  background-color: var(--color-status-warning);
-}
-
-.sb-screen-cluster__cluster-state[data-state="error"] .sb-screen-cluster__cluster-state-dot {
-  background-color: var(--color-status-danger);
-}
-
-.sb-screen-cluster__cluster-state-word {
-  /* type.label 12/600/16 (style-guide §3). */
-  font-size: var(--type-label);
+/* The word: 32/600 (type.metric.medium), line-height 1.125 -> the 36 px line
+ * box, no tracking, never toned. */
+.sb-screen-cluster__status-word {
+  min-inline-size: 0;
+  font-size: var(--type-metric-medium);
   font-weight: 600;
-  line-height: 1.3334;
+  line-height: 1.125;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
 
-/* The wide table caption row (issue 634): 11/600 uppercase secondary, one
- * 16 px line, 8 px above the first row, in the same tracks as the rows. */
+.sb-screen-cluster__status-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  min-inline-size: 0;
+}
+
+/* The caption / role line: type.body 15/400/22 secondary. */
+.sb-screen-cluster__status-caption,
+.sb-screen-cluster__status-role {
+  min-inline-size: 0;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The wide table caption row (issue 634; split per list in issue 668): 11/600
+ * uppercase secondary, one 16 px line, 8 px above the first row, in the same
+ * tracks as the rows. No `State` caption any more; `Role` belongs to the
+ * members list, `Paired` to `Not in the cluster`. */
 .sb-screen-cluster__columns {
   display: grid;
   grid-template-columns: var(--cluster-row-columns);
@@ -201,6 +250,43 @@
   overflow-wrap: anywhere;
 }
 
+.sb-screen-cluster__members-columns {
+  grid-template-columns: var(--cluster-member-columns);
+  grid-template-areas: "name role owns trail";
+}
+
+.sb-screen-cluster__nonmembers-columns {
+  grid-template-columns: var(--cluster-nonmember-columns);
+  grid-template-areas: "name fence owns trail";
+}
+
+/* Issue 668 §4.4: the per-list grids — both drop the dot track and read the
+ * two list vars (member rows: Device · Role · Connection · action; not-in-
+ * cluster rows: Device · Paired · Connection · action). The cluster block's
+ * 1 px divider and spacing are the components' own. */
+.sb-screen-cluster__list .sb-cluster-row-wide__dot,
+.sb-screen-cluster__list .sb-cluster-row-phone__dot {
+  display: none;
+}
+
+.sb-screen-cluster__members-list sb-cluster-row-wide {
+  grid-template-columns: var(--cluster-member-columns);
+  grid-template-areas: "name role owns trail";
+}
+
+.sb-screen-cluster__nonmembers-list sb-cluster-row-wide {
+  grid-template-columns: var(--cluster-nonmember-columns);
+  grid-template-areas: "name fence owns trail";
+}
+
+.sb-screen-cluster__list sb-cluster-row-phone {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name trail"
+    "meta trail"
+    "rule rule";
+}
+
 .sb-screen-cluster__column {
   min-inline-size: 0;
 }
@@ -215,10 +301,6 @@
 
 .sb-screen-cluster__column-connection {
   grid-area: owns;
-}
-
-.sb-screen-cluster__column-state {
-  grid-area: controls;
 }
 
 .sb-screen-cluster__column-paired {
@@ -527,7 +609,7 @@
 /* ---- quorum chip and session lines (CLU-06, CLU-20, Q19/Q20) ------------- */
 
 /* The `Quorum 2 of 3` chip (DSN-10 decision 4: the chip only, worded as the
- * requirement writes it) sits on the Devices section line. */
+ * requirement writes it) sits in the big status head's subline (issue 668). */
 .sb-screen-cluster__quorum-chip {
   display: inline-flex;
   align-items: center;
@@ -546,20 +628,7 @@
   border-color: var(--color-status-warning);
 }
 
-.sb-screen-cluster__quorum-state {
-  /* type.label 12/600/16 (style-guide §3). */
-  font-size: var(--type-label);
-  font-weight: 600;
-  line-height: 1.3334;
-  color: var(--color-status-success);
-}
-
-.sb-screen-cluster__quorum-state[data-held="false"] {
-  color: var(--color-status-warning);
-}
-
-/* The session's quiet lines under LEASES: the `STORE —` line (CLU-20) and the
- * drop rule's `reconnecting cluster` word (Q19/Q20, shown only while it holds). */
+/* The session's quiet line under LEASES: the `STORE —` line (CLU-20). */
 .sb-screen-cluster__session-foot {
   display: flex;
   flex-direction: column;
@@ -577,13 +646,39 @@
   overflow-wrap: anywhere;
 }
 
-.sb-screen-cluster__quorum-reconnect {
-  margin: 0;
-  /* type.label 12/600/16 (style-guide §3). */
-  font-size: var(--type-label);
+/* ---- Remembered: read-only sensors after Leases (issue 668 §4.3) --------- */
+
+.sb-screen-cluster__remembered {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  min-block-size: var(--space-8);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__remembered {
+  min-block-size: 56px;
+}
+
+.sb-screen-cluster__remembered-name {
+  min-inline-size: 0;
+  /* type.body 15/600 (style-guide §3; the row master's name step). */
+  font-size: var(--type-body);
   font-weight: 600;
   line-height: 1.3334;
-  color: var(--color-status-warning);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-cluster__remembered-meta {
+  min-inline-size: 0;
+  /* type.label 12/400/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
 
