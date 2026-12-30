@@ -260,16 +260,17 @@
 
 /* The estimate block (WKT-09, Q18 = a): duration and total work in kJ only —
  * no load column, no load figure. A filled card on the canvas step, inset on
- * the 16 px content column like Choose and padded 12 px inside so its labels
- * never sit flush on the card edge (v0.1.7 report: the box was full-bleed
- * with 12 px and its labels drifted 4 px off the column in compact, and the
- * wide panel cancelled its inline padding altogether). */
+ * the 16 px content column like Choose so the cells sit on the text column
+ * (v0.1.7 report: the box was full-bleed and its labels drifted 4 px off the
+ * column in compact). Issue #656 (operator finding 2 on v0.1.27): the
+ * `Estimate · no ride yet` section label is gone and the card is smaller —
+ * 8 px inner padding and no stacked gap where the label sat (the 12 px
+ * padding was sized for the label row); the canvas-step fill and radius stay. */
 .sb-screen-choose-workout__estimate {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin-inline: var(--space-4);
-  padding: var(--space-3);
+  padding: var(--space-2);
   background-color: var(--color-bg-canvas);
   border-radius: var(--radius-md);
   min-inline-size: 0;
@@ -277,7 +278,7 @@
 
 .sb-screen-choose-workout__estimate-row {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-inline-size: 0;
 }
 
@@ -501,10 +502,10 @@
 }
 
 /* In the wide panel the estimate card spans the content column (no extra
- * margin) and keeps its own 12 px inner padding. */
+ * margin) and keeps the compact card's 8 px inner padding (issue #656). */
 .sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {
   margin-inline: 0;
-  padding: var(--space-3);
+  padding: var(--space-2);
 }
 
 .sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-error {

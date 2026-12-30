@@ -581,11 +581,11 @@ export const strings = {
       // The detail block: the repeat stepper, the derived duration beside it
       // (no caption since the operator decision 2026-12-20, WKT-07 amended)
       // and the estimate block (duration and work kJ only — no load figure,
-      // Q18 = a; WKT-09).
+      // Q18 = a; WKT-09; its `Estimate · no ride yet` caption was removed by
+      // issue #656).
       repeatsLabel: "Repeats",
       repeatUnit: "×",
       durationLabel: "Duration",
-      estimateLabel: "Estimate · no ride yet",
       estimateDuration: "Duration",
       estimateWork: "Work",
       // The WKT-13 dialog: `Could not load 4 files` over `4 of 8 templates`,
