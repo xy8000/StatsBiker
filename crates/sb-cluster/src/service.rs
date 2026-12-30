@@ -34,6 +34,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_domain::cluster_link::{link_present, link_redial_due, link_silence_ended, redial_delay_ms};
+use sb_domain::cluster_status::{
+    ClusterStatus, ClusterStatusLatch, SessionHead, aggregate_cluster_state, cluster_status_head,
+    peer_cluster_state,
+};
 use sb_ports::{
     CLUSTER_LOG_LIMIT, CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort,
     ClusterDiscoveryState, ClusterIdentityPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
@@ -232,6 +236,12 @@ struct ServiceState {
     /// Issue 670: the cause word of the last link loss per device — the
     /// `linkLost` entry that the next presence transition records carries it.
     link_lost_reasons: HashMap<String, String>,
+    /// Issue 668 (design comment §3.3, NFR-53): the settle latch of the
+    /// cluster status head. Every snapshot observes the precedence word of the
+    /// session block and the replication aggregate; the latch keeps the 2 s
+    /// recompute cadence itself, so the 1 Hz read of the screen never counts
+    /// twice and the head never flickers on a single sample.
+    cluster_status: ClusterStatusLatch,
 }
 
 struct Inner {
@@ -776,6 +786,7 @@ impl Inner {
                 data_version: self.config.data_version,
                 replication: Vec::new(),
                 discovery,
+                cluster_status: ClusterStatus::NoSession,
                 session: self.session_block(),
             };
         };
@@ -849,6 +860,20 @@ impl Inner {
             })
             .collect();
         let replication = self.replication_states(&paired, &links);
+        // Issue 668 (design comment §3.1/§3.3, NFR-53): the cluster status head
+        // the Cluster screen prints big at the top — the precedence word of the
+        // session block and the replication aggregate, settled by the latch on
+        // the 2 s recompute (the same place as the issue 633 debounces). The
+        // aggregate (`clusterState`) is the worst of the paired rows, unchanged,
+        // and stays for the Diagnostics cluster log.
+        let session = self.session_block();
+        let cluster_status = observe_cluster_status(
+            &mut state.cluster_status,
+            now_ms,
+            session.as_ref(),
+            &replication,
+            &links,
+        );
         // Issue 639 (PLT-20, CLU-01): observe the debounced presence and the
         // CLU-23 sync state of every peer and record the transitions as named
         // cluster-log events.
@@ -868,7 +893,8 @@ impl Inner {
             data_version: self.config.data_version,
             replication,
             discovery,
-            session: self.session_block(),
+            cluster_status,
+            session,
         }
     }
 
@@ -2520,6 +2546,33 @@ fn sync_state_word(state: ReplicationState) -> &'static str {
     }
 }
 
+/// Issue 668 (design comment §3.1/§3.3, NFR-53): the cluster status head of
+/// one snapshot. The precedence word of the session block and the replication
+/// aggregate (`clusterState` — the worst of the paired rows, unchanged, and
+/// still the word the Diagnostics cluster log reads) is observed on the latch,
+/// which keeps the 2 s recompute cadence itself.
+fn observe_cluster_status(
+    latch: &mut ClusterStatusLatch,
+    now_ms: i64,
+    session: Option<&sb_ports::ClusterSessionState>,
+    replication: &[PeerReplicationState],
+    links: &[ClusterPeerLink],
+) -> ClusterStatus {
+    let aggregate = aggregate_cluster_state(replication.iter().map(|row| {
+        let connected = links
+            .iter()
+            .find(|link| link.device_id == row.device_id)
+            .is_some_and(|link| link.connected);
+        peer_cluster_state(connected, row.state, row.pending_count)
+    }));
+    let head = session.map(|block| SessionHead {
+        joining: block.role == sb_ports::SessionMemberRole::Joining,
+        reconnecting: block.reconnecting,
+        quorum_held: block.quorum.held,
+    });
+    latch.observe(now_ms.max(0) as u64, cluster_status_head(head, aggregate))
+}
+
 /// One read attempt on an established replication link: a frame (from the
 /// bytes buffered so far or from one polled read), an idle poll timeout or a
 /// closed connection. The read polls at `LINK_READ_TICK` and keeps the bytes
@@ -2715,6 +2768,7 @@ impl ClusterService {
                 presence: HashMap::new(),
                 sync_states: HashMap::new(),
                 link_lost_reasons: HashMap::new(),
+                cluster_status: ClusterStatusLatch::new(),
             }),
             port,
             stop: AtomicBool::new(false),
@@ -3505,5 +3559,147 @@ mod tests {
         assert_eq!(conn.read_frame().unwrap(), cancelled);
         conn.shutdown();
         assert!(host.snapshot().paired.is_empty());
+    }
+
+    /// One session block for the head precedence: the fields the head reads
+    /// (role, the drop-rule flag, quorum held) on an otherwise empty session.
+    fn session_block(
+        role: sb_ports::SessionMemberRole,
+        reconnecting: bool,
+        quorum_held: bool,
+    ) -> sb_ports::ClusterSessionState {
+        sb_ports::ClusterSessionState {
+            session_id: "a".repeat(32),
+            ride_id: None,
+            role,
+            fence: 1,
+            quorum: sb_ports::ClusterSessionQuorum {
+                members: 2,
+                quorum: 1,
+                held: quorum_held,
+                pair: true,
+            },
+            members: Vec::new(),
+            leases: Vec::new(),
+            reconnecting,
+            record_only: false,
+            known: Vec::new(),
+            notice: None,
+        }
+    }
+
+    /// The replication rows and links of one paired peer in the state under
+    /// test.
+    fn peer_rows(
+        state: ReplicationState,
+        pending_count: u32,
+        connected: bool,
+    ) -> (Vec<PeerReplicationState>, Vec<ClusterPeerLink>) {
+        (
+            vec![PeerReplicationState {
+                device_id: "peer".to_string(),
+                state,
+                pending_count,
+                last_converged_at_ms: None,
+                last_hlc: None,
+            }],
+            vec![ClusterPeerLink {
+                device_id: "peer".to_string(),
+                connected,
+                last_seen_age_ms: connected.then_some(0),
+                link_level: if connected { 3 } else { 0 },
+            }],
+        )
+    }
+
+    /// Issue 668 (design comment §3.3, NFR-53): the cluster status head of the
+    /// snapshot settles on the 2 s recompute — a discrete word at once, a
+    /// worse sample word after two consecutive recomputes (≥ 4 s), a better
+    /// one after five consecutive recomputes and 10 s of dwell.
+    #[test]
+    fn nfr53_issue668_the_service_settles_the_cluster_status_head() {
+        let mut latch = ClusterStatusLatch::new();
+        let (replication, links) = peer_rows(ReplicationState::Current, 0, true);
+        // No session: the resting word, whatever the replication rows say.
+        assert_eq!(
+            observe_cluster_status(&mut latch, 0, None, &replication, &links),
+            ClusterStatus::NoSession
+        );
+        // The session forms with the peer converged: `synced` at once.
+        let main = session_block(sb_ports::SessionMemberRole::Main, false, true);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 1_000, Some(&main), &replication, &links),
+            ClusterStatus::Synced
+        );
+        // The peer's link drops (replication `stale`): one 2 s recompute at the
+        // worse word is not enough.
+        let (stale, links_down) = peer_rows(ReplicationState::Stale, 0, false);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 1_500, Some(&main), &stale, &links_down),
+            ClusterStatus::Synced,
+            "a read inside the 2 s recompute cadence counts nothing"
+        );
+        assert_eq!(
+            observe_cluster_status(&mut latch, 3_000, Some(&main), &stale, &links_down),
+            ClusterStatus::Synced
+        );
+        // The second consecutive recompute renders the worse word (≥ 4 s).
+        assert_eq!(
+            observe_cluster_status(&mut latch, 5_000, Some(&main), &stale, &links_down),
+            ClusterStatus::Degraded
+        );
+        // A blocked replication is discrete: `error` at once.
+        let (blocked, links_down) = peer_rows(ReplicationState::Blocked, 0, false);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 5_100, Some(&main), &blocked, &links_down),
+            ClusterStatus::Error
+        );
+        // The exchange resumes and the link is back: the sample regime starts
+        // at once and the better word renders on the 5th recompute (10 s).
+        assert_eq!(
+            observe_cluster_status(&mut latch, 5_200, Some(&main), &replication, &links),
+            ClusterStatus::Synced
+        );
+        assert_eq!(
+            observe_cluster_status(&mut latch, 7_200, Some(&main), &blocked, &links_down),
+            ClusterStatus::Error
+        );
+        assert_eq!(
+            observe_cluster_status(&mut latch, 7_300, Some(&main), &replication, &links),
+            ClusterStatus::Synced
+        );
+    }
+
+    /// Issue 668 (design comment §3.1): the head reads the session facts
+    /// before the replication aggregate — `no session`, `joining`,
+    /// `reconnecting`, `no quorum`, then the aggregate word.
+    #[test]
+    fn nfr53_issue668_the_service_reads_the_session_head_before_the_aggregate() {
+        let mut latch = ClusterStatusLatch::new();
+        let (replication, links) = peer_rows(ReplicationState::Stale, 0, false);
+        let joining = session_block(sb_ports::SessionMemberRole::Joining, true, false);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 0, Some(&joining), &replication, &links),
+            ClusterStatus::Joining
+        );
+        let reconnecting = session_block(sb_ports::SessionMemberRole::Main, true, true);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 1, Some(&reconnecting), &replication, &links),
+            ClusterStatus::Reconnecting
+        );
+        let no_quorum = session_block(sb_ports::SessionMemberRole::Mirrored, false, false);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 2, Some(&no_quorum), &replication, &links),
+            ClusterStatus::NoQuorum
+        );
+        let formed = session_block(sb_ports::SessionMemberRole::Main, false, true);
+        assert_eq!(
+            observe_cluster_status(&mut latch, 3, Some(&formed), &replication, &links),
+            ClusterStatus::Degraded
+        );
+        assert_eq!(
+            observe_cluster_status(&mut latch, 4, None, &replication, &links),
+            ClusterStatus::NoSession
+        );
     }
 }

@@ -69,87 +69,16 @@ pub struct ClusterPairedPeerView {
 
 /// The cluster state words of CLU-23 (issue 635, design comment 2026-12-30):
 /// `synced`, `syncing`, `degraded`, `error` — one per paired device row and
-/// one aggregate cluster word beside the quorum chip. The replication engine's
-/// own `current` / `pending` / `stale` / `blocked` words never reach the
-/// screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClusterStateWord {
-    Synced,
-    Syncing,
-    Degraded,
-    Error,
-}
-
-impl ClusterStateWord {
-    /// Every state, from best to worst (the aggregate takes the worst).
-    pub const ALL: [ClusterStateWord; 4] = [
-        ClusterStateWord::Synced,
-        ClusterStateWord::Syncing,
-        ClusterStateWord::Degraded,
-        ClusterStateWord::Error,
-    ];
-
-    /// The contract word (`synced`, `syncing`, `degraded`, `error`).
-    pub fn word(self) -> &'static str {
-        match self {
-            ClusterStateWord::Synced => "synced",
-            ClusterStateWord::Syncing => "syncing",
-            ClusterStateWord::Degraded => "degraded",
-            ClusterStateWord::Error => "error",
-        }
-    }
-
-    /// Parse a contract word; an unknown word is `None`.
-    pub fn parse(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.word() == word)
-    }
-
-    /// The severity rank of the aggregate: `error` > `degraded` > `syncing` >
-    /// `synced`.
-    pub fn severity(self) -> u8 {
-        match self {
-            ClusterStateWord::Synced => 0,
-            ClusterStateWord::Syncing => 1,
-            ClusterStateWord::Degraded => 2,
-            ClusterStateWord::Error => 3,
-        }
-    }
-}
-
-/// CLU-23: the state word of one paired device — evaluated in the design
-/// comment's order, first match wins:
+/// one aggregate cluster word. The replication engine's own `current` /
+/// `pending` / `stale` / `blocked` words never reach the screen.
 ///
-/// 1. replication `blocked` → `error` (a share that cannot proceed is the
-///    actionable fault even when the peer has also gone quiet);
-/// 2. no link (`connected` false after the 5 s presence rule) → `degraded`;
-/// 3. replication `stale` → `degraded`;
-/// 4. replication `pending` or `pending_count > 0` → `syncing`;
-/// 5. replication `current` with no pending change and a live link → `synced`.
-pub fn peer_cluster_state(
-    connected: bool,
-    replication_state: sb_ports::ReplicationState,
-    pending_count: u32,
-) -> ClusterStateWord {
-    use sb_ports::ReplicationState;
-    if replication_state == ReplicationState::Blocked {
-        return ClusterStateWord::Error;
-    }
-    if !connected || replication_state == ReplicationState::Stale {
-        return ClusterStateWord::Degraded;
-    }
-    if replication_state == ReplicationState::Pending || pending_count > 0 {
-        return ClusterStateWord::Syncing;
-    }
-    ClusterStateWord::Synced
-}
-
-/// CLU-23: the cluster word — the worst of the paired rows; `None` when no
-/// device is paired (no cluster word on the screen).
-pub fn aggregate_cluster_state(
-    states: impl IntoIterator<Item = ClusterStateWord>,
-) -> Option<ClusterStateWord> {
-    states.into_iter().max_by_key(|state| state.severity())
-}
+/// The words, [`peer_cluster_state`] and [`aggregate_cluster_state`] are the
+/// domain rules (`sb_domain::cluster_status`), shared with the cluster status
+/// head of the Cluster screen (issue 668) so the aggregate word
+/// (`clusterState`) and the settled head (`clusterStatus`) read one rule.
+pub use sb_domain::cluster_status::{
+    ClusterStateWord, ClusterStatus, aggregate_cluster_state, peer_cluster_state,
+};
 
 /// The running pairing session with its DTO-near window numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +110,12 @@ pub struct ClusterStateView {
     /// CLU-23: the cluster state word — the worst of the paired rows; `None`
     /// when nothing is paired.
     pub cluster_state: Option<ClusterStateWord>,
+    /// The settled cluster status head of the Cluster screen (issue 668,
+    /// design comment §3.1/§3.3), never empty: the eight words
+    /// `no session` … `error`, held by the service's settle latch. The head
+    /// reads this word only; `cluster_state` stays for the Diagnostics cluster
+    /// log.
+    pub cluster_status: ClusterStatus,
     /// The session block (Cluster-Session plan §4.6): `Some` whenever the
     /// snapshot carries a session.
     pub session: Option<ClusterSessionView>,
@@ -386,6 +321,7 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
         data_version: snapshot.data_version,
         discovery: snapshot.discovery,
         cluster_state,
+        cluster_status: snapshot.cluster_status,
         session: snapshot
             .session
             .as_ref()
@@ -725,6 +661,7 @@ mod tests {
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Settled,
             session: None,
+            cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
         };
         assert_eq!(link_class_word(&wired_snapshot), "wired");
         assert!(pairing_is_live(&wired_snapshot, 2_030_000));
@@ -778,6 +715,7 @@ mod tests {
             replication: Vec::new(),
             discovery: ClusterDiscoveryState::Scanning,
             session: None,
+            cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
         };
         assert_eq!(link_class_word(&snapshot), "wifi");
         assert_eq!(platform_word(&snapshot), "phone");
@@ -992,6 +930,7 @@ mod tests {
             }],
             discovery: ClusterDiscoveryState::Settled,
             session: None,
+            cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
         };
         let view = build_view(&snapshot, &clock);
         assert_eq!(view.paired[0].link_level, 2);
@@ -1006,5 +945,41 @@ mod tests {
         let view = build_view(&unpaired, &clock);
         assert_eq!(view.nearby[0].link_level, 0);
         assert_eq!(view.cluster_state, None);
+    }
+
+    /// Issue 668 (design comment §3.3): the view carries the settled head word
+    /// of the snapshot unchanged, beside the aggregate `clusterState` the
+    /// Diagnostics cluster log reads — the head reads `clusterStatus` only.
+    #[test]
+    fn issue668_the_view_carries_the_settled_cluster_status_head() {
+        let clock = FakeClock::new(3_000_000);
+        let snapshot = ClusterSnapshot {
+            this_device: device(),
+            nearby: Vec::new(),
+            paired: Vec::new(),
+            refused: Vec::new(),
+            links: Vec::new(),
+            pairing: None,
+            pairing_outcome: None,
+            protocol_version: CLUSTER_PROTOCOL_VERSION,
+            data_version: 37,
+            replication: Vec::new(),
+            discovery: ClusterDiscoveryState::Settled,
+            cluster_status: ClusterStatus::Synced,
+            session: None,
+        };
+        let view = build_view(&snapshot, &clock);
+        assert_eq!(view.cluster_status, ClusterStatus::Synced);
+        assert_eq!(view.cluster_status.word(), "synced");
+        assert_eq!(view.cluster_state, None);
+        let settled = build_view(
+            &ClusterSnapshot {
+                cluster_status: ClusterStatus::NoQuorum,
+                ..snapshot
+            },
+            &clock,
+        );
+        assert_eq!(settled.cluster_status, ClusterStatus::NoQuorum);
+        assert_eq!(settled.cluster_status.word(), "no quorum");
     }
 }

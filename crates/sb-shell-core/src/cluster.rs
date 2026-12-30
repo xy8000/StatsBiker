@@ -749,6 +749,7 @@ mod sim {
                 replication: Vec::new(),
                 discovery,
                 session: None,
+                cluster_status: sb_domain::cluster_status::ClusterStatus::NoSession,
             }
         }
     }
