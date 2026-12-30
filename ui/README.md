@@ -6951,6 +6951,45 @@ Operator finding 2 on the v0.1.27 Choose workout detail: „Workout View: `ESTIM
   the card rule) and `ui/e2e/footer-bar.spec.ts` (the card at 390 px: no
   caption, two cells, x 32 / width 326 on the content column, height ≤ 72 px).
 
+## Laptop ride fullscreen toggle (issue #658)
+
+Operator finding 4 on v0.1.27: „Please add a fullscreen button while riding on a
+laptop". The shell half landed in PR #664 (`set_fullscreen { fullscreen }` → `()`,
+registered in the shell's handler list); this is the UI half.
+
+- **Wrapper and fixture** — `setFullscreen(fullscreen)` in `ui/src/ipc.ts`
+  (`invoke<void>("set_fullscreen", { fullscreen })`), a stateless fixture answer
+  `set_fullscreen: null` in `ui/src/fixtures/transport.ts` and the command entry in
+  `transport.test.ts`'s wrapped-command list. `ipc.generated.ts` is unchanged (the
+  command answers no DTO).
+- **The control** — one screen-level glyph button `.sb-screen-workout__fullscreen`
+  in the wide ride's own top row (`.sb-screen-workout__wide-top`, beside the
+  contract `RideTopbar`, after it and before the absolute cluster role slot). It is
+  built with the shared `createIconButton` (44 px target through
+  `--density-target-min` at analysis density), has `type="button"`, `aria-pressed`
+  (`false` → `true`), and its accessible name comes from the catalogue
+  `screens.workout.fullscreen` (`Fullscreen` / `Exit fullscreen`; glyphs `⤢` / `⤡`).
+  Pressed carries `--color-bg-raised`, the glyph `--color-text-primary` — tokens only.
+- **State** — the screen flips `#fullscreen` only after `set_fullscreen` resolves;
+  a refusal (the Android phone's non-retryable `ErrorDto`, no desktop window) is
+  swallowed like `set_screen_awake` and leaves the button and the screen unchanged.
+  The compact phone composition does not render the button.
+- **Recorded conflict** — the contract `RideTopbar` has no fullscreen slot: its
+  trailing slot is the nested `ScaleStepper` (hidden on this screen since v0.1.6).
+  The contract component, its test and its baseline entry stay untouched; the
+  button is a screen-level sibling, and the cluster role/state slot moves left by
+  the button's width (`inset-inline-end: calc(var(--space-5) + var(--density-target-min) + var(--space-3))`)
+  so the word never overlaps the glyph. No Penpot master draws the control; the
+  glyph pair follows the topbar's text-glyph convention.
+- **Tests** — `ui/src/ipc.test.ts` (wrapper payload both ways),
+  `ui/src/fixtures/transport.test.ts` (wrapped command + stateless ack),
+  `ui/src/screens/workout/wide.test.ts` (toggle over the fixture transport, refused
+  call leaves the screen unchanged, no button in the compact composition),
+  `ui/tests/wide-ride-css.test.ts` (top-row rule, pressed fill, 44 px icon-button
+  box, role inset) and `ui/e2e/wide.spec.ts` (the button on the L03 ride: label,
+  `aria-pressed`, click toggles both ways). The six-width gate (`e2e/smoke.spec.ts`,
+  `e2e/workout-paused.spec.ts`) measures the button at 1200/1440/1920.
+
 ## One Sync page per connection (issue 657, 2026-12-30)
 
 Operator finding in v0.1.27: clicking a connection in Settings showed every provider. Each

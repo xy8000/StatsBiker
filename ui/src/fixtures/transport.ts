@@ -378,6 +378,11 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The screen-awake flag (BE-102, PLT-22): a stateless ack — the workout
   // screen holds the display awake while mounted and the command answers ().
   set_screen_awake: null,
+  // The laptop ride's fullscreen toggle (issue 658): a stateless ack — the
+  // dev harness has no desktop window to make fullscreen, so the button's
+  // local state is the whole effect here (the core's phone refusal stays in
+  // the shell tests).
+  set_fullscreen: null,
   // The Android system back on the root route (issue 437): a stateless ack —
   // the fixture harness has no Android activity to finish.
   leave_app: null,

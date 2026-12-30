@@ -7,7 +7,8 @@ import { ScaleStepper } from "../../components/ScaleStepper";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Stepper } from "../../components/Stepper";
 import { t } from "../../copy/strings";
-import type { NoticeDto } from "../../ipc";
+import { createFixtureTransport } from "../../fixtures/transport";
+import { setTransport, type NoticeDto } from "../../ipc";
 import { setPlotDriver } from "../../ride/uplot";
 import {
   ScreenWorkout,
@@ -28,6 +29,7 @@ import {
   listen,
   listenOwn,
   leaveShellOf,
+  renderDto,
   renderWideScreen,
   wideGraph
 } from "../../../tests/workout-test-support";
@@ -968,6 +970,80 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector("sb-chart-panel")?.contains(graph ?? null)).toBe(true);
     expect(screen.querySelector("sb-overview-strip")).toBeNull();
     expect(wideGraph(screen).free).toBe(true);
+  });
+});
+
+describe("04 Workout screen — wide fullscreen toggle (issue 658)", () => {
+  afterEach(() => {
+    setTransport(null);
+    document.body.replaceChildren();
+  });
+
+  it("toggles the fullscreen button over the fixture transport", async () => {
+    const fixture = createFixtureTransport("default");
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      return fixture(command, args);
+    });
+    const screen = await renderWideScreen(fixtureDto());
+    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen");
+    expect(button).not.toBeNull();
+    expect(button?.classList.contains("sb-icon-button")).toBe(true);
+    expect(button?.type).toBe("button");
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+    expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
+    expect(button?.textContent).toBe(t("screens.workout.fullscreen.glyph"));
+    expect(
+      button?.querySelector(".sb-icon-button__glyph")?.getAttribute("aria-hidden")
+    ).toBe("true");
+
+    click(button);
+    await flush();
+    expect(calls).toEqual([{ command: "set_fullscreen", args: { fullscreen: true } }]);
+    expect(button?.getAttribute("aria-pressed")).toBe("true");
+    expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.exitLabel"));
+    expect(button?.textContent).toBe(t("screens.workout.fullscreen.exitGlyph"));
+
+    click(button);
+    await flush();
+    expect(calls).toEqual([
+      { command: "set_fullscreen", args: { fullscreen: true } },
+      { command: "set_fullscreen", args: { fullscreen: false } }
+    ]);
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+    expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
+    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+  });
+
+  it("swallows a refused set_fullscreen and leaves the screen and button unchanged", async () => {
+    const calls: string[] = [];
+    setTransport(async (command) => {
+      calls.push(command);
+      if (command === "set_fullscreen") {
+        return Promise.reject({
+          message: "this platform has no desktop window to go fullscreen",
+          retryable: false
+        });
+      }
+      return null;
+    });
+    const screen = await renderWideScreen(fixtureDto());
+    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen");
+
+    click(button);
+    await flush();
+    expect(calls).toEqual(["set_fullscreen"]);
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+    expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
+    expect(button?.textContent).toBe(t("screens.workout.fullscreen.glyph"));
+    expect(screen.isConnected).toBe(true);
+    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+  });
+
+  it("does not render the fullscreen toggle in the compact phone composition", async () => {
+    const screen = await renderDto(fixtureDto());
+    expect(screen.querySelector(".sb-screen-workout__fullscreen")).toBeNull();
   });
 });
 

@@ -20,6 +20,7 @@ import type { StatTarget } from "../../components/StatTarget";
 import type { StatTrio } from "../../components/StatTrio";
 import type { Stepper } from "../../components/Stepper";
 import type { LiveReadoutDto, SessionStateDto } from "../../ipc";
+import type { IconButton } from "../../lib/iconButton";
 import type { LeadInCountdown } from "../../lib/leadInCountdown";
 import type { Gauge } from "../../ride/Gauge";
 import type { RideGraph } from "../../ride/RideGraph";
@@ -84,6 +85,8 @@ export interface WideParts {
   /** The topbar row: the contract RideTopbar plus the cluster role/state slot (CS-13). */
   top: HTMLDivElement;
   topbar: RideTopbar;
+  /** The screen-level fullscreen toggle beside the contract topbar (issue 658). */
+  fullscreen: IconButton;
   /** The role/state slot word (`Main`, `Mirrored · <device> leads`, …); hidden without a session. */
   roleSlot: HTMLSpanElement;
   body: HTMLDivElement;
