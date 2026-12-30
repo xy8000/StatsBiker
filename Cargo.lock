@@ -3460,6 +3460,7 @@ dependencies = [
  "peel-off",
  "quorum-set",
  "rand 0.10.5",
+ "serde",
  "smallvec",
  "thiserror 2.0.27",
  "tracing",

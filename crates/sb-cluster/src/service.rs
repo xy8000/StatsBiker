@@ -176,11 +176,23 @@ struct Inner {
     /// [`DISCOVERY_REFRESH_INTERVAL_MS`] old); the snapshot reads `scanning`
     /// while the look is younger than the interval.
     discovery_look_at_ms: AtomicI64,
+    /// The session lane of this device (CS-04, plan §4.3): its own thread
+    /// with the private current-thread `tokio` runtime driving the openraft
+    /// node. The link lane hands inbound session frames over and drains the
+    /// lane's outbox; the ride lane never touches it (PLT-05).
+    #[cfg(feature = "session")]
+    session: crate::session::SessionLane,
 }
 
 impl Inner {
     fn now_ms(&self) -> i64 {
         self.clock.epoch_millis() as i64
+    }
+
+    /// The synchronous side of the session lane.
+    #[cfg(feature = "session")]
+    fn session(&self) -> crate::session::SessionLaneHandle {
+        self.session.handle()
     }
 
     /// The contract's discovery word at `now_ms`: `scanning` while the look is
@@ -561,7 +573,7 @@ impl Inner {
         let conn = Arc::new(Mutex::new(conn));
         let closed = Arc::new(AtomicBool::new(false));
         let link_id = self.next_link_id.fetch_add(1, Ordering::SeqCst);
-        let previous = {
+        let (previous, replaced) = {
             let Ok(mut state) = self.state.lock() else {
                 return;
             };
@@ -571,7 +583,8 @@ impl Inner {
             // 544): the refusal carried beside the pairing goes away.
             state.refusals.remove(&device_id);
             state.last_seen.insert(device_id.clone(), now_ms);
-            state.links.insert(
+            let replaced = state.links.contains_key(&device_id);
+            let previous = state.links.insert(
                 device_id.clone(),
                 LinkHandle {
                     link_id,
@@ -582,7 +595,8 @@ impl Inner {
                     connected: true,
                     last_seen_ms: now_ms,
                 },
-            )
+            );
+            (previous, replaced)
         };
         if let Some(previous) = previous {
             previous.closed.store(true, Ordering::SeqCst);
@@ -590,8 +604,25 @@ impl Inner {
                 old.shutdown();
             }
         }
+        let (session_tx, session_rx) = std::sync::mpsc::channel::<Frame>();
+        #[cfg(feature = "session")]
+        {
+            // A replaced link releases its session outbox first; the new link
+            // registers and sends its `SessHello` (the first session frame,
+            // plan §4.2).
+            if replaced {
+                self.session().link_down(&device_id);
+            }
+            self.session().link_up(&device_id, session_tx);
+        }
+        #[cfg(not(feature = "session"))]
+        {
+            let _ = (replaced, session_tx);
+        }
         let inner = self.clone();
-        std::thread::spawn(move || inner.run_link_loop(device_id, link_id, conn, closed));
+        std::thread::spawn(move || {
+            inner.run_link_loop(device_id, link_id, conn, closed, session_rx)
+        });
     }
 
     fn run_link_loop(
@@ -600,9 +631,14 @@ impl Inner {
         link_id: u64,
         conn: Arc<Mutex<TlsConn>>,
         closed: Arc<AtomicBool>,
+        session_rx: std::sync::mpsc::Receiver<Frame>,
     ) {
         let mut last_ping = Instant::now();
         let mut last_rx = Instant::now();
+        #[cfg(feature = "session")]
+        let mut session_ready = false;
+        #[cfg(not(feature = "session"))]
+        let _ = &session_rx;
         // The replication lane of this channel (replication plan §4.4): it
         // starts with `RepHello` only because this link was installed after
         // `Accepted` / `PairConfirm` — never before trust (CLU-22).
@@ -629,6 +665,8 @@ impl Inner {
                         engine: &mut engine,
                         can_send: &mut can_send,
                         last_rx: &mut last_rx,
+                        #[cfg(feature = "session")]
+                        session_ready: &mut session_ready,
                     };
                     if !self.handle_link_frame(&mut lane, frame) {
                         break;
@@ -640,6 +678,8 @@ impl Inner {
             // exchange the digests once quiescent. A broken writer keeps
             // reading (for the peer's `Refuse`) but stops sending.
             self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
+            #[cfg(feature = "session")]
+            self.pump_session(&conn, &session_rx, &mut can_send);
             if last_rx.elapsed() > PING_TIMEOUT {
                 self.note_link_silent(&device_id, link_id);
                 // A reader that can no longer send gives the peer's `Refuse` a
@@ -649,15 +689,26 @@ impl Inner {
                 }
             }
         }
-        if let Ok(mut state) = self.state.lock()
-            && state
-                .links
-                .get(&device_id)
-                .map(|link| link.link_id == link_id)
-                .unwrap_or(false)
-        {
-            state.links.remove(&device_id);
+        let was_current = {
+            let mut removed = false;
+            if let Ok(mut state) = self.state.lock()
+                && state
+                    .links
+                    .get(&device_id)
+                    .map(|link| link.link_id == link_id)
+                    .unwrap_or(false)
+            {
+                state.links.remove(&device_id);
+                removed = true;
+            }
+            removed
+        };
+        #[cfg(feature = "session")]
+        if was_current {
+            self.session().link_down(&device_id);
         }
+        #[cfg(not(feature = "session"))]
+        let _ = was_current;
     }
 
     /// One received frame on the replication lane: answers whether the loop
@@ -673,6 +724,52 @@ impl Inner {
             Frame::Refuse { reason } => {
                 self.handle_link_refusal(lane.device_id, &reason);
                 false
+            }
+            #[cfg(feature = "session")]
+            Frame::SessHello { sess, session_id } => {
+                self.note_link_seen(lane.device_id, lane.link_id);
+                if crate::protocol::check_session_version(sess).is_err() {
+                    // Plan §4.2: another session sub-version is refused with
+                    // the contract word `protocol version`, nothing else is
+                    // written and the channel closes.
+                    let refuse = Frame::Refuse {
+                        reason: RefusalReason::ProtocolVersion.word().to_string(),
+                    };
+                    if let Ok(mut guard) = lane.conn.lock() {
+                        let _ = guard.write_frame(&refuse);
+                        self.log_frame("tx", &refuse);
+                        guard.drain_pending();
+                    }
+                    return false;
+                }
+                *lane.session_ready = true;
+                self.session()
+                    .inbound_frame(lane.device_id, Frame::SessHello { sess, session_id });
+                true
+            }
+            #[cfg(feature = "session")]
+            Frame::SessMsg {
+                kind,
+                index,
+                total,
+                hex,
+            } => {
+                self.note_link_seen(lane.device_id, lane.link_id);
+                if !*lane.session_ready {
+                    // `SessHello` is the first session frame of a channel
+                    // (plan §4.2); a chunk before it ends the link.
+                    return false;
+                }
+                self.session().inbound_frame(
+                    lane.device_id,
+                    Frame::SessMsg {
+                        kind,
+                        index,
+                        total,
+                        hex,
+                    },
+                );
+                true
             }
             Frame::RepHello { .. }
             | Frame::RepRecord { .. }
@@ -737,6 +834,32 @@ impl Inner {
         }
         if *can_send && last_ping.elapsed() >= PING_INTERVAL && !self.send_ping(conn, last_ping) {
             *can_send = false;
+        }
+    }
+
+    /// Drain the session lane's outbox onto this link: every `SessHello` /
+    /// `SessMsg` frame the lane queued for this peer is written back to back.
+    /// A failed write marks the writer broken, as for the replication frames.
+    #[cfg(feature = "session")]
+    fn pump_session(
+        &self,
+        conn: &Arc<Mutex<TlsConn>>,
+        session_rx: &std::sync::mpsc::Receiver<Frame>,
+        can_send: &mut bool,
+    ) {
+        for frame in session_rx.try_iter() {
+            if !*can_send {
+                continue;
+            }
+            let sent = conn
+                .lock()
+                .map(|mut guard| guard.write_frame(&frame).is_ok())
+                .unwrap_or(false);
+            if sent {
+                self.log_frame("tx", &frame);
+            } else {
+                *can_send = false;
+            }
         }
     }
 
@@ -1631,6 +1754,10 @@ struct LinkLane<'a> {
     engine: &'a mut ReplicationEngine,
     can_send: &'a mut bool,
     last_rx: &'a mut Instant,
+    /// Whether the peer's `SessHello` of this channel was accepted (the
+    /// session sub-version matched); `SessMsg` before it ends the link.
+    #[cfg(feature = "session")]
+    session_ready: &'a mut bool,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with
@@ -1672,6 +1799,8 @@ impl ClusterService {
             .map_err(|error| PortError::Cluster(format!("listener address: {error}")))?
             .port();
         let discovery_look_at_ms = clock.epoch_millis() as i64;
+        #[cfg(feature = "session")]
+        let session = crate::session::SessionLane::start(&device.id);
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),
@@ -1697,6 +1826,8 @@ impl ClusterService {
             stop: AtomicBool::new(false),
             next_link_id: AtomicU64::new(1),
             discovery_look_at_ms: AtomicI64::new(discovery_look_at_ms),
+            #[cfg(feature = "session")]
+            session,
         });
         let advert = PeerAdvert {
             id: device.id.clone(),
@@ -1768,6 +1899,13 @@ impl ClusterService {
     /// This device's own certificate fingerprint (SHA-256 hex of the DER).
     pub fn fingerprint(&self) -> String {
         self.inner.fingerprint.clone()
+    }
+
+    /// The synchronous handle of the session lane (CS-04): link frames and
+    /// entries go through it; the service snapshot reads it in CS-05.
+    #[cfg(feature = "session")]
+    pub fn session_handle(&self) -> crate::session::SessionLaneHandle {
+        self.inner.session()
     }
 }
 

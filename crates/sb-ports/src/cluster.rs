@@ -30,13 +30,15 @@ pub const CLUSTER_SERVICE_TYPE: &str = "_statsbiker._tcp.local.";
 pub const CLUSTER_PREFERRED_PORT: u16 = 47820;
 
 /// The wire protocol version (`Hello.proto`, plan §5.3, replication plan
-/// §4.4): 2 adds the five `Rep*` frames of the replication; 3 adds the
-/// joiner's `PairAck` (CLU-02, issue 544): the admitting side keeps its trust
-/// row only after the joiner acknowledged the confirmation, and the joiner
-/// keeps its own row only after the admitting side answered `Accepted`. A
+/// §4.4, session plan §4.2): 2 adds the five `Rep*` frames of the replication;
+/// 3 adds the joiner's `PairAck` (CLU-02, issue 544): the admitting side keeps
+/// its trust row only after the joiner acknowledged the confirmation, and the
+/// joiner keeps its own row only after the admitting side answered `Accepted`;
+/// 4 adds the two session frames of the Cluster-Session slice (`SessHello`,
+/// `SessMsg`, session sub-version `SESSION_PROTO`) on an accepted channel. A
 /// peer on another version is refused with `protocol version` before anything
 /// is read or written (PLT-13).
-pub const CLUSTER_PROTOCOL_VERSION: u16 = 3;
+pub const CLUSTER_PROTOCOL_VERSION: u16 = 4;
 
 /// The OS-keystore reference of the device's private key (`SecretPort`,
 /// plan §5.4). The key is never in the database, a dump or a log.
