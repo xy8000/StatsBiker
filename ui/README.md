@@ -6667,3 +6667,58 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   `ui/src/fixtures/transport.test.ts` (`sync-cluster` set),
   `ui/e2e/sync-cluster.spec.ts` (390 px: read-only row + editable controls,
   takeover walk, NFR-63 layout gate).
+
+## Cluster session screen — MEMBERS, QUORUM, LEASES, KNOWN and the notice band (CS-12, DSN-10)
+
+- **`ui/src/screens/Cluster.ts` / `Cluster.css`** — the session block of the
+  Cluster screen from `ClusterStateDto.session`, drawn above `THIS DEVICE`
+  (DSN-10 order):
+  - the reserved **56 px notice band** (`sb-screen-cluster__band`) holding one
+    notice or none — never a stack; `data-kind` and `data-severity` carry the
+    DTO words, the label is the `screens.cluster.session.notice.<kind>` string.
+    Ten kinds are worded (the eight drawn DSN-10 kinds, `no_eligible_main` and
+    `record_only`); an unknown kind prints as-is.
+  - **`MEMBERS`** — one row per member: the role word, the presence word, the
+    transport word and the owned kinds (`Trainer, Heart rate`, `—` when none).
+    No weight, reach or score: the view carries none by construction (NFR-55).
+  - **`QUORUM`** — the `Quorum 2 of 3` chip (`Quorum 1 of 2 · pair` at N = 2),
+    the `held` / `no quorum` word, `This device · Main`, the drop rule's
+    `reconnecting cluster` word while `session.reconnecting` and the CLU-20
+    `STORE — complete replica on every member …` line.
+  - **`LEASES`** — one row per peripheral: three score bars (4/8/12 px, filled
+    by `lease.score`, `aria-label` `link score N of 3`), the owner with the
+    capability word and `· via <device>` on the proxied path, the active permit
+    as `permit · fence <n> · <x> s left` or `no permit` while nothing is
+    written, and the row state word (`permit` / `lost` / `halted` / `stale`);
+    `lost` reads `lost · re-claim` as words — the cluster re-claims the
+    peripheral itself, so there is no button (Q65 = a). An empty inventory
+    prints the record-only note instead of rows.
+  - **`KNOWN`** (Q66 = b, read-only) — one row per published remembered device:
+    the name, the role word, the source-priority rank when the role has one
+    (`priority 1`; `control` reports `null` and prints none) and
+    `remembered by <member>`. No control affordance and no bars.
+  - without a session the screen prints the session empty-state note and draws
+    none of the four sections.
+- **Helpers exported from `Cluster.ts`** — `roleWord`, `presenceWord`,
+  `capabilityWord`, `leaseStateWord`, `permitTtlText`, `quorumChipText`,
+  `noticeText`, `deviceKindWord`, `ownsText`.
+- **Copy** — `screens.cluster.session.*` (sections, roles, presence, quorum,
+  store, reconnecting, scoreLabel/scoreOutOf, lease.*, known.*, capability.*,
+  ttlLeft, via, notice.<kind>).
+- **No new command** (the registry stays at 8), no `cluster_take_over`, no Rust
+  change — the session and KNOWN DTOs landed with CS-03 and CS-08.
+- **Fixtures** — `cluster-state.json` carries one `known` row (control,
+  priority `null`); `cluster-state-connected.json` carries two (control with
+  `null`, heart-rate with priority 1); the other sets keep `known: []`.
+- **Tests** — `ui/src/screens/Cluster.test.ts` describe "Cluster session block
+  (CS-12 …)": the word helpers and pass-throughs, the pre-ride state (members,
+  pair chip, `STORE —` line, lease without an active permit, read-only KNOWN,
+  empty band), the running state (active permit with fence and TTL, TTL
+  rebuild on the 1 Hz tick, three members, two KNOWN rows), the notice band
+  (one notice, newest kind, every kind worded, cleared to hidden), reconnecting
+  cluster / no quorum / lost peripheral, record-only inventory with the
+  `record_only` notice and the empty KNOWN list, the no-session empty state,
+  the wide rows with both KNOWN shapes, and a failover + claim conflict.
+  `ui/e2e/cluster.spec.ts` — the six-width gate and the wide/compact row
+  counts now include the three session rows (8), the section labels start with
+  `Members`, `Quorum`, `Leases`, `Known`.

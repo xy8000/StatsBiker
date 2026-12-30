@@ -103,6 +103,10 @@ test("the wide cluster screen shows the sections, the 56 px rows and the footer 
   ).toHaveAttribute("aria-current", "page");
 
   await expect(screen.locator(".sb-section-label__label")).toHaveText([
+    "Members",
+    "Quorum",
+    "Leases",
+    "Known",
     "This device",
     "Nearby",
     "Paired devices",
@@ -111,7 +115,7 @@ test("the wide cluster screen shows the sections, the 56 px rows and the footer 
     "What trust means"
   ]);
   await expect(screen.locator("sb-cluster-block")).toBeVisible();
-  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(5);
+  await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(8);
   await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(0);
   const row = screen.locator(".sb-screen-cluster__row").first();
   expect(Math.round((await row.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(56);
@@ -200,7 +204,7 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   await expect(screen.locator("sb-screen-header-phone")).toContainText(
     "on local network · no server, no internet"
   );
-  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(5);
+  await expect(screen.locator("sb-cluster-row-phone")).toHaveCount(8);
   await expect(screen.locator("sb-cluster-row-wide")).toHaveCount(0);
 
   const pairButton = screen.locator(".sb-screen-cluster__pair");
@@ -384,7 +388,7 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
         };
       });
     });
-    expect(rows.length, `${width}: five rows`).toBe(5);
+    expect(rows.length, `${width}: five rows`).toBe(8);
     for (const row of rows) {
       const label = `${width} ${row.kind}`;
       const rowBox = row.rowBox;
