@@ -741,6 +741,91 @@ export const strings = {
       target: "TARGET",
       enforcedInErg: "ENFORCED IN ERG",
       notEnforced: "NOT ENFORCED",
+      // Cluster-Session CS-13: the ride's cluster surfaces — the topbar
+      // role/state slot, the bottom-bar peripheral chips (score, capability
+      // word, `via <device>`), the cluster notices of the reserved rail and
+      // the `Applying…` word beside the pending ring (CLU-10, CLU-12, CLU-19,
+      // PLT-03, DSN-10). The DTO supplies the machine words and the numbers;
+      // every word here is catalogue copy.
+      cluster: {
+        join: " · ",
+        // The five role/state slot words of CS-13 (DSN-10 ride frames).
+        role: {
+          main: "Main",
+          mainNoWrite: "Main · no write",
+          mirrored: "Mirrored",
+          leads: "leads",
+          joining: "Joining",
+          displayOnly: "Display only",
+          recordOnly: "Record only",
+          reconnecting: "reconnecting cluster"
+        },
+        // The peripheral kind words of the chip label (`Power · Assioma · read`).
+        kind: {
+          trainer: "Trainer",
+          power: "Power",
+          heartRate: "Heart rate",
+          cadence: "Cadence"
+        },
+        via: "via",
+        scoreLabel: "Link score",
+        pending: {
+          applying: "Applying…"
+        },
+        // The nine session notice kinds (CLU-12; the eight drawn DSN-10 kinds
+        // plus `no eligible Main`), one quiet `not applied` notice (PLT-03)
+        // and the neutral fallback for a kind this version does not know.
+        notice: {
+          roleChange: {
+            label: "Cluster role changed",
+            cause: "another member leads now · every control stays usable"
+          },
+          linkStep: {
+            label: "Trainer link stepped down",
+            cause: "the link score fell · control continues"
+          },
+          quorumLoss: {
+            label: "No quorum · trainer no longer controlled",
+            cause: "writes stopped · the ride keeps recording"
+          },
+          quorumRestored: {
+            label: "Quorum restored · trainer controlled again",
+            cause: "writes resumed, no click · the ride never stopped recording"
+          },
+          controllerChange: {
+            label: "Trainer controller changed",
+            cause: "the new controller writes the trainer"
+          },
+          peripheralLost: {
+            label: "Peripheral lost · no samples",
+            cause: "the link dropped · the ride keeps recording"
+          },
+          claimConflict: {
+            label: "Claim conflict · one peripheral",
+            cause: "the higher fence wins · the loser reads"
+          },
+          noEligibleMain: {
+            label: "No eligible Main",
+            cause: "all links marginal — recording, still owning their peripherals"
+          },
+          pairingRequest: {
+            label: "Pairing request",
+            cause: "a paired member asks to join the session"
+          },
+          recordOnly: {
+            label: "No trainer · record only",
+            cause: "clock and recording run · no setpoint written · a trainer that joins is controlled, no restart"
+          },
+          generic: {
+            label: "Cluster notice",
+            cause: "the session changed state · the ride continues"
+          },
+          notApplied: {
+            label: "Not applied",
+            cause: "no acknowledgement from the Main · the screen stays as it was"
+          }
+        }
+      },
       // The guarded mid-workout leave (UI-22, PLT-16): the `DialogDanger` the
       // exit control opens. It warns, names what happens to the ride (it keeps
       // recording while the dialog is open; confirming ends and saves it and

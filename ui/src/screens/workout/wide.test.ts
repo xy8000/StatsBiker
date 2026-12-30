@@ -55,6 +55,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
       "sb-scale-stepper",
+      "div",
       "sb-segmented-control"
     ]);
     expect(footer?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
@@ -606,7 +607,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
       [...(screen.querySelector(".sb-screen-workout__wide-bar")?.children ?? [])].map((child) =>
         child.tagName.toLowerCase()
       )
-    ).toEqual(["sb-bottom-bar-two-action", "sb-stepper", "sb-segmented-control"]);
+    ).toEqual(["sb-bottom-bar-two-action", "sb-stepper", "div", "sb-segmented-control"]);
 
     const graph = wideGraph(screen);
     expect(graph.free).toBe(true);
@@ -693,6 +694,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
       "sb-stepper",
+      "div",
       "sb-segmented-control"
     ]);
     const stepper = bar?.querySelector<Stepper>("sb-stepper");
@@ -771,7 +773,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
       [...(screen.querySelector(".sb-screen-workout__wide-bar")?.children ?? [])].map((child) =>
         child.tagName.toLowerCase()
       )
-    ).toEqual(["sb-bottom-bar-two-action", "sb-segmented-control"]);
+    ).toEqual(["sb-bottom-bar-two-action", "div", "sb-segmented-control"]);
     // The live graph still carries the ridden watts.
     expect(screen.querySelector("sb-chart-panel sb-ride-graph")).not.toBeNull();
     expect(wideGraph(screen).free).toBe(true);
@@ -940,6 +942,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
       "sb-scale-stepper",
+      "div",
       "sb-segmented-control"
     ]);
     expect(graph).not.toBeNull();
@@ -956,6 +959,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
       "sb-stepper",
+      "div",
       "sb-segmented-control"
     ]);
     // The one graph stays in the chart panel and its rail content stays

@@ -869,6 +869,7 @@ describe("04 Workout screen — the planned ride in SIM (WKT-26, issue 346)", ()
     expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
       "sb-stepper",
+      "div",
       "sb-segmented-control"
     ]);
     expect(footer?.querySelector("sb-scale-stepper")).toBeNull();
@@ -897,6 +898,7 @@ describe("04 Workout screen — the planned ride in SIM (WKT-26, issue 346)", ()
     const footer = screen.querySelector(".sb-screen-workout__wide-bar");
     expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
       "sb-bottom-bar-two-action",
+      "div",
       "sb-segmented-control"
     ]);
     expect(footer?.querySelector("sb-stepper")).toBeNull();

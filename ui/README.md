@@ -6667,3 +6667,71 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   `ui/src/fixtures/transport.test.ts` (`sync-cluster` set),
   `ui/e2e/sync-cluster.spec.ts` (390 px: read-only row + editable controls,
   takeover walk, NFR-63 layout gate).
+
+## Ride surfaces: role slot, controls, notices, chips (Cluster-Session CS-13, CLU-10, CLU-12, CLU-19, PLT-03, 2026-12-30)
+
+The ride screen reads the `session` block of the shell's 1 Hz `cluster_state`
+read (no new command) and shows the cluster facts on the same workout layout
+every member has — no read-only mirror, no `Take over` row or dialog (Q16 = c,
+Q18 = c, Q65 = a).
+
+- **`ui/src/screens/workout/cluster.ts`** (new) — the pure mapping and the
+  surfaces: `roleSlotText` (the five CS-13 states `Main`,
+  `Mirrored · <device> leads`, `Main · no write`, `Record only`,
+  `reconnecting cluster`, plus `Joining` / `Display only` for the remaining
+  contract roles), `clusterChips` (one chip per live lease: score 1–3 as three
+  bars, `<Kind> · <name> · <capability>`, `· via <device>` while proxied),
+  `sessionClusterNotice` (all ten session notice kinds + a neutral fallback,
+  severity → tone, no action), `notAppliedClusterNotice`, `queuedClusterNotice`
+  (the local `not applied` notice wins while it stands), `pendingActionOf` /
+  `pendingControl` / `pendingAcknowledged` (the acknowledgement rule), and the
+  DOM writers `renderRoleSlot` / `renderClusterChips`. `isRecordOnly` reads the
+  DTO's `recordOnly` flag (the core owns the CLU-15 rule).
+- **`ui/src/app.ts`** — a 1 Hz `cluster_state` read beside the 100 ms ride poll
+  while the workout route is mounted (`CLUSTER_POLL_MS`, one read in flight,
+  best effort: a failed read keeps the last session and never touches the
+  ride's poll or recording). On a non-Main session a ride command
+  (`pause`/`resume`/`next_block`/`step_scale`/`set_free_target`/`set_gear`/
+  `set_control_mode`) first calls `Workout.beginPending(...)`; the scale tap
+  skips the optimistic scale buffer and the mode switch skips its optimistic
+  override — nothing is applied before the answer.
+- **`ui/src/screens/Workout.ts` / `Workout.css`** — the wide L03 topbar row
+  gained `.sb-screen-workout__role`: an absolutely positioned role/state slot
+  (right-aligned, 13/400 secondary copy) inside the 64 px topbar row, so it
+  moves nothing in any of the five states (NFR-27, NFR-50). The bottom bar
+  carries `.sb-screen-workout__chips` between the scale control and the
+  ERG | SIM switch; both the slot and the chips hide without a session, so a
+  standalone ride keeps its bar. The pending ring (`.sb-screen-workout__pending`,
+  the shared `createSpinner` + `Applying…`) is overlaid on the pressed control
+  — the Pause/Next slot, the scale stepper, the free stepper or the mode
+  switch — and takes no layout space. `beginPending` arms a 5 s timer
+  (`ACK_TIMEOUT_MS`); the polled DTO clears the wait when it shows the asked
+  state, the timer clears it with one quiet `Not applied` notice and the screen
+  unchanged. `dismissClusterNotice` (a tap on the row) clears the local notice;
+  a session cluster notice is a read-only status row whose tap emits the inert
+  `clusterNotice` word and never reopens an announcement.
+- **`ui/src/screens/workout/notices.ts`** — `showClusterNoticeRow` (phone
+  reserved row) and `showRailClusterNotice` (wide rail, 56 px kept, Pause/Sim
+  slots hidden): a cluster notice queues behind an open ERG setpoint notice or
+  standing state in both compositions and takes the box only when none stands.
+- **Copy** — `screens.workout.cluster.*`: role words, peripheral kind words,
+  `via`, the score label, `Applying…`, the ten notice labels/causes + the
+  generic fallback + `Not applied`.
+- **Tests** — `ui/src/screens/workout/cluster.test.ts` (role words, chips,
+  notices, the acknowledgement rule, the wide slot/chips in the DOM, the notice
+  queueing behind an ERG notice, the ring on each control, the ~5 s timeout
+  with the quiet notice and the screen unchanged, the phone reserved row, role
+  change clearing a pending press), `ui/src/app-live.test.ts` (the 1 Hz read,
+  one read in flight, a non-Main scale and mode press held until the answer,
+  the best-effort failure keeping the ride mounted).
+- **Recorded conflicts / decisions** — (1) the role/state slot is the L03 wide
+  topbar slot the CS-13 scope names; the phone's 04 composition has no topbar
+  and its 844 frame fits only if nothing grows, so the compact screen keeps the
+  `data-cluster-role` attribute for tests/e2e and the phone surface stays the
+  reserved notice row plus the cluster screen (CS-12/CS-14 may revisit).
+  (2) `Stop` / `Ride end` keep their existing paths (`end_workout` /
+  `finish_ride`): the shell routes to the summary on the answer, so there is no
+  screen left to spin on; the pending ring covers the in-ride controls.
+  (3) A late command answer after the 5 s notice is painted as the core sends
+  it; the quiet notice stays until the athlete taps it (the notice is local
+  feedback, not a replicated state).

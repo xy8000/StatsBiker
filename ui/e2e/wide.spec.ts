@@ -879,6 +879,9 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   expect(footerOrder).toEqual([
     "sb-bottom-bar-two-action",
     "sb-scale-stepper",
+    // The cluster chips row of CS-13 (CLU-19): hidden while the session
+    // holds no live peripheral, so it keeps its slot without moving the bar.
+    "div",
     "sb-segmented-control"
   ]);
 

@@ -543,3 +543,108 @@
  * `<sb-stepper>` (190 wide with its bounds line) in the band or the wide
  * footer; it keeps its own width out of the flex shrink and takes no extra
  * surface box — its look is the shared component's. */
+
+/* ---- the cluster surfaces of the ride (CS-13; CLU-10, CLU-12, CLU-19) ---- */
+
+/* The wide topbar row: the contract RideTopbar plus the role/state slot. The
+ * slot is absolutely positioned in the 64 px row (DSN-10 ride frames: right
+ * aligned at the 24 px inset), so it never moves the value row or the chart
+ * plot area in any of its five states (NFR-27, NFR-50). */
+.sb-screen-workout__wide-top {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.sb-screen-workout__wide-top > .sb-screen-workout__topbar {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__role {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-5);
+  display: flex;
+  align-items: center;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The bottom-bar peripheral chips (CLU-19, DSN-10 "the chips are the
+ * during-ride surface"): three score bars, the device chip with the
+ * capability word and `via <device>` for a proxied stream. Hidden while the
+ * inventory holds no live peripheral, so a standalone ride's bar is
+ * unchanged. */
+.sb-screen-workout__chips {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__chip-score {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 12px;
+}
+
+.sb-screen-workout__chip-bar {
+  inline-size: 3px;
+  block-size: 8px;
+  background-color: var(--color-border-strong);
+}
+
+.sb-screen-workout__chip-bar[data-on="true"] {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-workout__chip-via {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4545;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* The pending ring of a control pressed on a non-Main (PLT-03): the ring
+ * sits on the pressed control — the bar slot, the stepper or the mode switch
+ * — over a surface fill, with its `Applying…` word beside it (style-guide
+ * §11 rule 4: no state by movement alone). The hosts are positioned so the
+ * overlay covers the control and the ride behind it never moves (NFR-27). */
+.sb-screen-workout__scale,
+.sb-screen-workout__free-stepper,
+.sb-screen-workout__mode {
+  position: relative;
+}
+
+.sb-screen-workout__pending {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.4667;
+  white-space: nowrap;
+}
+

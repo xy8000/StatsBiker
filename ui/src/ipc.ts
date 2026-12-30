@@ -115,6 +115,12 @@ export type {
   ClusterPairingOutcomeDto,
   ClusterPeerDto,
   ClusterRefusedPeerDto,
+  ClusterSessionDto,
+  ClusterSessionLeaseDto,
+  ClusterSessionMemberDto,
+  ClusterSessionNoticeDto,
+  ClusterSessionPermitDto,
+  ClusterSessionQuorumDto,
   ClusterStateDto,
   ClusterThisDeviceDto,
   // Issue 639 (PLT-20, CLU-01): the Diagnostics read-only cluster log.

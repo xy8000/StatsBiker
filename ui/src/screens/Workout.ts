@@ -217,6 +217,7 @@ import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
   setScreenAwake,
+  type ClusterSessionDto,
   type ErrorDto,
   type LiveReadoutDto,
   type NoticeDto,
@@ -224,6 +225,7 @@ import {
 } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import { LeadInCountdown } from "../lib/leadInCountdown";
+import { createSpinner } from "../lib/spinner";
 import { tones } from "../lib/tone";
 import { Gauge } from "../ride/Gauge";
 import { RideGraph, type GraphWindowMode } from "../ride/RideGraph";
@@ -238,6 +240,21 @@ import {
   workoutActionDetail
 } from "./workout/actions";
 import { blockDurationMs, isLastBlock } from "./workout/clock";
+import {
+  ACK_TIMEOUT_MS,
+  isNonMainSession,
+  notAppliedClusterNotice,
+  pendingAcknowledged,
+  pendingControl,
+  queuedClusterNotice,
+  renderClusterChips,
+  renderRoleSlot,
+  sameClusterSession,
+  type ClusterNotice,
+  type PendingAction,
+  type PendingControl,
+  type PendingRequest
+} from "./workout/cluster";
 import { renderActionBar, renderSteppers } from "./workout/controlZone";
 import {
   renderEndDecision,
@@ -257,6 +274,7 @@ import {
   primaryNotice,
   renderNoticeBadge,
   renderRail,
+  showClusterNoticeRow,
   showHintNoticeRow,
   showStandingNoticeRow
 } from "./workout/notices";
@@ -334,6 +352,13 @@ export {
   planTotalMs,
   workoutClock
 } from "./workout/clock";
+export type {
+  ClusterChip,
+  ClusterNotice,
+  PendingAction,
+  PendingControl,
+  PendingRequest
+} from "./workout/cluster";
 export type { NoticeSummary } from "./workout/notices";
 export type { ModeHint } from "./workout/readouts";
 export type { WorkoutClock } from "./workout/clock";
@@ -379,6 +404,20 @@ export class ScreenWorkout extends SbElement {
   #wide = false;
   #wideParts: WideParts | null = null;
   #graphWindow: GraphWindowMode = "whole";
+  // ---- the cluster surfaces (Cluster-Session CS-13) -------------------------
+  // The session block of the shell's 1 Hz `cluster_state` read: the role
+  // slot word, the bottom-bar chips and the cluster notice. null = no session
+  // (a standalone ride shows no slot, no chips and no cluster notice).
+  #clusterSession: ClusterSessionDto | null = null;
+  // A control pressed on a non-Main (PLT-03, CLU-10): the ring stays on the
+  // pressed control until the Main's acknowledgement shows in the polled DTO,
+  // and one quiet `not applied` notice takes its place after ACK_TIMEOUT_MS.
+  #pending: PendingControl | null = null;
+  #pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  // The quiet `not applied` notice of a press that was never acknowledged.
+  #clusterNotice: ClusterNotice | null = null;
+  // The one pending ring (ring plus the `Applying…` word beside it).
+  #pendingRing: HTMLSpanElement | null = null;
 
   constructor() {
     super();
@@ -396,6 +435,33 @@ export class ScreenWorkout extends SbElement {
     this.#wide = next;
     this.reflectBoolean("wide", next);
     this.requestRender();
+  }
+
+  /** The cluster session block of the shell's 1 Hz `cluster_state` read (CS-13). */
+  get clusterSession(): ClusterSessionDto | null {
+    return this.#clusterSession;
+  }
+
+  set clusterSession(value: ClusterSessionDto | null) {
+    const next = value ?? null;
+    // An unchanged 1 Hz read writes nothing (NFR-50: the ride's DOM stays
+    // still across the repeated session reads).
+    if (sameClusterSession(next, this.#clusterSession)) return;
+    this.#clusterSession = next;
+    // Leaving the non-Main side of the session ends a wait for an
+    // acknowledgement: the roles may have moved while the press was pending.
+    if (!isNonMainSession(this.#clusterSession) && this.#pending !== null) this.clearPending();
+    this.requestRender();
+  }
+
+  /** True while the session runs on another member (the pending-control rule, PLT-03). */
+  get nonMain(): boolean {
+    return isNonMainSession(this.#clusterSession);
+  }
+
+  /** The pending press of a control on a non-Main, or null. */
+  get pending(): PendingControl | null {
+    return this.#pending;
   }
 
   /** The chart's window as the rider last chose it (`whole` is the L03 default). */
@@ -420,6 +486,11 @@ export class ScreenWorkout extends SbElement {
       }
     }
     this.#dto = value;
+    // PLT-03: the pressed control is acknowledged when the polled state shows
+    // what the press asked for — never before (no optimistic apply).
+    if (this.#pending !== null && pendingAcknowledged(this.#pending, value)) {
+      this.clearPending();
+    }
     if (value !== null) {
       // WKT-21 / NTC-03 (UI-17): the poll's signals drive the tone module —
       // each signal is consumed once, a switched-off category and a work-phase
@@ -506,6 +577,73 @@ export class ScreenWorkout extends SbElement {
     this.requestRender();
   }
 
+  /**
+   * A control was pressed on a non-Main (PLT-03, CLU-10): the pressed control
+   * shows the pending ring and nothing is applied optimistically. The ring
+   * clears when the polled DTO shows the state the press asked for — the
+   * Main's acknowledgement — or the quiet `not applied` notice takes over
+   * after ACK_TIMEOUT_MS. Returns false when the press names no state to
+   * wait for (an unknown action, a Next without a block index, a mode-less
+   * switch).
+   */
+  beginPending(name: string, request: PendingRequest): boolean {
+    const pending = pendingControl(name, request, this.#dto, Date.now());
+    if (pending === null) return false;
+    this.#pending = pending;
+    this.#clusterNotice = null;
+    this.armPendingTimer();
+    this.requestRender();
+    return true;
+  }
+
+  /** Dismiss the quiet `not applied` notice (a tap on the reserved row). */
+  dismissClusterNotice(): void {
+    if (this.#clusterNotice === null) return;
+    this.#clusterNotice = null;
+    this.requestRender();
+  }
+
+  /** Drop a pending press and the local notice (the screen is going away). */
+  cancelPending(): void {
+    this.clearPending();
+    this.#clusterNotice = null;
+  }
+
+  private armPendingTimer(): void {
+    this.clearPendingTimer();
+    this.#pendingTimer = setTimeout(() => this.pendingTimedOut(), ACK_TIMEOUT_MS);
+  }
+
+  private clearPendingTimer(): void {
+    if (this.#pendingTimer === null) return;
+    clearTimeout(this.#pendingTimer);
+    this.#pendingTimer = null;
+  }
+
+  /** Drop the pending press without a notice (acknowledged, or the role moved). */
+  private clearPending(): void {
+    this.clearPendingTimer();
+    this.#pending = null;
+  }
+
+  /**
+   * The Main never acknowledged within the budget (PLT-03): the ring stops
+   * and one quiet notice says the action was not applied, while the screen
+   * stays as it was — nothing was applied optimistically in the first place.
+   */
+  private pendingTimedOut(): void {
+    this.#pendingTimer = null;
+    if (this.#pending === null) return;
+    this.#pending = null;
+    this.#clusterNotice = notAppliedClusterNotice();
+    this.requestRender();
+  }
+
+  /** The cluster notice the reserved surfaces show, or null (CS-13). */
+  private currentClusterNotice(): ClusterNotice | null {
+    return queuedClusterNotice(this.#clusterSession, this.#clusterNotice);
+  }
+
   /** True while the guarded mid-workout leave dialog stands (UI-22, PLT-16). */
   get leaveOpen(): boolean {
     return this.#leaveOpen;
@@ -549,6 +687,8 @@ export class ScreenWorkout extends SbElement {
     const state = workoutRenderState(dto, live, this.controlMode);
 
     this.syncRootAttributes(state);
+    setAttributeIfChanged(this, "data-cluster-role", this.#clusterSession?.role ?? "");
+    setAttributeIfChanged(this, "data-pending", this.#pending === null ? "" : this.#pending.action);
     this.syncLayout(parts, state.freeRide, state.mode, state.hasFreeTarget, state.hasResistance, state.hasTarget);
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
@@ -631,6 +771,66 @@ export class ScreenWorkout extends SbElement {
     if (this.#wide) {
       this.renderWide(dto, live, state.freeRide, dto === null ? 0 : dto.elapsedMs, state.targetW);
     }
+
+    // The pending ring of a control pressed on a non-Main (CS-13, PLT-03).
+    this.syncPendingRing();
+  }
+
+  /** The one pending ring element (ring plus the word beside it, style-guide 11). */
+  private ensurePendingRing(): HTMLSpanElement {
+    if (this.#pendingRing !== null) return this.#pendingRing;
+    const ring = document.createElement("span");
+    ring.className = "sb-screen-workout__pending";
+    ring.setAttribute("role", "status");
+    const spinner = createSpinner("sb-screen-workout__pending-ring");
+    const word = document.createElement("span");
+    word.className = "sb-screen-workout__pending-word";
+    word.textContent = t("screens.workout.cluster.pending.applying");
+    ring.append(spinner, word);
+    this.#pendingRing = ring;
+    return ring;
+  }
+
+  /** Move the pending ring onto the pressed control, or take it off the DOM. */
+  private syncPendingRing(): void {
+    const pending = this.#pending;
+    if (pending === null) {
+      this.#pendingRing?.remove();
+      return;
+    }
+    const ring = this.ensurePendingRing();
+    const host = this.pendingHost(pending.action);
+    if (host === null) {
+      ring.remove();
+      return;
+    }
+    if (ring.parentElement !== host) host.append(ring);
+  }
+
+  /** The control a pending press sits on: the pressed bar slot, stepper or mode switch. */
+  private pendingHost(action: PendingAction): HTMLElement | null {
+    const parts = this.#parts;
+    if (parts === null) return null;
+    switch (action) {
+      case "pause":
+      case "resume":
+        return (
+          parts.actions.querySelector<HTMLElement>(".sb-bottom-bar-two-action__slot-primary") ??
+          parts.actions
+        );
+      case "next":
+        return (
+          parts.actions.querySelector<HTMLElement>(".sb-bottom-bar-two-action__slot-secondary") ??
+          parts.actions
+        );
+      case "scale":
+        return parts.scale;
+      case "target":
+      case "gear":
+        return parts.freeStepper;
+      case "mode":
+        return parts.mode;
+    }
   }
 
   /** Mirror the render state on the root: ride kind, layout width and stepper. */
@@ -655,6 +855,13 @@ export class ScreenWorkout extends SbElement {
     const standing = this.#wide ? null : primaryNotice(live?.notices);
     if (standing !== null) {
       showStandingNoticeRow(parts, standing);
+      return;
+    }
+    // CLU-12: a cluster notice queues behind an open core notice (the ERG
+    // setpoint notice) — it takes the reserved row only while none stands.
+    const cluster = this.currentClusterNotice();
+    if (cluster !== null) {
+      showClusterNoticeRow(parts, cluster);
       return;
     }
     parts.noticeRow.remove();
@@ -718,6 +925,12 @@ export class ScreenWorkout extends SbElement {
     renderWideTrio(wide, live, freeRide, elapsedMs, durationMs);
     renderWideCurrent(wide, dto, live, freeRide, mode, baseName, durationMs);
     renderWideChart(wide, dto, live, freeRide, elapsedMs, this.#graphWindow);
+    // The cluster surfaces of the wide ride (CS-13): the topbar role/state
+    // slot and the bottom-bar peripheral chips with score, capability word
+    // and `via <device>`; both hide without a session (no cluster chrome on a
+    // standalone ride).
+    renderRoleSlot(wide, this.#clusterSession);
+    renderClusterChips(wide, this.#clusterSession);
     this.renderRail(live?.notices);
   }
 
@@ -728,7 +941,7 @@ export class ScreenWorkout extends SbElement {
    */
   private renderRail(notices: ReadonlyArray<NoticeDto> | null | undefined): void {
     const wide = this.ensureWideParts();
-    const outcome = renderRail(wide, notices, this.currentHint());
+    const outcome = renderRail(wide, notices, this.currentHint(), this.currentClusterNotice());
     this.#railActionNoticeId = outcome.noticeId;
     wide.graph.railState = outcome.state;
   }
@@ -827,18 +1040,33 @@ export class ScreenWorkout extends SbElement {
     } else if (hasGearStepper) {
       barChildren.push(parts.freeStepper);
     }
-    barChildren.push(parts.mode);
+    // The cluster chips sit at the right beside the mode switch (DSN-10: the
+    // chips row is the during-ride surface; hidden while the inventory is
+    // empty, so a standalone ride keeps the bar it always had).
+    barChildren.push(wide.chips, parts.mode);
     ensureChildren(wide.bar, barChildren);
     ensureChildren(wide.body, [wide.stats, wide.chart]);
-    this.replaceChildren(wide.topbar, wide.body, wide.bar, parts.scrim);
+    this.replaceChildren(wide.top, wide.body, wide.bar, parts.scrim);
   }
 
   /** Build the wide L03 elements once (UI-20). */
   private ensureWideParts(): WideParts {
     if (this.#wideParts !== null) return this.#wideParts;
 
+    const top = document.createElement("div");
+    top.className = "sb-screen-workout__wide-top";
+
     const topbar = document.createElement("sb-ride-topbar") as RideTopbar;
     topbar.classList.add("sb-screen-workout__topbar");
+
+    // The topbar role/state slot (CS-13): `Main`, `Mirrored · <device> leads`,
+    // `Main · no write`, `Record only`, `reconnecting cluster` — absolutely
+    // positioned in the topbar row, so the ride's value row and chart plot
+    // area keep their boxes in every state (NFR-27, NFR-50).
+    const roleSlot = document.createElement("span");
+    roleSlot.className = "sb-screen-workout__role";
+    roleSlot.hidden = true;
+    top.append(topbar, roleSlot);
 
     const body = document.createElement("div");
     body.className = "sb-screen-workout__wide-body";
@@ -873,6 +1101,10 @@ export class ScreenWorkout extends SbElement {
     const bar = document.createElement("div");
     bar.className = "sb-screen-workout__wide-bar sb-wide-action-bar";
 
+    const chips = document.createElement("div");
+    chips.className = "sb-screen-workout__chips";
+    chips.hidden = true;
+
     // The reserved notice rail's content (§9.6, NTC-04): one Notice row, the
     // `N open` queue count and the two fixed action slots Pause then Sim.
     const railContent = document.createElement("div");
@@ -899,7 +1131,9 @@ export class ScreenWorkout extends SbElement {
     railContent.append(railNotice, railCount, railPause, railSim);
 
     this.#wideParts = {
+      top,
       topbar,
+      roleSlot,
       body,
       stats,
       power,
@@ -911,6 +1145,7 @@ export class ScreenWorkout extends SbElement {
       graph,
       overview,
       bar,
+      chips,
       railContent,
       railNotice,
       railCount,
@@ -1123,7 +1358,7 @@ export class ScreenWorkout extends SbElement {
     if (this.handleLeaveAction(event, name)) return;
     if (this.handleModeAction(event, name, detail)) return;
     if (this.handleStepperAction(event, name, detail)) return;
-    if (this.handleNoticeAction(name)) return;
+    if (this.handleNoticeAction(event, name)) return;
     // next / resume / scaleDown / scaleUp bubble from the components with
     // their own detail; the shell (UI-22) forwards them.
     this.handleRideAction(event, name);
@@ -1201,7 +1436,10 @@ export class ScreenWorkout extends SbElement {
         // the shell as a second request (the shell answers both otherwise:
         // the original is a plain `mode` detail).
         event.stopPropagation();
-        this.#modeOverride = requested;
+        // PLT-03: a control pressed on a non-Main is never applied
+        // optimistically — the switch follows the DTO until the Main
+        // acknowledges it (CS-13).
+        if (!this.nonMain) this.#modeOverride = requested;
         this.#modeHint = null;
         this.requestRender();
         // WKT-18: the switch never navigates and never interrupts the clock.
@@ -1274,7 +1512,7 @@ export class ScreenWorkout extends SbElement {
   }
 
   /** The notice badge, the standing row's reopen and the dialog dismiss. */
-  private handleNoticeAction(name: unknown): boolean {
+  private handleNoticeAction(event: Event, name: unknown): boolean {
     switch (name) {
       case WORKOUT_ACTIONS.notice:
         // The gauge badge (NTC-02): opens the running announcement again
@@ -1299,6 +1537,16 @@ export class ScreenWorkout extends SbElement {
         // closes the dialog for this occurrence only — the cooldown runs on.
         this.#noticeDismissedKey = this.#noticeKey;
         this.requestRender();
+        return true;
+      case WORKOUT_ACTIONS.dismissClusterNotice:
+        // A tap on the quiet `not applied` cluster notice (CS-13): a local
+        // dismiss — nothing is sent to the core or to the Main.
+        this.dismissClusterNotice();
+        return true;
+      case WORKOUT_ACTIONS.clusterNotice:
+        // A session cluster notice is read-only status (CLU-12): a tap does
+        // nothing and never reaches the shell as a reopen.
+        event.stopPropagation();
         return true;
       default:
         return false;
@@ -1493,6 +1741,32 @@ export function pollLost(): boolean {
 }
 
 /**
+ * The cluster session block of the shell's 1 Hz `cluster_state` read (CS-13):
+ * the screen takes the role slot word, the bottom-bar chips and the cluster
+ * notice from it. `null` (no session) clears every cluster surface.
+ */
+export function updateCluster(session: unknown): void {
+  if (active === null) return;
+  active.clusterSession =
+    typeof session === "object" && session !== null ? (session as ClusterSessionDto) : null;
+}
+
+/** True while the mounted workout runs on a non-Main member (the shell's pending guard). */
+export function isNonMainCluster(): boolean {
+  return active !== null && active.nonMain;
+}
+
+/**
+ * A control was pressed on a non-Main (CS-13, PLT-03): the screen shows the
+ * pending ring on that control until the polled DTO carries the Main's
+ * acknowledgement. Returns false when the press names no state to wait for.
+ */
+export function beginPending(name: string, request: PendingRequest): boolean {
+  if (active === null) return false;
+  return active.beginPending(name, request);
+}
+
+/**
  * A session poll answered again (issue 287): clear the poll warning on the mounted
  * workout so the ride continues normally. Returns false when no workout
  * screen is mounted.
@@ -1532,6 +1806,7 @@ export function confirmMode(): boolean {
  */
 export function unmount(): void {
   if (active === null) return;
+  active.cancelPending();
   active.remove();
   active = null;
   void setScreenAwake(false).catch(() => undefined);
