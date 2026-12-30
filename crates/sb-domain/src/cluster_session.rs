@@ -863,6 +863,43 @@ pub enum WriteVerdict {
     NotOwner,
 }
 
+impl WriteVerdict {
+    /// Every verdict, in the order of the enum.
+    pub const ALL: [WriteVerdict; 6] = [
+        WriteVerdict::Allowed,
+        WriteVerdict::NoPermit,
+        WriteVerdict::NotHolder,
+        WriteVerdict::FenceMismatch,
+        WriteVerdict::Expired,
+        WriteVerdict::NotOwner,
+    ];
+
+    /// The wire word of a verdict carried on the routed command
+    /// acknowledgement back to the controller (CLU-16).
+    pub const fn word(self) -> &'static str {
+        match self {
+            WriteVerdict::Allowed => "allowed",
+            WriteVerdict::NoPermit => "no_permit",
+            WriteVerdict::NotHolder => "not_holder",
+            WriteVerdict::FenceMismatch => "fence_mismatch",
+            WriteVerdict::Expired => "expired",
+            WriteVerdict::NotOwner => "not_owner",
+        }
+    }
+
+    /// Parse the wire word; an unknown word is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|verdict| verdict.word() == word)
+    }
+}
+
+/// LIVE-06 / CLU-16: a proxied stream whose last reading is at least
+/// `PROXY_STALE_MS` old is stale — the consumer marks it instead of showing
+/// the last value as live. It clears with the first fresh reading.
+pub fn proxied_reading_stale(age_ms: i64) -> bool {
+    age_ms >= PROXY_STALE_MS
+}
+
 /// The outcome of two claimants for one physical peripheral (CLU-17, §8.7.3):
 /// the quorum-issued higher fence wins and the loser stops and becomes a
 /// reader within `STOP_WRITES_MS`. Two equal fences cannot come from one
@@ -1965,6 +2002,40 @@ mod tests {
         assert_eq!(ACTION_ACK_TIMEOUT_MS, 5_000);
         const { assert!(SESSION_LOST_AFTER_BEATS * 500 == 1_500) };
         const { assert!(UNSEAT_MARGIN == 1) };
+    }
+
+    // --- CLU-16: the routed-command verdict words and the 2 s stale rule --
+
+    #[test]
+    fn clu16_the_write_verdicts_round_trip_their_wire_words() {
+        let mut words: Vec<&str> = WriteVerdict::ALL
+            .into_iter()
+            .map(WriteVerdict::word)
+            .collect();
+        assert_eq!(words.len(), 6);
+        for verdict in WriteVerdict::ALL {
+            assert_eq!(WriteVerdict::parse(verdict.word()), Some(verdict));
+        }
+        assert_eq!(WriteVerdict::Allowed.word(), "allowed");
+        assert_eq!(
+            WriteVerdict::parse("fence_mismatch"),
+            Some(WriteVerdict::FenceMismatch)
+        );
+        assert_eq!(WriteVerdict::parse("allowed!"), None);
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(words.len(), 6, "every verdict has its own word");
+    }
+
+    #[test]
+    fn clu16_a_proxied_reading_is_stale_at_two_seconds_and_clears_before() {
+        // LIVE-06: one second of silence is still fresh, two seconds marks the
+        // stream stale; a fresh reading after the resume is not stale.
+        assert!(!proxied_reading_stale(0));
+        assert!(!proxied_reading_stale(PROXY_STALE_MS - 1));
+        assert!(proxied_reading_stale(PROXY_STALE_MS));
+        assert!(proxied_reading_stale(PROXY_STALE_MS + 5_000));
+        assert!(!proxied_reading_stale(1));
     }
 
     // --- device id ordering (CLU-11 / §8.7.1 rule 3) --------------------

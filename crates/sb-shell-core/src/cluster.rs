@@ -491,6 +491,70 @@ impl ClusterRuntime {
         }
     }
 
+    /// Publish one live reading of a peripheral this device owns (CLU-16):
+    /// the owner receipt timestamp and the `via <device>` label travel to
+    /// every consumer. A runtime without a cluster service drops it.
+    pub fn publish_reading(&self, reading: &sb_ports::ProxiedReading) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.publish_reading(reading);
+        }
+    }
+
+    /// Send one command for a peripheral (CLU-16): routed to the owner, which
+    /// writes it under its on-demand permit and acknowledges it back. A
+    /// runtime without a cluster service drops it.
+    pub fn send_command(&self, command: &sb_ports::SessionCommand) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.send_command(command);
+        }
+    }
+
+    /// The fresh readings proxied from other members' peripherals (CLU-16,
+    /// LIVE-06). No service wired answers empty.
+    pub fn proxied_readings(&self) -> Vec<sb_ports::ProxiedReading> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.proxied_readings(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The recent acknowledgements of routed commands (CLU-16). No service
+    /// wired answers empty.
+    pub fn command_acks(&self) -> Vec<sb_ports::SessionCommandAck> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.command_acks(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The session's peripheral rows as the cluster service publishes them
+    /// (CLU-16): the controller finds the owner and the active permit fence
+    /// of a peripheral it does not own here.
+    pub fn session_leases(&self) -> Vec<sb_ports::ClusterSessionLease> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service
+                .snapshot()
+                .session
+                .map(|session| session.leases)
+                .unwrap_or_default(),
+            None => Vec::new(),
+        }
+    }
+
+    /// This device's own cluster id (empty without a service).
+    pub fn own_device_id(&self) -> String {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.snapshot().this_device.id,
+            None => String::new(),
+        }
+    }
+
     /// The adverts the discovery adapter dropped, with the reason (CLU-01,
     /// issue 514): the diagnostics report export carries them. No service
     /// wired or no dropped advert answers empty — never an error.

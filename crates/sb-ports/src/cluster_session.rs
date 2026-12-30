@@ -591,6 +591,21 @@ pub struct SessionCommand {
     pub requested_at_ms: i64,
 }
 
+/// The acknowledgement of one routed command (CLU-16, CLU-07): the owner
+/// wrote the command under its on-demand permit, or refused it at the owner's
+/// door, and the verdict travels back to the controller. `command_id`
+/// correlates it with the [`SessionCommand`] the controller sent; `at_ms` is
+/// the owner's acknowledgement instant (epoch milliseconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionCommandAck {
+    pub command_id: String,
+    pub peripheral_id: String,
+    pub owner_device_id: String,
+    pub fence: u64,
+    pub verdict: sb_domain::cluster_session::WriteVerdict,
+    pub at_ms: i64,
+}
+
 /// The portable read of the session contract words, shared by the store,
 /// the runtime and the DTO mapping (a round-trip proof of the §4.6 words).
 pub fn session_contract_words() -> [&'static str; 5] {

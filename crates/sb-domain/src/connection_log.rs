@@ -79,6 +79,14 @@ pub enum ConnectionLogEvent {
     },
     /// One automatic reconnect attempt (DEV-07, BE-18).
     Reconnect(ReconnectAttempt),
+    /// The proxy path of one peripheral (CLU-16): the stream of `device` is
+    /// used through `via` (the owner that holds the radio link).
+    Proxy {
+        /// The peripheral whose stream is proxied.
+        device: DeviceId,
+        /// The owner device the stream is proxied through.
+        via: DeviceId,
+    },
 }
 
 impl ConnectionLogEntry {
@@ -128,6 +136,13 @@ impl ConnectionLogEntry {
         Self::new(attempt.at, ConnectionLogEvent::Reconnect(attempt.clone()))
     }
 
+    /// A proxy-path row at `at` (CLU-16): the ride records which device each
+    /// stream is proxied through — at attach and on every path change. The
+    /// row has kind `device` with `event=proxy via=<device id>`.
+    pub fn proxy(at: Millis, device: DeviceId, via: DeviceId) -> Self {
+        Self::new(at, ConnectionLogEvent::Proxy { device, via })
+    }
+
     /// The §7 point 8 shadow-log conflict record (CLU-10): one `notice` row
     /// with the notice id [`SHADOW_CONFLICT_NOTICE`]
     /// (`crate::cluster_session::SHADOW_CONFLICT_NOTICE`, `event=raised`) —
@@ -147,7 +162,7 @@ impl ConnectionLogEntry {
     /// `notice`, `reconnect`).
     pub fn kind(&self) -> &'static str {
         match self.event {
-            ConnectionLogEvent::DeviceState { .. } => "device",
+            ConnectionLogEvent::DeviceState { .. } | ConnectionLogEvent::Proxy { .. } => "device",
             ConnectionLogEvent::SetpointWrite { .. } => "setpoint",
             ConnectionLogEvent::Fault(_) => "fault",
             ConnectionLogEvent::Notice { .. } => "notice",
@@ -165,6 +180,11 @@ impl ConnectionLogEntry {
                 fields.push(("device", device.as_str().to_owned()));
                 fields.push(("from", from.word().to_owned()));
                 fields.push(("to", to.word().to_owned()));
+            }
+            ConnectionLogEvent::Proxy { device, via } => {
+                fields.push(("event", "proxy".to_owned()));
+                fields.push(("device", device.as_str().to_owned()));
+                fields.push(("via", via.as_str().to_owned()));
             }
             ConnectionLogEvent::SetpointWrite {
                 target,
@@ -321,6 +341,7 @@ impl ConnectionLogEntry {
             | ConnectionLogEvent::Fault(FaultEvent::Resolved { at: inner, .. }) => *inner = at,
             ConnectionLogEvent::Reconnect(attempt) => attempt.at = at,
             ConnectionLogEvent::DeviceState { .. }
+            | ConnectionLogEvent::Proxy { .. }
             | ConnectionLogEvent::SetpointWrite { .. }
             | ConnectionLogEvent::Notice { .. } => {}
         }
@@ -460,10 +481,21 @@ fn parse_event(kind: &str, fields: &[(String, String)]) -> Option<ConnectionLogE
     let mut reader = FieldReader::new(fields);
     let event = match kind {
         "device" => {
-            let device = DeviceId::new(reader.take("device")?);
-            let from = parse_device_state(reader.take("from")?)?;
-            let to = parse_device_state(reader.take("to")?)?;
-            ConnectionLogEvent::DeviceState { device, from, to }
+            if fields
+                .first()
+                .is_some_and(|(key, value)| key == "event" && value == "proxy")
+            {
+                // CLU-16: the proxy path is a `device` row with `event=proxy`.
+                let _ = reader.take("event")?;
+                let device = DeviceId::new(reader.take("device")?);
+                let via = DeviceId::new(reader.take("via")?);
+                ConnectionLogEvent::Proxy { device, via }
+            } else {
+                let device = DeviceId::new(reader.take("device")?);
+                let from = parse_device_state(reader.take("from")?)?;
+                let to = parse_device_state(reader.take("to")?)?;
+                ConnectionLogEvent::DeviceState { device, from, to }
+            }
         }
         "setpoint" => {
             let target = Watt::new(reader.take("target_w")?.parse().ok()?).ok()?;
@@ -1243,6 +1275,41 @@ mod tests {
         );
         // The skip belongs to the reader: each row on its own is still refused.
         assert!(ConnectionLogEntry::from_stored_parts(600, "bogus", "foo=bar").is_none());
+    }
+
+    #[test]
+    fn clu16_the_proxy_path_row_round_trips_as_a_device_row_with_event_proxy() {
+        let entry =
+            ConnectionLogEntry::proxy(ms(1_500), DeviceId::new("hrm-1"), DeviceId::new("pixel-8"));
+        assert_eq!(entry.kind(), "device");
+        assert_eq!(
+            entry.fields(),
+            vec![
+                ("event", "proxy".to_owned()),
+                ("device", "hrm-1".to_owned()),
+                ("via", "pixel-8".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entry.to_line(),
+            "1500\tdevice\tevent=proxy\tdevice=hrm-1\tvia=pixel-8"
+        );
+        let parsed =
+            ConnectionLogEntry::parse_line(&entry.to_line()).expect("the proxy row parses");
+        assert_eq!(parsed, entry);
+        assert_eq!(
+            ConnectionLogEntry::from_stored_parts(
+                1_500,
+                "device",
+                "event=proxy\tdevice=hrm-1\tvia=pixel-8"
+            ),
+            Some(entry)
+        );
+        // A proxy row without its `via` device is not a well-formed row.
+        assert!(
+            ConnectionLogEntry::from_stored_parts(1_500, "device", "event=proxy\tdevice=hrm-1")
+                .is_none()
+        );
     }
 
     #[test]

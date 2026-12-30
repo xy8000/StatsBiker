@@ -126,6 +126,51 @@ fn priority_rank(role: DeviceRole, id: &DeviceId, priority: &SourcePriority) -> 
     priority.rank(metric, id).map(|rank| rank as u32 + 1)
 }
 
+/// CLU-16: the live readings this device owns, as `publish_reading` hands
+/// them to the cluster port — every fresh metric of a live-linked peripheral
+/// with its **owner receipt timestamp** (`now - age of the sample`) and this
+/// device as `via`. A stale sample or a device that is not in the published
+/// inventory is left out.
+pub fn owned_proxied_readings(
+    readings: &crate::readings::DeviceReadings,
+    published: &[PublishedPeripheral],
+    own_device_id: &str,
+    now_epoch_ms: i64,
+) -> Vec<sb_ports::ProxiedReading> {
+    let mut out = Vec::new();
+    for row in &readings.devices {
+        let peripheral_id = row.device_id.as_str();
+        if !published
+            .iter()
+            .any(|peripheral| peripheral.peripheral_id == peripheral_id)
+        {
+            continue;
+        }
+        for reading in &row.readings {
+            let (Some(value), Some(age_ms)) = (reading.value, reading.age_ms) else {
+                continue;
+            };
+            if reading.stale {
+                continue;
+            }
+            let metric = match reading.metric {
+                Metric::Power => "power",
+                Metric::HeartRate => "heart_rate",
+                Metric::Cadence => "cadence",
+                Metric::Speed => continue,
+            };
+            out.push(sb_ports::ProxiedReading {
+                peripheral_id: peripheral_id.to_string(),
+                metric: metric.to_string(),
+                value: i64::from(value),
+                owner_receipt_ms: now_epoch_ms - age_ms.max(0),
+                via_device_id: own_device_id.to_string(),
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

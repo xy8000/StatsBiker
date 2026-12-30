@@ -52,6 +52,7 @@ impl SessionHost {
         self.state = SessionState::Idle;
         self.connection_log.clear();
         self.connection_persisted = 0;
+        self.proxy_paths.clear();
         self.connection_cursors =
             ConnectionCursors::at_ride_start(self.devices.transitions().len());
         Ok(())

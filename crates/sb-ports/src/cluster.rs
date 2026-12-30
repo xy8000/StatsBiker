@@ -17,7 +17,7 @@
 use crate::clock::ClockPort;
 use crate::cluster_replication::PeerReplicationState;
 use crate::cluster_session::{
-    ClusterSessionState, ProxiedReading, PublishedPeripheral, SessionCommand,
+    ClusterSessionState, ProxiedReading, PublishedPeripheral, SessionCommand, SessionCommandAck,
 };
 use crate::error::PortError;
 
@@ -904,7 +904,8 @@ pub trait ClusterServicePort {
     fn publish_known_devices(&self, _devices: &[crate::KnownDevice]) {}
 
     /// Publish one proxied reading from a peripheral this device owns
-    /// (CLU-16): the owner receipt timestamp travels with the sample.
+    /// (CLU-16): the owner receipt timestamp travels with the sample; every
+    /// other member receives it with the `via <device>` label.
     fn publish_reading(&self, _reading: &ProxiedReading) {}
 
     /// Send one command for a peripheral — routed to the owner, written by
@@ -913,8 +914,16 @@ pub trait ClusterServicePort {
     fn send_command(&self, _command: &SessionCommand) {}
 
     /// The live readings proxied from other members' peripherals (CLU-16),
-    /// newest first; empty when no session runs.
+    /// fresh only — a stream whose last reading is older than
+    /// `PROXY_STALE_MS` is left out (LIVE-06); empty when no session runs.
     fn proxied_readings(&self) -> Vec<ProxiedReading> {
+        Vec::new()
+    }
+
+    /// The recent acknowledgements of routed commands this member received
+    /// (CLU-16): `command_id` correlates each with the [`SessionCommand`]
+    /// sent; oldest first.
+    fn command_acks(&self) -> Vec<SessionCommandAck> {
         Vec::new()
     }
 }

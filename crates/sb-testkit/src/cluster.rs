@@ -17,8 +17,8 @@ use sb_ports::{
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSessionState,
     ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS,
     DialIntent, KnownDevice, LinkOutcome, PairingCode, PairingOutcome, PeerAdvert,
-    PeerReplicationState, PortError, PublishedPeripheral, RefusalReason, RefusedPeer, ThisDevice,
-    TrustedPeer,
+    PeerReplicationState, PortError, ProxiedReading, PublishedPeripheral, RefusalReason,
+    RefusedPeer, SessionCommand, SessionCommandAck, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -380,6 +380,14 @@ struct ServiceData {
     /// The last remembered device list published (Q66 = b) and the call count.
     published_known: Vec<KnownDevice>,
     known_publish_calls: usize,
+    /// CLU-16: the readings published by the shell (owner receipt timestamp)
+    /// and the commands it sent for routed use.
+    published_readings: Vec<ProxiedReading>,
+    sent_commands: Vec<SessionCommand>,
+    /// CLU-16: the readings proxied from other members and the command
+    /// acknowledgements a test seeds.
+    proxied_readings: Vec<ProxiedReading>,
+    command_acks: Vec<SessionCommandAck>,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -415,6 +423,10 @@ impl FakeClusterService {
                 peripheral_publish_calls: 0,
                 published_known: Vec::new(),
                 known_publish_calls: 0,
+                published_readings: Vec::new(),
+                sent_commands: Vec::new(),
+                proxied_readings: Vec::new(),
+                command_acks: Vec::new(),
             })),
         }
     }
@@ -539,6 +551,37 @@ impl FakeClusterService {
             .lock()
             .map(|data| data.known_publish_calls)
             .unwrap_or(0)
+    }
+
+    /// The readings the shell published through `publish_reading` (CLU-16).
+    pub fn published_readings(&self) -> Vec<ProxiedReading> {
+        self.data
+            .lock()
+            .map(|data| data.published_readings.clone())
+            .unwrap_or_default()
+    }
+
+    /// The commands the shell sent through `send_command` (CLU-16).
+    pub fn sent_commands(&self) -> Vec<SessionCommand> {
+        self.data
+            .lock()
+            .map(|data| data.sent_commands.clone())
+            .unwrap_or_default()
+    }
+
+    /// Seed the proxied readings the service answers for `proxied_readings`
+    /// (CLU-16) — the streams received from other members.
+    pub fn set_proxied_readings(&self, readings: Vec<ProxiedReading>) {
+        if let Ok(mut data) = self.data.lock() {
+            data.proxied_readings = readings;
+        }
+    }
+
+    /// Seed an acknowledgement for a routed command (CLU-16).
+    pub fn push_command_ack(&self, ack: SessionCommandAck) {
+        if let Ok(mut data) = self.data.lock() {
+            data.command_acks.push(ack);
+        }
     }
 
     fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
@@ -817,6 +860,32 @@ impl ClusterServicePort for FakeClusterService {
             data.published_known = devices.to_vec();
             data.known_publish_calls += 1;
         }
+    }
+
+    fn publish_reading(&self, reading: &ProxiedReading) {
+        if let Ok(mut data) = self.data.lock() {
+            data.published_readings.push(reading.clone());
+        }
+    }
+
+    fn send_command(&self, command: &SessionCommand) {
+        if let Ok(mut data) = self.data.lock() {
+            data.sent_commands.push(command.clone());
+        }
+    }
+
+    fn proxied_readings(&self) -> Vec<ProxiedReading> {
+        self.data
+            .lock()
+            .map(|data| data.proxied_readings.clone())
+            .unwrap_or_default()
+    }
+
+    fn command_acks(&self) -> Vec<SessionCommandAck> {
+        self.data
+            .lock()
+            .map(|data| data.command_acks.clone())
+            .unwrap_or_default()
     }
 }
 
