@@ -180,6 +180,7 @@ import {
   type GarminImportDto,
   type SyncConflictDto,
   type SyncDestinationRowDto,
+  type SyncLinkDto,
   type SyncProbeDto,
   type SyncQueueRowDto,
   type SyncStatusDto
@@ -261,7 +262,9 @@ export const SYNC_ACTIONS = {
   /** The ATHLETE VALUES three-way control (UI-49) — `{ index }` carries the segment. */
   athleteDirection: "syncAthleteDirection",
   /** The proposal entry row (UI-49) — opens the proposal dialog. */
-  proposal: "syncProposal"
+  proposal: "syncProposal",
+  /** `Connect on this device` (SYNC-16, CLU-23) — opens the key entry as a link takeover. */
+  connectHere: "syncConnectHere"
 } as const;
 
 /**
@@ -329,6 +332,45 @@ export function destinationRows(dto: SyncStatusDto): SyncDestinationRowDto[] {
 /** One destination's row of the list, or null when the DTO carries none. */
 export function destinationRow(dto: SyncStatusDto, destination: string): SyncDestinationRowDto | null {
   return destinationRows(dto).find((row) => row.destination === destination) ?? null;
+}
+
+/**
+ * The cluster link state of the Intervals.icu row (SYNC-16, CLU-23; operator
+ * decisions 2026-12-29): the DTO carries it on every destination row, `null`
+ * when the status does not carry the Intervals.icu row at all.
+ */
+export function intervalsLinkOf(dto: SyncStatusDto): SyncLinkDto | null {
+  return destinationRow(dto, "intervals")?.link ?? null;
+}
+
+/** The owner device a link record names, or "" while the link is unowned. */
+export function linkOwnerName(link: SyncLinkDto | null): string {
+  return typeof link?.ownerDeviceName === "string" ? link.ownerDeviceName : "";
+}
+
+/**
+ * True while a paired peer owns the Intervals.icu link: this device reads the
+ * link read-only (no key here, no requests from here).
+ */
+export function linkedThroughCluster(link: SyncLinkDto | null): boolean {
+  return link?.connectedThroughCluster === true && linkOwnerName(link) !== "";
+}
+
+/** The read-only link line of a non-owner: `Connected through cluster · <Device name>`. */
+export function linkLineText(link: SyncLinkDto | null): string {
+  if (!linkedThroughCluster(link)) return "";
+  return `${t("screens.sync.link.throughCluster")}${t("screens.sync.line.separator")}${linkOwnerName(link)}`;
+}
+
+/** The inline hint under the disabled link controls of a non-owner device. */
+export function linkHintText(link: SyncLinkDto | null): string {
+  if (!linkedThroughCluster(link)) return "";
+  return `${t("screens.sync.link.hintLead")} ${linkOwnerName(link)}. ${t("screens.sync.link.hintTail")}`;
+}
+
+/** True when the Intervals.icu row offers `Connect on this device` (takeover). */
+export function linkTakeoverOffered(link: SyncLinkDto | null): boolean {
+  return linkedThroughCluster(link) && link?.canConnectHere === true;
 }
 
 /**
@@ -626,10 +668,13 @@ interface ProviderParts {
   readonly spinner: HTMLSpanElement;
   readonly state: HTMLSpanElement;
   readonly identity: HTMLSpanElement;
+  readonly link: HTMLParagraphElement;
   readonly credential: HTMLDivElement;
   readonly credentialLabel: HTMLSpanElement;
   readonly credentialValue: HTMLSpanElement;
   readonly credentialAction: HTMLButtonElement;
+  readonly linkHint: HTMLParagraphElement;
+  readonly connectHere: HTMLButtonElement;
   readonly disconnect: HTMLButtonElement;
 }
 
@@ -677,6 +722,7 @@ export class ScreenSync extends SbElement {
   #credentialOpen = false;
   #credentialDestination: SyncProvider = "intervals";
   #credentialEntry = false;
+  #credentialTakeover = false;
   #credentialSaving = false;
   #credentialRefusal = "";
   #probing = false;
@@ -889,6 +935,7 @@ export class ScreenSync extends SbElement {
     this.#credentialOpen = false;
     this.#credentialDestination = "intervals";
     this.#credentialEntry = false;
+    this.#credentialTakeover = false;
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
     this.#probing = false;
@@ -1133,14 +1180,26 @@ export class ScreenSync extends SbElement {
   // ---- credential surface (UI-38, SYNC-09, Q41 = a; per provider #455) -------
 
   /** Open one provider's credential surface in the state its record names. */
-  private openCredential(destination: SyncProvider): void {
+  private openCredential(destination: SyncProvider, takeover = false): void {
     if (this.#dto === null || this.#busy) return;
     this.#credentialDestination = destination;
     this.#credentialOpen = true;
-    this.#credentialEntry = credentialStateOf(this.#dto, destination) === "none";
+    this.#credentialTakeover = takeover;
+    this.#credentialEntry = takeover || credentialStateOf(this.#dto, destination) === "none";
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
     this.requestRender();
+  }
+
+  /**
+   * `Connect on this device` (SYNC-16, CLU-23): a non-owner device takes the
+   * Intervals.icu link over by entering the key here — `set_credential` is both
+   * connect and takeover; the key never travels between devices.
+   */
+  private openTakeover(): void {
+    if (this.#dto === null || this.#busy) return;
+    if (!linkTakeoverOffered(intervalsLinkOf(this.#dto))) return;
+    this.openCredential("intervals", true);
   }
 
   /** Detach the credential surface (close control, scrim, Escape). */
@@ -1148,6 +1207,7 @@ export class ScreenSync extends SbElement {
     if (!this.#credentialOpen) return;
     this.#credentialOpen = false;
     this.#credentialEntry = false;
+    this.#credentialTakeover = false;
     this.#credentialSaving = false;
     this.#credentialRefusal = "";
     this.#parts?.credentialDialog.clearKey();
@@ -1941,7 +2001,11 @@ export class ScreenSync extends SbElement {
       state: credentialStateOf(dto, destination),
       entry: this.#credentialEntry,
       saving: this.#credentialSaving,
-      refusal: this.#credentialRefusal
+      refusal: this.#credentialRefusal,
+      takeover: this.#credentialTakeover,
+      ownerName: this.#credentialTakeover
+        ? linkOwnerName(intervalsLinkOf(dto))
+        : ""
     });
   }
 
@@ -2039,11 +2103,33 @@ export class ScreenSync extends SbElement {
     parts.credentialLabel.textContent = credentialLineLabel(destination);
     parts.credentialValue.textContent = visible ? credentialSummaryText(dto, destination) : "";
     parts.credentialValue.dataset.credentialState = credentialState;
+    // The cluster link state (SYNC-16, CLU-23): a device that does not hold the
+    // Intervals.icu key reads the link read-only — `Connected through cluster ·
+    // <Device name>`, the key entry and Disconnect disabled with the inline
+    // hint, and `Connect on this device` underneath to take the link over.
+    const link = destination === "intervals" ? intervalsLinkOf(dto) : null;
+    const through = visible && linkedThroughCluster(link);
+    parts.link.hidden = !through;
+    parts.link.textContent = through ? linkLineText(link) : "";
+    parts.linkHint.hidden = !through;
+    parts.linkHint.textContent = through ? linkHintText(link) : "";
+    const takeoverPending =
+      this.#credentialSaving &&
+      this.#credentialTakeover &&
+      this.#credentialDestination === destination;
+    const offered = visible && linkTakeoverOffered(link);
+    parts.connectHere.hidden = !offered;
+    parts.connectHere.disabled = takeoverPending;
+    parts.connectHere.textContent = offered
+      ? t(takeoverPending ? "screens.sync.link.connecting" : "screens.sync.link.connectHere")
+      : "";
+    parts.connectHere.dataset.linkState = takeoverPending ? "pending" : "idle";
     parts.credentialAction.hidden = !visible;
+    parts.credentialAction.disabled = through;
     parts.credentialAction.textContent = visible ? credentialActionLabel(dto, destination) : "";
     parts.credentialAction.dataset.credentialState = credentialState;
     parts.disconnect.hidden = !visible || credentialState === "none";
-    parts.disconnect.disabled = this.#disconnectBusy;
+    parts.disconnect.disabled = this.#disconnectBusy || through;
     parts.disconnect.textContent = visible ? disconnectLabel(dto, destination) : "";
     parts.disconnect.dataset.credentialState = credentialState;
   }
@@ -2169,7 +2255,23 @@ export class ScreenSync extends SbElement {
       disconnect.hidden = true;
       disconnect.addEventListener("click", this.onDisconnectClick);
 
-      section.append(row, credential);
+      // The cluster link state of the Intervals.icu row (SYNC-16, CLU-23):
+      // `Connected through cluster · <Device name>`, the inline hint under the
+      // disabled key entry / Disconnect and the `Connect on this device`
+      // takeover action. All three stay hidden on an owning or unowned link.
+      const link = document.createElement("p");
+      link.className = "sb-screen-sync__link";
+      link.hidden = true;
+      const linkHint = document.createElement("p");
+      linkHint.className = "sb-screen-sync__link-hint";
+      linkHint.hidden = true;
+      const connectHere = document.createElement("button");
+      connectHere.type = "button";
+      connectHere.className = "sb-screen-sync__connect-here";
+      connectHere.hidden = true;
+      connectHere.addEventListener("click", this.onConnectHereClick);
+
+      section.append(row, link, credential, linkHint, connectHere);
       return {
         section,
         row,
@@ -2177,10 +2279,13 @@ export class ScreenSync extends SbElement {
         spinner,
         state,
         identity,
+        link,
         credential,
         credentialLabel,
         credentialValue,
         credentialAction,
+        linkHint,
+        connectHere,
         disconnect
       };
     };
@@ -2364,6 +2469,11 @@ export class ScreenSync extends SbElement {
     });
   };
 
+  /** `Connect on this device` (SYNC-16, CLU-23) asks to open the takeover key entry. */
+  private readonly onConnectHereClick = (): void => {
+    this.emit("sb-action", { name: SYNC_ACTIONS.connectHere, destination: "intervals" });
+  };
+
   /** The provider of the section the click target sits in (`intervals` fallback). */
   private destinationOfEvent(event: Event): SyncProvider {
     const section = (event.currentTarget as Element).closest<HTMLElement>("[data-destination]");
@@ -2412,6 +2522,9 @@ export class ScreenSync extends SbElement {
         break;
       case SYNC_ACTIONS.credential:
         this.openCredential(this.destinationOfDetail(detail));
+        break;
+      case SYNC_ACTIONS.connectHere:
+        this.openTakeover();
         break;
       case CREDENTIAL_ACTIONS.saveKey:
         this.saveCredential();

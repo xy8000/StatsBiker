@@ -90,6 +90,7 @@ import syncProbeRejectedFixture from "../../tests/fixtures/sync-probe-rejected.j
 import syncStatusFixture from "../../tests/fixtures/sync-status.json";
 import syncStatusRejectedFixture from "../../tests/fixtures/sync-status-rejected.json";
 import syncStatusSheetsFixture from "../../tests/fixtures/sync-status-sheets.json";
+import syncStatusClusterFixture from "../../tests/fixtures/sync-status-cluster.json";
 import syncSwitchesFixture from "../../tests/fixtures/sync-switches.json";
 import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
 import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
@@ -153,6 +154,9 @@ export const FIXTURE_SETS = [
   "sync-rejected",
   "synced",
   "sync-sheets",
+  // The cluster link state (SYNC-16, CLU-23): this device does not hold the
+  // Intervals.icu key — the row reads `Connected through cluster · Pixel 8`.
+  "sync-cluster",
   "backup-newer",
   "first-run",
   "setup-rows",
@@ -273,6 +277,20 @@ const SYNC_AUDIT_EXPORT_FIXTURE = {
 export function disconnectedStatusAnswer(status: SyncStatusDto): SyncStatusDto {
   const next = structuredClone(status) as SyncStatusDto;
   next.credential = { saved: false, lastFour: null, state: "none" };
+  // The cluster link record goes unowned on Disconnect (SYNC-16, plan §10.5:
+  // `unowned` is a payload, not a tombstone), so the row keeps no owner name
+  // and offers a plain `Save key` again instead of the cluster line.
+  const row = next.destinations?.find((entry) => entry.destination === "intervals");
+  if (row !== undefined && row.link !== undefined && row.link !== null) {
+    row.credential = { saved: false, lastFour: null, state: "none" };
+    row.link = {
+      ownerDeviceId: null,
+      ownerDeviceName: null,
+      connectedThroughCluster: false,
+      ownedHere: false,
+      canConnectHere: true
+    };
+  }
   next.switches = {
     destination: next.switches.destination,
     switches: next.switches.switches.map((row) => ({ ...row, enabled: false }))
@@ -712,6 +730,23 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     repair_ride: syncStatusSheetsFixture,
     resolve_conflict: syncStatusSheetsFixture,
     disconnect: disconnectedStatusAnswer(syncStatusSheetsFixture)
+  },
+  // The cluster link state (SYNC-16, CLU-23): this device does not hold the
+  // Intervals.icu key — the status carries the paired device's link record
+  // (`ownerDeviceName: "Pixel 8"`, `connectedThroughCluster: true`) and no
+  // local credential, while the switches, ATHLETE VALUES and the field mapping
+  // stay editable (replicated LWW settings). `createFixtureTransport`
+  // answers the takeover (`set_credential` → link owned here) and Disconnect
+  // (link unowned).
+  "sync-cluster": {
+    ...fixtureSet(sessionStateFixture),
+    sync_status: syncStatusClusterFixture,
+    sync_now: syncStatusClusterFixture,
+    enqueue_earlier_rides: syncStatusClusterFixture,
+    repair_ride: syncStatusClusterFixture,
+    resolve_conflict: syncStatusClusterFixture,
+    set_credential: syncStatusClusterFixture,
+    disconnect: disconnectedStatusAnswer(syncStatusClusterFixture)
   },
   // The newer backup document (UI-44, DATA-10): the same set as `default`, but
   // `restore_preview` is refused with the BE-73 newer-format error (its message
@@ -1426,6 +1461,22 @@ export function createFixtureTransport(name: string): Transport {
       lastFour: apiKey.slice(-4),
       state: "saved"
     });
+    // A takeover (`Connect on this device`, SYNC-16, CLU-23): the core writes a
+    // link record naming this device, so the harness flips a cluster-read row
+    // to owned here — the row's link line and takeover action drop, the key
+    // entry and Disconnect are enabled.
+    if (destination === "intervals") {
+      const row = status.destinations?.find((entry) => entry.destination === "intervals");
+      if (row !== undefined && row.link?.connectedThroughCluster === true) {
+        row.link = {
+          ownerDeviceId: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          ownerDeviceName: "This device",
+          connectedThroughCluster: false,
+          ownedHere: true,
+          canConnectHere: false
+        };
+      }
+    }
     disconnectedStatus = null;
     syncStatusState = status;
     return Promise.resolve(withSyncRecords(structuredClone(status)) as SyncStatusDto);

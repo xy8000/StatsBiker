@@ -171,6 +171,62 @@
   color: var(--color-text-secondary);
 }
 
+/* The cluster link state of the Intervals.icu row (SYNC-16, CLU-23): a device
+ * that does not hold the key reads the link read-only as `Connected through
+ * cluster · <Device name>`, sees the inline hint under its disabled key entry
+ * and Disconnect and takes the link over with `Connect on this device`. The
+ * word line is type.small 13/600 in color.text.primary, the hint caption
+ * 11/400 in color.text.secondary, the takeover action a brand-toned text
+ * button on the 44 px target floor (NFR-63) like the credential trigger. */
+.sb-screen-sync__link {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-sync__link-hint {
+  margin: 0 0 var(--space-3);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-sync__connect-here {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-block-size: var(--density-target-min);
+  min-inline-size: var(--density-target-min);
+  margin-block-end: var(--space-3);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+.sb-screen-sync__connect-here:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-screen-sync__connect-here:disabled {
+  color: var(--action-disabled-label);
+  cursor: default;
+}
+
 /* The destination list (UI-48, SYNC-11/12; DSN-07 2026-12-12 `DESTINATIONS`;
  * one section per provider since #455, Operator findings 1-4): the overline
  * over the three provider sections — Intervals.icu, Strava, Garmin Connect. */
@@ -367,6 +423,11 @@
 .sb-screen-sync__credential-action:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+
+.sb-screen-sync__credential-action:disabled {
+  color: var(--action-disabled-label);
+  cursor: default;
 }
 
 .sb-screen-sync__queue-label {

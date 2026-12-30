@@ -188,6 +188,7 @@ export type {
   SyncConflictDto,
   SyncCredentialDto,
   SyncDestinationRowDto,
+  SyncLinkDto,
   SyncProbeDto,
   SyncQueueRowDto,
   SyncRidesResultDto,

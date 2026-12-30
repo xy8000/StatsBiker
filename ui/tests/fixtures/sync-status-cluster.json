@@ -1,0 +1,147 @@
+{
+  "destination": "intervals",
+  "state": "synced",
+  "lastSyncedAtEpochMs": 1797445260000,
+  "queuedCount": 0,
+  "conflictCount": 0,
+  "nextAttemptAtEpochMs": null,
+  "credential": {
+    "saved": false,
+    "lastFour": null,
+    "state": "none"
+  },
+  "switches": {
+    "destination": "intervals",
+    "switches": [
+      {
+        "kind": "metadata",
+        "enabled": false
+      },
+      {
+        "kind": "plannedWorkouts",
+        "enabled": false
+      },
+      {
+        "kind": "templateLibrary",
+        "enabled": false
+      },
+      {
+        "kind": "rideUpload",
+        "enabled": true
+      }
+    ]
+  },
+  "queue": [],
+  "destinations": [
+    {
+      "destination": "intervals",
+      "state": "synced",
+      "lastSyncedAtEpochMs": 1797445260000,
+      "queuedCount": 0,
+      "remoteId": null,
+      "rideId": null,
+      "credential": {
+        "saved": false,
+        "lastFour": null,
+        "state": "none"
+      },
+      "link": {
+        "ownerDeviceId": "b1d2c3e4f5a60718293a4b5c6d7e8f90",
+        "ownerDeviceName": "Pixel 8",
+        "connectedThroughCluster": true,
+        "ownedHere": false,
+        "canConnectHere": true
+      }
+    },
+    {
+      "destination": "strava",
+      "state": "synced",
+      "lastSyncedAtEpochMs": 1797444900000,
+      "queuedCount": 0,
+      "remoteId": "2847193642",
+      "rideId": "8f3c2a1b",
+      "credential": {
+        "saved": true,
+        "lastFour": "3b1c",
+        "state": "saved"
+      },
+      "link": {
+        "ownerDeviceId": "b1d2c3e4f5a60718293a4b5c6d7e8f90",
+        "ownerDeviceName": "Pixel 8",
+        "connectedThroughCluster": true,
+        "ownedHere": false,
+        "canConnectHere": true
+      }
+    }
+  ],
+  "fieldMapping": {
+    "destination": "strava",
+    "fields": [
+      {
+        "field": "name",
+        "source": "Ride title",
+        "enabled": true
+      },
+      {
+        "field": "description",
+        "source": "Ride notes",
+        "enabled": false
+      },
+      {
+        "field": "privacy",
+        "source": "Private",
+        "enabled": true
+      },
+      {
+        "field": "sportType",
+        "source": "Ride",
+        "enabled": true
+      }
+    ],
+    "enabledCount": 3,
+    "fieldCount": 4
+  },
+  "athleteValues": {
+    "destination": "intervals",
+    "direction": "download",
+    "switchOn": true,
+    "localFtpW": 250,
+    "record": {
+      "destination": "intervals",
+      "ftpW": 250,
+      "source": "local",
+      "atEpochMs": 1797444000000
+    },
+    "proposal": {
+      "destination": "intervals",
+      "valueW": 270,
+      "source": "intervals",
+      "fetchedAtEpochMs": 1797445300000,
+      "currentLocalW": 250,
+      "remoteUpdatedAtEpochMs": 1797444900000
+    },
+    "conflict": {
+      "localFtpW": 250,
+      "localSource": "local",
+      "localAtEpochMs": 1797444000000,
+      "remoteFtpW": 270,
+      "remoteAtEpochMs": 1797444900000,
+      "newer": "remote",
+      "winner": "local"
+    }
+  },
+  "garminImport": {
+    "destination": "garmin",
+    "state": "synced",
+    "lastRunAtEpochMs": 1797445400000,
+    "importedCount": 2,
+    "duplicateCount": 1,
+    "unparsableCount": 0,
+    "failedCount": 0,
+    "credential": {
+      "saved": true,
+      "lastFour": "9a4d",
+      "state": "saved"
+    }
+  }
+}
