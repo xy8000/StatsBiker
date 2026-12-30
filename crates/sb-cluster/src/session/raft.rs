@@ -44,6 +44,7 @@ use openraft::{BasicNode, Config, EntryPayload, Raft, RaftNetworkFactory, Stored
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::{Frame, SessKind, session_chunks};
+use crate::session::membership::{MembershipTable, SessionRequest};
 
 /// The cluster name openraft carries in its configuration.
 pub const SESSION_CLUSTER_NAME: &str = "statsbiker-session";
@@ -51,20 +52,10 @@ pub const SESSION_CLUSTER_NAME: &str = "statsbiker-session";
 /// retries; a dead link answers nothing).
 pub const SESSION_RPC_TIMEOUT_MS: u64 = 2_000;
 
-/// The client request of the session group (the `D` of the type config): the
-/// key/value write of the plumbing proof. CS-05 replaces the payload with the
-/// membership / permit entries of the session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionRequest {
-    pub key: String,
-    pub value: String,
-}
-
-impl fmt::Display for SessionRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SessionSet({}={})", self.key, self.value)
-    }
-}
+// `SessionRequest` (the `D` of the type config) is the session log entry of
+// `session::membership`: the membership rows, the clean leave, the owner
+// column of the inventory, the committed leader change that is the session
+// fence, the reach a member publishes and the ride id.
 
 /// The client response of the session group (the `R` of the type config).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,9 +82,13 @@ pub fn session_config() -> Config {
     let beat = u64::try_from(sb_domain::cluster_session::SESSION_HEARTBEAT_MS).unwrap_or(500);
     Config {
         cluster_name: SESSION_CLUSTER_NAME.to_string(),
+        // The 500 ms beat of CLU-11, with the election window inside the three
+        // missed beats (≈ 1.5 s): `election_timeout_max` is also openraft's
+        // leader lease, so a follower accepts the preferred candidate's
+        // election as soon as the leader's heartbeat missed three beats.
         heartbeat_interval: beat,
         election_timeout_min: beat * 2,
-        election_timeout_max: beat * 4,
+        election_timeout_max: beat * 3,
         ..Config::default()
     }
 }
@@ -159,6 +154,16 @@ pub enum SessionRpc {
     },
     /// The answer to an `Append`.
     AppendReply { id: u64, reply: AppendReply },
+    /// One entry a member could not propose itself because it is not the Raft
+    /// leader (CS-05): the leader commits it and answers the outcome. The
+    /// membership entries (join, clean leave, reach, ride id, the owner-loss
+    /// designation) travel this way from a non-leader member to the leader.
+    Propose { id: u64, request: SessionRequest },
+    /// The answer to a `Propose`.
+    ProposeReply {
+        id: u64,
+        result: Result<SessionResponse, String>,
+    },
     /// The peer could not answer (a fatal raft error or a malformed request).
     Failed { id: u64, message: String },
 }
@@ -172,6 +177,8 @@ impl SessionRpc {
             | SessionRpc::VoteReply { id, .. }
             | SessionRpc::Append { id, .. }
             | SessionRpc::AppendReply { id, .. }
+            | SessionRpc::Propose { id, .. }
+            | SessionRpc::ProposeReply { id, .. }
             | SessionRpc::Failed { id, .. } => *id,
         }
     }
@@ -338,6 +345,10 @@ struct StateInner {
     last_applied: Option<LogIdOf<SessionTypeConfig>>,
     membership: StoredMembershipOf<SessionTypeConfig>,
     data: BTreeMap<String, String>,
+    /// The replicated membership table of CS-05: members, the clean leaves,
+    /// the peripheral rows with owner and active permit, the ride id and the
+    /// session fence (applied from the committed entries at their log index).
+    table: MembershipTable,
 }
 
 impl SessionStateMachine {
@@ -360,6 +371,25 @@ impl SessionStateMachine {
     /// The last applied log id, `None` before the first entry.
     pub fn last_applied(&self) -> Option<LogIdOf<SessionTypeConfig>> {
         self.inner.lock().ok().and_then(|inner| inner.last_applied)
+    }
+
+    /// The replicated membership table of the applied entries (CLU-03).
+    pub fn membership(&self) -> MembershipTable {
+        self.inner
+            .lock()
+            .map(|inner| inner.table.clone())
+            .unwrap_or_default()
+    }
+
+    /// Apply one entry at `index` to the in-memory state; the unit tests and
+    /// the lane's probes read the table back through [`Self::membership`].
+    pub fn apply_entry(&self, index: u64, request: &SessionRequest) {
+        if let Ok(mut inner) = self.inner.lock() {
+            if let SessionRequest::Set { key, value } = request {
+                inner.data.insert(key.clone(), value.clone());
+            }
+            inner.table.apply(index, request);
+        }
     }
 }
 
@@ -394,7 +424,10 @@ impl RaftStateMachine<SessionTypeConfig> for SessionStateMachine {
                 match entry.payload {
                     EntryPayload::Blank => {}
                     EntryPayload::Normal(request) => {
-                        inner.data.insert(request.key, request.value);
+                        if let SessionRequest::Set { key, value } = &request {
+                            inner.data.insert(key.clone(), value.clone());
+                        }
+                        inner.table.apply(log_id.index, &request);
                     }
                     EntryPayload::Membership(membership) => {
                         inner.membership = StoredMembership::new(Some(log_id), membership);
@@ -499,6 +532,15 @@ impl SessionOutbound {
         if let Ok(mut links) = self.links.lock() {
             links.remove(device_id);
         }
+    }
+
+    /// The peers a session outbox can reach right now (the heartbeat of the
+    /// 500 ms beat goes to all of them).
+    pub fn link_ids(&self) -> Vec<String> {
+        self.links
+            .lock()
+            .map(|links| links.keys().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Whether a link to `device_id` is up.
@@ -860,6 +902,51 @@ mod tests {
             let state = store.get_log_state().await.unwrap();
             assert_eq!(state.last_purged_log_id, Some(lid(1)));
         });
+    }
+
+    #[test]
+    fn the_state_machine_applies_membership_entries_to_the_table() {
+        use crate::session::membership::{LeaderBasis, MemberRow};
+        let machine = SessionStateMachine::default();
+        machine.apply_entry(
+            1,
+            &SessionRequest::Join {
+                session_id: "b41c".to_string(),
+                member: MemberRow {
+                    device_id: "dev-a".to_string(),
+                    name: "LP-XPS 15".to_string(),
+                    platform: "laptop".to_string(),
+                    display_only: false,
+                    reach_points: 4,
+                    joined_at_ms: 1,
+                },
+            },
+        );
+        machine.apply_entry(
+            2,
+            &SessionRequest::Set {
+                key: "plan".to_string(),
+                value: "ride".to_string(),
+            },
+        );
+        machine.apply_entry(
+            3,
+            &SessionRequest::Leader {
+                device_id: "dev-a".to_string(),
+                basis: LeaderBasis::WeightElection,
+                at_ms: 5,
+            },
+        );
+        let table = machine.membership();
+        assert_eq!(table.session_id, "b41c");
+        assert_eq!(table.member_count(), 1);
+        assert_eq!(table.main_device_id.as_deref(), Some("dev-a"));
+        assert_eq!(
+            table.fence, 3,
+            "the fence is the log index of the leader entry"
+        );
+        assert_eq!(machine.value("plan").as_deref(), Some("ride"));
+        assert_eq!(machine.last_applied().map(|log_id| log_id.index), None);
     }
 
     #[test]

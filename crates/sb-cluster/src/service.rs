@@ -470,7 +470,7 @@ impl Inner {
                 data_version: self.config.data_version,
                 replication: Vec::new(),
                 discovery,
-                session: None,
+                session: self.session_block(),
             };
         };
         // CLU-02 (issue 544): a refusal beside a pairing is carried separately
@@ -538,7 +538,21 @@ impl Inner {
             data_version: self.config.data_version,
             replication,
             discovery,
-            session: None,
+            session: self.session_block(),
+        }
+    }
+
+    /// The session block of the snapshot (CLU-03): what the session lane
+    /// published from the replicated membership table, `None` while no session
+    /// exists. Without the `session` feature this build has no session.
+    fn session_block(&self) -> Option<sb_ports::ClusterSessionState> {
+        #[cfg(feature = "session")]
+        {
+            self.session().session_state()
+        }
+        #[cfg(not(feature = "session"))]
+        {
+            None
         }
     }
 
@@ -613,7 +627,8 @@ impl Inner {
             if replaced {
                 self.session().link_down(&device_id);
             }
-            self.session().link_up(&device_id, session_tx);
+            self.session()
+                .link_up(&device_id, &name, platform, session_tx);
         }
         #[cfg(not(feature = "session"))]
         {
@@ -719,6 +734,11 @@ impl Inner {
         match frame {
             Frame::Ping => {
                 self.note_link_seen(lane.device_id, lane.link_id);
+                // The keepalive is the session's 500 ms heartbeat (CLU-11):
+                // the lane stamps the sender's presence from every frame it
+                // hears.
+                #[cfg(feature = "session")]
+                self.session().inbound_frame(lane.device_id, Frame::Ping);
                 true
             }
             Frame::Refuse { reason } => {
@@ -1800,7 +1820,7 @@ impl ClusterService {
             .port();
         let discovery_look_at_ms = clock.epoch_millis() as i64;
         #[cfg(feature = "session")]
-        let session = crate::session::SessionLane::start(&device.id);
+        let session = crate::session::SessionLane::start(&device, clock.epoch_millis() as i64);
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),
@@ -1901,11 +1921,19 @@ impl ClusterService {
         self.inner.fingerprint.clone()
     }
 
-    /// The synchronous handle of the session lane (CS-04): link frames and
-    /// entries go through it; the service snapshot reads it in CS-05.
+    /// The synchronous handle of the session lane (CS-04/CS-05): link frames,
+    /// entries and the published session state go through it.
     #[cfg(feature = "session")]
     pub fn session_handle(&self) -> crate::session::SessionLaneHandle {
         self.inner.session()
+    }
+
+    /// Leave the session cleanly (§8.7.2 rule 4, CLU-06): the `Leave` entry
+    /// goes to the session leader and the survivors continue under the next
+    /// row of the quorum table (3 → 2 pair, 2 → 1 single device).
+    #[cfg(feature = "session")]
+    pub fn leave_session(&self) {
+        self.inner.session().leave();
     }
 }
 
@@ -1979,6 +2007,16 @@ impl ClusterServicePort for ClusterService {
 
     fn unpair(&self, device_id: &str) -> ClusterSnapshot {
         self.inner.unpair(device_id)
+    }
+
+    /// Feed the peripherals this device holds into the session inventory
+    /// (CLU-15, plan §4.1): the session lane commits the owner rows of the
+    /// inventory and the rows that left with their links.
+    fn publish_peripherals(&self, peripherals: &[sb_ports::PublishedPeripheral]) {
+        #[cfg(feature = "session")]
+        self.inner.session().publish_peripherals(peripherals);
+        #[cfg(not(feature = "session"))]
+        let _ = peripherals;
     }
 }
 

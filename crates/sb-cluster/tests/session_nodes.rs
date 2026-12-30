@@ -121,8 +121,8 @@ fn pair(host: &Node, joiner: &Node) {
 }
 
 /// Wait until every node reports the same leader and the expected number of
-/// voters.
-fn wait_group(nodes: &[&Node], voters: usize, timeout_ms: u64) -> bool {
+/// voters and learners (the N = 2 pair rule: one voter and one learner).
+fn wait_group(nodes: &[&Node], voters: usize, learners: usize, timeout_ms: u64) -> bool {
     wait_until(timeout_ms, || {
         let statuses: Vec<_> = nodes
             .iter()
@@ -135,6 +135,7 @@ fn wait_group(nodes: &[&Node], voters: usize, timeout_ms: u64) -> bool {
             status.leader == Some(leader)
                 && status.members.len() == voters
                 && status.members.contains(&leader)
+                && status.learners.len() == learners
         })
     })
 }
@@ -187,16 +188,18 @@ fn two_loopback_nodes_elect_a_leader_and_commit_an_entry() {
     let a_node = session_node_id(&a.device_id());
     let b_node = session_node_id(&b.device_id());
     assert!(
-        wait_group(&[&a, &b], 2, 15_000),
-        "two linked members form the group and elect one leader: a={:?} b={:?}",
+        wait_group(&[&a, &b], 1, 1, 15_000),
+        "two linked members form the group under the pair rule (one voter, one learner): a={:?} b={:?}",
         a.service.session_handle().status(),
         b.service.session_handle().status()
     );
-    let leader = a.service.session_handle().status().leader;
-    assert!(
-        leader == Some(a_node) || leader == Some(b_node),
-        "the leader is one of the two node ids"
+    let status = a.service.session_handle().status();
+    assert_eq!(
+        status.leader,
+        Some(a_node),
+        "the creator (the smaller device id) is the one voter of the pair"
     );
+    assert_eq!(status.learners, vec![b_node]);
 
     assert!(
         commit_entry(&[&a, &b], "plan", "ride"),
@@ -239,7 +242,7 @@ fn three_loopback_nodes_elect_a_leader_and_commit_an_entry() {
     pair(&hub, &right);
 
     assert!(
-        wait_group(&[&hub, &left, &right], 3, 20_000),
+        wait_group(&[&hub, &left, &right], 3, 0, 20_000),
         "three linked members converge on one three-voter group: hub={:?} left={:?} right={:?}",
         hub.service.session_handle().status(),
         left.service.session_handle().status(),
