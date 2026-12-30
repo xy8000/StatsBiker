@@ -498,27 +498,37 @@ pub(crate) fn bind_android_radio() {
     sb_adapter_android::bind_jni();
 }
 
-/// The screen-awake window flag (BE-101, PLT-22): on the Android phone the
-/// running activity's window carries `FLAG_KEEP_SCREEN_ON` while the workout
-/// screen is visible (`Probe.setScreenAwake` over JNI into `gen/android`,
-/// D-APK-12 (4)); on every other target there is no window flag and the
-/// laptop path is untouched.
+/// The screen-awake control (BE-101, PLT-22, D-APK-12 (4), issue 659): on the
+/// Android phone the running activity's window carries
+/// `FLAG_KEEP_SCREEN_ON` while the workout screen is visible
+/// (`Probe.setScreenAwake` over JNI into `gen/android`); on the Linux laptop
+/// the desktop session's D-Bus inhibition service holds the display awake
+/// (`org.freedesktop.ScreenSaver`, then `org.gnome.SessionManager` —
+/// `crate::screen_awake::DesktopScreenAwake`).
 #[cfg(target_os = "android")]
 pub(crate) fn select_screen_awake() -> Arc<dyn ScreenAwakePort + Send + Sync> {
     Arc::new(sb_adapter_android::AndroidScreenAwake::new())
 }
 
-/// No screen-awake window flag on this platform (the laptop and the host
-/// tests): the request changes nothing and answers `false`.
-#[cfg(not(target_os = "android"))]
+/// The Linux laptop's screen-awake control (issue 659): the session-bus
+/// inhibition of the running desktop session.
+#[cfg(target_os = "linux")]
+pub(crate) fn select_screen_awake() -> Arc<dyn ScreenAwakePort + Send + Sync> {
+    Arc::new(crate::screen_awake::DesktopScreenAwake::linux_session())
+}
+
+/// No screen-awake bridge on this platform (the Windows and macOS desktops —
+/// not shipped laptop builds — and the host tests on them): the request
+/// changes nothing and answers `false`.
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 pub(crate) fn select_screen_awake() -> Arc<dyn ScreenAwakePort + Send + Sync> {
     Arc::new(NoScreenAwake)
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 struct NoScreenAwake;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 impl ScreenAwakePort for NoScreenAwake {
     fn set_screen_awake(&self, _awake: bool) -> bool {
         false

@@ -4639,11 +4639,14 @@ impl Shell {
     /// platform to keep the display awake while the workout screen is visible
     /// (`true`) or let the display turn off normally again (`false`). Not
     /// through the session lane (like [`Shell::stop_scan`]): it holds no
-    /// shell state and touches neither the trainer nor the store. On the
-    /// laptop there is no window flag and the call is a no-op success (the
-    /// screen-awake clause of PLT-22 is the phone's); the shell clears nothing
-    /// on background — the flag holds as long as the window is visible and the
-    /// system lets the screen turn off normally once the app is left
+    /// shell state and touches neither the trainer nor the store. On the phone
+    /// the activity window's `FLAG_KEEP_SCREEN_ON` is set or cleared; on the
+    /// Linux laptop the desktop session's D-Bus inhibition holds the display
+    /// (issue 659: `org.freedesktop.ScreenSaver`, then
+    /// `org.gnome.SessionManager`, released on `awake = false` and on drop);
+    /// every other desktop target changes nothing. The shell clears nothing
+    /// on background — the phone's flag holds as long as the window is visible
+    /// and the system lets the screen turn off normally once the app is left
     /// (D-APK-12 (4)). The ride never depends on the answer.
     pub fn set_screen_awake(&self, awake: bool) {
         let _ = self.screen_awake.set_screen_awake(awake);
@@ -6179,11 +6182,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BE-101 (PLT-22): on a platform with no window flag (the laptop) the
-    /// command is a no-op success — the shell answers both calls without a
-    /// device, a store write or an error.
+    /// BE-101 (PLT-22, issue 659): the platform's screen-awake control — the
+    /// shell's own wiring for this platform — answers both calls without a
+    /// device, a store write or an error. The phone's window flag, the Linux
+    /// laptop's session-bus inhibition and a desktop with no bridge at all
+    /// (Windows, macOS) all leave the shell serving commands; a fresh control
+    /// holds nothing, and the release answers the hold the `true` request took.
     #[test]
-    fn the_non_android_path_answers_ok_without_a_window_flag() {
+    fn the_screen_awake_command_answers_ok_on_every_platform() {
         let dir = std::env::temp_dir().join(format!("sb-screen-noop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let clock = Arc::new(ManualClock::new(1_766_100_010_000));
@@ -6194,13 +6200,22 @@ mod tests {
         shell.set_screen_awake(false);
         assert!(
             shell.home_state().is_ok(),
-            "the no-op screen flag leaves the shell serving commands"
+            "the screen-awake call leaves the shell serving commands"
         );
         #[cfg(not(target_os = "android"))]
-        assert!(
-            !crate::wire::select_screen_awake().set_screen_awake(true),
-            "the laptop has no window flag: the port changes nothing"
-        );
+        {
+            let control = crate::wire::select_screen_awake();
+            assert!(
+                !control.set_screen_awake(false),
+                "a fresh control holds nothing to release"
+            );
+            let held = control.set_screen_awake(true);
+            assert_eq!(
+                control.set_screen_awake(false),
+                held,
+                "the release answers the hold the true request took"
+            );
+        }
         shell.shutdown();
         drop(shell);
         let _ = std::fs::remove_dir_all(&dir);

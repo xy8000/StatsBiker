@@ -28,6 +28,12 @@ pub mod error_hook;
 pub mod error_store;
 pub mod io;
 mod lane_runtime;
+/// The Linux laptop's screen-awake control behind `ScreenAwakePort` (BE-101,
+/// PLT-22, issue 659): the desktop session's D-Bus inhibition. Linux only —
+/// the phone has its own bridge in `sb-adapter-android` and every other
+/// desktop target keeps `NoScreenAwake` in `wire.rs`.
+#[cfg(target_os = "linux")]
+mod screen_awake;
 pub mod service;
 pub mod startup;
 mod sync_runtime;

@@ -196,15 +196,17 @@ window on the UI thread (`window.addFlags` / `window.clearFlags`) — "This flag
 may only be set in an activity, never in a service", it holds "as long as this
 window is visible to the user", and the system lets the screen turn off
 normally once the app is in the background, so the shell clears nothing on
-background (D-APK-12 (4)). On the laptop there is no window flag: the command
-is a no-op success and the laptop path is untouched. The bridge is the existing
+background (D-APK-12 (4)). On the Linux laptop the same port is the desktop
+session's D-Bus inhibition (`sb-shell-core`'s `screen_awake.rs`, issue 659:
+`org.freedesktop.ScreenSaver`, then `org.gnome.SessionManager`) and the
+Windows and macOS desktops keep the no-op. The bridge is the existing
 Kotlin `Probe` object — one more `@JvmStatic` JNI method, no new class (the
 `RideRecordingService` companion is the service bridge and this flag is never a
 service's). `scripts/check-android-build.py` asserts the `Probe.kt` screen-awake
 tokens (`setScreenAwake`, `FLAG_KEEP_SCREEN_ON`, `WindowManager.LayoutParams`,
 `addFlags`, `clearFlags`) with `--self-test` plants; `sb-shell-core` tests drive
-the shell over `sb_testkit::FakeScreenAwake` and assert the non-Android path
-answers ok. **The screen actually staying on is proven on the device only**
+the shell over `sb_testkit::FakeScreenAwake` and assert the shell's own
+control on this platform answers both calls without a device or an error. **The screen actually staying on is proven on the device only**
 (operator acceptance, BE-105).
 
 **The reopen after a system-initiated kill (BE-103, DATA-01, DEV-06, PLT-22,

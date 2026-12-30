@@ -1603,8 +1603,10 @@ pub async fn complete_setup(
 /// Keep the display awake while the workout screen is visible (BE-101,
 /// PLT-22, D-APK-12 (4)): the JS payload is `{ awake }`. On the Android phone
 /// the shell's bridge sets or clears `FLAG_KEEP_SCREEN_ON` on the running
-/// activity's window; on the laptop the command is a no-op success (the
-/// screen-awake clause is the phone's). No DTO: the answer is `()`. `async`
+/// activity's window; on the Linux laptop the desktop session's D-Bus
+/// inhibition holds the display awake (issue 659: `org.freedesktop.ScreenSaver`,
+/// then `org.gnome.SessionManager`), and every other desktop target changes
+/// nothing. No DTO: the answer is `()`. `async`
 /// behind `run_blocking` like `stop_scan`; the call holds no shell state and
 /// never waits on a device.
 #[tauri::command]
