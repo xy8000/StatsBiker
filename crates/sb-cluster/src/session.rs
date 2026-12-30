@@ -1522,8 +1522,10 @@ impl Lane {
         if doc.import(bytes).is_err() {
             return;
         }
-        // `from` has everything this member just got from it: no echo back.
-        self.sent_vv.insert(from.to_string(), doc.version());
+        // The sender has what it sent, not what this member wrote since: the
+        // per-peer bookkeeping is never advanced here, so the next gossip
+        // round carries the own writes to it (an echoed op is a no-op on its
+        // side).
         if self.main_device().as_deref() == Some(from) {
             self.main_relay_epoch = Some(self.epoch_at(self.uptime_ms()));
         }

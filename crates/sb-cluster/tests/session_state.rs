@@ -241,6 +241,26 @@ fn clu08_desired_values_converge_and_events_apply_once_across_a_resync() {
         left.document()
     );
 
+    // A write of the non-Main after it imported the Main's next update still
+    // reaches the Main: the per-peer bookkeeping never swallows an own write.
+    assert!(
+        wait_until(3_000, || hub.document().tick() >= 2),
+        "the Main ticked twice: {:?}",
+        hub.document()
+    );
+    let now = wait_now(&hub);
+    left.handle().desired("scale", "95", now + 30);
+    std::thread::sleep(Duration::from_millis(1_200));
+    left.handle().desired("gear", "7", now + 40);
+    assert!(
+        wait_until(4_000, || {
+            let h = hub.document();
+            h.desired_value("scale") == Some("95") && h.desired_value("gear") == Some("7")
+        }),
+        "the non-Main's writes reach the Main: {:?}",
+        hub.document()
+    );
+
     // Two devices requesting the same action are two requests; the Main
     // applies each event exactly once, in its order.
     left.handle()
