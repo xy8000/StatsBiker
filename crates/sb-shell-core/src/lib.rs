@@ -31,6 +31,8 @@ mod lane_runtime;
 pub mod service;
 pub mod startup;
 mod sync_runtime;
+#[cfg(feature = "shell")]
+pub mod window;
 pub mod wire;
 
 /// The one Tauri application every app shell shows (BE-89, D-APK-2/D-APK-3):
@@ -201,6 +203,7 @@ pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
             commands::complete_setup,
             commands::set_screen_awake,
             commands::leave_app,
+            commands::set_fullscreen,
             commands::cluster_state,
             commands::cluster_scan,
             commands::cluster_start_pairing,

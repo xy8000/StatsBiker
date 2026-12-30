@@ -28,6 +28,7 @@ pub mod cluster_session;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
+pub mod fullscreen;
 pub mod gear_watts;
 pub mod history;
 pub mod import;
@@ -90,6 +91,7 @@ pub use error_reports::{
     ERROR_KIND_ANDROID, ERROR_KIND_KOTLIN_INIT, ERROR_KIND_LAUNCH, ERROR_KIND_REPORT,
     ERROR_KIND_RUST_PANIC, ERROR_KIND_START_ERROR, ErrorReportFile, ErrorReportPort,
 };
+pub use fullscreen::FullscreenPort;
 pub use gear_watts::TrainerGearWattsPort;
 pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
