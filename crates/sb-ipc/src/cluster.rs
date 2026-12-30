@@ -30,7 +30,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use sb_app::ClusterStateView;
+use sb_app::{ClusterSessionView, ClusterStateView};
 
 /// This device (`THIS DEVICE` block of the Cluster screen).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -179,6 +179,188 @@ pub struct ClusterStateDto {
     pub protocol_version: u16,
     pub data_version: u32,
     pub discovery: String,
+    /// The session block (Cluster-Session plan §4.6): `null` when no session
+    /// runs. It carries no weight and no reach (NFR-55 by construction).
+    pub session: Option<ClusterSessionDto>,
+}
+
+/// The quorum block of the session (`QUORUM` section, CLU-06): N, the
+/// majority, whether the quorum is held and the N = 2 pair rule (`pair`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionQuorumDto {
+    pub members: u32,
+    pub quorum: u32,
+    pub held: bool,
+    /// The N = 2 pair rule: one voter (the Main), the Mirror a learner.
+    pub pair: bool,
+}
+
+/// One member row of the session (`MEMBERS`, CLU-03, CLU-13, CLU-19).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionMemberDto {
+    pub device_id: String,
+    pub name: String,
+    pub platform: String,
+    /// `main` | `mirrored` | `joining` | `lost` | `displayOnly`.
+    pub role: String,
+    /// `current` | `silent` | `lost`.
+    pub presence: String,
+    /// `wired` | `wifi` | `unknown`.
+    pub transport: String,
+    /// The peripheral kinds this member currently owns.
+    pub owns: Vec<String>,
+    /// CLU-13: a display-only member (no radio, owns nothing, counts toward
+    /// quorum).
+    pub display_only: bool,
+}
+
+/// The active on-demand permit of one peripheral (CLU-07): holder, fence and
+/// the remaining validity at the read instant (`null` while nothing is
+/// written).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionPermitDto {
+    pub holder_device_id: String,
+    pub fence: u64,
+    pub expires_in_ms: u64,
+}
+
+/// One lease row of the peripheral inventory (`LEASES`, CLU-15, CLU-19):
+/// owner + active permit, the capability word, the link score 1–3 with the
+/// measurements behind it, the row state and the proxied path. **No `weight`
+/// and no `reach`** — NFR-55 holds by construction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionLeaseDto {
+    pub peripheral_id: String,
+    pub name: String,
+    pub kind: String,
+    pub owner_device_id: String,
+    pub owner_device_name: String,
+    /// `control` | `read`.
+    pub capability: String,
+    /// The link score 1–3 (three bars).
+    pub score: u8,
+    pub rssi_dbm: Option<i16>,
+    pub rtt_p95_ms: Option<u32>,
+    pub loss_permille: Option<u32>,
+    /// `null` while nothing is written (on-demand permit, CLU-07).
+    pub active_permit: Option<ClusterSessionPermitDto>,
+    /// `permit` | `lost` | `halted` | `stale`.
+    pub state: String,
+    pub via_device_id: Option<String>,
+    pub via_device_name: Option<String>,
+    pub received_age_ms: Option<u64>,
+}
+
+/// The newest notice of the session (CLU-12): kind word, severity word and
+/// instant; the UI resolves the copy from the kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionNoticeDto {
+    /// `role_change` | `link_step` | `quorum_loss` | `quorum_restored` |
+    /// `controller_change` | `peripheral_lost` | `claim_conflict` |
+    /// `no_eligible_main` | `pairing_request`.
+    pub kind: String,
+    /// `info` | `warning`.
+    pub severity: String,
+    pub at_ms: i64,
+}
+
+/// The session block of `ClusterStateDto` (Cluster-Session plan §4.6):
+/// session identity, this device's role and fence, quorum, membership,
+/// peripheral inventory with owner and active permit, the drop-rule flag and
+/// the newest notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterSessionDto {
+    /// 32 hex; equals `rideId` only once the ride started.
+    pub session_id: String,
+    /// `null` before Start.
+    pub ride_id: Option<String>,
+    /// `main` | `mirrored` | `joining` | `lost` | `displayOnly`.
+    pub role: String,
+    pub fence: u64,
+    pub quorum: ClusterSessionQuorumDto,
+    pub members: Vec<ClusterSessionMemberDto>,
+    pub leases: Vec<ClusterSessionLeaseDto>,
+    /// The drop rule (Q19/Q20): `true` while the overview states
+    /// `reconnecting cluster`.
+    pub reconnecting: bool,
+    /// The newest notice, or `null`.
+    pub notice: Option<ClusterSessionNoticeDto>,
+}
+
+/// Map the session view to its DTO block.
+pub fn cluster_session_dto(view: &ClusterSessionView) -> ClusterSessionDto {
+    ClusterSessionDto {
+        session_id: view.session_id.clone(),
+        ride_id: view.ride_id.clone(),
+        role: view.role.word().to_string(),
+        fence: view.fence,
+        quorum: ClusterSessionQuorumDto {
+            members: view.quorum.members,
+            quorum: view.quorum.quorum,
+            held: view.quorum.held,
+            pair: view.quorum.pair,
+        },
+        members: view
+            .members
+            .iter()
+            .map(|member| ClusterSessionMemberDto {
+                device_id: member.device_id.clone(),
+                name: member.name.clone(),
+                platform: member.platform.word().to_string(),
+                role: member.role.word().to_string(),
+                presence: member.presence.word().to_string(),
+                transport: member.transport.word().to_string(),
+                owns: member.owns.clone(),
+                display_only: member.display_only,
+            })
+            .collect(),
+        leases: view
+            .leases
+            .iter()
+            .map(|lease| ClusterSessionLeaseDto {
+                peripheral_id: lease.peripheral_id.clone(),
+                name: lease.name.clone(),
+                kind: lease.kind.clone(),
+                owner_device_id: lease.owner_device_id.clone(),
+                owner_device_name: lease.owner_device_name.clone(),
+                capability: lease.capability.word().to_string(),
+                score: lease.score,
+                rssi_dbm: lease.rssi_dbm,
+                rtt_p95_ms: lease.rtt_p95_ms,
+                loss_permille: lease.loss_permille,
+                active_permit: lease
+                    .active_permit
+                    .as_ref()
+                    .map(|permit| ClusterSessionPermitDto {
+                        holder_device_id: permit.holder_device_id.clone(),
+                        fence: permit.fence,
+                        expires_in_ms: permit.expires_in_ms,
+                    }),
+                state: lease.state.word().to_string(),
+                via_device_id: lease.via_device_id.clone(),
+                via_device_name: lease.via_device_name.clone(),
+                received_age_ms: lease.received_age_ms,
+            })
+            .collect(),
+        reconnecting: view.reconnecting,
+        notice: view.notice.as_ref().map(|notice| ClusterSessionNoticeDto {
+            kind: notice.kind.word().to_string(),
+            severity: notice.severity.word().to_string(),
+            at_ms: notice.at_ms,
+        }),
+    }
 }
 
 /// Map the use-case view to the DTO.
@@ -261,5 +443,6 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
         protocol_version: view.protocol_version,
         data_version: view.data_version,
         discovery: view.discovery.word().to_string(),
+        session: view.session.as_ref().map(cluster_session_dto),
     }
 }

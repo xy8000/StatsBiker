@@ -708,6 +708,7 @@ mod sim {
                 data_version: sb_adapter_store::CURRENT_SCHEMA_VERSION,
                 replication: Vec::new(),
                 discovery,
+                session: None,
             }
         }
     }

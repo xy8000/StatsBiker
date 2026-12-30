@@ -24,6 +24,7 @@ pub mod capabilities;
 pub mod clock;
 pub mod cluster;
 pub mod cluster_replication;
+pub mod cluster_session;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
@@ -68,6 +69,14 @@ pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
     PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange,
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
+};
+pub use cluster_session::{
+    ClusterSessionLease, ClusterSessionMember, ClusterSessionMemberRow, ClusterSessionMeta,
+    ClusterSessionNotice, ClusterSessionPermit, ClusterSessionPermitRow, ClusterSessionQuorum,
+    ClusterSessionState, ClusterSessionStorePort, LinkScore, NoticeSeverity, PeripheralCapability,
+    PeripheralState, ProxiedReading, PublishedPeripheral, SESSION_CHUNK_RAW_BYTES,
+    SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand, SessionMemberRole, SessionNoticeKind,
+    SessionPhase, session_contract_words,
 };
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,

@@ -27,6 +27,7 @@
 pub mod backup;
 pub mod cluster;
 pub mod cluster_replication;
+pub mod cluster_session;
 pub mod connection_log_export;
 pub mod detail;
 pub mod device_forgetting;
@@ -87,6 +88,11 @@ pub use cluster::{
 pub use cluster_replication::{
     ClusterHlcView, ClusterReplicationView, ReplicationState, peer_replication_view,
     replication_state_line,
+};
+pub use cluster_session::{
+    ClusterSessionLeaseView, ClusterSessionMemberView, ClusterSessionNoticeView,
+    ClusterSessionPermitView, ClusterSessionQuorumView, ClusterSessionView, notice_copy_key,
+    permit_expires_in_ms, permit_view, session_view,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
@@ -156,9 +162,10 @@ pub use sb_ports::{
     ClusterPlatform, ClusterTransportKind, CredentialProbeOutcome, DeletionReason, DeviceKind,
     DuplicateCandidate, DuplicateReason, FieldMapping, FieldMappingField, HistoryRange,
     HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, LocalNetworkAccess, MergedSources,
-    MissingCharacteristic, MissingCharacteristics, PairingFailure, PairingOutcome, PeerAdvert,
-    READ_ONLY_TRAINER_REASON, RefusalReason, RefusedPeer, RetentionPolicy, RetentionPreview,
-    RideDeletion, RideMerge, RideSyncState, SensorFacts, StarterRestore, SyncDestination,
+    MissingCharacteristic, MissingCharacteristics, NoticeSeverity, PairingFailure, PairingOutcome,
+    PeerAdvert, PeripheralCapability, PeripheralState, READ_ONLY_TRAINER_REASON, RefusalReason,
+    RefusedPeer, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge, RideSyncState,
+    SensorFacts, SessionMemberRole, SessionNoticeKind, StarterRestore, SyncDestination,
     SyncSwitchKind, SyncSwitches, SyncSwitchesPort, ThisDevice, TrustedPeer,
 };
 pub use schema::{

@@ -4,9 +4,12 @@
 
 use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
-    ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterStateView,
-    ClusterTransportKind, PairingFailure, PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer,
-    ReplicationState, ThisDevice, TrustedPeer,
+    ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterSessionLeaseView,
+    ClusterSessionMemberView, ClusterSessionNoticeView, ClusterSessionPermitView,
+    ClusterSessionQuorumView, ClusterSessionView, ClusterStateView, ClusterTransportKind,
+    NoticeSeverity, PairingFailure, PairingOutcome, PeerAdvert, PeripheralCapability,
+    PeripheralState, RefusalReason, RefusedPeer, ReplicationState, SessionMemberRole,
+    SessionNoticeKind, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -51,6 +54,7 @@ fn view_with_pairing() -> ClusterStateView {
         protocol_version: 2,
         data_version: 36,
         discovery: ClusterDiscoveryState::Settled,
+        session: None,
     }
 }
 
@@ -88,7 +92,8 @@ fn the_golden_json_uses_the_exact_camel_case_field_names_and_words() {
         "pairingOutcome": null,
         "protocolVersion": 2,
         "dataVersion": 36,
-        "discovery": "settled"
+        "discovery": "settled",
+        "session": null
     });
     assert_eq!(json, expected);
     // And the serialised form parses back as the same JSON object (keys and
@@ -317,4 +322,243 @@ fn the_transport_and_platform_words_are_the_contract_words() {
         Some(ClusterPlatform::Phone)
     );
     assert_eq!(ClusterPlatform::parse("tv"), None);
+}
+
+/// The session block with every field filled — the exact golden of
+/// Cluster-Session plan §4.6 (the session contract of CS-03).
+fn session_view_with_everything() -> ClusterSessionView {
+    ClusterSessionView {
+        session_id: "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e".to_string(),
+        ride_id: Some("8f3c2a1b4d5e6f708192a3b4c5d6e7f8".to_string()),
+        role: SessionMemberRole::Main,
+        fence: 7,
+        quorum: ClusterSessionQuorumView {
+            members: 3,
+            quorum: 2,
+            held: true,
+            pair: false,
+        },
+        members: vec![
+            ClusterSessionMemberView {
+                device_id: "9c1f4a2b7d8e3f6051a2b3c4d5e6f708".to_string(),
+                name: "LP-XPS 15".to_string(),
+                platform: ClusterPlatform::Laptop,
+                role: SessionMemberRole::Main,
+                presence: sb_domain::Presence::Current,
+                transport: ClusterTransportKind::Wired,
+                owns: vec!["trainer".to_string()],
+                display_only: false,
+            },
+            ClusterSessionMemberView {
+                device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+                name: "Pixel 8".to_string(),
+                platform: ClusterPlatform::Phone,
+                role: SessionMemberRole::Mirrored,
+                presence: sb_domain::Presence::Current,
+                transport: ClusterTransportKind::Wifi,
+                owns: vec!["heart_rate".to_string()],
+                display_only: false,
+            },
+        ],
+        leases: vec![ClusterSessionLeaseView {
+            peripheral_id: "fenix-hrm-pro".to_string(),
+            name: "HR strap B".to_string(),
+            kind: "heart_rate".to_string(),
+            owner_device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+            owner_device_name: "Pixel 8".to_string(),
+            capability: PeripheralCapability::Control,
+            score: 3,
+            rssi_dbm: Some(-52),
+            rtt_p95_ms: Some(18),
+            loss_permille: Some(2),
+            active_permit: Some(ClusterSessionPermitView {
+                holder_device_id: "a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string(),
+                fence: 7,
+                expires_in_ms: 2_100,
+            }),
+            state: PeripheralState::Permit,
+            via_device_id: Some("a41f0b2c3d4e5f60718293a4b5c6d7e8".to_string()),
+            via_device_name: Some("Pixel 8".to_string()),
+            received_age_ms: Some(420),
+        }],
+        reconnecting: false,
+        notice: Some(ClusterSessionNoticeView {
+            kind: SessionNoticeKind::RoleChange,
+            severity: NoticeSeverity::Info,
+            at_ms: 1_798_342_697_000,
+        }),
+    }
+}
+
+#[test]
+fn the_golden_session_block_uses_the_exact_camel_case_fields_and_words() {
+    let mut view = view_with_pairing();
+    view.session = Some(session_view_with_everything());
+    let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+    let expected = serde_json::json!({
+        "sessionId": "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+        "rideId": "8f3c2a1b4d5e6f708192a3b4c5d6e7f8",
+        "role": "main",
+        "fence": 7,
+        "quorum": {"members": 3, "quorum": 2, "held": true, "pair": false},
+        "members": [
+            {
+                "deviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+                "name": "LP-XPS 15",
+                "platform": "laptop",
+                "role": "main",
+                "presence": "current",
+                "transport": "wired",
+                "owns": ["trainer"],
+                "displayOnly": false
+            },
+            {
+                "deviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+                "name": "Pixel 8",
+                "platform": "phone",
+                "role": "mirrored",
+                "presence": "current",
+                "transport": "wifi",
+                "owns": ["heart_rate"],
+                "displayOnly": false
+            }
+        ],
+        "leases": [{
+            "peripheralId": "fenix-hrm-pro",
+            "name": "HR strap B",
+            "kind": "heart_rate",
+            "ownerDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+            "ownerDeviceName": "Pixel 8",
+            "capability": "control",
+            "score": 3,
+            "rssiDbm": -52,
+            "rttP95Ms": 18,
+            "lossPermille": 2,
+            "activePermit": {
+                "holderDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+                "fence": 7,
+                "expiresInMs": 2100
+            },
+            "state": "permit",
+            "viaDeviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+            "viaDeviceName": "Pixel 8",
+            "receivedAgeMs": 420
+        }],
+        "reconnecting": false,
+        "notice": {
+            "kind": "role_change",
+            "severity": "info",
+            "atMs": 1_798_342_697_000i64
+        }
+    });
+    assert_eq!(json["session"], expected);
+    // NFR-55: the internal weight and the reach never reach the contract.
+    let text = serde_json::to_string(&cluster_state_dto(&view)).unwrap();
+    assert!(!text.contains("weight"), "{text}");
+    assert!(!text.contains("reach"), "{text}");
+}
+
+#[test]
+fn an_empty_session_block_serialises_nulls_and_the_pair_rule_quorum() {
+    let mut view = view_with_pairing();
+    let mut session = session_view_with_everything();
+    session.role = SessionMemberRole::Mirrored;
+    session.ride_id = None;
+    session.quorum = ClusterSessionQuorumView {
+        members: 2,
+        quorum: 1,
+        held: true,
+        pair: true,
+    };
+    session.leases[0].active_permit = None;
+    session.leases[0].state = PeripheralState::Permit;
+    session.leases[0].capability = PeripheralCapability::Read;
+    session.leases[0].rssi_dbm = None;
+    session.leases[0].rtt_p95_ms = None;
+    session.leases[0].loss_permille = None;
+    session.leases[0].via_device_id = None;
+    session.leases[0].via_device_name = None;
+    session.leases[0].received_age_ms = None;
+    session.members[1].role = SessionMemberRole::DisplayOnly;
+    session.members[1].display_only = true;
+    session.members[1].owns.clear();
+    session.notice = None;
+    session.reconnecting = true;
+    view.session = Some(session);
+    let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+    let session = &json["session"];
+    assert_eq!(session["rideId"], serde_json::Value::Null);
+    assert_eq!(session["notice"], serde_json::Value::Null);
+    assert_eq!(session["role"], serde_json::json!("mirrored"));
+    assert_eq!(
+        session["quorum"],
+        serde_json::json!({"members": 2, "quorum": 1, "held": true, "pair": true})
+    );
+    assert_eq!(
+        session["members"][1]["role"],
+        serde_json::json!("displayOnly")
+    );
+    assert_eq!(
+        session["members"][1]["displayOnly"],
+        serde_json::json!(true)
+    );
+    assert_eq!(session["reconnecting"], serde_json::json!(true));
+    assert_eq!(
+        session["leases"][0]["activePermit"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        session["leases"][0]["capability"],
+        serde_json::json!("read")
+    );
+    assert_eq!(session["leases"][0]["rssiDbm"], serde_json::Value::Null);
+    assert_eq!(session["leases"][0]["viaDeviceId"], serde_json::Value::Null);
+    assert_eq!(
+        session["leases"][0]["receivedAgeMs"],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn the_lease_state_words_and_notice_severity_words_are_the_contract_words() {
+    for (state, word) in [
+        (PeripheralState::Permit, "permit"),
+        (PeripheralState::Lost, "lost"),
+        (PeripheralState::Halted, "halted"),
+        (PeripheralState::Stale, "stale"),
+    ] {
+        assert_eq!(state.word(), word);
+        let mut view = view_with_pairing();
+        let mut session = session_view_with_everything();
+        session.leases[0].state = state;
+        view.session = Some(session);
+        let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+        assert_eq!(
+            json["session"]["leases"][0]["state"],
+            serde_json::json!(word)
+        );
+    }
+    for (severity, word) in [
+        (NoticeSeverity::Info, "info"),
+        (NoticeSeverity::Warning, "warning"),
+    ] {
+        assert_eq!(severity.word(), word);
+        let mut view = view_with_pairing();
+        let mut session = session_view_with_everything();
+        session.notice = Some(ClusterSessionNoticeView {
+            kind: SessionNoticeKind::QuorumLoss,
+            severity,
+            at_ms: 1,
+        });
+        view.session = Some(session);
+        let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+        assert_eq!(
+            json["session"]["notice"]["severity"],
+            serde_json::json!(word)
+        );
+        assert_eq!(
+            json["session"]["notice"]["kind"],
+            serde_json::json!("quorum_loss")
+        );
+    }
 }

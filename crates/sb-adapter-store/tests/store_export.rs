@@ -582,6 +582,9 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
                     | "cluster_replication_meta"
                     | "cluster_replication_tombstones"
                     | "cluster_replication_cursors"
+                    | "cluster_session_meta"
+                    | "cluster_session_members"
+                    | "cluster_session_permits"
             )
         })
         .collect();

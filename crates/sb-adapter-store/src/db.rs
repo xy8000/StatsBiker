@@ -281,6 +281,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0039_drop_cluster_replication_replaced.sql"),
         backfill: None,
     },
+    Migration {
+        version: 40,
+        sql: include_str!("../migrations/0040_cluster_session.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -288,7 +293,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 39;
+pub const CURRENT_SCHEMA_VERSION: u32 = 40;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended

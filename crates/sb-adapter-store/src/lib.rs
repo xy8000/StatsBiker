@@ -49,6 +49,7 @@
 
 mod cluster;
 mod cluster_replication;
+mod cluster_session;
 mod db;
 mod duplicates;
 mod export;

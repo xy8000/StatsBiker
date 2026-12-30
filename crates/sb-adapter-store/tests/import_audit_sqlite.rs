@@ -316,11 +316,11 @@ fn migration_33_applies_on_a_fresh_store_and_on_a_store_at_32() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39, "migration 35 is recorded in user_version");
+    assert_eq!(version, 40, "migration 35 is recorded in user_version");
     // Roll back to a store at 32: the migration-33 tables are gone and the
     // two widened CHECKs shrink back with them (a garmin row can no longer
     // be written until migration 34 runs again).
-    raw.execute_batch("DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self;")
+    raw.execute_batch("DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_session_permits; DROP TABLE cluster_session_members; DROP TABLE cluster_session_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self;")
         .unwrap();
     raw.pragma_update(None, "user_version", 32).unwrap();
     drop(raw);
@@ -330,7 +330,7 @@ fn migration_33_applies_on_a_fresh_store_and_on_a_store_at_32() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39);
+    assert_eq!(version, 40);
     let log = store.import_audit().unwrap();
     assert!(log.entries.is_empty(), "the log starts empty again");
     assert_eq!(

@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
-    ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent,
-    LinkOutcome, PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState, PortError,
-    RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
+    ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSessionState,
+    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS,
+    DialIntent, LinkOutcome, PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState,
+    PortError, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -365,6 +365,8 @@ struct ServiceData {
     /// How the last pairing attempt ended (CLU-02, issue 515).
     pairing_outcome: Option<PairingOutcome>,
     replication: Vec<PeerReplicationState>,
+    /// The session block a test seeds (Cluster-Session plan §4.6).
+    session: Option<ClusterSessionState>,
     snapshots: usize,
     connect_calls: usize,
     connect_refused: bool,
@@ -393,6 +395,7 @@ impl FakeClusterService {
                 pairing: None,
                 pairing_outcome: None,
                 replication: Vec::new(),
+                session: None,
                 snapshots: 0,
                 connect_calls: 0,
                 connect_refused: false,
@@ -451,6 +454,14 @@ impl FakeClusterService {
         }
     }
 
+    /// Seed the session block of the snapshot (the session contract of
+    /// CS-03); `None` reads as no session.
+    pub fn set_session(&self, session: Option<ClusterSessionState>) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session = session;
+        }
+    }
+
     /// Seed a refused row.
     pub fn add_refused(&self, peer: RefusedPeer) {
         if let Ok(mut data) = self.data.lock() {
@@ -505,6 +516,7 @@ impl FakeClusterService {
             data_version: 37,
             replication: data.replication.clone(),
             discovery,
+            session: data.session.clone(),
         }
     }
 
@@ -554,6 +566,7 @@ impl ClusterServicePort for FakeClusterService {
                 data_version: 37,
                 replication: Vec::new(),
                 discovery: ClusterDiscoveryState::Settled,
+                session: None,
             },
         }
     }

@@ -56,7 +56,7 @@ fn a_fresh_store_migrates_to_27_and_has_an_empty_model() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39, "migration 35 is recorded in user_version");
+    assert_eq!(version, 40, "migration 35 is recorded in user_version");
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -84,6 +84,11 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
             .unwrap();
         raw.execute("DROP TABLE cluster_peers", []).unwrap();
         raw.execute("DROP TABLE cluster_self", []).unwrap();
+        raw.execute("DROP TABLE cluster_session_permits", [])
+            .unwrap();
+        raw.execute("DROP TABLE cluster_session_members", [])
+            .unwrap();
+        raw.execute("DROP TABLE cluster_session_meta", []).unwrap();
         raw.execute("DROP TABLE cluster_link_state", []).unwrap();
         undo_import_provenance(&raw);
         raw.pragma_update(None, "user_version", 25).unwrap();
@@ -93,7 +98,7 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39);
+    assert_eq!(version, 40);
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))

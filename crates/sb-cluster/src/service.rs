@@ -458,6 +458,7 @@ impl Inner {
                 data_version: self.config.data_version,
                 replication: Vec::new(),
                 discovery,
+                session: None,
             };
         };
         // CLU-02 (issue 544): a refusal beside a pairing is carried separately
@@ -525,6 +526,7 @@ impl Inner {
             data_version: self.config.data_version,
             replication,
             discovery,
+            session: None,
         }
     }
 

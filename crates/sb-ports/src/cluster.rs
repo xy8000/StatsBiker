@@ -16,6 +16,9 @@
 
 use crate::clock::ClockPort;
 use crate::cluster_replication::PeerReplicationState;
+use crate::cluster_session::{
+    ClusterSessionState, ProxiedReading, PublishedPeripheral, SessionCommand,
+};
 use crate::error::PortError;
 
 /// The DNS-SD service type both sides advertise and browse (plan §5.2).
@@ -545,6 +548,9 @@ pub struct ClusterSnapshot {
     /// renews it on that interval), `settled` when the look has not been
     /// refreshed for an interval.
     pub discovery: ClusterDiscoveryState,
+    /// The session block of the snapshot (Cluster-Session plan §4.1, §4.6,
+    /// CLU-03, CLU-15, CLU-19): `Some` whenever a session exists.
+    pub session: Option<ClusterSessionState>,
 }
 
 impl ClusterSnapshot {
@@ -768,6 +774,27 @@ pub trait ClusterServicePort {
     /// issue 514) — the diagnostics report carries them. An adapter that
     /// records none answers empty.
     fn ignored_adverts(&self) -> Vec<IgnoredAdvert> {
+        Vec::new()
+    }
+
+    /// Publish the peripherals this device holds a live link to into the
+    /// session inventory (CLU-15, plan §4.1): the shell's cluster lane feeds
+    /// this from the session owner's device registry every pass. The default
+    /// is a no-op until the session lane is wired (CS-04 onward).
+    fn publish_peripherals(&self, _peripherals: &[PublishedPeripheral]) {}
+
+    /// Publish one proxied reading from a peripheral this device owns
+    /// (CLU-16): the owner receipt timestamp travels with the sample.
+    fn publish_reading(&self, _reading: &ProxiedReading) {}
+
+    /// Send one command for a peripheral — routed to the owner, written by
+    /// the owner under its on-demand permit and acknowledged back (CLU-07,
+    /// CLU-16). There is no `take_over` call (Q65 = a).
+    fn send_command(&self, _command: &SessionCommand) {}
+
+    /// The live readings proxied from other members' peripherals (CLU-16),
+    /// newest first; empty when no session runs.
+    fn proxied_readings(&self) -> Vec<ProxiedReading> {
         Vec::new()
     }
 }
@@ -1003,6 +1030,7 @@ mod tests {
                 last_hlc: None,
             }],
             discovery: ClusterDiscoveryState::Settled,
+            session: None,
         };
         assert!(snapshot.is_paired("p1"));
         assert_eq!(
@@ -1024,6 +1052,85 @@ mod tests {
         assert_eq!(view, ("418907".to_string(), 20_000, 20_000));
         assert!(pairing_view(&snapshot, &FixedClock(220_000)).is_none());
         assert!(pairing_view(&snapshot, &FixedClock(99_000)).is_none());
+    }
+
+    /// A service that implements only the core methods: the session methods
+    /// of [`ClusterServicePort`] keep their no-op defaults until the session
+    /// lane is wired (CS-04 onward), and the default bodies are exercised
+    /// here (CS-03).
+    struct CoreOnlyService;
+
+    fn empty_snapshot() -> ClusterSnapshot {
+        ClusterSnapshot {
+            this_device: ThisDevice {
+                id: "self".to_string(),
+                short_id: "self".to_string(),
+                name: "LP".to_string(),
+                platform: ClusterPlatform::Laptop,
+                transport: ClusterTransportKind::Unknown,
+            },
+            nearby: Vec::new(),
+            paired: Vec::new(),
+            refused: Vec::new(),
+            links: Vec::new(),
+            pairing: None,
+            pairing_outcome: None,
+            protocol_version: CLUSTER_PROTOCOL_VERSION,
+            data_version: 40,
+            replication: Vec::new(),
+            discovery: ClusterDiscoveryState::Settled,
+            session: None,
+        }
+    }
+
+    impl ClusterServicePort for CoreOnlyService {
+        fn snapshot(&self) -> ClusterSnapshot {
+            empty_snapshot()
+        }
+        fn refresh_discovery(&self) {}
+        fn scan_discovery(&self) {}
+        fn start_pairing(&self) -> ClusterSnapshot {
+            self.snapshot()
+        }
+        fn cancel_pairing(&self) -> ClusterSnapshot {
+            self.snapshot()
+        }
+        fn pair_with_code(&self, _device_id: &str, _code: &str) -> ClusterSnapshot {
+            self.snapshot()
+        }
+        fn connect(&self, _device_id: &str) -> ClusterSnapshot {
+            self.snapshot()
+        }
+        fn disconnect(&self, _device_id: &str) -> ClusterSnapshot {
+            self.snapshot()
+        }
+        fn unpair(&self, _device_id: &str) -> ClusterSnapshot {
+            self.snapshot()
+        }
+    }
+
+    #[test]
+    fn the_session_service_methods_default_to_noops_and_no_readings() {
+        let service = CoreOnlyService;
+        service.publish_peripherals(&[]);
+        service.publish_reading(&crate::ProxiedReading {
+            peripheral_id: "hr".to_string(),
+            metric: "heart_rate".to_string(),
+            value: 142,
+            owner_receipt_ms: 1_000,
+            via_device_id: "peer".to_string(),
+        });
+        service.send_command(&crate::SessionCommand {
+            command_id: "c1".to_string(),
+            peripheral_id: "trainer".to_string(),
+            action: "set_target".to_string(),
+            value: Some(210),
+            fence: 7,
+            requested_at_ms: 1_000,
+        });
+        assert!(service.proxied_readings().is_empty());
+        assert!(service.ignored_adverts().is_empty());
+        assert!(service.snapshot().session.is_none());
     }
 
     #[test]

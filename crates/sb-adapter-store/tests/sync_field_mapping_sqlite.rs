@@ -345,7 +345,7 @@ fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39, "migration 35 is recorded in user_version");
+    assert_eq!(version, 40, "migration 35 is recorded in user_version");
     // Roll back to a store at 30: only the migration-31 table is gone.
     raw.execute("DROP TABLE sync_field_mapping", []).unwrap();
     raw.execute("DROP TABLE cluster_replication_cursors", [])
@@ -356,6 +356,11 @@ fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
         .unwrap();
     raw.execute("DROP TABLE cluster_peers", []).unwrap();
     raw.execute("DROP TABLE cluster_self", []).unwrap();
+    raw.execute("DROP TABLE cluster_session_permits", [])
+        .unwrap();
+    raw.execute("DROP TABLE cluster_session_members", [])
+        .unwrap();
+    raw.execute("DROP TABLE cluster_session_meta", []).unwrap();
     raw.execute("DROP TABLE cluster_link_state", []).unwrap();
     undo_import_provenance(&raw);
     raw.pragma_update(None, "user_version", 30).unwrap();
@@ -366,7 +371,7 @@ fn migration_31_applies_on_a_fresh_store_and_on_a_store_at_30() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39);
+    assert_eq!(version, 40);
     assert_eq!(
         store.field_mapping(SyncDestination::Intervals).unwrap(),
         FieldMapping::defaults(SyncDestination::Intervals)
