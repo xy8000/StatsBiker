@@ -6607,3 +6607,51 @@ partial failure + refusal, batch sync result lines / stop words / skips / refusa
   whether the summary opens is the core's answer, not the screen's. The guarded
   leave dialog keeps its `finish_ride` path (PLT-16 / SYNC-18 "unchanged
   paths").
+
+## Cluster link state — `Connected through cluster · <Device name>` (SYNC-16, CLU-23, 2026-12-29)
+
+The Intervals.icu destination row of the Sync screen reads the replicated
+`link: SyncLinkDto` on its `SyncDestinationRowDto` (owner gate landed in
+`sb-app`/`sb-shell-core`; the DTO carries `ownerDeviceId`, `ownerDeviceName`,
+`connectedThroughCluster`, `ownedHere`, `canConnectHere`).
+
+- **Owner as before** — `connectedThroughCluster: false`: the key entry
+  (`Save key` / `Replace key`), the credential line and `Disconnect` behave
+  exactly as today; no cluster line, no takeover action.
+- **A paired peer owns the link** — `Connected through cluster · <Device name>`
+  (`screens.sync.link.*` joined with `screens.sync.line.separator`) is drawn
+  inside the Intervals.icu section, the key entry and `Disconnect` are disabled
+  with the inline hint naming the owner device, and `Connect on this device`
+  sits underneath. The destination state word and `synced HH:MM` stay the
+  converged upload state from the DTO.
+- **Takeover** — `Connect on this device` opens the credential dialog in
+  takeover mode (`takeover` + `owner-name` props on `lib/credentialDialog.ts`):
+  title `Connect on this device`, the purpose line states that it drops the
+  connection on `<Device name>`, `No key saved` is not drawn. `Save key` calls
+  the existing `set_credential { destination: "intervals", apiKey }` (connect and
+  takeover are the same command; the key never travels between devices), then
+  `probe_credential { destination }`. While the write runs the action reads
+  `Connecting…` (`data-link-state="pending"`); on success the answer's status
+  names this device as owner and the row shows connected on this device.
+- **Replicated configuration stays editable on every paired device** — the
+  `Ride upload` switch row, the SYNC-15 `ATHLETE VALUES` control, the Field
+  mapping entry and the switches are ordinary controls with no lock; only the
+  credential and the link controls of a non-owner are disabled.
+- **History sync word** — unchanged: every history row prints
+  `ride.syncState` from the `ride_history` DTO, which is the converged
+  cluster-wide upload state (Q61 words; `pending` while the owner is offline).
+  No new word.
+- **Fixtures** — `ui/tests/fixtures/sync-status-cluster.json` (non-owner: no
+  local credential, `link.ownerDeviceName: "Pixel 8"`, `connectedThroughCluster:
+  true`, `canConnectHere: true`) plus the `sync-cluster` fixture set
+  (`?route=sync&fixture=sync-cluster`). The fixture harness mirrors the core:
+  `set_credential` for Intervals.icu on a cluster-read status answers a status
+  whose link is owned here, and `disconnectedStatusAnswer` writes the unowned
+  link record.
+- **Tests** — `ui/src/screens/SyncCluster.test.ts` (owner row, peer-owned row
+  with device name, disabled Disconnect on a stored record, unowned link,
+  takeover confirm + copy, takeover pending, failed save, take-over action
+  ignored when not offered, replicated controls editable, helper guards),
+  `ui/src/fixtures/transport.test.ts` (`sync-cluster` set),
+  `ui/e2e/sync-cluster.spec.ts` (390 px: read-only row + editable controls,
+  takeover walk, NFR-63 layout gate).

@@ -2185,6 +2185,24 @@ export const strings = {
             "Garmin Connect rejected the saved key. Replace it, or disconnect Garmin Connect."
         }
       },
+      // The cluster link state (SYNC-16, CLU-23; operator decisions
+      // 2026-12-29): a device that does not hold the Intervals.icu key reads
+      // the link read-only as `Connected through cluster · <Device name>`
+      // with `Connect on this device` underneath; the takeover asks for the
+      // key on this device and states that it drops the connection on the
+      // owner device. The device name is joined in `Sync.ts` (no placeholders
+      // in the catalogue).
+      link: {
+        throughCluster: "Connected through cluster",
+        hintLead: "The Intervals.icu key stays on",
+        hintTail:
+          "Key entry and disconnect are disabled here until you connect on this device.",
+        connectHere: "Connect on this device",
+        connecting: "Connecting…",
+        takeoverTitle: "Connect on this device",
+        takeoverLead:
+          "Enter the Intervals.icu API key to take the link over. This drops the connection on"
+      },
       // The conflict sheet (UI-40, SYNC-05, `DSN-07 · Conflict — phone`): the
       // reason word, the differing fields (field / on this device / at
       // Intervals.icu), the audit-log consequence line and the three choices.

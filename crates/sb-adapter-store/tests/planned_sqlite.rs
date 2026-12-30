@@ -148,7 +148,7 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 37,
+        version, 38,
         "migrations 1 to 36 are recorded in user_version"
     );
 
@@ -324,7 +324,7 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
              ALTER TABLE ride_headers DROP COLUMN import_activity_id; \
              ALTER TABLE ride_headers DROP COLUMN import_format; \
              ALTER TABLE settings DROP COLUMN retention_policy; \
-             DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self;",
+             DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 10).unwrap();
@@ -344,5 +344,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 37);
+    assert_eq!(version, 38);
 }

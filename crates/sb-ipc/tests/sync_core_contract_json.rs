@@ -12,12 +12,13 @@ use sb_ipc::{
     AthleteValueConflictDto, AthleteValueProposalDto, AthleteValueRecordDto, AthleteValueRunDto,
     AthleteValuesDto, ConflictFieldDto, FieldMappingDto, FieldMappingFieldDto, GarminImportDto,
     HistoryRideDto, ResolveConflictDto, SetCredentialDto, SyncAuditDto, SyncAuditEntryDto,
-    SyncConflictDto, SyncCredentialDto, SyncDestinationRowDto, SyncQueueRowDto, SyncStateDto,
-    SyncStatusDto, sync_switches_dto,
+    SyncConflictDto, SyncCredentialDto, SyncDestinationRowDto, SyncLinkDto, SyncQueueRowDto,
+    SyncStateDto, SyncStatusDto, sync_link_dto, sync_switches_dto,
 };
 
 const SYNC_QUEUE_ROW_GOLDEN: &str = include_str!("golden/sync_queue_row_dto.json");
 const SYNC_DESTINATION_ROW_GOLDEN: &str = include_str!("golden/sync_destination_row_dto.json");
+const SYNC_LINK_GOLDEN: &str = include_str!("golden/sync_link_dto.json");
 const FIELD_MAPPING_FIELD_GOLDEN: &str = include_str!("golden/field_mapping_field_dto.json");
 const FIELD_MAPPING_GOLDEN: &str = include_str!("golden/field_mapping_dto.json");
 const ATHLETE_VALUE_RECORD_GOLDEN: &str = include_str!("golden/athlete_value_record_dto.json");
@@ -198,6 +199,7 @@ fn status_empty() -> SyncStatusDto {
                 remote_id: None,
                 ride_id: None,
                 credential: credential_none(),
+                link: link_unowned(),
             },
             SyncDestinationRowDto {
                 destination: "strava",
@@ -207,11 +209,50 @@ fn status_empty() -> SyncStatusDto {
                 remote_id: None,
                 ride_id: None,
                 credential: credential_none(),
+                link: link_unowned(),
             },
         ],
         field_mapping: Some(field_mapping_strava()),
         athlete_values: Some(athlete_values_fresh()),
         garmin_import: Some(garmin_import_fresh()),
+    }
+}
+
+/// The link state of a fresh store (CLU-20, plan §10.3): no link record at
+/// all — no owner named, nothing connected through the cluster, this device
+/// may connect.
+fn link_unowned() -> SyncLinkDto {
+    SyncLinkDto {
+        owner_device_id: None,
+        owner_device_name: None,
+        connected_through_cluster: false,
+        owned_here: false,
+        can_connect_here: true,
+    }
+}
+
+/// The link state of the Intervals.icu row: this device owns the link and
+/// holds the key, so no `Connect on this device` is offered.
+fn link_owned_here() -> SyncLinkDto {
+    SyncLinkDto {
+        owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".into()),
+        owner_device_name: Some("Laptop".into()),
+        connected_through_cluster: false,
+        owned_here: true,
+        can_connect_here: false,
+    }
+}
+
+/// The link state of the Strava row: a paired peer holds the key —
+/// `Connected through cluster · Pixel 8` with `Connect on this device`
+/// underneath (plan §10.1 decision 6).
+fn link_paired_peer() -> SyncLinkDto {
+    SyncLinkDto {
+        owner_device_id: Some("a1b2c3d4e5f60718293a4b5c6d8f3e9".into()),
+        owner_device_name: Some("Pixel 8".into()),
+        connected_through_cluster: true,
+        owned_here: false,
+        can_connect_here: true,
     }
 }
 
@@ -226,6 +267,7 @@ fn destination_row_intervals() -> SyncDestinationRowDto {
         remote_id: None,
         ride_id: None,
         credential: credential_saved(),
+        link: link_owned_here(),
     }
 }
 
@@ -241,6 +283,7 @@ fn destination_row_strava() -> SyncDestinationRowDto {
         remote_id: Some("2847193642".into()),
         ride_id: Some("8f3c2a1b".into()),
         credential: credential_saved(),
+        link: link_paired_peer(),
     }
 }
 
@@ -438,7 +481,8 @@ fn sync_status_dto_golden() {
 #[test]
 fn sync_destination_row_dto_golden() {
     // The Strava tile of `DESTINATIONS` (DSN-07 2026-12-12): synced, the
-    // upload id as the remote id and the ride it belongs to.
+    // upload id as the remote id and the ride it belongs to, the link held by
+    // a paired peer (`Connected through cluster · Pixel 8`, CLU-21).
     let json = serde_json::to_value(destination_row_strava()).unwrap();
     assert_golden(json.clone(), SYNC_DESTINATION_ROW_GOLDEN);
     assert_eq!(
@@ -447,6 +491,7 @@ fn sync_destination_row_dto_golden() {
             "credential",
             "destination",
             "lastSyncedAtEpochMs",
+            "link",
             "queuedCount",
             "remoteId",
             "rideId",
@@ -459,6 +504,10 @@ fn sync_destination_row_dto_golden() {
     assert_eq!(json["rideId"], "8f3c2a1b");
     assert_eq!(json["credential"]["state"], "saved");
     assert_eq!(json["credential"]["lastFour"], "7f2a");
+    assert_eq!(json["link"]["ownerDeviceName"], "Pixel 8");
+    assert_eq!(json["link"]["connectedThroughCluster"], true);
+    assert_eq!(json["link"]["ownedHere"], false);
+    assert_eq!(json["link"]["canConnectHere"], true);
     let empty = serde_json::to_value(SyncDestinationRowDto {
         destination: "intervals",
         state: "notConfigured",
@@ -467,6 +516,7 @@ fn sync_destination_row_dto_golden() {
         remote_id: None,
         ride_id: None,
         credential: credential_none(),
+        link: link_unowned(),
     })
     .unwrap();
     assert!(empty["remoteId"].is_null());
@@ -475,6 +525,52 @@ fn sync_destination_row_dto_golden() {
     assert_eq!(empty["credential"]["state"], "none");
     assert_eq!(empty["credential"]["saved"], false);
     assert!(empty["credential"]["lastFour"].is_null());
+    // No link record: the link object is always present, naming no owner.
+    assert!(empty["link"]["ownerDeviceId"].is_null());
+    assert!(empty["link"]["ownerDeviceName"].is_null());
+    assert_eq!(empty["link"]["connectedThroughCluster"], false);
+    assert_eq!(empty["link"]["ownedHere"], false);
+    assert_eq!(empty["link"]["canConnectHere"], true);
+}
+
+#[test]
+fn sync_link_dto_golden() {
+    // The link of a destination held by a paired peer (CLU-20, CLU-21, plan
+    // §10.3): the owner device named, `Connected through cluster`, and
+    // `Connect on this device` offered.
+    let json = serde_json::to_value(link_paired_peer()).unwrap();
+    assert_golden(json.clone(), SYNC_LINK_GOLDEN);
+    assert_eq!(
+        sorted_keys(&json),
+        [
+            "canConnectHere",
+            "connectedThroughCluster",
+            "ownedHere",
+            "ownerDeviceId",
+            "ownerDeviceName",
+        ]
+    );
+    assert_eq!(json["ownerDeviceId"], "a1b2c3d4e5f60718293a4b5c6d8f3e9");
+    assert_eq!(json["ownerDeviceName"], "Pixel 8");
+    assert_eq!(json["connectedThroughCluster"], true);
+    assert_eq!(json["ownedHere"], false);
+    assert_eq!(json["canConnectHere"], true);
+    // The view mapping of the core answers the same five fields.
+    let owned = sync_link_dto(&sb_app::SyncLinkView {
+        owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".into()),
+        owner_device_name: Some("Laptop".into()),
+        connected_through_cluster: false,
+        owned_here: true,
+        can_connect_here: false,
+    });
+    assert_eq!(owned, link_owned_here());
+    let unowned = sync_link_dto(&sb_app::SyncLinkView::unowned());
+    assert_eq!(unowned, link_unowned());
+    // The negative contract: no key, no secret and no connect wording in the
+    // DTO — the copy lives in `ui/src/copy/strings.ts`.
+    let text = serde_json::to_string(&json).unwrap();
+    assert!(!text.contains("key"));
+    assert!(!text.contains("Key"));
 }
 
 #[test]

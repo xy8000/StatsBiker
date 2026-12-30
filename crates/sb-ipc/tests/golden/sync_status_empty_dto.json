@@ -44,6 +44,13 @@
         "saved": false,
         "lastFour": null,
         "state": "none"
+      },
+      "link": {
+        "ownerDeviceId": null,
+        "ownerDeviceName": null,
+        "connectedThroughCluster": false,
+        "ownedHere": false,
+        "canConnectHere": true
       }
     },
     {
@@ -57,6 +64,13 @@
         "saved": false,
         "lastFour": null,
         "state": "none"
+      },
+      "link": {
+        "ownerDeviceId": null,
+        "ownerDeviceName": null,
+        "connectedThroughCluster": false,
+        "ownedHere": false,
+        "canConnectHere": true
       }
     }
   ],

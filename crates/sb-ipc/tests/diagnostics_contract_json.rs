@@ -12,7 +12,7 @@
 
 use sb_ipc::{
     CapabilityRowDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto,
-    SyncCredentialDto, SyncDestinationRowDto, SyncStatusDto, capability_row_dto,
+    SyncCredentialDto, SyncDestinationRowDto, SyncLinkDto, SyncStatusDto, capability_row_dto,
     diagnostics_report_dto, storage_dto, sync_switches_dto,
 };
 
@@ -147,6 +147,13 @@ fn sync_summary() -> SyncStatusDto {
                     last_four: Some("7f2a".into()),
                     state: "saved",
                 },
+                link: SyncLinkDto {
+                    owner_device_id: Some("9c1f0b2c3d4e5f60718293a4b5c6d8f3".into()),
+                    owner_device_name: Some("Laptop".into()),
+                    connected_through_cluster: false,
+                    owned_here: true,
+                    can_connect_here: false,
+                },
             },
             SyncDestinationRowDto {
                 destination: "strava",
@@ -159,6 +166,13 @@ fn sync_summary() -> SyncStatusDto {
                     saved: false,
                     last_four: None,
                     state: "none",
+                },
+                link: SyncLinkDto {
+                    owner_device_id: None,
+                    owner_device_name: None,
+                    connected_through_cluster: false,
+                    owned_here: false,
+                    can_connect_here: true,
                 },
             },
         ],

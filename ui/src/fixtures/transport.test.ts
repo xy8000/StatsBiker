@@ -72,6 +72,7 @@ describe("fixture transport", () => {
       "sync-rejected",
       "synced",
       "sync-sheets",
+      "sync-cluster",
       "backup-newer",
       "first-run",
       "setup-rows",

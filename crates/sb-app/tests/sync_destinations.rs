@@ -25,7 +25,8 @@ use sb_ports::{
     SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
 };
 use sb_testkit::{
-    InMemoryLog, InMemorySecrets, InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
+    InMemoryClusterReplication, InMemoryClusterTrust, InMemoryLog, InMemorySecrets,
+    InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
 };
 
 const STRAVA: Dest = Dest::Strava;
@@ -75,7 +76,16 @@ fn the_destination_list_reads_each_destination_from_its_own_records() {
         .audit_append(&uploaded_row(&ride, STRAVA, 5_000, "uploaded"))
         .expect("the Strava audit row appends");
 
-    let status = sync_status(&switches, &queue, &records, &secrets, &log).expect("status reads");
+    let status = sync_status(sb_app::SyncStatusPorts {
+        switches: &switches,
+        queue: &queue,
+        records: &records,
+        secrets: &secrets,
+        log: &log,
+        links: &InMemoryClusterReplication::new(),
+        trust: &InMemoryClusterTrust::new(),
+    })
+    .expect("status reads");
     let words: Vec<&str> = status
         .destinations
         .iter()
@@ -127,7 +137,16 @@ fn the_newest_upload_identifies_the_row_and_a_fresh_destination_has_none() {
     let log = InMemoryLog::default();
 
     // Nothing uploaded yet: both rows carry no identity and read `notConfigured`.
-    let fresh = sync_status(&switches, &queue, &records, &secrets, &log).expect("status reads");
+    let fresh = sync_status(sb_app::SyncStatusPorts {
+        switches: &switches,
+        queue: &queue,
+        records: &records,
+        secrets: &secrets,
+        log: &log,
+        links: &InMemoryClusterReplication::new(),
+        trust: &InMemoryClusterTrust::new(),
+    })
+    .expect("status reads");
     assert_eq!(fresh.destinations.len(), 2);
     for row in &fresh.destinations {
         assert_eq!(row.state, "notConfigured");
@@ -166,7 +185,16 @@ fn the_newest_upload_identifies_the_row_and_a_fresh_destination_has_none() {
         .enqueue(&waiting, INTERVALS, 3_000, "fnv1a64:cccc")
         .expect("queues");
 
-    let status = sync_status(&switches, &queue, &records, &secrets, &log).expect("status reads");
+    let status = sync_status(sb_app::SyncStatusPorts {
+        switches: &switches,
+        queue: &queue,
+        records: &records,
+        secrets: &secrets,
+        log: &log,
+        links: &InMemoryClusterReplication::new(),
+        trust: &InMemoryClusterTrust::new(),
+    })
+    .expect("status reads");
     let intervals = &status.destinations[0];
     assert_eq!(intervals.state, "queued");
     assert_eq!(intervals.queued_count, 1);

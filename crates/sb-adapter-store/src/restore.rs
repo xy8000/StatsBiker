@@ -978,10 +978,19 @@ fn required_section<'a, T>(value: &'a Option<Vec<T>>, name: &str) -> Result<&'a 
     })
 }
 
+/// The six kind words of the replication chain (`EntityKind::ALL`: ride,
+/// setting, template, planned, link, upload — plan §10.3).
+fn replication_kinds() -> Vec<&'static str> {
+    sb_ports::EntityKind::ALL
+        .iter()
+        .map(|kind| kind.word())
+        .collect()
+}
+
 /// Write every section inside the open transaction. The order follows the
 /// foreign keys: tombstones before rides (a deleted ride id may never be
 /// reused), rides before everything naming a ride, merges after rides.
-/// Validate the format-3 replication section: the four kind words, a
+/// Validate the format-3 replication section: the six kind words, a
 /// non-empty entity id, non-negative HLC fields, `local_seq >= 1` and unique
 /// sequences across both tables (they are one chain).
 fn validate_cluster_replication(document: &Document) -> Result<(), PortError> {
@@ -989,7 +998,7 @@ fn validate_cluster_replication(document: &Document) -> Result<(), PortError> {
         return Ok(());
     };
     let mut seen: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
-    let kinds = ["ride", "setting", "template", "planned"];
+    let kinds = replication_kinds();
     for row in &replication.meta {
         if !kinds.contains(&row.entity_kind.as_str()) {
             return Err(restore_error(format!(

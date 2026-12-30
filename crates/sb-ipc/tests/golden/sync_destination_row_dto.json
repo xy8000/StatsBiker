@@ -9,5 +9,12 @@
     "saved": true,
     "lastFour": "7f2a",
     "state": "saved"
+  },
+  "link": {
+    "ownerDeviceId": "a1b2c3d4e5f60718293a4b5c6d8f3e9",
+    "ownerDeviceName": "Pixel 8",
+    "connectedThroughCluster": true,
+    "ownedHere": false,
+    "canConnectHere": true
   }
 }

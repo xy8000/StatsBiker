@@ -42,6 +42,10 @@ pub struct EngineOutput {
     pub frames: Vec<Frame>,
     pub refuse: Option<RefusalReason>,
     pub close: bool,
+    /// Destinations whose OS-keystore credential has to be deleted right now:
+    /// a `link` record naming another device was applied (plan §10.6 point 2).
+    /// The service deletes the key before it sends anything else of this step.
+    pub key_releases: Vec<String>,
 }
 
 /// The header fields of one `RepRecord` frame of the peer.
@@ -371,6 +375,15 @@ impl ReplicationEngine {
         match store.apply_remote(&replicated, &self.own_device_id, now_ms) {
             Ok(outcome) => {
                 self.note_applied(kind, &entity_id, &replicated.payload, outcome);
+                // A link record that stopped naming this device releases this
+                // device's keystore key — the service deletes it before it
+                // sends or applies anything else (plan §10.6 point 2).
+                if outcome == sb_ports::ApplyOutcome::Applied
+                    && let Some(destination) =
+                        link_key_release(kind, &entity_id, &replicated.payload, &self.own_device_id)
+                {
+                    out.key_releases.push(destination);
+                }
             }
             Err(_) => return self.fail(store, out),
         }
@@ -634,12 +647,45 @@ impl ReplicationEngine {
         out
     }
 
+    /// The lane stops in an error after a refused keystore deletion (plan
+    /// §10.6 point 2): the cursor keeps `blocked` and the next run repeats the
+    /// apply — never a silent "carry on".
+    pub fn mark_key_release_failed(&mut self) {
+        self.failed = true;
+        self.cursor_state = ReplicationState::Blocked;
+        self.note("replication lane stopped: the released credential was not deleted".to_string());
+    }
+
     fn note(&mut self, note: String) {
         if self.notes.len() >= 64 {
             self.notes.remove(0);
         }
         self.notes.push(note);
     }
+}
+
+/// The destination whose OS-keystore credential a just-applied `link` record
+/// releases (plan §10.6 point 2): a link payload that names another device —
+/// or nobody, the unowned release — while `own_device_id` is the one that
+/// applied it. Any other kind and a record that names this device answer
+/// `None`.
+pub fn link_key_release(
+    kind: EntityKind,
+    entity_id: &str,
+    payload: &[u8],
+    own_device_id: &str,
+) -> Option<String> {
+    if kind != EntityKind::Link {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(payload).ok()?;
+    let owner = value
+        .get("ownerDeviceId")
+        .and_then(serde_json::Value::as_str);
+    if owner == Some(own_device_id) {
+        return None;
+    }
+    Some(entity_id.to_string())
 }
 
 /// Convert a port HLC to the wire shape.
@@ -1115,9 +1161,9 @@ mod tests {
         handshake(&mut engine, &mut store);
         let out = engine.on_frame(&Frame::Ping, &mut store, 300);
         assert!(out.frames.is_empty() && !out.close && out.refuse.is_none());
-        // A quiescent store sends its four digests once.
+        // A quiescent store sends its six digests once.
         let out = engine.tick(&mut store, 400);
-        assert_eq!(out.frames.len(), 4);
+        assert_eq!(out.frames.len(), 6);
         let again = engine.tick(&mut store, 500);
         assert!(again.frames.is_empty(), "the digests are not repeated");
     }
@@ -1398,7 +1444,7 @@ mod tests {
         let mut engine = ReplicationEngine::new("aa", "bb");
         handshake(&mut engine, &mut store);
         let quiet = engine.tick(&mut store, 200);
-        assert_eq!(quiet.frames.len(), 4, "only the digests of the empty store");
+        assert_eq!(quiet.frames.len(), 6, "only the digests of the empty store");
         store.fail.set("seed-add");
         let out = engine.tick(&mut store, 300);
         assert!(

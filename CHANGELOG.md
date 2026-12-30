@@ -8,6 +8,98 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.27 — 2026-12-30
+
+### Features
+
+- **ui**: cluster link state on the Intervals.icu row (SYNC-16, CLU-23) (`9f388890`)
+- **sync**: link owner gate, start-up reconcile, SyncLinkDto contract and the backup roundtrip (CLU-20/21, SYNC-15/16) (`10bdce13`)
+- **retention**: prune the replication tombstones on the retention policy (Q60) (`71e11391`)
+- **cluster**: engine releases the keystore key of a displaced link record (`f3152b55`)
+- **cluster**: BE — link record, replicated sync config and converged upload state in the store (CLU-20/21, SYNC-15/16) (`94b5677a`)
+- **ui**: History multi-select — checkbox column, filter-applies-first selection, batch Delete/Sync bar wide + compact (#419 UI) (`6f7a8311`)
+- **ui**: SYNC-18 — the Discard/Save dialog after End workout for rides under five minutes (#588) (`b4de98ee`)
+- **sync**: SYNC-08 §6 / DATA-09 — batch sync_rides and delete_rides + remoteTargets read (#419 BE) (`9b79cef5`)
+- **be**: SYNC-18 — short-ride end decision: Discard or Save under 5:00 wall clock (`9f8898ed`)
+- **cluster**: replication status UI — REPLICATION section, reconverged line, HLC line (CLU-23) (`de11d6b0`)
+- **sync**: SYNC-13 remote delete at Intervals.icu — RemoteDeletePort, delete_ride_with_remote, audit, contract (#417) (`5dc8b5a7`)
+
+### Fixes
+
+- the InMemorySecrets Debug deadlock, the reopen clock test and the duplicates schema version (`e4ac87b0`)
+- **cluster**: ten wrong pairing attempts per code (CLU-02, Q17) (`39469d05`)
+- **ci**: pin NDK r30 (30.0.16248370), the latest stable — 31.0.16996043 is r31-beta1 (`c7f6b54b`)
+- **ci**: pin the NDK by full version 31.0.16996043 — setup-ndk 404s on the r31 tag (`fd52c723`)
+- **ui**: delete confirmations state the consequence and ask `Also delete in Intervals.icu` (#417 UI, #418) (`c5b964fa`)
+- **be**: box the large SYNC-18 DTO variants for clippy (large_enum_variant) (`b698d2eb`)
+- **sb-adapter-export**: parse the launch breadcrumb epoch with ? (clippy::question_mark) (`c3c31693`)
+- launch breadcrumb per process start, Launch row names the newest start, first-paint e2e (`f62f89fe`)
+- cold start paints first and shell state exists before the window (issue 563) (`4c348386`)
+- **ui**: ride-details actions in the shared shell footer — Delete… · Export · Done (issue 416) (`f05d9757`)
+- **ui**: EXPORT block on the diagnostics content edge; connection log only under Diagnostics (#410, #411) (`dd35c5c8`)
+- notice actions follow the control mode — no Sim while already in SIM (NTC-04, #413) (`792c0b78`)
+- **ui**: keep sync/audit back origins, ride context and scroll reset; audit-log wide table again (#409, #414) (`84588b4a`)
+
+### Refactoring
+
+- **ui**: split the Workout screen into concern modules (`8263af79`)
+- **ui**: split the Settings screen into concern modules (`926fd836`)
+- **be**: point the boot-budget guard and the docs at lane_runtime.rs (`0491f763`)
+- **be**: extract the lane and tick runtime into lane_runtime.rs (`374ac66b`)
+- **sb-app**: split flow.rs into 11 capability submodules (`4e79965f`)
+- **ipc**: split sb-ipc lib.rs into domain modules (`0cfe50c8`)
+- split scripts/check-android-build.py into scripts/android_build_gate package (`de08ecec`)
+- NoticeActionSlots::count() — clear clippy::len_without_is_empty (NTC-04) (`54fcfd18`)
+
+### Documentation
+
+- **cluster**: regenerate the OpenProject mirror for the ten-attempt CLU-02 (`96308d26`)
+- **cluster**: record the remaining 2026-12-29 decisions — link state part 2, permit and event model, ack and stickiness rules (`1625c867`)
+- **planning**: record Q58 = a and the Q60 answer in the cluster-sync docs (`8fad2e3a`)
+- **cluster-session**: record the operator answers Q62-Q67 (Q65 stays open) in the questions file and the plan (`0c9cd5be`)
+- **cluster**: record the Intervals.icu link decisions of 2026-12-29 and plan the link-state slice (`e66c2c69`)
+- **openproject**: DSN-10 moves to Specified (approved 2026-12-29) (`9edbcc7b`)
+- **planning**: cluster-session plan — session roles, shared device inventory and mesh sharing (CLU-03…CLU-19) (`40adde69`)
+- **cluster**: DSN-10 approved by the operator — record the sign-off (`df13ff14`)
+- SYNC-18 — short rides under 5 minutes ask Discard or Save on End workout (#588) (`50436896`)
+- refresh stale facts in README and architecture README (`9fae8d7e`)
+
+### Tests
+
+- **store**: cover the replicated configuration payloads and rebuilders (`927669b6`)
+- **laptop**: keep the cluster command's data_version at the double's 37 (`38211e82`)
+- **laptop**: the e2e rehearsal and the cluster command tests follow migration 38 (`20e1e967`)
+- **laptop**: the schema service tests follow migration 38 (`ca8a03e4`)
+- **store**: bring the store tests onto schema 38 (migration 0038, cluster_link_state) (`017e53ac`)
+- **cluster**: the eight two-node link-state scenarios over real stores, and the clock of a reopened handle (`7a3a11de`)
+- **cluster**: the engine releases the displaced link's keystore key on apply, and a refused delete stops the lane (`9a8c544d`)
+- **ui**: cover the fallback arms of the touched readout and Devices helpers (`8999db55`)
+- **ui**: follow the ten-attempt pairing budget in the fixture and e2e (CLU-02, Q17) (`36335a33`)
+- **cluster**: link-state store tests, migration 38 docs and the REP_VERSION 2 expectations (`7737c140`)
+- laptop notice_actions expects Sim refused once the ride is in SIM (#413, NTC-04) (`5eaf4057`)
+- a second Sim tap in SIM is refused, not a silent re-acknowledge (#413, NTC-04) (`46199056`)
+
+### Chores
+
+- **ui**: read and write data-* attributes through dataset (typescript:S7761) (`702898bd`)
+- **ui**: mark public static property lists readonly (typescript:S1444) (`4b306d43`)
+- **ui**: prefer optional chain over guarded access (typescript:S6582) (`5875885f`)
+- **ui**: use .at(-1) instead of [length - 1] (typescript:S7755) (`e36a0522`)
+- **ui**: merge consecutive Array#push calls (typescript:S7778) (`c93a2cbe`)
+- **ui**: merge duplicate module imports (typescript:S3863) (`37cda0a5`)
+- **deps**: rusqlite 0.37->0.44, sha2 0.10->0.11, hkdf 0.12->0.13, getrandom 0.2->0.4 (`6e7c40a9`)
+- **android**: regenerate the Gradle verification metadata for AGP 9.5.3 / Kotlin 2.5.0 (`1eeb6565`)
+- **deps**: refresh Cargo.lock within ranges and the ui npm patches (`9ab1b6c3`)
+- **ci**: temporary workflow_dispatch job to regenerate the Android Gradle verification metadata (`06fb99f9`)
+- **ci**: temporary workflow to regenerate the Android Gradle verification metadata (`648646a2`)
+- **android**: bump the build stack — Kotlin 2.5.0, AGP 9.5.3, Gradle 9.9.4, NDK r31 (`fe547a56`)
+- **ci**: bump the GitHub Actions to their Node-24 majors (`a1a279b5`)
+- **android**: record jackson-datatype-json-org 2.15.3 (tauri 2.13 android runtime) in Gradle verification metadata (`3daf2ae0`)
+
+### Other changes
+
+- Create CODE_OF_CONDUCT.md (`26849f6a`)
+- SYNC-18 work package, amended rows, re-derived docs (#588) (`222d46d3`)
 ## v0.1.26 — 2026-12-29
 
 ### Features

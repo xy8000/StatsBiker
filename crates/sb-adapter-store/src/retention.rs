@@ -258,4 +258,24 @@ impl RetentionPort for SqliteStore {
         })
         .transpose()
     }
+
+    fn prune_replication_tombstones(
+        &mut self,
+        cutoff_epoch_ms: Option<u64>,
+    ) -> Result<u32, PortError> {
+        // keepForever: never prune (Q60).
+        let Some(cutoff) = cutoff_epoch_ms else {
+            return Ok(0);
+        };
+        let cutoff = i64::try_from(cutoff).map_err(|_| corrupt("cutoff_epoch_ms", cutoff))?;
+        let tx = self.write_tx().map_err(db_error)?;
+        let removed = tx
+            .execute(
+                "DELETE FROM cluster_replication_tombstones WHERE deleted_at_ms < ?1",
+                params![cutoff],
+            )
+            .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(u32::try_from(removed).unwrap_or(u32::MAX))
+    }
 }

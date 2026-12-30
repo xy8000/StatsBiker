@@ -271,6 +271,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0037_ride_discard.sql"),
         backfill: None,
     },
+    Migration {
+        version: 38,
+        sql: include_str!("../migrations/0038_cluster_link_state.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -278,7 +283,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 37;
+pub const CURRENT_SCHEMA_VERSION: u32 = 38;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -419,7 +424,20 @@ impl SqliteStore {
     /// Every connection is WAL and waits on the busy timeout, so the two see
     /// each other's committed rows (no write here is held open across a call).
     pub fn reopen(&self) -> Result<Self, PortError> {
-        Self::open(&self.path)
+        let store = Self::open(&self.path)?;
+        // The replication clock belongs to the device, not to one connection:
+        // a reopened handle (the sync queue, the engine's log, the cluster's
+        // replication store) stamps with the same clock as the one it came
+        // from — a handle without a clock stamps no local change at all.
+        let clock = self
+            .replication
+            .lock()
+            .ok()
+            .and_then(|stamp| stamp.clock.as_ref().map(std::sync::Arc::clone));
+        if let Some(clock) = clock {
+            store.set_replication_clock(clock);
+        }
+        Ok(store)
     }
 
     /// Install the replication clock (replication plan §4.5): the shell
@@ -429,6 +447,24 @@ impl SqliteStore {
     pub fn set_replication_clock(&self, clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync>) {
         if let Ok(mut stamp) = self.replication.lock() {
             stamp.clock = Some(clock);
+        }
+    }
+
+    /// The current instant of the installed replication clock (the wall clock
+    /// when none is installed) — for the queue instants the store sets itself
+    /// (the owner's upload queue loop of plan §10.7).
+    pub(crate) fn clock_now_ms(&self) -> i64 {
+        let clock = self
+            .replication
+            .lock()
+            .ok()
+            .and_then(|stamp| stamp.clock.as_ref().map(std::sync::Arc::clone));
+        match clock {
+            Some(clock) => clock(),
+            None => std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+                .unwrap_or(0),
         }
     }
 
@@ -841,7 +877,7 @@ mod tests {
         {
             let raw = Connection::open(&path).unwrap();
             raw.execute_batch(
-                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
+                "DROP TRIGGER ride_headers_import_provenance_insert; ALTER TABLE ride_headers DROP COLUMN import_source; ALTER TABLE ride_headers DROP COLUMN import_activity_id; ALTER TABLE ride_headers DROP COLUMN import_format; DROP TABLE import_audit; DROP TABLE import_state; DROP TABLE sync_athlete_value_proposals; DROP TABLE sync_athlete_values; DROP TABLE cluster_replication_cursors; DROP TABLE cluster_replication_replaced; DROP TABLE cluster_replication_tombstones; DROP TABLE cluster_replication_meta; DROP TABLE cluster_link_state; DROP TABLE cluster_peers; DROP TABLE cluster_self; DROP TABLE schema_history; DROP TABLE setup_state; DROP TABLE sync_field_mapping; PRAGMA user_version = 27;",
             )
             .unwrap();
         }
@@ -878,8 +914,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            10,
-            "the ten pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37) ran"
+            11,
+            "the eleven pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);
@@ -960,6 +996,14 @@ mod tests {
         assert_eq!(*version, 37);
         assert_eq!(*recorded, 36, "migration 36 committed before 37 runs");
         assert_eq!(*tables, 1, "migration 28's table exists when 37 runs");
+        assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
+        // The eleventh pending migration (38, the cluster link state —
+        // `cluster_link_state` and the two new entity kinds) runs after 37
+        // committed: still the one backup of the run.
+        let (version, files, recorded, tables) = &seen[10];
+        assert_eq!(*version, 38);
+        assert_eq!(*recorded, 37, "migration 37 committed before 38 runs");
+        assert_eq!(*tables, 1, "migration 28's table exists when 38 runs");
         assert_eq!(files.len(), 1, "the run takes one backup: {files:?}");
         drop(store);
         let _ = fs::remove_dir_all(path.parent().unwrap());

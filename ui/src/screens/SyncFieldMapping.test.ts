@@ -161,7 +161,14 @@ describe("sync screen destination list helpers", () => {
       queuedCount: 0,
       remoteId: "2847193642",
       rideId: "8f3c2a1b",
-      credential: { saved: true, lastFour: "3b1c", state: "saved" }
+      credential: { saved: true, lastFour: "3b1c", state: "saved" },
+      link: {
+        ownerDeviceId: "9c1f0b2c3d4e5f60718293a4b5c6d8f3",
+        ownerDeviceName: "Laptop",
+        connectedThroughCluster: false,
+        ownedHere: true,
+        canConnectHere: false
+      }
     };
     expect(destinationIdentityText(strava)).toBe("upload 2847193642 · ride 8f3c2a1b");
     // Before the first upload the identity line falls back to `synced HH:MM`.
@@ -247,7 +254,14 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
             queuedCount: 1,
             remoteId: null,
             rideId: null,
-            credential: { saved: true, lastFour: "7f2a", state: "saved" }
+            credential: { saved: true, lastFour: "7f2a", state: "saved" },
+            link: {
+              ownerDeviceId: "9c1f0b2c3d4e5f60718293a4b5c6d8f3",
+              ownerDeviceName: "Laptop",
+              connectedThroughCluster: false,
+              ownedHere: true,
+              canConnectHere: false
+            }
           },
           {
             destination: "strava",
@@ -256,7 +270,14 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
             queuedCount: 0,
             remoteId: null,
             rideId: null,
-            credential: { saved: false, lastFour: null, state: "none" }
+            credential: { saved: false, lastFour: null, state: "none" },
+            link: {
+              ownerDeviceId: null,
+              ownerDeviceName: null,
+              connectedThroughCluster: false,
+              ownedHere: false,
+              canConnectHere: true
+            }
           }
         ]
       });
@@ -286,7 +307,14 @@ describe("ScreenSync destination list (UI-48, SYNC-11)", () => {
           queuedCount: 1,
           remoteId: null,
           rideId: null,
-          credential: { saved: true, lastFour: "7f2a", state: "saved" }
+          credential: { saved: true, lastFour: "7f2a", state: "saved" },
+          link: {
+            ownerDeviceId: "9c1f0b2c3d4e5f60718293a4b5c6d8f3",
+            ownerDeviceName: "Laptop",
+            connectedThroughCluster: false,
+            ownedHere: true,
+            canConnectHere: false
+          }
         }
       ]
     });

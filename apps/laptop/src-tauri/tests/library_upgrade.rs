@@ -90,6 +90,7 @@ fn legacy_dir(tag: &str, omitted: &[&str]) -> (DataDir, BTreeMap<String, Vec<u8>
         .unwrap();
     raw.execute("DROP TABLE cluster_peers", []).unwrap();
     raw.execute("DROP TABLE cluster_self", []).unwrap();
+    raw.execute("DROP TABLE cluster_link_state", []).unwrap();
     undo_import_provenance(&raw);
     raw.execute("INSERT OR IGNORE INTO library_seed (id) VALUES (1)", [])
         .unwrap();

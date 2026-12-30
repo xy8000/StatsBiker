@@ -156,15 +156,36 @@ interface CredentialDialogParts {
   readonly refusal: HTMLParagraphElement;
 }
 
+/**
+ * The takeover dialog's purpose line (SYNC-16, CLU-23): the key entry on a
+ * device that does not own the link states that it drops the connection on the
+ * named owner device.
+ */
+export function clusterTakeoverPurpose(ownerName: string): string {
+  const device = ownerName.trim();
+  const lead = t("screens.sync.link.takeoverLead");
+  return device === "" ? `${lead} the other device.` : `${lead} ${device}.`;
+}
+
 export class CredentialDialog extends SbElement {
-  static readonly observedAttributes = ["state", "entry", "saving", "refusal", "destination"];
-  static override readonly booleanAttributes = ["entry", "saving"];
+  static readonly observedAttributes = [
+    "state",
+    "entry",
+    "saving",
+    "refusal",
+    "destination",
+    "takeover",
+    "owner-name"
+  ];
+  static override readonly booleanAttributes = ["entry", "saving", "takeover"];
 
   #state: CredentialWord = "none";
   #entry = false;
   #saving = false;
   #refusal = "";
   #destination = "intervals";
+  #takeover = false;
+  #ownerName = "";
   #parts: CredentialDialogParts | null = null;
 
   /** Escape closes the surface wherever the focus sits (the screen pattern). */
@@ -238,6 +259,32 @@ export class CredentialDialog extends SbElement {
     this.requestRender();
   }
 
+  /** True while the surface asks for the key of a cluster link takeover (SYNC-16). */
+  get takeover(): boolean {
+    return this.#takeover;
+  }
+
+  set takeover(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#takeover) return;
+    this.#takeover = next;
+    this.reflectBoolean("takeover", next);
+    this.requestRender();
+  }
+
+  /** The owner device a takeover drops the connection on (`Connected through cluster`). */
+  get ownerName(): string {
+    return this.#ownerName;
+  }
+
+  set ownerName(value: string) {
+    const next = String(value ?? "");
+    if (next === this.#ownerName) return;
+    this.#ownerName = next;
+    this.reflectString("owner-name", next);
+    this.requestRender();
+  }
+
   /** The typed key, read by the screen on `Save key`; `""` before the field exists. */
   get keyValue(): string {
     return this.#parts === null ? "" : this.#parts.input.value;
@@ -260,8 +307,12 @@ export class CredentialDialog extends SbElement {
     const copy = credentialCopyOf(this.#destination);
 
     parts.shell.applyProps({ dismissName: CREDENTIAL_ACTIONS.close });
+    // The takeover entry (SYNC-16, CLU-23) asks for the key on this device and
+    // states that it drops the connection on the owner device; the `No key
+    // saved` line would be wrong there (an unowned link has no `empty` story).
+    const takeover = this.#takeover && entry;
     parts.form.applyProps({
-      title: copy.title,
+      title: takeover ? t("screens.sync.link.takeoverTitle") : copy.title,
       body: "",
       closable: true,
       closeName: CREDENTIAL_ACTIONS.close,
@@ -275,7 +326,7 @@ export class CredentialDialog extends SbElement {
 
     // `No key saved` belongs to the empty state; the bare mask `••••` (no
     // character of the key) to a stored (saved or rejected) credential.
-    const emptyShown = this.#state === "none";
+    const emptyShown = this.#state === "none" && !takeover;
     parts.empty.hidden = !emptyShown;
     parts.empty.textContent = emptyShown ? t("screens.sync.credential.empty") : "";
 
@@ -292,7 +343,11 @@ export class CredentialDialog extends SbElement {
     parts.rejectedBody.textContent = rejectedShown ? copy.rejectedBody : "";
 
     parts.purpose.hidden = rejectedShown;
-    parts.purpose.textContent = rejectedShown ? "" : copy.purpose;
+    parts.purpose.textContent = rejectedShown
+      ? ""
+      : takeover
+        ? clusterTakeoverPurpose(this.#ownerName)
+        : copy.purpose;
 
     parts.input.hidden = !entry;
     parts.input.disabled = this.#saving;
