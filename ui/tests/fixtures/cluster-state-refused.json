@@ -15,6 +15,7 @@
       "transport": "wired",
       "paired": false,
       "connected": false,
+      "linkLevel": 0,
       "refusedReason": "not in the trust list"
     }
   ],
@@ -40,5 +41,6 @@
   "protocolVersion": 2,
   "dataVersion": 36,
   "discovery": "settled",
+  "clusterState": null,
   "session": null
 }
