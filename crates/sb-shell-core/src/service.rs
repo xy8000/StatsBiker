@@ -75,12 +75,13 @@ use sb_ipc::{
     sync_switches_from,
 };
 use sb_ports::{
-    AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, ErrorReportPort,
-    FullscreenPort, HistoryRange, HistorySort, HostCapabilities, ImportedTemplatePort, KnownDevice,
-    OsRadioSignal, PortError, ProxiedReading, PublishedPeripheral, RememberedDevice,
-    RememberedDevicesPort, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
-    SessionCommand, SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind,
-    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
+    AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, DocumentWritePort,
+    ErrorReportPort, FullscreenPort, HistoryRange, HistorySort, HostCapabilities,
+    ImportedTemplatePort, KnownDevice, OsRadioSignal, PortError, ProxiedReading,
+    PublishedPeripheral, RememberedDevice, RememberedDevicesPort, RideLogPort, RideRecordingPort,
+    ScanCancel, ScreenAwakePort, Secret, SessionCommand, SetupPermissionRow, SyncDestination,
+    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
+    UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -182,6 +183,12 @@ pub(super) struct ShellInner {
     /// `sb_testkit::InMemoryErrorReports` in the shell tests that prove the
     /// section without a file system.
     error_reports: Arc<dyn ErrorReportPort + Send + Sync>,
+    /// The Android SAF document write (issue 671): the save dialog on the phone
+    /// answers a `content://…` document URI instead of a filesystem path, and
+    /// every export destination of that shape goes through this port — the
+    /// phone's JNI bridge into `Documents.kt`, the no-document-provider
+    /// refusal elsewhere. A filesystem path never touches it.
+    document_write: Arc<dyn DocumentWritePort + Send + Sync>,
     /// The LAN cluster runtime, shared with the `Shell` facade (CLU-15): the
     /// state publication feeds the peripheral inventory and the read-only
     /// `KNOWN` section into the cluster service from the device registry.
@@ -406,6 +413,26 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
 }
 
 impl ShellInner {
+    /// Write `bytes` to the export destination the athlete chose (issue 671): an
+    /// Android SAF `content://…` document URI goes through the platform's
+    /// [`DocumentWritePort`] (the provider owns the document — no temp file, no
+    /// rename), every other destination through the atomic path write of
+    /// `sb_adapter_export::write_export_file_via`. Every export of the shell
+    /// (ride, connection log, diagnostics, audit log, backup) reaches its
+    /// destination through this one branch, so the desktop path write and the
+    /// phone's document provider share one decision.
+    fn write_export_file(
+        &self,
+        destination_path: &str,
+        bytes: &[u8],
+    ) -> Result<sb_adapter_export::WrittenExport, PortError> {
+        sb_adapter_export::write_export_file_via(
+            Path::new(destination_path),
+            bytes,
+            self.document_write.as_ref(),
+        )
+    }
+
     fn prepare_start_free_ride_for_shell(
         &mut self,
     ) -> Result<sb_app::FreeRidePreparation, ErrorDto> {
@@ -786,9 +813,9 @@ impl ShellInner {
             &stored.entries,
             adapter_format,
         );
-        let written =
-            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
-                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let written = self
+            .write_export_file(destination_path, rendered.as_bytes())
+            .map_err(|error| to_error(&AppError::Port(error)))?;
         let entry_count = u32::try_from(stored.entries.len()).unwrap_or(u32::MAX);
         Ok(connection_log_export_dto(
             format,
@@ -862,9 +889,9 @@ impl ShellInner {
         let view = self.diagnostics_view(ignored_adverts, cluster_log)?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
-        let written =
-            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
-                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let written = self
+            .write_export_file(destination_path, rendered.as_bytes())
+            .map_err(|error| to_error(&AppError::Port(error)))?;
         Ok(diagnostics_report_dto(
             format.word(),
             &written.file_name,
@@ -1472,9 +1499,13 @@ impl ShellInner {
         }
         let stored = sb_app::read_for_export(&self.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
-        let written =
-            sb_adapter_export::write_export(&stored.model, format, Path::new(destination_path))
-                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let written = sb_adapter_export::write_export_via(
+            &stored.model,
+            format,
+            Path::new(destination_path),
+            self.document_write.as_ref(),
+        )
+        .map_err(|error| to_error(&AppError::Port(error)))?;
         Ok(export_result_dto(
             format,
             &written.file_name,
@@ -1539,7 +1570,8 @@ impl ShellInner {
         let templates =
             TemplateFolder::open_in_data_dir(&data_dir, &self.runtime.log).map_err(port_error)?;
         let export = FullStoreExport::new(&self.runtime.log, &templates);
-        let files = sb_adapter_export::BackupFiles::new();
+        let files =
+            sb_adapter_export::BackupFiles::with_documents(Arc::clone(&self.document_write));
         let written = sb_app::backup_store(&export, &files, destination_path)
             .map_err(|error| to_error(&error))?;
         Ok(backup_result_dto(&written))
@@ -2680,9 +2712,9 @@ impl ShellInner {
             .map_err(|error| to_error(&AppError::Domain(error)))?;
         let rendered =
             sb_adapter_export::sync_audit::export_sync_audit_log(ride.as_ref(), &log.entries);
-        let written =
-            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
-                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let written = self
+            .write_export_file(destination_path, rendered.as_bytes())
+            .map_err(|error| to_error(&AppError::Port(error)))?;
         let entry_count = u32::try_from(log.entries.len()).unwrap_or(u32::MAX);
         Ok(sync_audit_export_dto(
             &written.file_name,
@@ -3290,6 +3322,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Wired,
         )
     }
@@ -3307,6 +3340,7 @@ impl Shell {
             tick_period,
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -3341,6 +3375,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Unavailable,
         )
     }
@@ -3363,6 +3398,7 @@ impl Shell {
             false,
             None,
             Some(recording),
+            None,
             None,
             None,
             None,
@@ -3391,6 +3427,7 @@ impl Shell {
             None,
             Some(error_reports),
             None,
+            None,
             ClusterSource::Unavailable,
         )
     }
@@ -3414,6 +3451,7 @@ impl Shell {
             None,
             None,
             Some(screen_awake),
+            None,
             None,
             None,
             ClusterSource::Unavailable,
@@ -3440,6 +3478,33 @@ impl Shell {
             None,
             None,
             Some(app_exit),
+            None,
+            ClusterSource::Unavailable,
+        )
+    }
+
+    /// Build the shell with an injected Android SAF document write (issue 671):
+    /// the export tests drive a `content://…` destination over an
+    /// `sb_testkit::FakeDocumentWrite` and read back the exact URIs and bytes
+    /// the shell handed over. Production uses `open`/`from_runtime`, which
+    /// select the phone's JNI document bridge on Android and the
+    /// no-document-provider refusal elsewhere.
+    pub fn from_runtime_with_document_write(
+        runtime: Runtime,
+        tick_period: Duration,
+        document_write: Arc<dyn DocumentWritePort + Send + Sync>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(document_write),
             ClusterSource::Unavailable,
         )
     }
@@ -3459,6 +3524,7 @@ impl Shell {
             tick_period,
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -3495,6 +3561,7 @@ impl Shell {
         screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
         error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
         app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
+        document_write: Option<Arc<dyn DocumentWritePort + Send + Sync>>,
         cluster: ClusterSource,
     ) -> Result<Self, ErrorDto> {
         let mut runtime = runtime;
@@ -3629,6 +3696,7 @@ impl Shell {
             sync_signal: Arc::clone(&sync_signal),
         };
         let sync_engine = Arc::new(SyncEngine::start(sync_state));
+        let document_write = document_write.unwrap_or_else(crate::wire::select_document_write);
         let mut inner = ShellInner {
             runtime,
             sync_store,
@@ -3643,6 +3711,7 @@ impl Shell {
             published: Arc::clone(&published),
             io: Arc::clone(&io),
             error_reports,
+            document_write,
             cluster: Arc::clone(&cluster),
             link_meters: LinkMeters::new(),
             published_peripherals: Vec::new(),
@@ -5379,9 +5448,9 @@ mod tests {
         OsRadioSignal, PortError, RememberedDevice, RememberedDevicesPort, SampleTick, TrainerPort,
     };
     use sb_testkit::{
-        FakeAppExit, FakeClusterService, FakeFullscreen, FakeProbe, FakeRideRecording,
-        FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock, RecordingCall,
-        fake_this_device,
+        FakeAppExit, FakeClusterService, FakeDocumentWrite, FakeFullscreen, FakeProbe,
+        FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock,
+        RecordingCall, fake_this_device,
     };
 
     /// The testkit trainer behind an `Arc`, so the test can queue the next
@@ -5703,6 +5772,7 @@ mod tests {
             Duration::from_secs(600),
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -7230,6 +7300,162 @@ mod tests {
         );
         assert!(trainer.linked.iter().any(|id| id.as_str() == "fake-hr"));
         drop(trainer);
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The `content://…` document URI the Android save dialog answers (issue
+    /// #671): the diagnostics export and the backup reach the platform's
+    /// document write with their rendered bytes and answer the provider's
+    /// display name and the URI, while a filesystem path still takes the
+    /// atomic path write and never asks the document write.
+    #[test]
+    fn exports_to_a_content_uri_go_through_the_document_write_and_paths_do_not() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-document-write-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the temp dir is created");
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let documents = FakeDocumentWrite::accepting("statsbiker-diagnostics-20261230-203150.json");
+        let shell = Shell::from_runtime_with_document_write(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(documents.clone()),
+        )
+        .expect("the shell opens");
+        let uri = "content://com.android.providers.downloads.documents/document/msf%3A1000000291";
+
+        let report = shell
+            .export_diagnostics("json", uri)
+            .expect("the document write answers");
+        let calls = documents.calls();
+        assert_eq!(calls.len(), 1, "one document write for the report");
+        assert_eq!(calls[0].uri, uri, "the exact URI the dialog answered");
+        assert!(
+            calls[0].bytes.starts_with(b"{"),
+            "the rendered report bytes reach the provider"
+        );
+        assert_eq!(
+            report.file_name,
+            "statsbiker-diagnostics-20261230-203150.json"
+        );
+        assert_eq!(report.byte_count, calls[0].bytes.len() as u64);
+        assert_eq!(report.place, uri, "the destination the athlete chose");
+
+        let backup = shell
+            .backup_store(uri)
+            .expect("the backup reaches the document write");
+        assert_eq!(
+            backup.file_name,
+            "statsbiker-diagnostics-20261230-203150.json"
+        );
+        assert_eq!(backup.place, uri);
+        let calls = documents.calls();
+        assert_eq!(calls.len(), 2, "the backup document was the second write");
+        assert_eq!(calls[1].uri, uri);
+        assert!(
+            String::from_utf8_lossy(&calls[1].bytes).contains("\"format_version\""),
+            "the backup document's bytes reach the provider"
+        );
+
+        let path = dir.join("report.json");
+        let path_text = path.to_string_lossy().into_owned();
+        let written = shell
+            .export_diagnostics("json", &path_text)
+            .expect("the path write still works");
+        assert_eq!(written.place, path_text);
+        assert!(path.exists(), "a filesystem path is written as before");
+        assert_eq!(
+            documents.calls().len(),
+            2,
+            "a filesystem path never reaches the document write"
+        );
+
+        std::fs::remove_file(&path).expect("the path export is removed");
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 671: on a build with no document provider (the host tests and the
+    /// laptop) a `content://` destination is refused non-retryably — it is
+    /// never written as a filesystem path.
+    #[test]
+    fn a_content_uri_is_refused_when_the_build_has_no_document_provider() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-document-refused-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let shell =
+            Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens");
+        let error = shell
+            .export_diagnostics(
+                "json",
+                "content://com.android.providers.downloads.documents/document/msf%3A1",
+            )
+            .expect_err("the content URI is refused");
+        assert!(!error.retryable, "the refusal is permanent");
+        assert!(
+            error.message.contains("document URI"),
+            "the refusal names the document URI: {}",
+            error.message
+        );
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 671: when the provider refuses the document write, its reason
+    /// reaches the athlete as the permanent export-write error — never a
+    /// silent success.
+    #[test]
+    fn a_refused_document_write_answers_a_non_retryable_error() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-document-denied-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let documents = FakeDocumentWrite::refusing("IOException: no stream");
+        let shell = Shell::from_runtime_with_document_write(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(documents.clone()),
+        )
+        .expect("the shell opens");
+        let error = shell
+            .export_diagnostics(
+                "json",
+                "content://com.android.providers.downloads.documents/document/msf%3A7",
+            )
+            .expect_err("the provider refused");
+        assert!(!error.retryable, "a refused document is never retryable");
+        assert!(
+            error.message.contains("IOException: no stream"),
+            "the platform's reason reaches the error: {}",
+            error.message
+        );
+        assert_eq!(documents.calls().len(), 1);
         shell.shutdown();
         drop(shell);
         let _ = std::fs::remove_dir_all(&dir);

@@ -64,7 +64,10 @@ pub use error_reports::{
 };
 pub use fit::to_fit;
 pub use tcx::to_tcx;
-pub use write::{WrittenExport, write_export, write_export_file};
+pub use write::{
+    DOCUMENT_SCHEME, WrittenExport, is_document_destination, write_export, write_export_file,
+    write_export_file_via, write_export_via,
+};
 
 use sb_domain::ExportModel;
 use sb_ports::{PortError, RideFilePort};

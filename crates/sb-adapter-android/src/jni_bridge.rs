@@ -23,6 +23,7 @@ use sb_ports::SetupPermissionRow;
 use crate::app_exit::AppExitBridge;
 use crate::bridge::{AndroidBridge, OsState};
 use crate::cluster::ClusterBridge;
+use crate::document_write::DocumentWriteBridge;
 use crate::recording::RecordingBridge;
 use crate::screen_awake::ScreenAwakeBridge;
 
@@ -346,6 +347,55 @@ impl ClusterBridge for JniClusterDiscovery {
             let object = answer.l()?;
             let text: JString = env.cast_local::<JString>(object)?;
             text.try_to_string(env)
+        })
+    }
+}
+
+/// Attach this thread and run `call` against the Kotlin `Documents` object
+/// (issue 671) through the running activity's class loader. `None` when no
+/// activity was attached yet or the call failed.
+fn with_documents<T>(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    let vm = VM.get()?;
+    let activity = ACTIVITY.lock().ok()?.as_ref()?.clone();
+    vm.attach_current_thread(|env: &mut Env<'_>| -> jni::errors::Result<Option<T>> {
+        let class = LoaderContext::FromObject(activity.as_obj()).load_class(
+            env,
+            jni_str!("de.xy8000.statsbiker.Documents"),
+            true,
+        )?;
+        Ok(Some(call(env, &class)?))
+    })
+    .ok()
+    .flatten()
+}
+
+/// The production SAF document write (issue 671): calls
+/// `Documents.writeDocument(uri, bytes)` over JNI — the Kotlin object writes
+/// the bytes through `ContentResolver.openOutputStream(uri)` and answers the
+/// status line `ok:<display name>` or `err:<detail>`. No attached activity
+/// answers an `err:` line too, never a phantom success.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniDocumentWrite;
+
+impl DocumentWriteBridge for JniDocumentWrite {
+    fn write_document(&self, uri: &str, bytes: &[u8]) -> String {
+        let answer = with_documents(|env, class| -> jni::errors::Result<String> {
+            let target = JString::from_str(env, uri)?;
+            let payload = env.byte_array_from_slice(bytes)?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("writeDocument"),
+                jni_sig!("(Ljava/lang/String;[B)Ljava/lang/String;"),
+                &[JValue::Object(&target), JValue::Object(&payload)],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        });
+        answer.unwrap_or_else(|| {
+            "err:the Android document bridge is not attached to an activity yet".to_owned()
         })
     }
 }

@@ -15,6 +15,7 @@ pub mod capabilities;
 pub mod cluster;
 pub mod cluster_replication;
 pub mod cluster_session;
+pub mod document_write;
 pub mod duplicates;
 pub mod error_reports;
 pub mod fake_intervals;
@@ -69,6 +70,7 @@ pub use cluster::{
 };
 pub use cluster_replication::InMemoryClusterReplication;
 pub use cluster_session::InMemoryClusterSessionStore;
+pub use document_write::{DocumentWriteCall, FakeDocumentWrite};
 pub use duplicates::duplicates_port_contract;
 pub use error_reports::InMemoryErrorReports;
 pub use fake_intervals::{

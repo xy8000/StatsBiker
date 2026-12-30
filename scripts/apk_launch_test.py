@@ -1162,6 +1162,8 @@ def build_axml(application_name: str | None) -> bytes:
 # asserts they stay a subset of the repository list). The Cluster-Sync-MVP
 # Android NSD bridge (`ClusterDiscovery.kt`, CLU-01, PLT-20) adds its class and
 # five methods: startService, stopService, peers, transportWord, deviceName.
+# Issue 671 adds the SAF export destination (`Documents.kt`): the Documents
+# class and writeDocument.
 VALID_JNI_METHODS = (
     "apiLevel",
     "permissionState",
@@ -1180,11 +1182,13 @@ VALID_JNI_METHODS = (
     "peers",
     "transportWord",
     "deviceName",
+    "writeDocument",
 )
 VALID_JNI_CLASS_DESCRIPTORS = (
     "Lde/xy8000/statsbiker/Probe;",
     "Lde/xy8000/statsbiker/RideRecordingService;",
     "Lde/xy8000/statsbiker/ClusterDiscovery;",
+    "Lde/xy8000/statsbiker/Documents;",
 )
 VALID_JNI_DEX_STRINGS = VALID_JNI_CLASS_DESCRIPTORS + VALID_JNI_METHODS
 

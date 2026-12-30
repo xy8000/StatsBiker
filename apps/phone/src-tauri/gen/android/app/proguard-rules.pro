@@ -44,6 +44,10 @@
 # jni_bridge.rs`: startService, stopService, peers, transportWord, deviceName,
 # and the ClusterDiscovery class lookup). Keep both verbatim for R8.
 -keep class de.xy8000.statsbiker.ClusterDiscovery { *; }
+# Issue 671: the SAF export destination is written from Rust over JNI by class
+# and method name (`crates/sb-adapter-android/src/jni_bridge.rs`: writeDocument,
+# and the Documents class lookup). Keep both verbatim for R8.
+-keep class de.xy8000.statsbiker.Documents { *; }
 
 # Sonar kotlin:S7204 — the release build is R8-minified (`isMinifyEnabled =
 # true` in app/build.gradle.kts). wry and the Tauri codegen compile their

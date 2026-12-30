@@ -43,6 +43,10 @@ class MainActivity : TauriActivity() {
     // platform NsdManager bridge (ClusterDiscovery.kt) receives the
     // application context here; the Rust discovery calls it over JNI.
     ClusterDiscovery.attach(applicationContext)
+    // Issue 671: the SAF export destination — the save dialog answers a
+    // `content://` document URI, which is written through the document
+    // provider (Documents.kt) from the application context.
+    Documents.attach(applicationContext)
     // BE-96 (Q57 = b, D-APK-7): the Android credential store opens from the
     // application context — the pinned Tauri initialises no `ndk-context`
     // (Secrets.kt).
