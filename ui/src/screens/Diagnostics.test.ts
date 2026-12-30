@@ -12,7 +12,7 @@
 // colour literal and no custom-property reference.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { t } from "../copy/strings";
+import { strings, t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
@@ -35,6 +35,7 @@ import {
   capabilityStateWord,
   clusterLogEventWord,
   clusterLogLineText,
+  clusterLogReasonWord,
   clusterLogTotal,
   diagnosticsClusterLogText,
   diagnosticsConnectionLogDate,
@@ -1093,6 +1094,11 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
     expect(clusterLogEventWord("pairingRefused")).toBe("pairing refused");
     expect(clusterLogEventWord("unpaired")).toBe("unpaired");
     expect(clusterLogEventWord("syncState")).toBe("sync");
+    expect(clusterLogEventWord("dialFailed")).toBe("dial failed");
+    expect(clusterLogEventWord("sessionFormed")).toBe("session formed");
+    expect(clusterLogEventWord("sessionAdopted")).toBe("session adopted");
+    expect(clusterLogEventWord("leaderChanged")).toBe("leader changed");
+    expect(clusterLogEventWord("joinRefused")).toBe("join refused");
     expect(clusterLogEventWord("mystery")).toBe("mystery");
     const entries = log.entries;
     expect(clusterLogLineText(entries[0]!)).toBe(
@@ -1120,6 +1126,112 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
         reason: null
       })
     ).toBe(`${clock(1797445320000)} · sync · Pixel 8 · mystery`);
+  });
+
+  it("prints the cause of a link, dial and session event from the catalogue (issue 670)", () => {
+    const causes: Array<[string, string]> = [
+      ["paired", "paired"],
+      ["dial", "dial"],
+      ["inbound", "inbound"],
+      ["peer closed", "peer closed"],
+      ["read error", "read error"],
+      ["frame error", "frame error"],
+      ["write error", "write error"],
+      ["keepalive silence", "keepalive silence"],
+      ["disconnect", "disconnect"],
+      ["replaced", "replaced"],
+      ["not nearby", "not nearby"],
+      ["unreachable", "unreachable"],
+      ["tls error", "tls error"],
+      ["hello failed", "hello failed"],
+      ["no reply", "no reply"],
+      ["unexpected frame", "unexpected frame"],
+      ["weight_election", "weight election"],
+      ["owner_loss_fallback", "owner loss fallback"],
+      ["not in the trust list", "not in the trust list"],
+      ["protocol version", "protocol version"],
+      ["data version", "data version"],
+      ["code expired", "code expired"],
+      ["code cancelled", "code cancelled"]
+    ];
+    for (const [machine, copy] of causes) {
+      expect(clusterLogReasonWord(machine)).toBe(copy);
+    }
+    // The basis snake words reach the line as copy, never raw.
+    expect(clusterLogReasonWord("weight_election")).not.toBe("weight_election");
+    // A refused cause composes the refusal word from the catalogue too.
+    expect(clusterLogReasonWord("refused: protocol version")).toBe("refused: protocol version");
+    expect(clusterLogReasonWord("refused: not in the trust list")).toBe("refused: not in the trust list");
+    expect(clusterLogReasonWord("refused: made up")).toBe("refused: made up");
+    // An unmapped cause still prints, a blank one prints nothing.
+    expect(clusterLogReasonWord("mystery")).toBe("mystery");
+    expect(clusterLogReasonWord("  keepalive silence  ")).toBe("keepalive silence");
+    expect(clusterLogReasonWord(null)).toBe("");
+    expect(clusterLogReasonWord("   ")).toBe("");
+    const at = clock(1797445320000);
+    const line = (kind: string, reason: string | null): string =>
+      clusterLogLineText({ atMs: 1797445320000, kind, deviceName: "Pixel 8", state: null, reason });
+    expect(line("linkLost", "keepalive silence")).toBe(
+      `${at} · link lost · Pixel 8 · keepalive silence`
+    );
+    expect(line("linkLost", "refused: not in the trust list")).toBe(
+      `${at} · link lost · Pixel 8 · refused: not in the trust list`
+    );
+    expect(line("linkRestored", "dial")).toBe(`${at} · link restored · Pixel 8 · dial`);
+    expect(line("dialFailed", "not nearby")).toBe(`${at} · dial failed · Pixel 8 · not nearby`);
+    expect(line("leaderChanged", "weight_election")).toBe(
+      `${at} · leader changed · Pixel 8 · weight election`
+    );
+    expect(line("joinRefused", "protocol version")).toBe(
+      `${at} · join refused · Pixel 8 · protocol version`
+    );
+    expect(line("sessionFormed", null)).toBe(`${at} · session formed · Pixel 8`);
+    expect(line("pairingRefused", "code expired")).toBe(
+      `${at} · pairing refused · Pixel 8 · code expired`
+    );
+  });
+
+  it("names a catalogue reason row for every contract cause word (issue 670)", () => {
+    const words = [
+      "paired",
+      "dial",
+      "inbound",
+      "peer closed",
+      "read error",
+      "frame error",
+      "write error",
+      "keepalive silence",
+      "disconnect",
+      "replaced",
+      "not nearby",
+      "unreachable",
+      "tls error",
+      "hello failed",
+      "no reply",
+      "unexpected frame",
+      "weight_election",
+      "owner_loss_fallback",
+      "not in the trust list",
+      "protocol version",
+      "data version",
+      "code expired",
+      "code cancelled"
+    ];
+    const reasons = strings.screens.diagnostics.clusterLog.reasons as Record<string, string>;
+    const names = words.map((word) => {
+      const parts = word.toLowerCase().split(/[\s_]+/);
+      const tail = parts.slice(1).map((part) => `${part[0]!.toUpperCase()}${part.slice(1)}`);
+      return `${parts[0]!}${tail.join("")}`;
+    });
+    for (let index = 0; index < words.length; index += 1) {
+      const word = words[index]!;
+      const name = names[index]!;
+      // The helper prints the catalogue row of its word, never a silent raw fallback.
+      expect(reasons[name]).toBeDefined();
+      expect(clusterLogReasonWord(word)).toBe(reasons[name]);
+    }
+    // Every catalogue cause row is one of the contract words, beside `refused`.
+    expect(Object.keys(reasons).filter((key) => key !== "refused").sort()).toEqual([...names].sort());
   });
 
   it("renders the row between the connection log and the error reports with count and newest clock", async () => {

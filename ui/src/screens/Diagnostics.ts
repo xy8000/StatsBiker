@@ -57,7 +57,7 @@ import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
-import { t, type StringKey } from "../copy/strings";
+import { strings, t, type StringKey } from "../copy/strings";
 import {
   diagnostics,
   errorReports,
@@ -296,24 +296,17 @@ export function diagnosticsClusterLogText(log: ClusterLogDto | null | undefined)
   return `${count}${t("screens.diagnostics.logs.joined")}${t("screens.diagnostics.logs.newest")} ${newest}`;
 }
 
-/** The closed event vocabulary word of one entry kind word. */
+/** The cluster-log copy groups of the catalogue (issue 639, 670). */
+const CLUSTER_LOG_EVENTS: Record<string, string> = strings.screens.diagnostics.clusterLog.events;
+const CLUSTER_LOG_REASONS: Record<string, string> = strings.screens.diagnostics.clusterLog.reasons;
+
+/**
+ * The closed event vocabulary word of one entry kind word: the kind word is
+ * the catalogue key of `screens.diagnostics.clusterLog.events.*`, so a kind
+ * the catalogue does not name prints as-is.
+ */
 export function clusterLogEventWord(kind: string): string {
-  switch (kind) {
-    case "linkRestored":
-      return t("screens.diagnostics.clusterLog.events.linkRestored");
-    case "linkLost":
-      return t("screens.diagnostics.clusterLog.events.linkLost");
-    case "paired":
-      return t("screens.diagnostics.clusterLog.events.paired");
-    case "pairingRefused":
-      return t("screens.diagnostics.clusterLog.events.pairingRefused");
-    case "unpaired":
-      return t("screens.diagnostics.clusterLog.events.unpaired");
-    case "syncState":
-      return t("screens.diagnostics.clusterLog.events.sync");
-    default:
-      return kind;
-  }
+  return CLUSTER_LOG_EVENTS[kind] ?? kind;
 }
 
 /** The CLU-23 cluster-state word of a `sync` line; an unknown word prints as-is. */
@@ -332,10 +325,48 @@ function clusterLogStateWord(word: string | null): string {
   }
 }
 
+/** The refusal-word prefix of a `refused: <refusal word>` cause (issue 670). */
+const CLUSTER_LOG_REFUSED_PREFIX = "refused: ";
+
+/** `peer closed` → `peerClosed`, `weight_election` → `weightElection`. */
+function clusterLogCauseName(word: string): string {
+  const parts = word.toLowerCase().split(/[\s_]+/);
+  const tail = parts.slice(1).map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`);
+  return `${parts[0]!}${tail.join("")}`;
+}
+
+/** The catalogue copy of one cause word; an unknown word prints as-is. */
+function clusterLogCauseCopy(word: string): string {
+  return CLUSTER_LOG_REASONS[clusterLogCauseName(word)] ?? word;
+}
+
+/**
+ * The display word of one cluster-log cause (`entry.reason`, issue 670): the
+ * link-lost cause, the link-restored origin, the dial failure, the
+ * leader-change basis and the refusal word of a `pairingRefused` or
+ * `joinRefused` entry. The cause word names its `screens.diagnostics.
+ * clusterLog.reasons.*` key (`peer closed` → `peerClosed`, `weight_election`
+ * → `weightElection`), so the copy comes from the catalogue and the machine
+ * word never reaches the line; a `refused: <refusal word>` cause composes both
+ * words from the catalogue too. A blank or absent cause prints nothing; an
+ * unmapped cause prints as-is, so a new core cause is never swallowed.
+ */
+export function clusterLogReasonWord(reason: string | null): string {
+  const word = reason === null ? "" : reason.trim();
+  if (word === "") return "";
+  if (word.startsWith(CLUSTER_LOG_REFUSED_PREFIX)) {
+    const refusal = clusterLogCauseCopy(word.slice(CLUSTER_LOG_REFUSED_PREFIX.length).trim());
+    return `${t("screens.diagnostics.clusterLog.reasons.refused")}: ${refusal}`;
+  }
+  return clusterLogCauseCopy(word);
+}
+
 /**
  * One cluster-log line (issue 639): `HH:MM:SS · <event> · <device name>` plus
- * ` · <detail>` where it applies (`synced`/`syncing`/`degraded`/`error` for a
- * `sync` event, the reason word for `pairing refused`).
+ * ` · <detail>` where it applies — the CLU-23 state word of a `sync` event
+ * (`synced`/`syncing`/`degraded`/`error`) and the cause word (`reason`, issue
+ * 670) of every other event that carries one (link lost/restored, dial
+ * failed, the session events, a refusal).
  */
 export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const joined = t("screens.diagnostics.logs.joined");
@@ -343,12 +374,10 @@ export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const kind = typeof entry.kind === "string" ? entry.kind : "";
   const event = clusterLogEventWord(kind);
   const device = typeof entry.deviceName === "string" ? entry.deviceName.trim() : "";
-  let detail = "";
-  if (kind === "syncState") {
-    detail = clusterLogStateWord(entry.state ?? null);
-  } else if (kind === "pairingRefused") {
-    detail = (entry.reason ?? "").trim();
-  }
+  const detail =
+    kind === "syncState"
+      ? clusterLogStateWord(entry.state ?? null)
+      : clusterLogReasonWord(entry.reason ?? null);
   return [clock, event, device, detail].filter((part) => part !== "").join(joined);
 }
 
