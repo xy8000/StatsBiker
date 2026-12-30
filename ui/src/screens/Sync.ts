@@ -6,7 +6,11 @@
 // 2026-12-20): `docs/penpot/dsn-07-sync.md` (the 2026-12-12 titles and
 // headers, the 2026-12-15 five-row queue) and the card's scope:
 //
-//   - header: title `Sync`. Compact: the contract ScreenHeaderPhone with the
+//   - header: title `Sync` — or the connection's catalogue name on a scoped
+//     page (issue 657: the Settings SYNC rows open the same shared screen
+//     with a `provider` route context, and only that provider's section is
+//     drawn; a direct mount without one keeps the unscoped page). Compact:
+//     the contract ScreenHeaderPhone with the
 //     back control and the `⟳` action slot (glyph = accessible name `Sync
 //     now`); wide: the LaptopShell header — `Sync` with the aggregate state
 //     line as its subtitle (`setHeader`), no header action. The wide primary
@@ -219,6 +223,7 @@ import {
   fieldMappingEntryLabel,
   garminQueueRowMeta,
   garminQueueRowVisible,
+  isSyncProvider,
   proposalEntryLabel,
   providerOf,
   stateWordLabel,
@@ -714,6 +719,7 @@ export class ScreenSync extends SbElement {
   static override readonly booleanAttributes = ["wide"];
 
   #wide = false;
+  #provider: SyncProvider | null = null;
   #parts: SyncParts | null = null;
   #dto: SyncStatusDto | null = null;
   #errorMessage = "";
@@ -790,6 +796,41 @@ export class ScreenSync extends SbElement {
     this.#wide = next;
     this.reflectBoolean("wide", next);
     this.requestRender();
+  }
+
+  /**
+   * The Sync connection the page is scoped to (issue 657): set from the route's
+   * provider context (a Settings SYNC row's action). Null on a direct `sync`
+   * mount — the unscoped page draws every connection in `SYNC_PROVIDERS`
+   * order, the behaviour before issue 657.
+   */
+  get provider(): SyncProvider | null {
+    return this.#provider;
+  }
+
+  set provider(value: string | null) {
+    const next = isSyncProvider(value) ? value : null;
+    if (next === this.#provider) return;
+    this.#provider = next;
+    if (next === null) this.removeAttribute("provider");
+    else this.reflectString("provider", next);
+    this.requestRender();
+  }
+
+  /** The page's title: the connection's catalogue name when scoped, else `Sync`. */
+  private pageTitle(): string {
+    return this.#provider === null ? t("screens.sync.title") : destinationLabel(this.#provider);
+  }
+
+  /**
+   * The page's state line (the wide header subtitle, the phone's line under the
+   * header): the aggregate line on the unscoped page, the open connection's own
+   * state word on a scoped page (issue 657).
+   */
+  private stateLineText(dto: SyncStatusDto): string {
+    const provider = this.#provider;
+    if (provider === null) return aggregateStateLine(this.shownStatus(dto));
+    return stateWordLabel(displayedDestinationState(dto, provider, this.probeState(provider)));
   }
 
   /** The last `sync_status` answer, or null before it arrived. */
@@ -968,15 +1009,13 @@ export class ScreenSync extends SbElement {
     this.classList.add("sb-screen-sync");
     this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
+    const title = this.pageTitle();
     if (this.#wide) {
       // The LaptopShell owns the header and the rail; the phone header is
       // simply not attached in the wide composition. `Sync now` is the shell
       // footer primary (V17-1), never a header action, and is disabled while
       // the screen is busy.
-      this.setHeader?.(
-        t("screens.sync.title"),
-        this.#dto === null ? "" : aggregateStateLine(this.shownStatus(this.#dto))
-      );
+      this.setHeader?.(title, this.#dto === null ? "" : this.stateLineText(this.#dto));
       this.setFooterAction?.(
         t("screens.sync.syncNow"),
         SYNC_ACTIONS.syncNow,
@@ -985,7 +1024,7 @@ export class ScreenSync extends SbElement {
     } else {
       this.setFooterAction?.("", "", false);
       parts.header.applyProps({
-        title: t("screens.sync.title"),
+        title,
         back: true,
         actionLabel: t("screens.sync.syncNow"),
         actionGlyph: t("screens.sync.syncGlyph"),
@@ -1834,11 +1873,13 @@ export class ScreenSync extends SbElement {
   }
 
   private renderReady(parts: SyncParts, dto: SyncStatusDto): void {
-    const shown = this.shownStatus(dto);
-    // The wide header subtitle carries the aggregate line; the phone body
-    // prints it under the header.
+    // The wide header subtitle carries the state line; the phone body
+    // prints it under the header. A scoped page (issue 657) carries its own
+    // connection's word and hides the DESTINATIONS overline that names the
+    // list of all three.
     parts.stateLine.hidden = this.#wide;
-    parts.stateLine.textContent = aggregateStateLine(shown);
+    parts.stateLine.textContent = this.stateLineText(dto);
+    parts.destinationsLabel.hidden = this.#provider !== null;
 
     for (const destination of SYNC_PROVIDERS) {
       this.renderProvider(parts.providers[destination], dto, destination);
@@ -1856,10 +1897,17 @@ export class ScreenSync extends SbElement {
     parts.fieldMappingEntry.hidden = mappingLabel === "";
     parts.fieldMappingEntry.textContent = mappingLabel;
 
-    const rows = Array.isArray(dto.queue) ? dto.queue : [];
+    const scope = this.#provider;
+    const rows = (Array.isArray(dto.queue) ? dto.queue : []).filter(
+      (row) => scope === null || row.destination === scope
+    );
     const queueRows: QueueRow[] = rows.map((row) => this.createQueueRow(row));
     const garmin = dto.garminImport ?? null;
-    if (garmin !== null && garminQueueRowVisible(garmin)) {
+    if (
+      garmin !== null &&
+      garminQueueRowVisible(garmin) &&
+      (scope === null || scope === "garmin")
+    ) {
       queueRows.push(this.createGarminQueueRow(garmin));
     }
     parts.queue.replaceChildren(...queueRows);
@@ -2052,7 +2100,11 @@ export class ScreenSync extends SbElement {
    * status does not carry is not drawn.
    */
   private renderProvider(parts: ProviderParts, dto: SyncStatusDto, destination: SyncProvider): void {
-    const visible = this.providerVisible(dto, destination);
+    // A scoped page (issue 657) draws only its own connection's section; the
+    // other two stay hidden (not scroll-to), their options inside them.
+    const visible =
+      this.providerVisible(dto, destination) &&
+      (this.#provider === null || this.#provider === destination);
     parts.section.hidden = !visible;
     parts.name.textContent = destinationLabel(
       destination === "intervals" ? dto.destination : destination
@@ -2613,6 +2665,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-sync") as ScreenSync;
   screen.className = "sb-screen sb-screen-sync";
   screen.dataset.route = ctx.route;
+  screen.provider = ctx.provider ?? null;
   screen.wide = ctx.wide === true;
   screen.setHeader = ctx.setHeader ?? null;
   screen.setFooterAction = ctx.setFooterAction ?? null;

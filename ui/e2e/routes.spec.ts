@@ -346,7 +346,16 @@ test("the Settings Sync card is the entry into the sync screen in both widths â€
 
   const compact = page.locator("sb-screen-sync");
   await expect(compact).toBeVisible();
-  await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Sync");
+  // Issue 657: the Intervals.icu row opens the shared Sync page scoped to that
+  // connection â€” the header names it and only its section is drawn.
+  await expect(compact.locator("sb-screen-header-phone h1")).toHaveText("Intervals.icu");
+  await expect(compact).toHaveAttribute("provider", "intervals");
+  await expect(
+    compact.locator('section.sb-screen-sync__provider[data-destination="strava"]')
+  ).toBeHidden();
+  await expect(
+    compact.locator('section.sb-screen-sync__provider[data-destination="garmin"]')
+  ).toBeHidden();
   const compactIntervals = compact.locator(
     'section.sb-screen-sync__provider[data-destination="intervals"]'
   );
@@ -392,7 +401,7 @@ test("the Settings Sync card is the entry into the sync screen in both widths â€
     .click();
   const wideSync = page.locator("sb-laptop-shell sb-screen-sync");
   await expect(wideSync).toBeVisible();
-  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Intervals.icu");
   await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
     "aria-current",
     "page"
@@ -438,7 +447,7 @@ test("the audit log detour keeps the sync origin and the ride details' ride (iss
   await settings.locator('.sb-screen-settings__sync-row[data-destination="intervals"]').click();
   const sync = page.locator("sb-laptop-shell sb-screen-sync");
   await expect(sync).toBeVisible();
-  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Sync");
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Intervals.icu");
   expect(await contentScroll()).toBe(0);
 
   await sync.locator(".sb-screen-sync__audit-link").click();
@@ -447,6 +456,9 @@ test("the audit log detour keeps the sync origin and the ride details' ride (iss
   expect(await contentScroll()).toBe(0);
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(sync).toBeVisible();
+  // The audit detour lands on the same connection-scoped page (issue 657).
+  await expect(sync).toHaveAttribute("provider", "intervals");
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Intervals.icu");
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(settings).toBeVisible();
   expect(await contentScroll()).toBe(0);

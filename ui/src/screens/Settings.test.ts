@@ -2919,13 +2919,15 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
     expect(syncStates(one.screen)).toEqual(["none", "none", "saved"]);
   });
 
-  it("each Sync row emits openSync → sync in both widths", async () => {
+  it("each Sync row emits openSync → sync with its own provider in both widths", async () => {
     const compact = mountScreen();
     await flush();
     const compactOwn = captureOwn(compact);
     click(cardAction(syncRow(compact.screen, "strava")));
     await flush();
-    expect(compactOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+    expect(compactOwn).toEqual([
+      { name: SETTINGS_ACTIONS.openSync, route: "sync", provider: "strava" }
+    ]);
 
     const wide = mountScreen({ wide: true });
     await flush();
@@ -2935,7 +2937,27 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
     const wideOwn = captureOwn(wide);
     click(cardAction(wideRow));
     await flush();
-    expect(wideOwn).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+    expect(wideOwn).toEqual([
+      { name: SETTINGS_ACTIONS.openSync, route: "sync", provider: "garmin" }
+    ]);
+  });
+
+  it("an openSync action from no row (a text node target) opens the first connection", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const text = mounted.screen.querySelector(".sb-screen-settings__sections")?.firstChild;
+    expect(text).not.toBeNull();
+    const own = captureOwn(mounted);
+    text?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        bubbles: true,
+        detail: { name: SETTINGS_ACTIONS.openSync }
+      })
+    );
+    await flush();
+    expect(own).toEqual([
+      { name: SETTINGS_ACTIONS.openSync, route: "sync", provider: "intervals" }
+    ]);
   });
 
   it("the Diagnostics row emits openDiagnostics → diagnostics in both widths (UI-45)", async () => {
@@ -2998,7 +3020,9 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
     const own = captureOwn(mounted);
     click(cardAction(syncRow(screen, "intervals")));
     await flush();
-    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+    expect(own).toEqual([
+      { name: SETTINGS_ACTIONS.openSync, route: "sync", provider: "intervals" }
+    ]);
 
     // The other rows still render from their reads.
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
@@ -3033,7 +3057,9 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
     expect(syncRow(screen, "intervals").hidden).toBe(false);
     click(cardAction(syncRow(screen, "intervals")));
     await flush();
-    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openSync, route: "sync" }]);
+    expect(own).toEqual([
+      { name: SETTINGS_ACTIONS.openSync, route: "sync", provider: "intervals" }
+    ]);
 
     // A cleared read hides the section and disables the rows again.
     screen.syncStatus = null;
