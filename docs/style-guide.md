@@ -597,7 +597,10 @@ Rules:
    the ring always carries the state: Pair `Scanning`, the Sync state word,
    Cluster `Scanning` in `NEARBY` — the cluster look is always on (issue 509,
    `DISCOVERY_REFRESH_INTERVAL_MS = 5 s`), so that word and its ring stay
-   until a peer appears.
+   until a peer appears. The start picture the delivered document paints
+   before any script runs (issue 660) is that same composition — the 96 px
+   brand plate, the app name and `Starting…` behind the shared ring, with the
+   one `sb-start-in` opacity fade — and adds no visual value and no token.
 
 ---
 

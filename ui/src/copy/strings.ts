@@ -10,6 +10,13 @@
 export const strings = {
   app: {
     name: "StatsBiker",
+    // issue 660: the static start picture in `ui/index.html` (the first
+    // webview frame, before any JavaScript runs). The document carries this
+    // literal — there is no `t()` before mount — and a pin test keeps the two
+    // equal. No other boot string exists (#563 removed the boot gate).
+    boot: {
+      starting: "Starting…",
+    },
     // The shell's error state (UI-06): shown when the bridge does not answer
     // (no Tauri global and no fixture selected). `retry` is the label of the
     // EmptyState action that re-runs the boot probe.

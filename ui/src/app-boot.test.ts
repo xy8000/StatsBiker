@@ -542,3 +542,42 @@ describe("issue 563 each start read has its own report budget", () => {
     expect(homeScreen(shell)).not.toBeNull();
   });
 });
+
+// issue 660: the start picture lives in the delivered document, not in the
+// shell, and `mount()` removes it with `replaceChildren(shell)` before `boot()`
+// starts. So the shell's first paint — the route screen, the wide LaptopShell
+// or the failed-start error state — can never be covered by it (#563).
+describe("issue 660 the start picture is out of the shell before boot() runs", () => {
+  it("paints the error state with Retry and no start picture when a read is refused", async () => {
+    setTransport((command) => {
+      if (command === "record_boot_failure") return Promise.resolve(null);
+      return Promise.reject({ message: "the store could not open", retryable: false });
+    });
+
+    const shell = createShell();
+    await flush();
+
+    expect(shell.error?.message).toBe("the store could not open");
+    expect(errorView(shell).hidden).toBe(false);
+    expect(shell.querySelector(".sb-empty-state__action")?.textContent).toContain(
+      t("app.error.retry")
+    );
+    // No picture inside the shell and none anywhere in the document: the
+    // failed-start state is never hidden or covered.
+    expect(shell.querySelector(".sb-start-picture")).toBeNull();
+    expect(document.querySelectorAll(".sb-start-picture")).toHaveLength(0);
+  });
+
+  it("paints the route screen with no start picture while every read is pending", async () => {
+    vi.useFakeTimers();
+    setTransport((command) =>
+      command === "record_boot_failure" ? Promise.resolve(null) : never()
+    );
+
+    const shell = createShell();
+    await flush();
+
+    expect(homeScreen(shell)).not.toBeNull();
+    expect(document.querySelectorAll(".sb-start-picture")).toHaveLength(0);
+  });
+});
