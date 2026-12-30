@@ -253,14 +253,15 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6, issue 497)", () => {
     expect(css).toContain(".sb-screen-settings__version");
   });
 
-  it(`${PATH} draws the UI-42 Backup & restore card: three actions at the floor`, () => {
-    // The three actions wrap inside the card body slot.
+  it(`${PATH} draws the issue 677 Backup & restore dialog body column at the floor`, () => {
+    // The two body actions stack in one column (the Retention delete slot).
     expect(css).toMatch(
-      /\.sb-screen-settings__backup-actions\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/
+      /\.sb-screen-settings__backup-actions\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/
     );
-    // They reach the NFR-63 floor at analysis density too.
+    expect(css).toMatch(/\.sb-screen-settings__backup-actions\s*\{[^}]*gap:\s*var\(--space-2\)/);
+    // Full width and at the NFR-63 floor at analysis density too.
     expect(css).toMatch(
-      /\.sb-screen-settings__backup-actions > \.sb-screen-settings__backup-action\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+      /\.sb-screen-settings__backup-actions > \.sb-screen-settings__backup-action\s*\{[^}]*inline-size:\s*100%[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     // The `Restore starter workouts` counts line and its one-line error.
     expect(css).toMatch(/\.sb-screen-settings__starter-status\s*\{[^}]*color:\s*var\(--color-text-primary\)/);

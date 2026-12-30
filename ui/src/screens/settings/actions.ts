@@ -42,11 +42,14 @@ export const SETTINGS_ACTIONS = {
   // Cluster-Sync-MVP: the Cluster card — the one entry into the cluster screen
   // (`cluster` route) in both widths (DSN-10 entry, plan §4.3).
   openCluster: "openCluster",
-  // UI-42 (DSN-08, DATA-10, WKT-25): the `Backup & restore` card — the two
-  // flow entries (UI-44) and the `Restore starter workouts` action (BE-74).
+  // The `Backup & restore` pref row opens its dialog (issue 677).
+  openBackup: "openBackup",
+  // UI-42 (DSN-08, DATA-10, WKT-25): the dialog's two flow entries (UI-44),
+  // the `Restore starter workouts` action (BE-74) and the dialog close.
   backupNow: "backupNow",
   restoreBackup: "restoreBackup",
-  restoreStarters: "restoreStarters"
+  restoreStarters: "restoreStarters",
+  backupClose: "backupClose"
 } as const;
 
 /**
@@ -60,8 +63,8 @@ export const BACKUP_FLOW_TAG = "sb-backup-flow";
 export const BACKUP_FLOW_CLOSE_ACTION = "backupFlowClose";
 export type BackupFlowMode = "backup" | "restore";
 
-/** The four dialogs the Settings screen can open. */
-export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention";
+/** The five dialogs the Settings screen can open. */
+export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention" | "backup";
 
 /** The two modes of the Max-HR dialog (SegmentedControl segments). */
 export type MaxHrMode = "measured" | "estimate";

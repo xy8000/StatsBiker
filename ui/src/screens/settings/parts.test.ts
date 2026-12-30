@@ -1,4 +1,4 @@
-// The persistent parts of the Settings screen: the eight entry rows of
+// The persistent parts of the Settings screen: the nine entry rows of
 // one layout master and the attach/detach helpers the dialog shells use.
 
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ function hosts(): {
 }
 
 describe("settings parts", () => {
-  it("builds the eight entry rows on the phone master", () => {
+  it("builds the nine entry rows on the phone master", () => {
     const host = hosts();
     const rows = createSettingsRowSet(false, host.devices, host.sync, host.privacy, host.app);
     expect(rows.pairedRow.tagName.toLowerCase()).toBe("sb-pref-row-phone");
@@ -34,11 +34,14 @@ describe("settings parts", () => {
     ]);
     expect(rows.syncRows.every((row) => row.hidden)).toBe(true);
     expect(rows.retentionRow.hidden).toBe(true);
+    expect(rows.backupRow.hidden).toBe(true);
+    expect(rows.backupRow.classList.contains("sb-screen-settings__backup")).toBe(true);
+    expect(rows.backupRow.getAttribute("action")).toBe("openBackup");
     expect(rows.diagnosticsRow.hidden).toBe(false);
     expect(rows.setupRow.hidden).toBe(false);
     expect(host.devices.children).toHaveLength(2);
     expect(host.sync.children).toHaveLength(3);
-    expect(host.privacy.children).toHaveLength(1);
+    expect(host.privacy.children).toHaveLength(2);
     expect(host.app.children).toHaveLength(2);
   });
 
@@ -47,6 +50,7 @@ describe("settings parts", () => {
     const rows = createSettingsRowSet(true, host.devices, host.sync, host.privacy, host.app);
     expect(rows.pairedRow.tagName.toLowerCase()).toBe("sb-pref-row-wide");
     expect(rows.retentionRow.tagName.toLowerCase()).toBe("sb-pref-row-wide");
+    expect(rows.backupRow.tagName.toLowerCase()).toBe("sb-pref-row-wide");
     expect(rows.syncRows).toHaveLength(3);
   });
 

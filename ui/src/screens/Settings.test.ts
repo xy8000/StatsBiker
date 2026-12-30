@@ -397,9 +397,9 @@ function text(root: ParentNode, selector: string): string | null {
 /** The two pref-row masters a Settings row is built from (issue 497). */
 type PrefRowElement = PrefRowPhone | PrefRowWide;
 
-type CardRegion = "athlete-name" | "ftp" | "max-hr" | "power-zones" | "zones" | "backup";
+type CardRegion = "athlete-name" | "ftp" | "max-hr" | "power-zones" | "zones";
 
-type RowRegion = "paired-devices" | "cluster" | "retention" | "diagnostics" | "setup";
+type RowRegion = "paired-devices" | "cluster" | "retention" | "backup" | "diagnostics" | "setup";
 
 const SYNC_DESTINATIONS = ["intervals", "strava", "garmin"] as const;
 
@@ -479,13 +479,21 @@ function dialogButton(screen: ScreenSettings, role: "primary" | "secondary"): HT
   return element;
 }
 
+function backupDialog(screen: ScreenSettings): HTMLElement {
+  const shell = screen.querySelector<HTMLElement>(
+    "sb-dialog-shell.sb-screen-settings__backup-shell"
+  );
+  if (shell === null) throw new Error("backup dialog missing");
+  return shell;
+}
+
 afterEach(() => {
   Settings.unmount();
   document.body.replaceChildren();
   setTransport(null);
 });
 
-describe("Settings hub: five sections, six cards and eight rows (fresh store)", () => {
+describe("Settings hub: five sections, five cards and nine rows (fresh store)", () => {
   it("reads athlete_settings + retention_state + devices_state + diagnostics + sync_status once and renders the five sections", async () => {
     const mounted = mountScreen();
     await flush();
@@ -536,7 +544,7 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
     for (const section of sections) expect(section.hidden).toBe(false);
 
     // ATHLETE: the five cards of one template, each title an `h3` 15/600; the
-    // whole hub carries six cards (five ATHLETE + Backup & restore).
+    // whole hub carries five cards (the ATHLETE value cards only).
     const athlete = sections[0] as HTMLElement;
     const cards = [...athlete.querySelectorAll<SettingsCard>("sb-settings-card")];
     expect(
@@ -550,7 +558,7 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
       "sb-screen-settings__power-zones",
       "sb-screen-settings__zones"
     ]);
-    expect(screen.querySelectorAll("sb-settings-card")).toHaveLength(6);
+    expect(screen.querySelectorAll("sb-settings-card")).toHaveLength(5);
     for (const element of screen.querySelectorAll<SettingsCard>("sb-settings-card")) {
       expect(element.hasAttribute("role")).toBe(false);
       expect(element.hasAttribute("tabindex")).toBe(false);
@@ -707,45 +715,27 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
     expect(text(sync, ".sb-screen-settings__note")).toBe("nothing is uploaded until you connect");
     expect(sync.querySelector<HTMLElement>(".sb-screen-settings__note")?.hidden).toBe(false);
 
-    // 7. PRIVACY & DATA: the Retention row over the Backup & restore card.
+    // 7. PRIVACY & DATA: the Retention row over the value-less Backup & restore
+    //    row (issue 677 — no card in the section any more).
     const privacy = sections[3] as HTMLElement;
+    const privacyRows = [...privacy.querySelectorAll<PrefRowElement>("sb-pref-row-phone")];
+    expect(privacyRows.map(rowLabel)).toEqual(["Retention", "Backup & restore"]);
     const retention = row(screen, "retention");
     expect(rowLabel(retention)).toBe("Retention");
     expect(rowValue(retention)).toBe("Keep raw forever");
     expect(retention.getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
-    expect(retention.hasAttribute("data-last")).toBe(true);
+    expect(retention.hasAttribute("data-last")).toBe(false);
     expect(privacy.querySelector(".sb-screen-settings__delete-old")).toBeNull();
 
-    // UI-42: the Backup & restore card (DATA-10, WKT-25) — the three
-    // actions in the card's body slot (the card's own action slot stays
-    // hidden), the DSN-06 caption, no counts line before the first call.
-    const backup = card(screen, "backup");
-    expect(backup.hidden).toBe(false);
-    expect(text(backup, ".sb-settings-card__label")).toBe("Backup & restore");
-    expect(text(backup, ".sb-settings-card__caption")).toBe(
-      "A replica is not a backup: a deletion replicates."
-    );
-    expect(backup.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
-    expect(backup.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
-    const backupButtons = [
-      ...backup.querySelectorAll<HTMLElement>(".sb-screen-settings__backup-action")
-    ];
-    expect(backupButtons.map((button) => button.getAttribute("label"))).toEqual([
-      "Back up now",
-      "Restore…",
-      "Restore starter workouts"
-    ]);
-    expect(backupButtons.map((button) => button.getAttribute("action"))).toEqual([
-      SETTINGS_ACTIONS.backupNow,
-      SETTINGS_ACTIONS.restoreBackup,
-      SETTINGS_ACTIONS.restoreStarters
-    ]);
-    expect(backup.querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden).toBe(
-      true
-    );
-    expect(backup.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
-      true
-    );
+    const backupRow = row(screen, "backup");
+    expect(backupRow.hidden).toBe(false);
+    expect(rowLabel(backupRow)).toBe("Backup & restore");
+    expect(rowValue(backupRow)).toBe("");
+    expect(backupRow.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(true);
+    expect(backupRow.getAttribute("action")).toBe(SETTINGS_ACTIONS.openBackup);
+    expect(backupRow.getAttribute("role")).toBe("button");
+    expect(backupRow.hasAttribute("data-last")).toBe(true);
+    expect(privacy.querySelector("sb-settings-card")).toBeNull();
     expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
 
     // 8. APP: the Diagnostics and Setup rows (no value column).
@@ -925,7 +915,7 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
 
-    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(8);
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
     expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
 
     screen.setAttribute("data-layout", "wide");
@@ -934,20 +924,23 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
     expect(screen.querySelector(".sb-screen-settings__band")).toBeNull();
-    // Issue 497: the layout switch rebuilds the eight rows on the wide master.
+    // Issue 497 / issue 677: the layout switch rebuilds the nine rows on the wide master.
     expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(0);
-    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(8);
+    expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(9);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
     expect(screen.querySelectorAll(".sb-screen-settings__sync-row")).toHaveLength(3);
+    expect(rowLabel(row(screen, "backup"))).toBe("Backup & restore");
+    expect(rowValue(row(screen, "backup"))).toBe("");
 
     screen.setAttribute("data-layout", "compact");
     screen.dto = measuredDto();
     await flush();
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
     expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
-    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(8);
+    expect(screen.querySelectorAll("sb-pref-row-phone")).toHaveLength(9);
     expect(screen.querySelectorAll("sb-pref-row-wide")).toHaveLength(0);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
+    expect(rowLabel(row(screen, "backup"))).toBe("Backup & restore");
   });
 
   it("keeps a null powerZones list and null sweetSpot safe", async () => {
@@ -972,9 +965,12 @@ describe("Settings hub: five sections, six cards and eight rows (fresh store)", 
     Settings.update(measuredDto());
     await flush();
     // With the dto delivered but no retention state the Retention row stays
-    // hidden (the PRIVACY & DATA section keeps standing for its Backup card).
+    // hidden (the PRIVACY & DATA section keeps standing for its value-less
+    // Backup & restore row).
     expect(row(screen, "retention").hidden).toBe(true);
     expect(rowValue(row(screen, "retention"))).toBe("");
+    expect(row(screen, "backup").hidden).toBe(false);
+    expect(rowValue(row(screen, "backup"))).toBe("");
     expect(screen.querySelector<HTMLElement>('[data-section="privacy"]')?.hidden).toBe(false);
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
   });
@@ -3092,53 +3088,137 @@ describe("issue 344 / 456: the SYNC section — one row per destination into the
   });
 });
 
-describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
-  it("opens the backup flow with `Back up now` and the restore flow with `Restore…`, and removes it on close", async () => {
+describe("issue 677: the Backup & restore row and dialog (DATA-10, WKT-25)", () => {
+  it("opens the dialog from the row; Close, scrim and Escape close it and restore focus", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
+    const backupRow = row(screen, "backup");
+    expect(shells(screen)).toHaveLength(0);
 
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    click(backupRow);
     await flush();
+    expect(screen.openDialog).toBe("backup");
+    const shell = backupDialog(screen);
+    expect(shells(screen)).toHaveLength(1);
+    const dialog = form(screen);
+    expect(text(dialog, ".sb-dialog-form__title")).toBe("Backup & restore");
+    expect(text(dialog, ".sb-screen-settings__hint")).toBe(
+      "A replica is not a backup: a deletion replicates."
+    );
+    const bodyButtons = [
+      ...shell.querySelectorAll<HTMLElement>(".sb-screen-settings__backup-action")
+    ];
+    expect(bodyButtons.map((button) => button.getAttribute("label"))).toEqual([
+      "Restore…",
+      "Restore starter workouts"
+    ]);
+    expect(bodyButtons.map((button) => button.getAttribute("action"))).toEqual([
+      SETTINGS_ACTIONS.restoreBackup,
+      SETTINGS_ACTIONS.restoreStarters
+    ]);
+    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Close");
+    expect(dialogButton(screen, "secondary").getAttribute("action")).toBe(
+      SETTINGS_ACTIONS.backupClose
+    );
+    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Back up now");
+    expect(dialogButton(screen, "primary").getAttribute("action")).toBe(
+      SETTINGS_ACTIONS.backupNow
+    );
+    expect(dialogButton(screen, "primary").hasAttribute("disabled")).toBe(false);
+    expect(shell.querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden).toBe(
+      true
+    );
+    expect(shell.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
+      true
+    );
+    expect(document.activeElement).toBe(dialogButton(screen, "primary"));
+
+    // The Tab trap stays inside the backup shell.
+    press(dialogButton(screen, "primary"), "Tab");
+    expect(shell.contains(document.activeElement)).toBe(true);
+
+    // Close (the action-row secondary) closes and puts focus on the row.
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+    expect(document.activeElement).toBe(backupRow);
+
+    // A scrim tap dismisses the shell (its dismiss-name is backupClose).
+    click(backupRow);
+    await flush();
+    click(backupDialog(screen));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+    expect(document.activeElement).toBe(backupRow);
+
+    // Escape closes the dialog too.
+    click(backupRow);
+    await flush();
+    press(screen, "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(document.activeElement).toBe(backupRow);
+
+    // A stray close with nothing open is a no-op.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.backupClose
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+  });
+
+  it("Back up now and Restore… close the dialog and mount the flow; the flow's close returns focus to the row", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    const backupRow = row(screen, "backup");
+    const sections = screen.querySelector(".sb-screen-settings__sections");
+
+    click(backupRow);
+    await flush();
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
     let flow = screen.querySelector(BACKUP_FLOW_TAG);
-    expect(flow).not.toBeNull();
     expect(flow?.getAttribute("mode")).toBe("backup");
     expect(flow?.classList.contains("sb-screen-settings__backup-flow")).toBe(true);
     expect(screen.backupFlowMode).toBe("backup");
     expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
-    // The flow is the screen's last child, on the host beside body/error view.
     expect(screen.lastElementChild).toBe(flow);
 
-    // `Restore…` replaces the mounted flow with the restore mode.
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
-    await flush();
-    expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
-    flow = screen.querySelector(BACKUP_FLOW_TAG);
-    expect(flow?.getAttribute("mode")).toBe("restore");
-    expect(screen.backupFlowMode).toBe("restore");
-
-    // The flow's own close action removes it and returns focus to the entry.
+    // The flow's own close removes it and returns focus to the row.
     emitAction(flow, { name: BACKUP_FLOW_CLOSE_ACTION });
     await flush();
     expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
     expect(screen.backupFlowMode).toBeNull();
-    expect(document.activeElement).toBe(
-      screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']")
-    );
+    expect(document.activeElement).toBe(backupRow);
 
-    // A close with nothing mounted is a no-op.
-    emitAction(screen.querySelector(".sb-screen-settings__backup-actions"), {
-      name: BACKUP_FLOW_CLOSE_ACTION
-    });
+    // A close with nothing mounted is a no-op; a flow entry without the open
+    // dialog mounts nothing.
+    emitAction(sections, { name: BACKUP_FLOW_CLOSE_ACTION });
+    emitAction(sections, { name: SETTINGS_ACTIONS.backupNow });
     await flush();
     expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
 
-    // A flow that removed itself before the next press is replaced cleanly.
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    // `Restore…` mounts the restore mode.
+    click(backupRow);
     await flush();
-    const selfRemoved = screen.querySelector(BACKUP_FLOW_TAG);
-    selfRemoved?.remove();
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreBackup']"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(screen.querySelector(BACKUP_FLOW_TAG)?.getAttribute("mode")).toBe("restore");
+    expect(screen.backupFlowMode).toBe("restore");
+
+    // A flow that removed itself before the next press is replaced cleanly.
+    screen.querySelector(BACKUP_FLOW_TAG)?.remove();
+    click(backupRow);
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreBackup']"));
     await flush();
     expect(screen.querySelectorAll(BACKUP_FLOW_TAG)).toHaveLength(1);
     expect(screen.querySelector(BACKUP_FLOW_TAG)?.getAttribute("mode")).toBe("restore");
@@ -3151,39 +3231,35 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     expect(screen.backupFlowMode).toBe("restore");
   });
 
-  it("ignores the flow entries and the starter action while the Settings read is pending", async () => {
-    const mounted = mountScreen({ pendingReads: true });
-    await flush();
-    const screen = mounted.screen;
-    const backup = card(screen, "backup");
-    emitAction(backup, { name: SETTINGS_ACTIONS.backupNow });
-    emitAction(backup, { name: SETTINGS_ACTIONS.restoreStarters });
-    await flush();
-    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
-    expect(mounted.calls.filter((call) => call.command === "restore_starter_workouts")).toHaveLength(
-      0
-    );
-    expect(screen.starterRestore).toBeNull();
-  });
-
-  it("calls restore_starter_workouts once and renders the added/kept counts", async () => {
+  it("calls restore_starter_workouts once and renders the added/kept counts inside the dialog", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
+    const sections = screen.querySelector(".sb-screen-settings__sections");
 
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    // The starter action is ignored outside the open dialog.
+    emitAction(sections, { name: SETTINGS_ACTIONS.restoreStarters });
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "restore_starter_workouts")).toHaveLength(
+      0
+    );
+
+    click(row(screen, "backup"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
     await flush();
     const calls = mounted.calls.filter((call) => call.command === "restore_starter_workouts");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.args).toBeUndefined();
     expect(screen.starterRestore).toEqual(starterAnswer());
     expect(screen.starterError).toBeNull();
-    const status = screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status");
+    const shell = backupDialog(screen);
+    const status = shell.querySelector<HTMLElement>(".sb-screen-settings__starter-status");
     expect(status?.hidden).toBe(false);
     expect(status?.textContent).toBe("2 added · 3 kept");
     expect(status?.getAttribute("data-added")).toBe("2");
     expect(status?.getAttribute("data-kept")).toBe("3");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
+    expect(shell.querySelector<HTMLElement>(".sb-screen-settings__starter-error")?.hidden).toBe(
       true
     );
   });
@@ -3194,7 +3270,9 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     });
     await flush();
     const screen = mounted.screen;
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    click(row(screen, "backup"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
     await flush();
     const status = screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status");
     expect(status?.textContent).toBe("0 added · 0 kept");
@@ -3206,7 +3284,9 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     const mounted = mountScreen({ failRestoreStarters: "library folder is read-only" });
     await flush();
     const screen = mounted.screen;
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']"));
+    click(row(screen, "backup"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
     await flush();
     expect(screen.starterRestore).toBeNull();
     expect(screen.starterError).toBe(
@@ -3217,52 +3297,98 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     expect(error?.textContent).toBe(
       "Could not restore the starter workouts (library folder is read-only)"
     );
+    expect(error?.getAttribute("role")).toBe("alert");
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden).toBe(
       true
     );
+    // The dialog's inline error class stays free for the settings dialogs.
+    expect(screen.querySelector(".sb-screen-settings__error-text")).toBeNull();
   });
 
-  it("guards against a double press and drops a late answer after unmount or a fresh read", async () => {
+  it("locks all three actions while restore_starter_workouts is in flight and drops late answers", async () => {
     const mounted = mountScreen({ deferRestoreStarters: true });
     await flush();
     const screen = mounted.screen;
-    const button = screen.querySelector<HTMLButtonElement>(
-      ".sb-screen-settings__backup-actions [action='restoreStarters']"
-    );
-    click(button);
+    click(row(screen, "backup"));
     await flush();
-    expect(button?.disabled).toBe(true);
-    click(button);
+    const shell = backupDialog(screen);
+    const starters = shell.querySelector<HTMLElement>(
+      ".sb-screen-settings__backup-action[action='restoreStarters']"
+    );
+    const restore = shell.querySelector<HTMLElement>(
+      ".sb-screen-settings__backup-action[action='restoreBackup']"
+    );
+    const primary = dialogButton(screen, "primary");
+    const close = dialogButton(screen, "secondary");
+
+    click(starters);
+    await flush();
+    expect(starters?.hasAttribute("disabled")).toBe(true);
+    expect(restore?.hasAttribute("disabled")).toBe(true);
+    expect(primary.hasAttribute("disabled")).toBe(true);
+    expect(close.hasAttribute("disabled")).toBe(false);
+    click(starters);
+    click(primary);
+    click(restore);
+    emitAction(shell, { name: SETTINGS_ACTIONS.restoreStarters });
+    emitAction(shell, { name: SETTINGS_ACTIONS.backupNow });
     await flush();
     expect(mounted.calls.filter((call) => call.command === "restore_starter_workouts")).toHaveLength(
       1
     );
     expect(mounted.pendingStarter).toHaveLength(1);
+    expect(screen.querySelector(BACKUP_FLOW_TAG)).toBeNull();
+
     mounted.pendingStarter[0]?.resolve(starterAnswer());
     await flush();
     expect(screen.starterRestore).toEqual(starterAnswer());
-    expect(button?.disabled).toBe(false);
+    expect(starters?.hasAttribute("disabled")).toBe(false);
+    expect(restore?.hasAttribute("disabled")).toBe(false);
+    expect(primary.hasAttribute("disabled")).toBe(false);
 
-    // A fresh Settings read supersedes an in-flight restore: its answer is
-    // dropped and the last counts stay.
-    const fresh = mountScreen({ deferRestoreStarters: true });
+    // Reopening shows no count from the previous open.
+    click(close);
     await flush();
-    click(
-      fresh.screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']")
-    );
+    click(row(screen, "backup"));
     await flush();
+    expect(screen.starterRestore).toBeNull();
+    expect(
+      backupDialog(screen).querySelector<HTMLElement>(".sb-screen-settings__starter-status")?.hidden
+    ).toBe(true);
+
+    // A close during a pending call drops the late answer.
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
+    await flush();
+    expect(mounted.pendingStarter).toHaveLength(2);
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(shells(screen)).toHaveLength(0);
+    mounted.pendingStarter[1]?.resolve(starterAnswer());
+    await flush();
+    expect(screen.starterRestore).toBeNull();
+    expect(screen.starterError).toBeNull();
+
+    // A fresh Settings read drops the in-flight answer too.
+    click(row(screen, "backup"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
+    await flush();
+    expect(mounted.pendingStarter).toHaveLength(3);
     Settings.update(freshDto());
     await flush();
-    fresh.pendingStarter[0]?.resolve(starterAnswer());
+    expect(screen.openDialog).toBeNull();
+    mounted.pendingStarter[2]?.resolve(starterAnswer());
     await flush();
-    expect(fresh.screen.starterRestore).toBeNull();
+    expect(screen.starterRestore).toBeNull();
+  });
 
+  it("drops late starter answers after unmount or a fresh read", async () => {
     // A late answer after unmount is dropped.
     const late = mountScreen({ deferRestoreStarters: true });
     await flush();
-    click(
-      late.screen.querySelector(".sb-screen-settings__backup-actions [action='restoreStarters']")
-    );
+    click(row(late.screen, "backup"));
+    await flush();
+    click(late.screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']"));
     await flush();
     Settings.unmount();
     late.pendingStarter[0]?.resolve(starterAnswer());
@@ -3272,10 +3398,10 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     // A late failure after unmount is dropped too (not connected).
     const lateFail = mountScreen({ deferRestoreStarters: true });
     await flush();
+    click(row(lateFail.screen, "backup"));
+    await flush();
     click(
-      lateFail.screen.querySelector(
-        ".sb-screen-settings__backup-actions [action='restoreStarters']"
-      )
+      lateFail.screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']")
     );
     await flush();
     Settings.unmount();
@@ -3287,10 +3413,10 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     // A stale failure after a fresh Settings read is dropped as well.
     const staleFail = mountScreen({ deferRestoreStarters: true });
     await flush();
+    click(row(staleFail.screen, "backup"));
+    await flush();
     click(
-      staleFail.screen.querySelector(
-        ".sb-screen-settings__backup-actions [action='restoreStarters']"
-      )
+      staleFail.screen.querySelector(".sb-screen-settings__backup-action[action='restoreStarters']")
     );
     await flush();
     Settings.update(freshDto());
@@ -3309,7 +3435,9 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
     const baseline = reads();
 
     // A plain close (no restored flag) drops the flow without a re-read.
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='backupNow']"));
+    click(row(screen, "backup"));
+    await flush();
+    click(dialogButton(screen, "primary"));
     await flush();
     emitAction(screen.querySelector(BACKUP_FLOW_TAG), { name: BACKUP_FLOW_CLOSE_ACTION });
     await flush();
@@ -3318,7 +3446,9 @@ describe("UI-42: the Backup & restore card (DATA-10, WKT-25)", () => {
 
     // A successful restore replaced the store: the close carries
     // `restored: true` and the screen re-reads its data once.
-    click(screen.querySelector(".sb-screen-settings__backup-actions [action='restoreBackup']"));
+    click(row(screen, "backup"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__backup-action[action='restoreBackup']"));
     await flush();
     emitAction(screen.querySelector(BACKUP_FLOW_TAG), {
       name: BACKUP_FLOW_CLOSE_ACTION,
@@ -3430,16 +3560,19 @@ describe("settings screen — edge paths", () => {
       SETTINGS_ACTIONS.editFtp,
       SETTINGS_ACTIONS.editMaxHr,
       SETTINGS_ACTIONS.editRetention,
+      SETTINGS_ACTIONS.openBackup,
       SETTINGS_ACTIONS.openDevices,
       SETTINGS_ACTIONS.openCluster,
       SETTINGS_ACTIONS.backupNow,
+      SETTINGS_ACTIONS.restoreBackup,
       SETTINGS_ACTIONS.deleteOld,
       SETTINGS_ACTIONS.deleteConfirm,
       SETTINGS_ACTIONS.deleteCancel,
       SETTINGS_ACTIONS.ftpSave,
       SETTINGS_ACTIONS.retentionApply,
       SETTINGS_ACTIONS.retentionCancel,
-      SETTINGS_ACTIONS.restoreStarters
+      SETTINGS_ACTIONS.restoreStarters,
+      SETTINGS_ACTIONS.backupClose
     ]) {
       emitAction(sections, { name });
     }

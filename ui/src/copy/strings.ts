@@ -1495,6 +1495,7 @@ export const strings = {
         pairedDevices: "Paired devices",
         cluster: "Cluster",
         retention: "Retention",
+        backup: "Backup & restore",
         diagnostics: "Diagnostics",
         setup: "Setup"
       },
@@ -1538,24 +1539,6 @@ export const strings = {
         powerZones: {
           label: "Power zones",
           join: " · "
-        },
-        // UI-42 (DSN-08, DATA-10, WKT-25 — the operator's Feature-Creep
-        // decision of 2026-12-24): the one new `Backup & restore` card of the
-        // shipped Settings. `Back up now` / `Restore…` open the backup /
-        // restore flow (UI-44); `Restore starter workouts` calls BE-74 and
-        // shows the `added` / `kept` counts. The caption is DSN-06 decision 5
-        // (DATA-10). No OUTBOUND switch, no second Sync entry, no storage
-        // facts and no schema row exist here.
-        backup: {
-          label: "Backup & restore",
-          caption: "A replica is not a backup: a deletion replicates.",
-          backupNow: "Back up now",
-          restore: "Restore…",
-          restoreStarters: "Restore starter workouts",
-          added: "added",
-          kept: "kept",
-          join: " · ",
-          restoreStartersFailed: "Could not restore the starter workouts"
         },
         // UI-35 (PLT-12, DEV-05): the `Paired devices` row value from
         // `devices_state()` and the capability read (UI-46). `paired` /
@@ -1662,9 +1645,26 @@ export const strings = {
         previewFailed: "Could not count the old rides",
         deleteFailed: "Could not delete the old rides"
       },
+      // The Backup & restore dialog (issue 677, DATA-10, WKT-25): the row's
+      // one dialog. The caption is DSN-06 decision 5 — the sentence's one
+      // home; `Back up now` / `Restore…` open the backup / restore flow
+      // (UI-44) and `Restore starter workouts` calls BE-74 and shows the
+      // `added` / `kept` counts.
+      backupDialog: {
+        title: "Backup & restore",
+        replica: "A replica is not a backup: a deletion replicates.",
+        close: "Close",
+        backupNow: "Back up now",
+        restore: "Restore…",
+        restoreStarters: "Restore starter workouts",
+        added: "added",
+        kept: "kept",
+        join: " · ",
+        restoreStartersFailed: "Could not restore the starter workouts"
+      },
     },
     // The backup and restore flow (UI-44, DATA-10, DSN-08, Q32 = c): one
-    // shared dialog mounted from the Settings `Backup & restore` card
+    // shared dialog mounted from the Settings `Backup & restore` dialog
     // (`<sb-backup-flow mode="backup|restore">`). Backup: the core's suggested
     // file name in the native save dialog, the atomic write and the written
     // state (file name, size, ride count, full path) or the failed state with
@@ -1679,7 +1679,6 @@ export const strings = {
       backup: {
         title: "Back up the store",
         lead: "The whole store in one documented JSON file — rides, settings, athlete values, templates and planned workouts.",
-        replica: "A replica is not a backup: a deletion replicates.",
         key: "A backup carries no API key — sync asks for it again.",
         destination: "Native save dialog",
         action: "Back up now",

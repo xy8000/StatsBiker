@@ -219,7 +219,7 @@ describe("BackupFlow — backup mode", () => {
       t("screens.backupFlow.backup.title")
     );
     expect(text(flow)).toContain(t("screens.backupFlow.backup.lead"));
-    expect(text(flow)).toContain(t("screens.backupFlow.backup.replica"));
+    expect(text(flow)).not.toContain(t("screens.settings.backupDialog.replica"));
     expect(text(flow)).toContain(t("screens.backupFlow.backup.key"));
     expect(flow.querySelector(".sb-backup-flow__destination")?.textContent).toBe(
       "Native save dialog · statsbiker-backup-20261224-223000.json"

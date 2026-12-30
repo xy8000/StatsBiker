@@ -17,16 +17,19 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
    `Cluster` under `DEVICES` (the 09 master draws Cluster directly under Paired devices —
    it is a device on the WLAN; the `Connection log` row was removed 2026-12-29, #411 — the
    per-ride log is one entry under `Diagnostics` only), one row per destination (`Intervals.icu`,
-   `Strava`, `Garmin Connect`) under `SYNC`, `Retention` over the `Backup & restore` card
-   under `PRIVACY & DATA`, and `Diagnostics` + `Setup` under `APP`. `SIGNALS` stays reserved
+   `Strava`, `Garmin Connect`) under `SYNC`, `Retention` and `Backup & restore`
+   under `PRIVACY & DATA` (the second value-less, opening the Backup & restore
+   dialog with its three actions, 2026-12-30), and `Diagnostics` + `Setup` under `APP`. `SIGNALS` stays reserved
    until the WKT-21 interval-signal switches exist in the UI — no empty overline is drawn.)*
 2. **Retention is not a setting on the list.** It lives on `Data & privacy` together with
    backup and the outbound switches, because all three answer the
    same question ("what do you hold, and what leaves?"). `Restore starter workouts` moved to
    that screen on the phone — the list had no room left and it is a data action; `L07` keeps
-   it in its Workouts block. *(Shipped realization, #497: on the hub `PRIVACY & DATA` is the
+   it in its Workouts block. *(Shipped realization, #497 / issue 677: on the hub `PRIVACY & DATA` is the
    section; it carries the `Retention` row (`Keep raw forever` / `12 months` / `6 months`,
-   opening the Retention dialog) over the `Backup & restore` card with its three actions.)*
+   opening the Retention dialog) and the value-less `Backup & restore` row, which opens the
+   Backup & restore dialog (`Back up now` primary beside `Close`; `Restore…` and
+   `Restore starter workouts` as full-width body secondaries).)*
 3. **Heart-rate zones are five band rows, never a chart.** Z1–Z5 at
    `50–60 / 60–70 / 70–80 / 80–90 / 90–100 %` of max HR, each row carrying the band, the
    percent range and the bpm range derived from 185 bpm. On the laptop they are a five-row
