@@ -388,6 +388,9 @@ struct ServiceData {
     /// acknowledgements a test seeds.
     proxied_readings: Vec<ProxiedReading>,
     command_acks: Vec<SessionCommandAck>,
+    /// Issue 668 (§3.3): the settle latch of the cluster status head, the way
+    /// the cluster service holds one.
+    cluster_status: sb_domain::cluster_status::ClusterStatusLatch,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -427,6 +430,7 @@ impl FakeClusterService {
                 sent_commands: Vec::new(),
                 proxied_readings: Vec::new(),
                 command_acks: Vec::new(),
+                cluster_status: sb_domain::cluster_status::ClusterStatusLatch::new(),
             })),
         }
     }
@@ -608,6 +612,34 @@ impl FakeClusterService {
         } else {
             data.pairing_outcome
         };
+        // Issue 668 (design comment §3.1/§3.3): the head word the way the
+        // cluster service builds it — the precedence word of the seeded session
+        // and replication rows, settled by the latch on the 2 s recompute.
+        let aggregate = sb_domain::cluster_status::aggregate_cluster_state(
+            data.replication.iter().map(|row| {
+                let connected = data
+                    .links
+                    .get(&row.device_id)
+                    .is_some_and(|link| link.connected);
+                sb_domain::cluster_status::peer_cluster_state(
+                    connected,
+                    row.state,
+                    row.pending_count,
+                )
+            }),
+        );
+        let head = data
+            .session
+            .as_ref()
+            .map(|block| sb_domain::cluster_status::SessionHead {
+                joining: block.role == sb_ports::SessionMemberRole::Joining,
+                reconnecting: block.reconnecting,
+                quorum_held: block.quorum.held,
+            });
+        let cluster_status = data.cluster_status.observe(
+            now_ms.max(0) as u64,
+            sb_domain::cluster_status::cluster_status_head(head, aggregate),
+        );
         ClusterSnapshot {
             this_device: self.this_device.clone(),
             nearby: data.nearby.clone(),
@@ -620,6 +652,7 @@ impl FakeClusterService {
             data_version: 37,
             replication: data.replication.clone(),
             discovery,
+            cluster_status,
             session: data.session.clone(),
         }
     }
@@ -670,6 +703,7 @@ impl ClusterServicePort for FakeClusterService {
                 data_version: 37,
                 replication: Vec::new(),
                 discovery: ClusterDiscoveryState::Settled,
+                cluster_status: sb_ports::ClusterStatus::NoSession,
                 session: None,
             },
         }

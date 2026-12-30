@@ -18,6 +18,7 @@ pub mod athlete_name;
 pub mod athlete_value;
 pub mod cluster_link;
 pub mod cluster_session;
+pub mod cluster_status;
 pub mod connection_limit;
 pub mod connection_log;
 pub mod content_hash;
@@ -81,6 +82,10 @@ pub use cluster_session::{
     cooldown_remaining_ms, decide_election, link_score, may_hold_permit, members_after_clean_leave,
     owner_loss_fallback, p95_ms, preferred_candidate, presence_from_heartbeat, quorum_held,
     rank_candidates, reach, record_only, weight_of,
+};
+pub use cluster_status::{
+    ClusterStateWord, ClusterStatus, ClusterStatusLatch, SessionHead, aggregate_cluster_state,
+    cluster_status_head, peer_cluster_state,
 };
 pub use connection_limit::ConnectionLimit;
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};

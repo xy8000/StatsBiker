@@ -57,6 +57,7 @@
   "dataVersion": 36,
   "discovery": "settled",
   "clusterState": "synced",
+  "clusterStatus": "synced",
   "session": {
     "sessionId": "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
     "rideId": null,

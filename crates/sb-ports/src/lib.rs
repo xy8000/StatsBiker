@@ -123,6 +123,7 @@ pub use sb_domain::Plan;
 pub use sb_domain::RemoteDeleteOutcome;
 pub use sb_domain::SyncCredentialState;
 pub use sb_domain::UploadOutcome;
+pub use sb_domain::cluster_status::ClusterStatus;
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 pub use schema::{BackupInfo, SchemaMigration, SchemaPort, SchemaStatus};
 pub use screen_awake::ScreenAwakePort;
