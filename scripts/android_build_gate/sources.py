@@ -172,6 +172,7 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@style/Theme.sb_shell_phone"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
