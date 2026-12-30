@@ -42,6 +42,7 @@ pub mod flow;
 pub mod history;
 pub mod import_run;
 pub mod library;
+pub mod link_state;
 pub mod live;
 pub mod memory;
 pub mod notices;
@@ -132,6 +133,9 @@ pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, StarterRestoreDto, WorkoutLibrary,
     WorkoutRow, nearest_slot, restore_starters,
 };
+pub use link_state::{
+    LinkReconcileReport, SyncLinkView, link_owner_or_refuse, link_view, reconcile_link_ownership,
+};
 pub use live::{
     IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
 };
@@ -202,7 +206,8 @@ pub use sync_run::{
 pub use sync_settings::SyncSettings;
 pub use sync_status::{
     DESTINATION_WORD, SyncAuditEntryView, SyncAuditView, SyncDestinationView, SyncQueueRowView,
-    SyncStatusView, ride_summary_sync_state, ride_summary_sync_state_word, sync_audit, sync_status,
+    SyncStatusPorts, SyncStatusView, ride_summary_sync_state, ride_summary_sync_state_word,
+    sync_audit, sync_status,
 };
 pub use sync_upload::upload_finalised_ride;
 pub use values::{

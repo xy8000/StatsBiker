@@ -15,6 +15,14 @@ use crate::error::PortError;
 /// What [`Secret`]'s `Debug` and `Display` print instead of the value.
 pub const REDACTED: &str = "••••";
 
+/// The keystore reference of one destination's sync credential (D-V4-12):
+/// `statsbiker.sync.<destination>`. The one place that spells the reference —
+/// the credential record of `sb-app` and the cluster engine's key release after
+/// a takeover (plan §10.6 point 2) both call it.
+pub fn credential_reference(destination: &str) -> String {
+    format!("statsbiker.sync.{destination}")
+}
+
 /// A credential value with a redacted `Debug` and `Display`.
 ///
 /// No `PartialEq`, no `Hash`, no serialiser: a secret is compared by the

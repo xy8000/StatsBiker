@@ -9,12 +9,12 @@
 //! to the outside — and the store adapter has its own SQLite tests beside the
 //! real database.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sb_ports::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
-    PortError, RepChange, ReplacedValue, ReplicatedRecord, decide_apply, decide_delete,
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
+    PeerCursor, PortError, RepChange, ReplacedValue, ReplicatedRecord, decide_apply, decide_delete,
 };
 
 #[derive(Debug, Clone)]
@@ -38,6 +38,12 @@ struct RepData {
     tombstones: BTreeMap<(EntityKind, String), TombRow>,
     cursors: BTreeMap<String, PeerCursor>,
     replaced: Vec<ReplacedValue>,
+    /// The `cluster_link_state` rows, one per destination (plan §10.3).
+    links: BTreeMap<String, LinkRecord>,
+    /// Destinations with a stored `sync_credentials` row (the credential row
+    /// the displacement clears) and with a `sync_queue` row.
+    credential_rows: BTreeSet<String>,
+    queue_rows: BTreeSet<String>,
 }
 
 /// One place for the poisoned-lock error of the fake (the tests never poison
@@ -173,6 +179,48 @@ impl InMemoryClusterReplication {
             .ok()
             .and_then(|data| data.cursors.get(device_id).cloned())
     }
+
+    /// Write one destination's link record — what `set_credential`,
+    /// `disconnect` and a seeded pre-cluster credential leave in
+    /// `cluster_link_state` (plan §10.3).
+    pub fn put_link_record(&self, record: &LinkRecord) {
+        if let Ok(mut data) = self.data.lock() {
+            data.links
+                .insert(record.destination.clone(), record.clone());
+        }
+    }
+
+    /// Note a stored `sync_credentials` row of `destination` (the row the
+    /// displacement clears in the same transaction, plan §10.6 point 1).
+    pub fn set_credential_row(&self, destination: &str) {
+        if let Ok(mut data) = self.data.lock() {
+            data.credential_rows.insert(destination.to_string());
+        }
+    }
+
+    /// Whether a credential row of `destination` is still stored here.
+    pub fn has_credential_row(&self, destination: &str) -> bool {
+        self.data
+            .lock()
+            .map(|data| data.credential_rows.contains(destination))
+            .unwrap_or(false)
+    }
+
+    /// Note a `sync_queue` row of `destination` (cleared with the credential
+    /// row by the displacement).
+    pub fn set_queue_row(&self, destination: &str) {
+        if let Ok(mut data) = self.data.lock() {
+            data.queue_rows.insert(destination.to_string());
+        }
+    }
+
+    /// Whether a queue row of `destination` is still stored here.
+    pub fn has_queue_row(&self, destination: &str) -> bool {
+        self.data
+            .lock()
+            .map(|data| data.queue_rows.contains(destination))
+            .unwrap_or(false)
+    }
 }
 
 impl ClusterReplicationStorePort for InMemoryClusterReplication {
@@ -199,6 +247,25 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                     local_seq: seq,
                 },
             );
+            written += 1;
+        }
+        // One `link` record for every stored `saved` credential without one
+        // (plan §10.4): the pre-cluster uploader is the first owner, stamped
+        // with the origin HLC.
+        let to_seed: Vec<String> = data
+            .credential_rows
+            .iter()
+            .filter(|destination| !data.links.contains_key(*destination))
+            .cloned()
+            .collect();
+        for destination in to_seed {
+            let record = LinkRecord {
+                destination: destination.clone(),
+                owner_device_id: Some(device_id.to_string()),
+                owner_device_name: Some(device_id.to_string()),
+                taken_at_ms: 0,
+            };
+            data.links.insert(destination, record);
             written += 1;
         }
         Ok(written)
@@ -466,6 +533,38 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
     fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError> {
         let data = lock_fake(&self.data)?;
         Ok(data.replaced.last().cloned())
+    }
+
+    fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        let data = lock_fake(&self.data)?;
+        Ok(data.links.get(destination).cloned())
+    }
+
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        let data = lock_fake(&self.data)?;
+        Ok(data.links.values().cloned().collect())
+    }
+
+    fn links_to_release(&self, own_device_id: &str) -> Result<Vec<String>, PortError> {
+        let data = lock_fake(&self.data)?;
+        Ok(data
+            .credential_rows
+            .iter()
+            .filter(|destination| {
+                !data
+                    .links
+                    .get(*destination)
+                    .is_some_and(|record| record.owned_by(own_device_id))
+            })
+            .cloned()
+            .collect())
+    }
+
+    fn release_link_destination(&mut self, destination: &str) -> Result<(), PortError> {
+        let mut data = lock_fake(&self.data)?;
+        data.credential_rows.remove(destination);
+        data.queue_rows.remove(destination);
+        Ok(())
     }
 }
 
@@ -755,5 +854,35 @@ mod tests {
             store.apply_remote_delete(&delete, "aa", 4_200).unwrap(),
             ApplyOutcome::RejectedTombstoned
         );
+    }
+
+    #[test]
+    fn the_link_rows_seed_release_and_read_back_like_the_store() {
+        let mut store = InMemoryClusterReplication::new();
+        store.set_credential_row("intervals");
+        store.set_queue_row("intervals");
+        assert!(store.has_credential_row("intervals"));
+        assert!(store.has_queue_row("intervals"));
+        // No link record yet: the seed writes this device's own record.
+        assert_eq!(store.seed_missing_meta("aa").unwrap(), 1);
+        assert_eq!(store.seed_missing_meta("aa").unwrap(), 0, "idempotent");
+        let record = store.link_record("intervals").unwrap().expect("seeded");
+        assert_eq!(record.owner_device_id.as_deref(), Some("aa"));
+        assert_eq!(store.link_records().unwrap().len(), 1);
+        assert!(store.links_to_release("aa").unwrap().is_empty());
+
+        // A record naming another device puts the credential row on the
+        // release list; releasing clears the credential and queue rows.
+        store.put_link_record(&LinkRecord {
+            destination: "intervals".to_string(),
+            owner_device_id: Some("bb".to_string()),
+            owner_device_name: Some("bb".to_string()),
+            taken_at_ms: 5,
+        });
+        assert_eq!(store.links_to_release("aa").unwrap(), vec!["intervals"]);
+        assert!(store.link_record("nope").unwrap().is_none());
+        store.release_link_destination("intervals").unwrap();
+        assert!(!store.has_credential_row("intervals"));
+        assert!(!store.has_queue_row("intervals"));
     }
 }

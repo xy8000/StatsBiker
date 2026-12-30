@@ -27,43 +27,65 @@ use crate::error::PortError;
 
 /// The replication sub-version carried in `RepHello.rep` (plan §4.2). A peer
 /// that speaks another value is refused with `protocol version` before a
-/// single record is read or written (PLT-13).
-pub const REP_VERSION: u16 = 1;
+/// single record is read or written (PLT-13). Version 2 adds the `link` and
+/// `upload` entity kinds (plan §10.3): the digest set grows by two.
+pub const REP_VERSION: u16 = 2;
 
 /// Raw payload bytes per `RepChunk` (plan §4.2): 1900 bytes are 3800 hex
 /// characters, which with the frame header stays under the 4 KiB frame limit
 /// (`CLUSTER_MAX_FRAME_BYTES`).
 pub const REP_CHUNK_RAW_BYTES: usize = 1900;
 
-/// What one replicated record is (plan §4.2, §4.3).
+/// What one replicated record is (plan §4.2, §4.3, §10.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EntityKind {
     /// A ride with every ride set; `entity_id` is the `ride_id`.
     Ride,
-    /// One column of the `settings` row; `entity_id` is the column name.
+    /// One replicated setting key (a `settings` column or one of the link and
+    /// sync-configuration keys of plan §10.3); `entity_id` is the key.
     Setting,
     /// A template file in `<data-dir>/workouts/`; `entity_id` is the file stem.
     Template,
     /// One planned entry; `entity_id` is `<workout_id>@<YYYY-MM-DD>`.
     Planned,
+    /// The link record of one destination (plan §10.3); `entity_id` is the
+    /// destination word (`intervals`, `strava`, `garmin`). Upsert only: an
+    /// unowned link is a payload, never a tombstone.
+    Link,
+    /// One converged per-ride upload state; `entity_id` is
+    /// `<ride_id>@<destination>`. Upsert only: a deleted ride's tombstone
+    /// forbids it.
+    Upload,
 }
 
 impl EntityKind {
     /// Every kind, in the order digests are sent.
-    pub const ALL: [EntityKind; 4] = [
+    pub const ALL: [EntityKind; 6] = [
         EntityKind::Ride,
         EntityKind::Setting,
         EntityKind::Template,
         EntityKind::Planned,
+        EntityKind::Link,
+        EntityKind::Upload,
     ];
 
-    /// The contract word (`ride` | `setting` | `template` | `planned`).
+    /// Whether the kind only ever travels as an `upsert` (plan §10.3): a link
+    /// is "unowned" as a payload and an upload state ends with its ride's
+    /// tombstone, so neither kind has a delete.
+    pub fn upsert_only(self) -> bool {
+        matches!(self, EntityKind::Link | EntityKind::Upload)
+    }
+
+    /// The contract word (`ride` | `setting` | `template` | `planned` |
+    /// `link` | `upload`).
     pub fn word(self) -> &'static str {
         match self {
             EntityKind::Ride => "ride",
             EntityKind::Setting => "setting",
             EntityKind::Template => "template",
             EntityKind::Planned => "planned",
+            EntityKind::Link => "link",
+            EntityKind::Upload => "upload",
         }
     }
 
@@ -317,10 +339,12 @@ impl ApplyOutcome {
 /// adapter and the test doubles:
 ///
 /// * a tombstone forbids the entity — for a ride always (append-only, a
-///   deleted ride never comes back) and for a setting (settings are never
-///   deleted, only LWW overwritten); a template or a planned entry may be
-///   re-created after its delete by a strictly newer HLC (delete then add
-///   again is a real user action), otherwise the tombstone keeps it;
+///   deleted ride never comes back), for a setting (settings are never
+///   deleted, only LWW overwritten) and for an `upload` record (a deleted
+///   ride's tombstone forbids its converged upload state, plan §10.3); a
+///   template or a planned entry may be re-created after its delete by a
+///   strictly newer HLC (delete then add again is a real user action),
+///   otherwise the tombstone keeps it;
 /// * otherwise the incoming `upsert` wins only if its HLC beats the local
 ///   meta HLC (strictly newer in the total order).
 pub fn decide_apply(
@@ -330,7 +354,10 @@ pub fn decide_apply(
     local_tombstone: Option<&Hlc>,
 ) -> ApplyOutcome {
     if let Some(tombstone) = local_tombstone {
-        let final_kind = matches!(kind, EntityKind::Ride | EntityKind::Setting);
+        let final_kind = matches!(
+            kind,
+            EntityKind::Ride | EntityKind::Setting | EntityKind::Upload
+        );
         if final_kind || !incoming.beats(tombstone) {
             return ApplyOutcome::RejectedTombstoned;
         }
@@ -356,6 +383,25 @@ pub fn decide_delete(
         Some(meta) if incoming.beats(meta) => ApplyOutcome::Applied,
         Some(_) => ApplyOutcome::RejectedStale,
         None => ApplyOutcome::Applied,
+    }
+}
+
+/// The link state of one destination (plan §10.3, `cluster_link_state`): who
+/// holds the destination's credential. `owner_device_id` and
+/// `owner_device_name` are both `None` while the link is **unowned** (a
+/// `disconnect` wrote that payload); `taken_at_ms` is the payload's instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkRecord {
+    pub destination: String,
+    pub owner_device_id: Option<String>,
+    pub owner_device_name: Option<String>,
+    pub taken_at_ms: i64,
+}
+
+impl LinkRecord {
+    /// Whether this record names `device_id` as the owner.
+    pub fn owned_by(&self, device_id: &str) -> bool {
+        self.owner_device_id.as_deref() == Some(device_id)
     }
 }
 
@@ -447,6 +493,32 @@ pub trait ClusterReplicationStorePort {
     /// The newest replaced value of the whole store — what the DTO's single
     /// `lastReplaced` per peer carries (plan §4.6).
     fn latest_replaced(&self) -> Result<Option<ReplacedValue>, PortError>;
+
+    /// The link record of one destination (plan §10.3); `None` while no
+    /// record exists for it.
+    fn link_record(&self, _destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        Ok(None)
+    }
+
+    /// Every link record of the store, ordered by destination.
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        Ok(Vec::new())
+    }
+
+    /// The destinations whose link record does **not** name `own_device_id`
+    /// (another device or unowned) while a credential record is still stored
+    /// here — what `reconcile_link_ownership` releases, key first
+    /// (plan §10.6 point 4).
+    fn links_to_release(&self, _own_device_id: &str) -> Result<Vec<String>, PortError> {
+        Ok(Vec::new())
+    }
+
+    /// Delete the credential record and the queue rows of a released
+    /// destination, leaving every ride, `ride_sync_state`, audit and setting
+    /// row untouched (plan §10.6 point 4). Idempotent.
+    fn release_link_destination(&mut self, _destination: &str) -> Result<(), PortError> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -485,8 +557,51 @@ mod tests {
             ApplyOutcome::KeptLocalConflict.word(),
             "kept_local_conflict"
         );
-        assert_eq!(REP_VERSION, 1);
+        assert_eq!(REP_VERSION, 2);
         assert_eq!(REP_CHUNK_RAW_BYTES, 1900);
+        // The two link-state kinds travel upsert-only (plan §10.3).
+        for kind in EntityKind::ALL {
+            let upsert_only = matches!(kind, EntityKind::Link | EntityKind::Upload);
+            assert_eq!(kind.upsert_only(), upsert_only, "{}", kind.word());
+        }
+    }
+
+    #[test]
+    fn an_upload_record_of_a_deleted_ride_is_tombstoned_and_link_records_name_their_owner() {
+        let newer = hlc(9, 0, "aa");
+        let tombstone = hlc(1, 0, "bb");
+        assert_eq!(
+            decide_apply(EntityKind::Upload, &newer, None, Some(&tombstone)),
+            ApplyOutcome::RejectedTombstoned
+        );
+        assert_eq!(
+            decide_apply(EntityKind::Upload, &newer, Some(&hlc(2, 0, "bb")), None),
+            ApplyOutcome::Applied
+        );
+        // A link record is last-writer-wins on its HLC like any other.
+        assert_eq!(
+            decide_apply(EntityKind::Link, &newer, Some(&hlc(2, 0, "bb")), None),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            decide_apply(EntityKind::Link, &tombstone, Some(&newer), None),
+            ApplyOutcome::RejectedStale
+        );
+        let owned = LinkRecord {
+            destination: "intervals".to_string(),
+            owner_device_id: Some("aa".to_string()),
+            owner_device_name: Some("Laptop".to_string()),
+            taken_at_ms: 1_798_581_344_000,
+        };
+        assert!(owned.owned_by("aa"));
+        assert!(!owned.owned_by("bb"));
+        let unowned = LinkRecord {
+            destination: "intervals".to_string(),
+            owner_device_id: None,
+            owner_device_name: None,
+            taken_at_ms: 1,
+        };
+        assert!(!unowned.owned_by("aa"));
     }
 
     #[test]

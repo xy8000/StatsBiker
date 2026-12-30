@@ -326,7 +326,7 @@ pub(super) fn sync_status_of(
     let mapping = field_mapping_of_store(sync_store, SyncDestination::Strava)?;
     let values = athlete_value_state_of(log, sync_store)?;
     let garmin = garmin_import_state_of(sync_store, secrets)?;
-    let view = sb_app::sync_status(&*sync_store, &*sync_store, &*sync_store, secrets, log)
+    let view = sb_app::sync_status(sync_status_ports(log, sync_store, secrets))
         .map_err(|error| to_error(&error))?;
     let extras = StatusExtras {
         field_mapping: Some(&mapping),
@@ -334,6 +334,48 @@ pub(super) fn sync_status_of(
         garmin_import: Some(&garmin),
     };
     Ok(sync_status_dto(&view, &extras))
+}
+
+/// The read-only ports of the sync surface (BE-62, BE-80; CLU-20/CLU-21 for
+/// the link state) over the shell's stores: the sync store carries the
+/// switches, the queue, the credential records, the link records and the
+/// trust list, the ride log is the log connection. Both connections open the
+/// one database file.
+pub(super) fn sync_status_ports<'a>(
+    log: &'a SqliteStore,
+    sync_store: &'a SqliteStore,
+    secrets: &'a dyn SecretPort,
+) -> sb_app::SyncStatusPorts<'a> {
+    sb_app::SyncStatusPorts {
+        switches: sync_store,
+        queue: sync_store,
+        records: sync_store,
+        secrets,
+        log,
+        links: sync_store,
+        trust: sync_store,
+    }
+}
+
+/// This device's cluster id (`cluster_self`), or `None` on a store that never
+/// opened the cluster (plan §10.6 point 4: the identity exists after
+/// `ensure_device_identity`). A store without one holds no link records at
+/// all, so the pre-cluster sync rules stand there.
+pub(super) fn own_device_id(store: &SqliteStore) -> Option<String> {
+    use sb_ports::ClusterTrustStorePort;
+    ClusterTrustStorePort::self_identity(store)
+        .ok()
+        .flatten()
+        .map(|device| device.id)
+}
+
+/// Whether this device holds `destination`'s link (plan §10.6 point 3,
+/// §10.7): the stored link record names this device **and** the credential
+/// record exists. Read-only; a store with no cluster identity keeps the
+/// pre-cluster rule and reads `true`.
+pub(super) fn holds_link(store: &SqliteStore, destination: SyncDestination) -> bool {
+    let own = own_device_id(store);
+    sb_app::link_owner_or_refuse(destination, own.as_deref(), store, store).unwrap_or(false)
 }
 
 impl SyncState {
@@ -464,6 +506,9 @@ impl SyncState {
     /// against the pull-only destination, on the sync engine (issue 518).
     pub(super) fn import_now(&mut self) -> Result<ImportRunReport, ErrorDto> {
         let now_ms = self.clock.epoch_millis() as i64;
+        // Plan §10.6 point 3: the gate before the request (a device that does
+        // not hold the link releases the displacement and reads no credential).
+        self.link_owner_or_refuse(SyncDestination::Garmin)?;
         let source =
             sb_adapter_sync::GarminConnect::new(self.destination_base_url(SyncDestination::Garmin));
         let mut records = self.sync_store.reopen().map_err(port_error)?;
@@ -488,6 +533,9 @@ impl SyncState {
     /// the imported templates stays on the session lane (`import_workouts_now`).
     pub(super) fn import_workouts_now(&mut self) -> Result<sb_app::WorkoutImportRun, ErrorDto> {
         let now_ms = self.clock.epoch_millis() as i64;
+        // Plan §10.6 point 3: the gate before the request (a device that does
+        // not hold the link releases the displacement and reads no credential).
+        self.link_owner_or_refuse(SyncDestination::Intervals)?;
         let data_dir = self.data_dir()?;
         let source = sb_adapter_sync::IntervalsUpload::new(
             self.destination_base_url(SyncDestination::Intervals),
@@ -516,6 +564,12 @@ impl SyncState {
     /// written by this call.
     pub(super) fn sync_athlete_values(&mut self) -> Result<sb_app::ValueSyncReport, ErrorDto> {
         let now_ms = self.clock.epoch_millis() as i64;
+        // Plan §10.6 point 3: the gate before the request. A device that does
+        // not hold the link releases the displacement here (key first, then
+        // the credential row, then the queue rows), so the run below reads no
+        // credential and answers its own no-credential stop with zero
+        // requests.
+        self.link_owner_or_refuse(sb_app::ATHLETE_VALUE_DESTINATION)?;
         let client = sb_adapter_sync::IntervalsUpload::new(
             self.destination_base_url(SyncDestination::Intervals),
         );
@@ -593,13 +647,11 @@ impl SyncState {
         let mapping = field_mapping_of_store(&mut self.sync_store, SyncDestination::Strava)?;
         let values = self.athlete_value_state()?;
         let garmin = self.garmin_import_state()?;
-        let status = sb_app::sync_status(
-            &self.sync_store,
-            &self.sync_store,
+        let status = sb_app::sync_status(sync_status_ports(
+            &self.log,
             &self.sync_store,
             &self.secrets,
-            &self.log,
-        )
+        ))
         .map_err(|error| to_error(&error))?;
         let extras = StatusExtras {
             field_mapping: Some(&mapping),
@@ -649,6 +701,28 @@ impl SyncState {
         Ok(RunCredential::new(view.state))
     }
 
+    /// The gate before every request to `destination` (plan §10.6 points 3
+    /// and 4, §10.7): `true` answers that this device holds the destination's
+    /// link — the record names it and the credential record exists — and the
+    /// request paths may run.
+    ///
+    /// A refused gate heals the displacement first: the start-up reconcile
+    /// runs again (keystore key first, then the credential row, then the
+    /// queue rows; idempotent), so no later read can find a key or a queue
+    /// row of a link that names another device — and a runner that asks again
+    /// reads no credential and sends nothing.
+    fn link_owner_or_refuse(&mut self, destination: SyncDestination) -> Result<bool, ErrorDto> {
+        if holds_link(&self.sync_store, destination) {
+            return Ok(true);
+        }
+        if let Some(own) = own_device_id(&self.sync_store) {
+            let mut store = self.sync_store.reopen().map_err(port_error)?;
+            sb_app::reconcile_link_ownership(&own, &mut store, &mut self.secrets)
+                .map_err(|error| to_error(&error))?;
+        }
+        Ok(false)
+    }
+
     /// One sync run over the destinations' ports (BE-62, BE-80), on the sync
     /// engine (issue 518): the switch and credential prelude and the outcome
     /// mapping are BE-60's use cases; this wires the ports the engine holds
@@ -674,6 +748,13 @@ impl SyncState {
             SyncRunKind::Due | SyncRunKind::All => &SyncDestination::ALL,
         };
         for &destination in destinations {
+            // CLU-20/CLU-21, plan §10.6 point 3, §10.7: only the device that
+            // holds the destination's link and its credential record sends a
+            // request; a displaced device releases its key, credential row and
+            // queue rows here and skips the destination.
+            if !self.link_owner_or_refuse(destination)? {
+                continue;
+            }
             let mut credential = self
                 .sync_credential_for_run(destination)
                 .map_err(|error| to_error(&error))?;
@@ -756,6 +837,11 @@ impl SyncState {
             .remote_check_last_checked_at(SYNC_DESTINATION)
             .map_err(port_error)?;
         if !remote_check_due(last_checked_at_ms, now_ms) {
+            return Ok(());
+        }
+        // Plan §10.6 point 3: the gate before the request — a device that
+        // does not hold the link checks nothing and records no instant.
+        if !self.link_owner_or_refuse(SYNC_DESTINATION)? {
             return Ok(());
         }
         let credential = self

@@ -216,6 +216,32 @@ pub struct GarminImportDto {
     pub credential: SyncCredentialDto,
 }
 
+/// The cluster link state of one destination (CLU-20, CLU-21; plan §10.3):
+/// the device whose keystore holds the destination's credential — the only
+/// device that talks to the destination.
+///
+/// `ownerDeviceId`/`ownerDeviceName` are `null` while no link record exists
+/// or the record is unowned. `connectedThroughCluster` names a **paired peer**
+/// of this device that is not this device (`Connected through cluster ·
+/// <Device name>` — the wording is copy, `ui/src/copy/strings.ts`, not data);
+/// `ownedHere` names this device as the owner; `canConnectHere` is
+/// `!ownedHere` and is what offers `Connect on this device`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncLinkDto {
+    /// The owner device id the link record names; `null` while unowned.
+    pub owner_device_id: Option<String>,
+    /// The owner device name the link record names; `null` while unowned.
+    pub owner_device_name: Option<String>,
+    /// The record names a paired peer of this device that is not this device.
+    pub connected_through_cluster: bool,
+    /// The record names this device: it holds the key and runs the requests.
+    pub owned_here: bool,
+    /// This device may take the link over (`Connect on this device`).
+    pub can_connect_here: bool,
+}
+
 /// One destination row of the sync screen's destination list (UI-48, SYNC-11,
 /// SYNC-12; DSN-07 2026-12-12 `DESTINATIONS`): the destination word, its
 /// aggregate state word, the last successful upload instant of that
@@ -224,7 +250,9 @@ pub struct GarminImportDto {
 /// the ride it belongs to (`upload 2847193642 · ride 8f3c2a1b`).
 ///
 /// `state` is the destination-level word of D-V4-9; `remoteId` and `rideId`
-/// are `null` before the first upload of that destination.
+/// are `null` before the first upload of that destination. `link` is the
+/// cluster link state of the destination (CLU-20, CLU-21) and is always
+/// present.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -247,6 +275,8 @@ pub struct SyncDestinationRowDto {
     /// This destination's own credential record — state, `saved` and
     /// `lastFour` only, never the key.
     pub credential: SyncCredentialDto,
+    /// The cluster link state of the destination — who holds its key.
+    pub link: SyncLinkDto,
 }
 
 /// One row of the destination's sync queue (`SyncStatusDto.queue`, RC-11,
@@ -605,8 +635,8 @@ pub fn sync_status_dto(view: &sb_app::SyncStatusView, extras: &StatusExtras<'_>)
 
 /// Map one destination row of the status view onto the screen's destination
 /// list entry (UI-48, SYNC-11, SYNC-12): destination word, state word, upload
-/// instant, waiting count and the newest uploaded ride's remote id and ride
-/// id.
+/// instant, waiting count, the newest uploaded ride's remote id and ride id
+/// and the cluster link state of the destination (CLU-20, CLU-21).
 pub fn sync_destination_row_dto(view: &sb_app::SyncDestinationView) -> SyncDestinationRowDto {
     SyncDestinationRowDto {
         destination: view.destination,
@@ -616,6 +646,19 @@ pub fn sync_destination_row_dto(view: &sb_app::SyncDestinationView) -> SyncDesti
         remote_id: view.remote_id.clone(),
         ride_id: view.ride_id.clone(),
         credential: sync_credential_dto(&view.credential),
+        link: sync_link_dto(&view.link),
+    }
+}
+
+/// Map the core's link state of one destination onto the contract's
+/// [`SyncLinkDto`] (CLU-20, CLU-21; plan §10.3).
+pub fn sync_link_dto(view: &sb_app::SyncLinkView) -> SyncLinkDto {
+    SyncLinkDto {
+        owner_device_id: view.owner_device_id.clone(),
+        owner_device_name: view.owner_device_name.clone(),
+        connected_through_cluster: view.connected_through_cluster,
+        owned_here: view.owned_here,
+        can_connect_here: view.can_connect_here,
     }
 }
 

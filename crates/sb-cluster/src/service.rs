@@ -159,6 +159,9 @@ struct Inner {
     /// The replication store of this device (rides, settings, templates,
     /// planned entries, meta, tombstones, cursors).
     replication: Mutex<Box<dyn ClusterReplicationStorePort + Send>>,
+    /// The OS keystore: the identity key at start-up and the credential key a
+    /// displaced link record releases (plan §10.6 point 2).
+    secrets: Mutex<Box<dyn SecretPort + Send>>,
     clock: Arc<dyn ClockPort + Send + Sync>,
     config: ClusterConfig,
     cert_der: Vec<u8>,
@@ -682,6 +685,9 @@ impl Inner {
                 let output = self
                     .with_replication(|store| lane.engine.on_frame(&frame, store, self.now_ms()))
                     .unwrap_or_default();
+                // Plan §10.6 point 2: the key of a displaced link record goes
+                // before this step sends or applies anything else.
+                self.release_keys(&output, lane.engine);
                 if *lane.can_send && !self.send_engine_output(lane.conn, output) {
                     *lane.can_send = false;
                 }
@@ -726,12 +732,32 @@ impl Inner {
             let output = self
                 .with_replication(|store| engine.tick(store, self.now_ms()))
                 .unwrap_or_default();
+            self.release_keys(&output, engine);
             if !self.send_engine_output(conn, output) {
                 *can_send = false;
             }
         }
         if *can_send && last_ping.elapsed() >= PING_INTERVAL && !self.send_ping(conn, last_ping) {
             *can_send = false;
+        }
+    }
+
+    /// Delete the OS-keystore credential of every destination a just-applied
+    /// `link` record released (plan §10.6 point 2): `statsbiker.sync.<dest>`
+    /// leaves the keystore before any further record, frame or request of this
+    /// lane. A refused delete is loud — the lane stops in an error and keeps
+    /// its cursor for the next run.
+    fn release_keys(&self, output: &EngineOutput, engine: &mut ReplicationEngine) {
+        for destination in &output.key_releases {
+            let reference = sb_ports::credential_reference(destination);
+            let deleted = match self.secrets.lock() {
+                Ok(mut guard) => guard.delete(&reference),
+                Err(_) => Err(PortError::Cluster("secrets lock".to_string())),
+            };
+            if deleted.is_err() {
+                engine.mark_key_release_failed();
+                return;
+            }
         }
     }
 
@@ -1623,7 +1649,7 @@ impl ClusterService {
     pub fn open(
         config: ClusterConfig,
         mut trust: Box<dyn ClusterTrustStorePort + Send>,
-        secrets: &mut dyn SecretPort,
+        mut secrets: Box<dyn SecretPort + Send>,
         discovery: Box<dyn ClusterDiscoveryPort + Send>,
         replication: Box<dyn ClusterReplicationStorePort + Send>,
         clock: Arc<dyn ClockPort + Send + Sync>,
@@ -1631,7 +1657,7 @@ impl ClusterService {
         ensure_provider();
         let identity = ensure_device_identity(
             trust.as_mut(),
-            secrets,
+            secrets.as_mut(),
             clock.as_ref(),
             config.platform,
             &config.name,
@@ -1652,6 +1678,7 @@ impl ClusterService {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),
             replication: Mutex::new(replication),
+            secrets: Mutex::new(secrets),
             clock,
             config,
             cert_der: cert_der.clone(),
@@ -1896,7 +1923,7 @@ mod tests {
     fn the_service_answers_the_dropped_adverts_of_its_discovery() {
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(1_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
@@ -1909,7 +1936,7 @@ mod tests {
         let service = ClusterService::open(
             config,
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(discovery),
             Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
@@ -1929,14 +1956,14 @@ mod tests {
     fn a_poisoned_inner_lock_falls_back_to_a_minimal_snapshot_and_a_clean_drop() {
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(1_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
         let mut service = ClusterService::open(
             config,
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
             Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
@@ -1991,14 +2018,14 @@ mod tests {
     fn the_always_on_look_is_renewed_by_the_hz_lane_and_the_snapshot_stays_scanning() {
         let step = crate::test_support::StepClock::new(1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
         let service = ClusterService::open(
             config,
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
             Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
@@ -2036,14 +2063,14 @@ mod tests {
     fn the_look_settles_only_without_a_refresh_for_an_interval_and_scan_rearms_at_once() {
         let step = crate::test_support::StepClock::new(1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(step.clone());
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
             .with_transport(ClusterTransportKind::Wifi);
         let service = ClusterService::open(
             config,
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
             Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,
@@ -2088,13 +2115,13 @@ mod tests {
 
         let clock: Arc<dyn ClockPort + Send + Sync> =
             Arc::new(crate::test_support::StepClock::new(5_000_000));
-        let mut secrets = sb_testkit::InMemorySecrets::new();
+        let secrets = sb_testkit::InMemorySecrets::new();
         let host = ClusterService::open(
             ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
                 .with_bind("127.0.0.1", 0)
                 .with_transport(ClusterTransportKind::Unknown),
             Box::new(sb_testkit::InMemoryClusterTrust::new()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
             Box::new(sb_testkit::InMemoryClusterReplication::new()),
             clock,

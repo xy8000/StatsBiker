@@ -114,6 +114,10 @@ pub fn delete_expired_rides(
     for ride in &preview.eligible {
         deleted.push(retention.delete_ride(ride, true, DeletionReason::Retention, now)?);
     }
+    // Q60 (answered 2026-12-29): the cluster replication tombstones follow the
+    // same window — `keepForever` prunes nothing, `months12` / `months6` drop
+    // the tombstones older than the policy's cutoff.
+    retention.prune_replication_tombstones(query.cutoff_epoch_ms)?;
     Ok(deleted)
 }
 

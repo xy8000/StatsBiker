@@ -19,7 +19,8 @@ use sb_app::{CREDENTIAL_REFERENCE, ride_summary_sync_state, set_credential};
 use sb_domain::{RideId, SyncState, projected_ride_sync_word};
 use sb_ports::{Secret, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort};
 use sb_testkit::{
-    InMemoryLog, InMemorySecrets, InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
+    InMemoryClusterReplication, InMemoryClusterTrust, InMemoryLog, InMemorySecrets,
+    InMemorySyncCredentials, InMemorySyncQueue, InMemorySyncSwitches,
 };
 
 const DESTINATION: SyncDestination = SyncDestination::Intervals;
@@ -35,6 +36,8 @@ struct Fixture {
     records: InMemorySyncCredentials,
     secrets: InMemorySecrets,
     log: InMemoryLog,
+    links: InMemoryClusterReplication,
+    trust: InMemoryClusterTrust,
 }
 
 impl Fixture {
@@ -45,6 +48,8 @@ impl Fixture {
             records: InMemorySyncCredentials::new(),
             secrets: InMemorySecrets::new(),
             log: InMemoryLog::default(),
+            links: InMemoryClusterReplication::new(),
+            trust: InMemoryClusterTrust::new(),
         }
     }
 
@@ -91,11 +96,15 @@ impl Fixture {
     /// The summary row's state word for a ride whose stored state is `state`.
     fn summary_state(&self, state: Option<SyncState>) -> &'static str {
         ride_summary_sync_state(
-            &self.switches,
-            &self.queue,
-            &self.records,
-            &self.secrets,
-            &self.log,
+            sb_app::SyncStatusPorts {
+                switches: &self.switches,
+                queue: &self.queue,
+                records: &self.records,
+                secrets: &self.secrets,
+                log: &self.log,
+                links: &self.links,
+                trust: &self.trust,
+            },
             state,
         )
         .expect("the ride's summary state reads")

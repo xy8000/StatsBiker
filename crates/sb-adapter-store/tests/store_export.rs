@@ -564,9 +564,11 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     // alongside the migrations 1–19 tables of format 1; only the rows named
     // by the exclusion rule (§9.2 of the format doc) stay out —
     // `schema_history` (migration 28, BE-69), `setup_state` (migration 29,
-    // BE-79: the per-installation first-run flag) and the device-local
+    // BE-79: the per-installation first-run flag), the device-local
     // cluster trust `cluster_self` / `cluster_peers` (migration 35: identity
-    // and pins of this installation, never athlete records).
+    // and pins of this installation, never athlete records) and the device's
+    // link ownership `cluster_link_state` (migration 38, plan §10.8: the
+    // owner device id and the copied credential are never in a dump).
     let tables: BTreeSet<String> = schema_tables(&db_path(&dir))
         .into_iter()
         .filter(|table| {
@@ -576,6 +578,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
                     | "setup_state"
                     | "cluster_self"
                     | "cluster_peers"
+                    | "cluster_link_state"
                     | "cluster_replication_meta"
                     | "cluster_replication_tombstones"
                     | "cluster_replication_cursors"

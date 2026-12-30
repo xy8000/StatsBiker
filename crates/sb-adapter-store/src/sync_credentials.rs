@@ -58,12 +58,25 @@ impl SyncCredentialsPort for SqliteStore {
         // A corrupt stored row is refused before any write, so a refused call
         // changes nothing (`sync_switches`' rule).
         let _ = read_credential(self.conn(), destination)?;
+        // `set_credential` is the connect **and** the takeover (plan §10.3,
+        // §10.4): the credential row and this device's link record are written
+        // in one transaction.
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             UPSERT_CREDENTIAL,
             params![destination.word(), secret_ref, last_four, at_ms],
         )
         .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            crate::link_state::write_own_link_in(
+                &tx,
+                destination.word(),
+                &hlc.device_id,
+                at_ms,
+                hlc,
+            )?;
+        }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
         self.credential_record(destination)?
@@ -93,9 +106,22 @@ impl SyncCredentialsPort for SqliteStore {
     }
 
     fn clear_credential_record(&mut self, destination: SyncDestination) -> Result<(), PortError> {
+        // `disconnect` releases the link: an unowned link payload with a fresh
+        // HLC, written with the cleared row (plan §10.3).
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(CLEAR_CREDENTIAL, params![destination.word()])
             .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            let taken_at_ms = i64::try_from(hlc.phys_ms).unwrap_or(i64::MAX);
+            crate::link_state::release_own_link_in(
+                &tx,
+                destination.word(),
+                &hlc.device_id,
+                taken_at_ms,
+                hlc,
+            )?;
+        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }

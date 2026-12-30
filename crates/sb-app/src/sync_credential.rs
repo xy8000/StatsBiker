@@ -47,7 +47,7 @@ const DESTINATION: SyncDestination = SyncDestination::Intervals;
 /// The keystore reference of `destination` (D-V4-12):
 /// `statsbiker.sync.<destination>`.
 pub fn credential_reference(destination: SyncDestination) -> String {
-    format!("statsbiker.sync.{}", destination.word())
+    sb_ports::credential_reference(destination.word())
 }
 
 /// What the credential surface shows for the destination: the state word

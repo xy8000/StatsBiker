@@ -65,8 +65,8 @@ pub use cluster::{
     TrustedPeer, is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
-    PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange, ReplacedValue,
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
+    PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange, ReplacedValue,
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use duplicates::{
@@ -111,7 +111,7 @@ pub use sb_domain::UploadOutcome;
 pub use sb_domain::{ConflictResolution, RemoteActivity, SyncConflictField};
 pub use schema::{BackupInfo, SchemaMigration, SchemaPort, SchemaStatus};
 pub use screen_awake::ScreenAwakePort;
-pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort};
+pub use secret::{KeystoreAvailability, REDACTED, Secret, SecretPort, credential_reference};
 pub use session_store::SessionStore;
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,

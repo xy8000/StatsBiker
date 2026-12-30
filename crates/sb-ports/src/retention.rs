@@ -188,4 +188,16 @@ pub trait RetentionPort {
     /// The tombstone of `ride`, or `None` when it was never deleted. The
     /// tombstone outlives the rows it describes and is insert-only.
     fn ride_deletion(&self, ride: &RideId) -> Result<Option<RideDeletion>, PortError>;
+
+    /// Prune the cluster replication tombstones older than `cutoff_epoch_ms`
+    /// (Q60 answered 2026-12-29, `docs/planning/cluster-sync-plan.md` §10.4):
+    /// `None` is the `keepForever` policy and prunes nothing; `Some(cutoff)`
+    /// drops the `cluster_replication_tombstones` rows whose `deleted_at_ms`
+    /// lies before the cutoff and answers how many went. The policy itself
+    /// replicates as an LWW setting, so every paired device prunes the same
+    /// window. A store without replication tombstones answers `0`.
+    fn prune_replication_tombstones(
+        &mut self,
+        cutoff_epoch_ms: Option<u64>,
+    ) -> Result<u32, PortError>;
 }

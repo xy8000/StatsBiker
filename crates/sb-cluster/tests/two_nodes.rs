@@ -66,7 +66,7 @@ fn node_with_store(
     proto_version: u16,
     trust: InMemoryClusterTrust,
     discovery: InMemoryClusterDiscovery,
-    mut secrets: InMemorySecrets,
+    secrets: InMemorySecrets,
 ) -> Node {
     let mut config = ClusterConfig::new(name, platform, data_version)
         .with_bind("127.0.0.1", 0)
@@ -76,7 +76,7 @@ fn node_with_store(
     let service = ClusterService::open(
         config,
         Box::new(trust.clone()),
-        &mut secrets,
+        Box::new(secrets.clone()),
         Box::new(discovery.clone()),
         Box::new(replication.clone()),
         clock.clone(),
@@ -134,7 +134,7 @@ impl Node {
         let service = ClusterService::open(
             config,
             Box::new(self.trust.clone()),
-            &mut secrets,
+            Box::new(secrets.clone()),
             Box::new(self.discovery.clone()),
             Box::new(replication.clone()),
             self.clock.clone(),
@@ -1721,16 +1721,17 @@ fn replication_a_rep_version_mismatch_is_refused_and_writes_nothing() {
     })
     .unwrap();
     assert_eq!(conn.read_frame().unwrap(), Frame::Accepted);
-    // The first replication frame of the host is its RepHello (v1).
+    // The first replication frame of the host is its RepHello (the current
+    // replication sub-version).
     let first = conn.read_frame().unwrap();
     match &first {
-        Frame::RepHello { rep, .. } => assert_eq!(*rep, 1),
+        Frame::RepHello { rep, .. } => assert_eq!(*rep, sb_ports::REP_VERSION),
         other => panic!("expected RepHello, got {other:?}"),
     }
     // Answer with another sub-version: refused with the contract word, the
     // channel closes and nothing was written.
     conn.write_frame(&Frame::RepHello {
-        rep: 2,
+        rep: sb_ports::REP_VERSION + 1,
         applied_seq: 0,
     })
     .unwrap();
@@ -1916,7 +1917,7 @@ fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
     let host_id = host.device_id();
     let joiner_trust = InMemoryClusterTrust::new();
     let joiner_discovery = InMemoryClusterDiscovery::new();
-    let mut secrets = InMemorySecrets::new();
+    let secrets = InMemorySecrets::new();
     let joiner = ClusterService::open(
         ClusterConfig::new("Pixel 8", ClusterPlatform::Phone, 35)
             .with_bind("127.0.0.1", 0)
@@ -1925,7 +1926,7 @@ fn clu02_when_the_joiner_cannot_write_its_trust_neither_side_stays_paired() {
             inner: joiner_trust.clone(),
             fail_device: host_id.clone(),
         }),
-        &mut secrets,
+        Box::new(secrets.clone()),
         Box::new(joiner_discovery.clone()),
         Box::new(InMemoryClusterReplication::new()),
         clock.clone(),
@@ -2133,7 +2134,7 @@ fn clu02_when_the_admitting_device_cannot_write_its_trust_neither_side_stays_pai
     let joiner_id = joiner.device_id();
     let host_trust = InMemoryClusterTrust::new();
     let host_discovery = InMemoryClusterDiscovery::new();
-    let mut secrets = InMemorySecrets::new();
+    let secrets = InMemorySecrets::new();
     let host = ClusterService::open(
         ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
             .with_bind("127.0.0.1", 0)
@@ -2142,7 +2143,7 @@ fn clu02_when_the_admitting_device_cannot_write_its_trust_neither_side_stays_pai
             inner: host_trust.clone(),
             fail_device: joiner_id.clone(),
         }),
-        &mut secrets,
+        Box::new(secrets.clone()),
         Box::new(host_discovery.clone()),
         Box::new(InMemoryClusterReplication::new()),
         clock.clone(),
@@ -2402,4 +2403,171 @@ fn clu02_forgetting_a_refused_peer_removes_its_row() {
     let forgotten = joiner.service.unpair(&host_id);
     assert!(forgotten.refused.is_empty());
     assert!(joiner.trust.refused().unwrap().is_empty());
+}
+
+/// A `link` record payload naming `owner` (plan §10.3).
+fn link_payload(owner: Option<(&str, &str)>, taken_at_ms: i64) -> String {
+    match owner {
+        Some((id, name)) => serde_json::json!({
+            "ownerDeviceId": id,
+            "ownerDeviceName": name,
+            "takenAtMs": taken_at_ms,
+        }),
+        None => serde_json::json!({
+            "ownerDeviceId": null,
+            "ownerDeviceName": null,
+            "takenAtMs": taken_at_ms,
+        }),
+    }
+    .to_string()
+}
+
+/// CLU-20/CLU-21 (plan §10.6 point 2, §10.7): a `link` record that stops
+/// naming this device deletes its OS-keystore key the moment the record is
+/// applied — `statsbiker.sync.<destination>` leaves the keystore before the
+/// lane sends or applies anything else. A record naming this device (the
+/// owner's own write) releases nothing.
+#[test]
+fn replication_a_link_record_naming_the_peer_deletes_this_devices_key() {
+    let clock = clock_at(70_000_000);
+    let mut host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 38);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 38);
+    host.secrets
+        .store(
+            "statsbiker.sync.intervals",
+            &sb_ports::Secret::new("test-key-not-real"),
+        )
+        .expect("the host holds the Intervals.icu key");
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    assert!(
+        host.secrets.deletions().is_empty(),
+        "no link record yet: nothing is deleted: {:?}",
+        host.secrets.deletions()
+    );
+
+    // The peer takes the link over: its record names the peer.
+    let joiner_id = joiner.device_id();
+    let payload = link_payload(Some((&joiner_id, "Pixel 8")), 70_000_001);
+    rep_write(
+        &joiner,
+        EntityKind::Link,
+        "intervals",
+        payload.as_bytes(),
+        70_000_001,
+    );
+    assert!(
+        wait_until(6_000, || host
+            .secrets
+            .deletions()
+            .iter()
+            .any(|reference| reference == "statsbiker.sync.intervals")),
+        "the displaced host deleted the key on apply: {:?}",
+        host.secrets.deletions()
+    );
+    assert_eq!(
+        host.replication.payload(EntityKind::Link, "intervals"),
+        Some(payload.as_bytes().to_vec()),
+        "the link record itself is applied"
+    );
+    // The record's own device is the owner: its key is kept.
+    assert!(
+        joiner
+            .secrets
+            .deletions()
+            .iter()
+            .all(|reference| reference != "statsbiker.sync.intervals"),
+        "the owner's own record releases nothing: {:?}",
+        joiner.secrets.deletions()
+    );
+    assert!(wait_current(&host, &joiner));
+
+    // A second, *unowned* link record (`disconnect` on the peer) releases the
+    // key of a device that still held it.
+    host.secrets
+        .store(
+            "statsbiker.sync.strava",
+            &sb_ports::Secret::new("test-key-not-real"),
+        )
+        .expect("the host holds a Strava key");
+    let released = link_payload(None, 70_000_002);
+    rep_write(
+        &joiner,
+        EntityKind::Link,
+        "strava",
+        released.as_bytes(),
+        70_000_002,
+    );
+    assert!(
+        wait_until(6_000, || host
+            .secrets
+            .deletions()
+            .iter()
+            .any(|reference| reference == "statsbiker.sync.strava")),
+        "an unowned link releases the key too: {:?}",
+        host.secrets.deletions()
+    );
+}
+
+/// CLU-20/CLU-21 (plan §10.6 point 2): a keystore that refuses the delete is
+/// loud — the replication lane of that peer stops and sends nothing further.
+#[test]
+fn replication_a_refused_key_delete_stops_the_lane() {
+    let clock = clock_at(71_000_000);
+    let mut host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 38);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 38);
+    host.secrets
+        .store(
+            "statsbiker.sync.intervals",
+            &sb_ports::Secret::new("test-key-not-real"),
+        )
+        .expect("the host holds the Intervals.icu key");
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+
+    // The keystore turns unavailable: the delete of the released key fails.
+    host.secrets.set_available(false);
+    let joiner_id = joiner.device_id();
+    let payload = link_payload(Some((&joiner_id, "Pixel 8")), 71_000_001);
+    rep_write(
+        &joiner,
+        EntityKind::Link,
+        "intervals",
+        payload.as_bytes(),
+        71_000_001,
+    );
+    assert!(
+        wait_until(6_000, || host
+            .replication
+            .payload(EntityKind::Link, "intervals")
+            == Some(payload.as_bytes().to_vec())),
+        "the link record applied on the host"
+    );
+    assert!(
+        host.secrets.deletions().is_empty(),
+        "the refused delete is not recorded as done: {:?}",
+        host.secrets.deletions()
+    );
+    // The lane of the failed delete sends nothing further: no ping, no ack,
+    // no record after the step that failed.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let sent = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| entry.starts_with("tx>"))
+        .count();
+    std::thread::sleep(std::time::Duration::from_millis(2_600));
+    let sent_later = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| entry.starts_with("tx>"))
+        .count();
+    assert_eq!(
+        sent,
+        sent_later,
+        "the lane of the refused key delete sent nothing further: {:?}",
+        host.service.frame_log()
+    );
 }

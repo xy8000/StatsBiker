@@ -14,14 +14,28 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
 use sb_ports::{KeystoreAvailability, PortError, Secret, SecretPort};
 
 /// In-memory `SecretPort` double: available by default, an availability
 /// toggle, and a record of the references it holds (never their values).
+///
+/// Every clone shares the one keystore state, so a service that owns a clone
+/// (the cluster service holds the keystore to release a displaced link record)
+/// and the test that keeps a clone see the same entries and the same deletions.
+#[derive(Clone)]
 pub struct InMemorySecrets {
+    state: Arc<Mutex<Keystore>>,
+}
+
+/// The shared state of one [`InMemorySecrets`].
+struct Keystore {
     available: bool,
     entries: HashMap<String, Secret>,
+    /// Every reference a `delete` was called for, in order — what the takeover
+    /// test reads (`plan §10.6 point 2`).
+    deleted: Vec<String>,
 }
 
 impl Default for InMemorySecrets {
@@ -33,48 +47,66 @@ impl Default for InMemorySecrets {
 impl InMemorySecrets {
     /// An available double with nothing stored.
     pub fn new() -> Self {
-        Self {
-            available: true,
-            entries: HashMap::new(),
-        }
+        Self::with_availability(true)
     }
 
     /// A double whose keystore reads `Unavailable`: every call refuses with
     /// `PortError::SecretUnavailable` (Q41 = a's no-keystore state).
     pub fn unavailable() -> Self {
+        Self::with_availability(false)
+    }
+
+    fn with_availability(available: bool) -> Self {
         Self {
-            available: false,
-            entries: HashMap::new(),
+            state: Arc::new(Mutex::new(Keystore {
+                available,
+                entries: HashMap::new(),
+                deleted: Vec::new(),
+            })),
         }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Keystore> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Flip the availability toggle mid-test (a keystore that disappears or
     /// comes back); stored entries are kept across the flip.
     pub fn set_available(&mut self, available: bool) {
-        self.available = available;
+        self.lock().available = available;
     }
 
     /// The references this double holds, sorted — the double records
     /// references only and never exposes a stored value.
     pub fn references(&self) -> Vec<String> {
-        let mut references: Vec<String> = self.entries.keys().cloned().collect();
+        let mut references: Vec<String> = self.lock().entries.keys().cloned().collect();
         references.sort();
         references
+    }
+
+    /// Every reference a `delete` was called for, in order.
+    pub fn deletions(&self) -> Vec<String> {
+        self.lock().deleted.clone()
     }
 }
 
 impl fmt::Debug for InMemorySecrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.lock();
+        let mut references: Vec<&String> = state.entries.keys().collect();
+        references.sort();
         f.debug_struct("InMemorySecrets")
-            .field("available", &self.available)
-            .field("references", &self.references())
+            .field("available", &state.available)
+            .field("references", &references)
             .finish()
     }
 }
 
 impl SecretPort for InMemorySecrets {
     fn availability(&self) -> KeystoreAvailability {
-        if self.available {
+        if self.lock().available {
             KeystoreAvailability::Available
         } else {
             KeystoreAvailability::Unavailable
@@ -82,25 +114,29 @@ impl SecretPort for InMemorySecrets {
     }
 
     fn store(&mut self, reference: &str, secret: &Secret) -> Result<(), PortError> {
-        if !self.available {
+        let mut state = self.lock();
+        if !state.available {
             return Err(PortError::SecretUnavailable);
         }
-        self.entries.insert(reference.to_string(), secret.clone());
+        state.entries.insert(reference.to_string(), secret.clone());
         Ok(())
     }
 
     fn read(&self, reference: &str) -> Result<Option<Secret>, PortError> {
-        if !self.available {
+        let state = self.lock();
+        if !state.available {
             return Err(PortError::SecretUnavailable);
         }
-        Ok(self.entries.get(reference).cloned())
+        Ok(state.entries.get(reference).cloned())
     }
 
     fn delete(&mut self, reference: &str) -> Result<(), PortError> {
-        if !self.available {
+        let mut state = self.lock();
+        if !state.available {
             return Err(PortError::SecretUnavailable);
         }
-        self.entries.remove(reference);
+        state.deleted.push(reference.to_string());
+        state.entries.remove(reference);
         Ok(())
     }
 }

@@ -57,6 +57,9 @@ impl SyncSwitchesPort for SqliteStore {
         // write, so a refused call changes nothing.
         let mut next = self.sync_switches(destination)?;
         next.set(kind, enabled);
+        // Every switch is one replicated LWW setting (plan §10.3):
+        // `sync_switches.<destination>.<switch>`.
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let inserted = tx
             .execute(
@@ -77,8 +80,25 @@ impl SyncSwitchesPort for SqliteStore {
             tx.execute(&sql, params![enabled, destination.word()])
                 .map_err(db_error)?;
         }
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(
+                &tx,
+                &format!(
+                    "sync_switches.{}.{}",
+                    destination.word(),
+                    switch_column(kind)
+                ),
+                hlc,
+            )?;
+        }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
+        // Switching `ride upload` on runs the owner's queue loop over the
+        // rides already stored here (plan §10.7) — a no-op on a non-owner.
+        if kind == SyncSwitchKind::RideUpload && enabled {
+            let now_ms = self.clock_now_ms();
+            self.enqueue_owned_rides(None, now_ms.max(0))?;
+        }
         self.sync_switches(destination)
     }
 }

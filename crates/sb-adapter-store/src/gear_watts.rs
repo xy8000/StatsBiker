@@ -76,6 +76,8 @@ impl TrainerGearWattsPort for SqliteStore {
             ));
         }
         let updated_at_ms = now_ms();
+        // The whole table is one replicated LWW setting (plan §10.3).
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(DELETE_DEVICE_GEAR_WATTS, params![device_id.as_str()])
             .map_err(db_error)?;
@@ -96,15 +98,22 @@ impl TrainerGearWattsPort for SqliteStore {
             )
             .map_err(db_error)?;
         }
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(&tx, "trainer_gear_watts", hlc)?;
+        }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
         self.load_trainer_gear_watts(device_id)
     }
 
     fn clear_trainer_gear_watts(&mut self, device_id: &DeviceId) -> Result<(), PortError> {
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(DELETE_DEVICE_GEAR_WATTS, params![device_id.as_str()])
             .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(&tx, "trainer_gear_watts", hlc)?;
+        }
         tx.commit().map_err(db_error)
     }
 }

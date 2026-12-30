@@ -66,6 +66,9 @@ impl SyncAthleteValuesPort for SqliteStore {
         // Validate the stored row first: a corrupt row is refused before any
         // write, so a refused call changes nothing.
         let _ = self.athlete_value_record(destination)?;
+        // The SYNC-15 direction replicates as one LWW setting (plan §10.3,
+        // the operator's decision 8).
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_VALUES_ROW,
@@ -77,6 +80,13 @@ impl SyncAthleteValuesPort for SqliteStore {
             params![direction.word(), destination.word()],
         )
         .map_err(db_error)?;
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(
+                &tx,
+                &format!("sync_athlete_values.{}.direction", destination.word()),
+                hlc,
+            )?;
+        }
         tx.commit().map_err(db_error)?;
         self.athlete_value_direction(destination)
     }
@@ -273,6 +283,9 @@ impl SyncAthleteValuesPort for SqliteStore {
         }
         // A corrupt stored proposal refuses the write before it happens.
         let _ = self.athlete_value_proposal(proposal.destination)?;
+        // The proposal (with its declined flag) replicates as one LWW setting
+        // (plan §10.3, decision 8).
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "INSERT INTO sync_athlete_value_proposals (destination, ftp_w, source, fetched_at_ms, \
@@ -294,6 +307,7 @@ impl SyncAthleteValuesPort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
+        stamp_proposal(&tx, proposal.destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         self.athlete_value_proposal(proposal.destination)?
             .ok_or_else(|| {
@@ -311,12 +325,16 @@ impl SyncAthleteValuesPort for SqliteStore {
                 destination.word()
             )));
         }
+        // The declined state is part of the replicated proposal (decision 8):
+        // a declined proposal does not reappear on another device.
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "UPDATE sync_athlete_value_proposals SET declined = 1 WHERE destination = ?1",
             params![destination.word()],
         )
         .map_err(db_error)?;
+        stamp_proposal(&tx, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         self.athlete_value_proposal(destination)?.ok_or_else(|| {
             PortError::Store("the proposal was not readable after its commit".to_string())
@@ -327,15 +345,35 @@ impl SyncAthleteValuesPort for SqliteStore {
         &mut self,
         destination: SyncDestination,
     ) -> Result<(), PortError> {
+        // A cleared proposal is the `null` payload of the same key, never a
+        // delete record (plan §10.3).
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM sync_athlete_value_proposals WHERE destination = ?1",
             params![destination.word()],
         )
         .map_err(db_error)?;
+        stamp_proposal(&tx, destination, stamp.as_ref())?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
+}
+
+/// Stamp the replicated proposal key of `destination` after a write.
+fn stamp_proposal(
+    tx: &rusqlite::Transaction<'_>,
+    destination: SyncDestination,
+    hlc: Option<&sb_ports::Hlc>,
+) -> Result<(), PortError> {
+    if let Some(hlc) = hlc {
+        crate::link_state::stamp_setting_key_in(
+            tx,
+            &format!("sync_athlete_values.{}.proposal", destination.word()),
+            hlc,
+        )?;
+    }
+    Ok(())
 }
 
 /// Parse a stored direction word; an unknown word is a loud, permanent store

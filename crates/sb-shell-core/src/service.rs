@@ -558,11 +558,15 @@ impl ShellInner {
         // list uses (`projected_ride_sync_word`), so an old ride never reads
         // `notConfigured` once the destination is configured.
         let state = sb_app::ride_summary_sync_state(
-            &self.sync_store,
-            &self.sync_store,
-            &self.sync_store,
-            self.runtime.secrets.as_ref(),
-            &self.runtime.log,
+            sb_app::SyncStatusPorts {
+                switches: &self.sync_store,
+                queue: &self.sync_store,
+                records: &self.sync_store,
+                secrets: self.runtime.secrets.as_ref(),
+                log: &self.runtime.log,
+                links: &self.sync_store,
+                trust: &self.sync_store,
+            },
             record.as_ref().map(|record| record.state),
         )?;
         let facts = RideSyncFacts {
@@ -868,6 +872,8 @@ impl ShellInner {
                 records: &*sync_store,
                 secrets: runtime.secrets.as_ref(),
                 log: &runtime.log,
+                links: &*sync_store,
+                trust: &*sync_store,
             },
             error_reports.as_ref(),
             ignored_adverts,
@@ -1791,6 +1797,12 @@ impl ShellInner {
                 ..
             } = self;
             for destination in SyncDestination::ALL {
+                // CLU-20/CLU-21, plan §10.7: a device that does not hold the
+                // destination's link queues nothing locally — the owner's
+                // queue loop queues the replicated ride (`enqueue_owned_rides`).
+                if !crate::sync_runtime::holds_link(sync_store, destination) {
+                    continue;
+                }
                 let _ = sb_app::enqueue_if_enabled(
                     destination,
                     &runtime.log,
@@ -2449,16 +2461,21 @@ impl ShellInner {
                 sync_store,
                 ..
             } = self;
-            sb_app::enqueue_earlier_rides(
-                SYNC_DESTINATION,
-                parsed,
-                &runtime.log,
-                &runtime.log,
-                &runtime.log,
-                &mut *sync_store,
-                now_ms,
-            )
-            .map_err(|error| to_error(&error))?;
+            // CLU-20/CLU-21, plan §10.7: only the device that holds the link
+            // queues the earlier rides; on a non-owner the owner's queue loop
+            // queues the replicated rides, so nothing is queued here.
+            if crate::sync_runtime::holds_link(sync_store, SYNC_DESTINATION) {
+                sb_app::enqueue_earlier_rides(
+                    SYNC_DESTINATION,
+                    parsed,
+                    &runtime.log,
+                    &runtime.log,
+                    &runtime.log,
+                    &mut *sync_store,
+                    now_ms,
+                )
+                .map_err(|error| to_error(&error))?;
+            }
         }
         self.sync_signal.wake();
         self.sync_status()
@@ -3335,6 +3352,21 @@ impl Shell {
         runtime.secrets = Box::new(secrets.clone());
         let upload = Arc::new(SharedUpload::new(upload));
         let sync_store = runtime.log.reopen().map_err(port_error)?;
+        // CLU-20/CLU-21 (plan §10.6 point 4, §10.8): the start-up reconcile of
+        // the link ownership — once per start, after `ensure_device_identity`
+        // (the cluster runtime above has ensured this device's identity) and
+        // before the sync runner's first tick. Every destination whose link
+        // record does not name this device is released: the keystore key
+        // first, then the credential row, then the queue rows. A store that
+        // never opened the cluster holds no identity and nothing to reconcile.
+        {
+            let mut links = runtime.log.reopen().map_err(port_error)?;
+            if let Some(own) = crate::sync_runtime::own_device_id(&links) {
+                let mut engine_secrets = secrets.clone();
+                sb_app::reconcile_link_ownership(&own, &mut links, &mut engine_secrets)
+                    .map_err(|error| to_error(&error))?;
+            }
+        }
         let settings = {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?

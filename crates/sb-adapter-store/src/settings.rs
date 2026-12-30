@@ -191,8 +191,9 @@ impl SettingsPort for SqliteStore {
             return Err(PortError::Store("settings row is missing".to_string()));
         }
         // The columns this patch touched travel as replicated records
-        // (replication plan §2 item 1, §4.3): the ten replicated settings
-        // columns, each its own LWW key. `retention_policy` stays local.
+        // (replication plan §2 item 1, §4.3, §10.3): the ten replicated
+        // settings columns plus `retention_policy` (Q60: every device prunes
+        // the tombstones on the same policy), each its own LWW key.
         if let Some(hlc) = &stamp {
             let mut columns: Vec<&'static str> = Vec::new();
             if patch.ftp_w.is_some() {
@@ -216,6 +217,9 @@ impl SettingsPort for SqliteStore {
             }
             if patch.athlete_name.is_some() {
                 columns.push("athlete_name");
+            }
+            if patch.retention_policy.is_some() {
+                columns.push("retention_policy");
             }
             for column in columns {
                 crate::cluster_replication::record_local_change_in(
@@ -295,6 +299,9 @@ impl SettingsPort for SqliteStore {
             .set_order(metric, order.to_vec())
             .map_err(|error| PortError::Store(error.to_string()))?;
         let metric_word = metric_word(metric);
+        // The whole table is one replicated LWW setting (plan §10.3): every
+        // write stamps the `source_priority` key with the new table value.
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             "DELETE FROM source_priority WHERE metric = ?1",
@@ -309,6 +316,9 @@ impl SettingsPort for SqliteStore {
                 params![metric_word, device.as_str(), rank],
             )
             .map_err(db_error)?;
+        }
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(&tx, "source_priority", hlc)?;
         }
         tx.commit().map_err(db_error)?;
         self.load_source_priority()

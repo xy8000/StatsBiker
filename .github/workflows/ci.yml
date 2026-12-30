@@ -221,6 +221,15 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test no_outbound
       - name: Linux rehearsal (BE-87) — upload -> restart -> conflict -> repair -> delete -> backup -> restore -> restore starters -> migrate with a backup
         run: cargo test -p sb-shell-laptop --features sim --test connect_linux
+      # CLU-20/CLU-21 (plan §10.9): the two-node link-state scenarios over two
+      # real SQLite stores and two loopback cluster services — the takeover
+      # releases the displaced key, a config change on the non-owner converges
+      # and is enforced, a ride uploads once, the converged upload state and
+      # the athlete-value proposal/decline cross the cluster. The `cluster`
+      # feature is off in the plain library build and in the coverage job, so
+      # this is the one place the scenarios run.
+      - name: Cluster link state across two nodes (CLU-20/CLU-21) — link owner, displaced key, converged upload state
+        run: cargo test -p sb-shell-core --features cluster --test cluster_link_two_nodes
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).

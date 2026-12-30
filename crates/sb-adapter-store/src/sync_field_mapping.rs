@@ -94,6 +94,9 @@ impl SyncFieldMappingPort for SqliteStore {
         // write, so a refused call changes nothing.
         let mut next = self.field_mapping(destination)?;
         next.set_enabled(field, enabled);
+        // Every field column of the mapping is one replicated LWW setting
+        // (plan §10.3): `sync_field_mapping.<destination>.<field>`.
+        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         let inserted = tx
             .execute(
@@ -117,6 +120,17 @@ impl SyncFieldMappingPort for SqliteStore {
             let sql = format!("UPDATE sync_field_mapping SET {column} = ?1 WHERE destination = ?2");
             tx.execute(&sql, params![enabled, destination.word()])
                 .map_err(db_error)?;
+        }
+        if let Some(hlc) = &stamp {
+            crate::link_state::stamp_setting_key_in(
+                &tx,
+                &format!(
+                    "sync_field_mapping.{}.{}",
+                    destination.word(),
+                    enabled_column(field)
+                ),
+                hlc,
+            )?;
         }
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
