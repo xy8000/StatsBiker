@@ -411,7 +411,7 @@ fn clu01_a_manual_disconnect_blocks_auto_connect_and_connect_clears_the_block() 
         })
         .unwrap();
     let discovery = InMemoryClusterDiscovery::new();
-    discovery.inject(PeerAdvert {
+    let peer_advert = PeerAdvert {
         id: peer_id.to_string(),
         name: "Scripted".to_string(),
         platform: ClusterPlatform::Phone,
@@ -420,19 +420,22 @@ fn clu01_a_manual_disconnect_blocks_auto_connect_and_connect_clears_the_block() 
         port,
         addresses: vec!["127.0.0.1".to_string()],
         transport: ClusterTransportKind::Unknown,
-    });
+    };
+    // The advert is injected only after the deliberate disconnect below: no
+    // startup dial can race the block (the driver dials right at open).
     let node = open_node(
         ONE,
         "LP-XPS 15",
         ClusterPlatform::Laptop,
         Arc::new(StepClock::new(4_000_000)),
         trust,
-        discovery,
+        discovery.clone(),
         InMemorySecrets::new(),
     );
-    // A deliberate disconnect before the peer is dialled blocks it.
+    // A deliberate disconnect before the peer is on the network blocks it.
     let state = node.service.disconnect(peer_id);
     assert!(!state.link_of(peer_id).0);
+    discovery.inject(peer_advert);
     std::thread::sleep(Duration::from_millis(2_400));
     assert_eq!(
         accepted.load(std::sync::atomic::Ordering::SeqCst),

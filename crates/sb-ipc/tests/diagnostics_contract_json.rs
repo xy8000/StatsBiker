@@ -549,6 +549,13 @@ fn no_key_and_no_raw_connection_log_payload() {
     ];
     let mut keys = Vec::new();
     for value in &mut values {
+        // Issue 639: `clusterLog.entries` is the named event list of the
+        // read-only cluster log (the DTO's own field, checked below), not a
+        // raw connection-log payload — the raw-payload sweep covers every
+        // other field of the contract.
+        if let serde_json::Value::Object(map) = value {
+            map.remove("clusterLog");
+        }
         collect_keys(value, &mut keys);
     }
     assert!(
@@ -585,6 +592,15 @@ fn no_key_and_no_raw_connection_log_payload() {
             "no diagnostics answer echoes a key: {text}"
         );
     }
+
+    // Issue 639: the cluster log carries the newest 50 named events and the
+    // ring total only — the closed event vocabulary, no frame payload.
+    let cluster_log = serde_json::to_value(diagnostics()).unwrap()["clusterLog"].clone();
+    assert_eq!(sorted_keys(&cluster_log), ["entries", "total"]);
+    assert_eq!(
+        sorted_keys(&cluster_log["entries"][0]),
+        ["atMs", "deviceName", "kind", "reason", "state"]
+    );
 
     // The connection-log entry is the BE-51 preview and nothing more: the raw
     // detail stays in the exported file (DSN-09 decision 3).
