@@ -131,3 +131,20 @@ hkdf = "0.13"
 # The OS CSPRNG for the 128-bit device id and the 16-byte pairing secret
 # (already in the lockfile through rcgen / the Android stack).
 getrandom = "0.4"
+# --- cluster session (Cluster-Session plan §4.4, Q62 = a, Q63 = a, PLT-20) ---
+# The maintained Raft implementation of the session group (CLU-06, §13.1):
+# openraft 0.10.2, MIT OR Apache-2.0, MSRV 1.88. `default-features = false`
+# keeps its own `clap` and its bundled `tokio-rt` out — the executor is ours
+# (a current-thread `tokio` runtime plus the `openraft-rt-tokio` adapter, both
+# named by `sb-cluster` behind its `session` feature, Q63 = a). Only
+# `sb-cluster` may name it (scripts/arch-rules.py).
+openraft = { version = "0.10", default-features = false }
+openraft-rt-tokio = "0.10"
+# The maintained CRDT that carries the replicated session state (CLU-08,
+# CLU-09, §13.2, Q62 = a): loro 1.21.x, MIT, synchronous. Session state only —
+# the store stays the CLU-21 delta exchange on HLC/LWW (Q58 = a).
+loro = "1.21"
+# The async vocabulary openraft's traits speak (`Stream`, `Sink`), used by the
+# session lane's network and storage glue (CS-04). Already in the lockfile
+# through tauri.
+futures-util = "0.3"

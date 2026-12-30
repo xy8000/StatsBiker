@@ -15,8 +15,12 @@
 //!   code to the TLS certificates, both sides pin after the code matched,
 //!   paired devices rejoin without a code (`trust`, `service`).
 //!
-//! Everything is synchronous and blocking: no `tokio`, no async runtime — the
-//! `sim` graph stays free of one (architecture gate, plan §5.1).
+//! The trust and replication path is synchronous and blocking. Behind the
+//! `session` feature (default) the Cluster-Session slice adds the `session`
+//! lane: `openraft` 0.10, `loro` 1.21 and the lane's own private current-thread
+//! `tokio` runtime (Cluster-Session plan §4.4, Q63 = a). The async ban is
+//! lifted for this crate only; the `sim` graph never enables `sb-cluster`, so
+//! it stays free of a runtime (architecture gate, plan §5.1).
 //!
 //! ```text
 //! ClusterService::open(config, trust_store, secrets, discovery, clock)
@@ -33,6 +37,8 @@ pub mod identity;
 pub mod protocol;
 pub mod replication;
 pub mod service;
+#[cfg(feature = "session")]
+pub mod session;
 pub mod transport;
 pub mod trust;
 

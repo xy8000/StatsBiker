@@ -7,6 +7,20 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The Cluster-Session slice (plan §4.4, Q63 = a, PLT-20): openraft 0.10, loro
+# 1.21 and the session lane's own private current-thread `tokio` runtime. On
+# by default; `--no-default-features` builds the LAN adapter alone. The `sim`
+# graph never enables `sb-cluster` at all, so it stays runtime-free.
+default = ["session"]
+session = [
+    "dep:openraft",
+    "dep:openraft-rt-tokio",
+    "dep:loro",
+    "dep:tokio",
+    "dep:futures-util",
+]
+
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
@@ -18,6 +32,15 @@ spake2 = { workspace = true }
 sha2 = { workspace = true }
 hkdf = { workspace = true }
 getrandom = { workspace = true }
+# The session lane, behind the `session` feature (Q63 = a): openraft 0.10 is
+# async and runtime-agnostic, its executor is ours (`tokio` + the adapter);
+# loro 1.21 is synchronous. The async ban is lifted for this crate only —
+# `sb-ports`, `sb-app` and `sb-ipc` stay synchronous.
+openraft = { workspace = true, optional = true }
+openraft-rt-tokio = { workspace = true, optional = true }
+loro = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 
 # The Linux/desktop discovery adapter (PLT-20, §13.3). Android uses the
 # platform NSD behind the same port (card 4, sb-adapter-android), so the crate
