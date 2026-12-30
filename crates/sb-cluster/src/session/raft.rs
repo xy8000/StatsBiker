@@ -457,10 +457,11 @@ impl RaftStateMachine<SessionTypeConfig> for SessionStateMachine {
         meta: &SnapshotMetaOf<SessionTypeConfig>,
         snapshot: Self::SnapshotData,
     ) -> Result<(), io::Error> {
-        let data: BTreeMap<String, String> = serde_json::from_slice(&snapshot)
+        let payload: SessionSnapshotData = serde_json::from_slice(&snapshot)
             .map_err(|error| io::Error::other(format!("session snapshot: {error}")))?;
         let mut inner = self.inner.lock().map_err(lock_error)?;
-        inner.data = data;
+        inner.data = payload.data;
+        inner.table = payload.table;
         inner.last_applied = meta.last_log_id;
         inner.membership = meta.last_membership.clone();
         Ok(())
@@ -475,8 +476,21 @@ impl RaftStateMachine<SessionTypeConfig> for SessionStateMachine {
     }
 }
 
+/// The payload of one session snapshot: the applied key/value data and the
+/// replicated membership table — the member rows, the peripheral inventory
+/// with its **owner and active permit** columns (CLU-07, §8.7.3), the session
+/// fence and the one ride id. The permit table of the session snapshot is the
+/// active-permit column of the inventory rows, so a snapshot carries it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SessionSnapshotData {
+    #[serde(default)]
+    data: BTreeMap<String, String>,
+    #[serde(default)]
+    table: MembershipTable,
+}
+
 /// The snapshot builder of [`SessionStateMachine`]: JSON of the applied data
-/// with the meta openraft asks for.
+/// and the membership table, with the meta openraft asks for.
 pub struct SessionSnapshotBuilder {
     inner: Arc<Mutex<StateInner>>,
 }
@@ -488,7 +502,11 @@ impl RaftSnapshotBuilder<SessionTypeConfig> for SessionSnapshotBuilder {
         &mut self,
     ) -> Result<SnapshotOf<SessionTypeConfig, Vec<u8>>, io::Error> {
         let inner = self.inner.lock().map_err(lock_error)?;
-        let bytes = serde_json::to_vec(&inner.data)
+        let payload = SessionSnapshotData {
+            data: inner.data.clone(),
+            table: inner.table.clone(),
+        };
+        let bytes = serde_json::to_vec(&payload)
             .map_err(|error| io::Error::other(format!("session snapshot: {error}")))?;
         Ok(Snapshot {
             meta: openraft::storage::SnapshotMeta {
@@ -963,24 +981,107 @@ mod tests {
 
             let mut builder = machine.get_snapshot_builder().await;
             let empty = builder.build_snapshot().await.unwrap();
-            assert_eq!(empty.snapshot, b"{}");
+            let payload: SessionSnapshotData = serde_json::from_slice(&empty.snapshot).unwrap();
+            assert!(payload.data.is_empty());
+            assert!(payload.table.peripherals.is_empty());
+
+            // A snapshot carries the applied data and the membership table with
+            // the owner and the active permit of every peripheral (CLU-07).
+            let mut source = SessionStateMachine::default();
+            source.apply_entry(
+                1,
+                &SessionRequest::Join {
+                    session_id: "b41c".to_string(),
+                    member: crate::session::membership::MemberRow {
+                        device_id: "dev-a".to_string(),
+                        name: "LP-XPS 15".to_string(),
+                        platform: "laptop".to_string(),
+                        display_only: false,
+                        reach_points: 4,
+                        joined_at_ms: 1,
+                    },
+                },
+            );
+            source.apply_entry(
+                2,
+                &SessionRequest::Leader {
+                    device_id: "dev-a".to_string(),
+                    basis: crate::session::membership::LeaderBasis::WeightElection,
+                    at_ms: 5,
+                },
+            );
+            source.apply_entry(
+                3,
+                &SessionRequest::Peripheral(crate::session::membership::PeripheralRow {
+                    peripheral_id: "t1".to_string(),
+                    name: "Tacx NEO 2T".to_string(),
+                    kind: "trainer".to_string(),
+                    protocol: "ble".to_string(),
+                    capability: "control".to_string(),
+                    owner_device_id: "dev-a".to_string(),
+                    score: 3,
+                    rssi_dbm: Some(-52),
+                    rtt_p95_ms: Some(18),
+                    loss_permille: Some(2),
+                    active_permit: None,
+                }),
+            );
+            source.apply_entry(
+                4,
+                &SessionRequest::PermitRequest {
+                    peripheral_id: "t1".to_string(),
+                    owner_device_id: "dev-a".to_string(),
+                    requested_at_ms: 900,
+                },
+            );
+            source.apply_entry(
+                5,
+                &SessionRequest::PermitGrant {
+                    peripheral_id: "t1".to_string(),
+                    owner_device_id: "dev-a".to_string(),
+                    issued_at_ms: 1_000,
+                },
+            );
+            source.apply_entry(
+                6,
+                &SessionRequest::Set {
+                    key: "plan".to_string(),
+                    value: "ride".to_string(),
+                },
+            );
+            let mut builder = source.get_snapshot_builder().await;
+            let snapshot = builder.build_snapshot().await.unwrap();
 
             let meta = SnapshotMeta {
-                last_log_id: Some(lid(4)),
+                last_log_id: Some(lid(6)),
                 last_membership: StoredMembership::default(),
             };
             machine
-                .install_snapshot(&meta, br#"{"plan":"ride"}"#.to_vec())
+                .install_snapshot(&meta, snapshot.snapshot.clone())
                 .await
                 .unwrap();
             assert_eq!(machine.value("plan").as_deref(), Some("ride"));
-            assert_eq!(machine.last_applied(), Some(lid(4)));
+            assert_eq!(machine.last_applied(), Some(lid(6)));
+            let table = machine.membership();
+            assert_eq!(table.session_id, "b41c");
+            assert_eq!(table.member_count(), 1);
+            assert_eq!(table.peripherals["t1"].owner_device_id, "dev-a");
+            let permit = table
+                .active_permit("t1")
+                .expect("the snapshot carries the active permit");
+            assert_eq!(permit.holder_device_id, "dev-a");
+            assert_eq!(permit.fence, 5, "the fence is the grant entry's log index");
+            assert_eq!(permit.issued_at_ms, 1_000);
+            assert_eq!(permit.expires_at_ms, 4_000);
             let mut builder = machine.get_snapshot_builder().await;
             let snapshot = builder.build_snapshot().await.unwrap();
-            let data: BTreeMap<String, String> =
-                serde_json::from_slice(&snapshot.snapshot).unwrap();
-            assert_eq!(data.get("plan").map(String::as_str), Some("ride"));
-            assert_eq!(snapshot.meta.last_log_id, Some(lid(4)));
+            let payload: SessionSnapshotData = serde_json::from_slice(&snapshot.snapshot).unwrap();
+            assert_eq!(payload.data.get("plan").map(String::as_str), Some("ride"));
+            assert_eq!(
+                payload.table.active_permit("t1").map(|permit| permit.fence),
+                Some(5)
+            );
+            assert_eq!(snapshot.meta.last_log_id, Some(lid(6)));
 
             let failed = machine.install_snapshot(&meta, b"not json".to_vec()).await;
             assert!(failed.is_err());
