@@ -1,0 +1,54 @@
+{
+  "thisDevice": {
+    "id": "e7c3a9b1d2f4e650718293a4b5c6d7e8",
+    "shortId": "7c3a",
+    "name": "Pixel 9",
+    "platform": "phone",
+    "transport": "wifi"
+  },
+  "nearby": [
+    {
+      "deviceId": "0ad4f7b2c1e3d5f60718293a4b5c6d7e",
+      "shortId": "ad4f",
+      "name": "LP-XPS 15",
+      "platform": "laptop",
+      "transport": "wired",
+      "paired": true,
+      "connected": true,
+      "linkLevel": 3,
+      "refusedReason": null
+    }
+  ],
+  "paired": [
+    {
+      "deviceId": "0ad4f7b2c1e3d5f60718293a4b5c6d7e",
+      "name": "LP-XPS 15",
+      "platform": "laptop",
+      "pairedAtMs": 1798342697000,
+      "keyPinned": true,
+      "connected": true,
+      "lastSeenAgeMs": 400,
+      "linkLevel": 3,
+      "clusterState": "synced",
+      "replication": {
+        "state": "current",
+        "pendingCount": 0,
+        "lastConvergedAtMs": 1798342697318,
+        "lastHlc": {
+          "physMs": 1798342697318,
+          "logical": 0,
+          "deviceShortId": "7c3a"
+        }
+      }
+    }
+  ],
+  "refused": [],
+  "pairing": null,
+  "pairingOutcome": null,
+  "protocolVersion": 2,
+  "dataVersion": 36,
+  "discovery": "settled",
+  "clusterState": null,
+  "clusterStatus": "no session",
+  "session": null
+}

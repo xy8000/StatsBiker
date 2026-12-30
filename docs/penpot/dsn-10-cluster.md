@@ -679,3 +679,53 @@ drawn.
   kinds).
 - **Requirements:** `CLU-19` last clause amended (three bars on a device row allowed, without a
   word and without a number); `NFR-55` exception added with the five permitted labels.
+
+## 2026-12-30 — cluster members vs. not in the cluster, the big cluster status, link bars only (issue 668)
+
+Design target picture: the comment on issue #668 (2026-12-30). The single flat `Devices` list of
+#632 and the per-device sync word of #635 are amended for the Cluster screen; the frames stay
+undrawn (Penpot is paused) and this record is the source.
+
+- **#632 (one row per device / one `Devices` table) — changed.** The one flat `Devices` list is
+  replaced by two labelled lists: `Cluster members` (one row per entry of the replicated session
+  membership table, `session.members[]`) and `Not in the cluster` (this device when its row is not
+  in the membership table, paired non-members, nearby-only, refused-only). One row per device
+  holds across both lists; a member is never repeated in `Not in the cluster` and a paired
+  non-member never appears in `Cluster members`. Remembered peripherals (`session.known`, sensors
+  in a member's local store — not cluster peers) leave the device lists and return to their own
+  read-only `Remembered` section after `Leases`.
+- **#633 (three link bars, no Connect/Disconnect, no `not reachable`, flicker rule in the core) —
+  kept.** The bars stay and now also draw on a cluster member row (from the paired peer's
+  `linkLevel`; `—` on this device, nearby-only and refused-only rows). The 8 px per-row state dot
+  is hidden on both lists and the dot track dropped from the two grids; the core-side debounce
+  precedent is extended by the head settle latch (`ClusterStateDto.clusterStatus`).
+- **#634 (captioned columns) — changed.** Captions per list: `Device · Role · Connection` for
+  `Cluster members` and `Device · Paired · Connection` for `Not in the cluster`; the `State`
+  caption and its column are gone. `Leases` captions unchanged. The two wide grids live once in
+  `ui/src/theme/base.css` (`--cluster-member-columns`, `--cluster-nonmember-columns`).
+- **#635 (one cluster state instead of replication `pending`) — changed.** The aggregate word
+  moves from the Devices line to a big cluster status head at the top of the screen, reading ONE
+  core-owned field `ClusterStateDto.clusterStatus` (never the raw `clusterState`, which stays in
+  the DTO for the Diagnostics cluster log). It prints one of eight settled words — `No session
+  yet`, `joining`, `reconnecting cluster`, `no quorum`, `synced`, `syncing`, `degraded`, `error` —
+  with a 16 px mark (tone dot, or the shared `.sb-spinner` ring for `joining` / `syncing`) and a
+  subline (`roleWord` + the quorum chip; the `no session` caption). The per-device `clusterState`
+  word is no longer rendered on the Cluster screen; the row shows the role word and the three bars
+  only. `CLU-23` is amended accordingly (one cluster status at the top; per-device sync state only
+  in the Diagnostics cluster log) and `CLU-19` notes the member-row bars.
+- **#636 (drop `WHAT TRUST MEANS`) — unchanged.** The one trust sentence stays in the pairing dialog.
+- **#637 (no transport word) — unchanged.**
+- **#638 (short id only on a name collision) — kept.** Collisions are computed over the union of
+  both device lists (exact, trimmed, no case fold); remembered rows carry no short id.
+- **#639 (Diagnostics cluster log) — unchanged.** It keeps the per-peer replication detail the
+  Cluster screen no longer shows.
+- **Copy:** `screens.cluster.sections` `members` / `notInCluster` / `remembered` (replacing
+  `sections.devices`), `status.noSession` / `status.noSessionLine` (replacing `session.empty`),
+  `words.priority` / `words.rememberedBy` for the Remembered row meta; `columns.state`,
+  `session.quorum.held` and `words.remembered` removed.
+- **Tests:** `ui/src/screens/Cluster.test.ts` (word/mark table, empty `clusterStatus` hides the
+  head, head node identity while `clusterState` flips, membership split incl. this-device in/out,
+  no repetition, remembered placement, collisions across lists, no per-device state word),
+  `ui/tests/cluster-css.test.ts` (head tokens, hidden dots, list grid vars, no `@keyframes`),
+  `ui/src/fixtures/transport.test.ts` (the two new sets), `ui/e2e/cluster.spec.ts` (six-width gate
+  on the two new sets, head, both lists, caption alignment per list, no state word on any row).

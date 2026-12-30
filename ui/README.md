@@ -7147,3 +7147,44 @@ Settings SYNC row now opens the shared Sync screen scoped to its connection.
   Settings rows, unknown word, direct mount), `ui/src/app-wide.test.ts` (wide header title, audit
   detour), `ui/e2e/routes.spec.ts` (Settings entry + audit detour titles), `ui/e2e/sync.spec.ts`
   (the new test: each Settings row opens only its own connection, compact 390 + wide 1440).
+
+## Cluster screen: members vs. not in the cluster, big cluster status, link bars only (issue 668, 2026-12-30)
+
+The UI half of #668 per the design comment on the issue (the source of truth; nothing drawn in
+Penpot).
+
+- **`ui/src/screens/Cluster.ts` / `Cluster.css`** — the big cluster status head
+  (`.sb-screen-cluster__status`, `data-status` / `data-mark`, `role="status"` on the word, the
+  16 px mark box with the tone dot or the shared `.sb-spinner` ring for `joining` / `syncing`, the
+  role word + quorum chip subline or the `no session` caption). It reads ONE core-owned field,
+  `ClusterStateDto.clusterStatus` (never the raw `clusterState`; the UI keeps no timer) and its
+  nodes persist across the 1 Hz poll, so a settled word never flickers. Below it the fixed order:
+  status head -> notice band -> `Cluster members` (from `session.members[]`: own row `this device`,
+  role word, bars from the paired peer, `Unpair`) -> `Not in the cluster` (this device when not in
+  the membership table, paired non-members, nearby-only, refused-only) -> `Leases` -> `Remembered`
+  (read-only, from `session.known`, after `Leases`) -> `STORE —` line. The per-device state word,
+  the 8 px state dot and the wide `STATE` column are gone; the three bars stay. Helpers:
+  `clusterStatusWord`, `clusterStatusMark`, `clusterMemberRows`, `clusterNotInClusterRows`,
+  `clusterRememberedRows`; `clusterDeviceRows` and `clusterStateWord` are removed.
+- **`ui/src/copy/strings.ts`** — `screens.cluster.sections.members` / `notInCluster` /
+  `remembered`, `status.noSession` / `status.noSessionLine`, `words.priority` /
+  `words.rememberedBy`; `sections.devices`, `columns.state`, `session.empty`, `quorum.held` and
+  `words.remembered` removed.
+- **`ui/src/theme/base.css`** — `--cluster-member-columns` and `--cluster-nonmember-columns`,
+  consumed by the caption rows and the rows of each list; the per-row dot is hidden on both lists
+  and the dot track dropped.
+- **Fixtures** — `ui/tests/fixtures/cluster-state-paired-only.json` (the live Pixel capture:
+  paired and connected, `session: null`, `clusterStatus: "no session"`) and
+  `ui/tests/fixtures/cluster-state-nonmember.json` (a formed session with a paired peer outside
+  the membership table), wired as `?route=cluster&fixture=cluster-paired-only` /
+  `cluster-nonmember` in `ui/src/fixtures/transport.ts` and the name list in `transport.test.ts`.
+- **Docs** — `docs/penpot/dsn-10-cluster.md` carries the dated issue-668 section (rows 632–639);
+  `docs/requirements.md` amends CLU-23 and CLU-19 and `python3 scripts/export-openproject.py`
+  regenerates `docs/openproject/work-packages.csv`.
+- **Tests** — `ui/src/screens/Cluster.test.ts` (word/mark table, empty `clusterStatus` renders no
+  head, the head node identity while `clusterState` flips, membership split, no repetition,
+  remembered placement, collisions across both lists, no per-device state word), the component
+  tests unchanged (`ClusterRowWide` / `ClusterRowPhone` keep the `state` prop, collapsed with
+  `""`), `ui/tests/cluster-css.test.ts`, `ui/src/fixtures/transport.test.ts`, and
+  `ui/e2e/cluster.spec.ts` (six-width gate incl. the two new sets, head, both lists, per-list
+  caption alignment, no state word on any row, the Pixel capture).

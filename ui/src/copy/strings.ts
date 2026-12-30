@@ -1239,18 +1239,28 @@ export const strings = {
         // (`screens.setup.sections.permissions`).
         permissions: "Permissions"
       },
-      // DSN-10 Devices table (2026-12-30, issue 632): one section for every
-      // device — this device, paired, nearby-only, refused-only, remembered.
+      // Issue 668 (design comment §4, 2026-12-30): the device surface is two
+      // labelled lists — the replicated session membership table and every
+      // other cluster-capable device; remembered peripherals have their own
+      // read-only section after `Leases`.
       sections: {
-        devices: "Devices"
+        members: "Cluster members",
+        notInCluster: "Not in the cluster",
+        remembered: "Remembered"
       },
-      // The wide table's caption row (issue 634): every printed column has a
-      // caption whose cell lies in the same grid track.
+      // The big cluster status head's two `no session` strings (issue 668,
+      // design comment §3.1/§6). Every other head word reuses `roles.*`,
+      // `session.reconnecting`, `session.quorum.noQuorum` and `states.*`.
+      status: {
+        noSession: "No session yet",
+        noSessionLine: "It forms by itself when a paired device is on the local network."
+      },
+      // The wide table's caption row (issue 634; split per list in issue 668:
+      // no `State` caption any more — the per-device sync word is gone).
       columns: {
         device: "Device",
         role: "Role",
         connection: "Connection",
-        state: "State",
         paired: "Paired"
       },
       // The session role word of the ROLE column (`roleWord`).
@@ -1261,9 +1271,9 @@ export const strings = {
         lost: "lost",
         displayOnly: "display only"
       },
-      // CLU-23 (issue 635): one state word per paired row and one cluster word
-      // on the Devices line — never a wire word (`current`, `pending`, `stale`,
-      // `blocked`).
+      // CLU-23 (issue 635; re-read by issue 668): the four sample words of the
+      // big cluster status head — never a wire word (`current`, `pending`,
+      // `stale`, `blocked`).
       states: {
         synced: "synced",
         syncing: "syncing",
@@ -1290,10 +1300,13 @@ export const strings = {
         // The PAIRED cell of a discovered, unpaired device and of a
         // remembered-only (KNOWN) row (issue 632).
         notPaired: "not paired",
-        remembered: "remembered",
         // CLU-02 (issue 544): the refusal cell `refused 03:53 · <reason>`.
         refused: "refused",
         asked: "asked",
+        // Issue 668: the Remembered row meta (`Trainer · priority 1 ·
+        // remembered by Pixel 8`).
+        priority: "priority",
+        rememberedBy: "remembered by",
         id: "id",
         join: " · ",
         // The DSN-10 dash of an empty table cell.
@@ -1308,14 +1321,13 @@ export const strings = {
         sections: {
           leases: "Leases"
         },
-        // Q66 = b: no session yet — it forms by itself (plan §4.8).
-        empty: "No session yet — it forms by itself when a paired device is on the local network.",
-        // `Quorum 2 of 3` ("Quorum 1 of 2 · pair" at N = 2, CLU-06).
+        // `Quorum 2 of 3` ("Quorum 1 of 2 · pair" at N = 2, CLU-06). The
+        // held/no-quorum word is the head word itself (issue 668 — no
+        // duplicate word beside the chip).
         quorum: {
           lead: "Quorum",
           of: "of",
           pair: "pair",
-          held: "held",
           noQuorum: "no quorum"
         },
         // CLU-20's completeness statement — the DSN-10 `STORE —` line.

@@ -90,6 +90,8 @@ describe("fixture transport", () => {
       "cluster-mirror",
       "cluster-reconnecting",
       "cluster-record-only",
+      "cluster-paired-only",
+      "cluster-nonmember",
       "cluster-queued",
       "cluster-resolved",
       "unfinished"
@@ -158,6 +160,29 @@ describe("fixture transport", () => {
     const setup = (await permission("setup_state")) as SetupDto;
     expect(setup.firstRun).toBe(false);
     expect(setup.permissionRows).toHaveLength(3);
+  });
+
+  it("answers the two issue 668 cluster sets: paired-only resting head and a paired non-member (design comment §8)", async () => {
+    const pairedOnly = (await createFixtureTransport("cluster-paired-only")("cluster_state")) as {
+      clusterStatus: string;
+      session: unknown;
+      paired: Array<{ linkLevel: number }>;
+      nearby: unknown[];
+    };
+    expect(pairedOnly.clusterStatus).toBe("no session");
+    expect(pairedOnly.session).toBeNull();
+    expect(pairedOnly.paired.map((peer) => peer.linkLevel)).toEqual([3]);
+    expect(pairedOnly.nearby).toHaveLength(1);
+
+    const nonmember = (await createFixtureTransport("cluster-nonmember")("cluster_state")) as {
+      clusterStatus: string;
+      paired: Array<{ deviceId: string; linkLevel: number }>;
+      session: { members: Array<{ deviceId: string }> };
+    };
+    expect(nonmember.clusterStatus).toBe("synced");
+    const pairedId = nonmember.paired[0]?.deviceId ?? "";
+    expect(pairedId).not.toBe("");
+    expect(nonmember.session.members.some((member) => member.deviceId === pairedId)).toBe(false);
   });
 
   it("answers the ride's cluster states in the CS-14 sets (CLU-10/12/19, NFR-50)", async () => {
