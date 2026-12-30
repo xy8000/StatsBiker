@@ -99,6 +99,9 @@ import clusterStateWrongCodeFixture from "../../tests/fixtures/cluster-state-wro
 import clusterStateConnectedFixture from "../../tests/fixtures/cluster-state-connected.json";
 import clusterStateReplicationFixture from "../../tests/fixtures/cluster-state-replication.json";
 import clusterStateRefusedFixture from "../../tests/fixtures/cluster-state-refused.json";
+import clusterStateMirrorFixture from "../../tests/fixtures/cluster-state-mirror.json";
+import clusterStateReconnectingFixture from "../../tests/fixtures/cluster-state-reconnecting.json";
+import clusterStateRecordOnlyFixture from "../../tests/fixtures/cluster-state-record-only.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
@@ -185,6 +188,16 @@ export const FIXTURE_SETS = [
   // Android local-network permission, so the Cluster error state's jump to the
   // Setup permission rows is reachable (`?route=cluster&fixture=cluster-permission`).
   "cluster-permission",
+  // Cluster-Session CS-14 (CLU-10/12/19, NFR-50/55): the ride's cluster states
+  // — a Mirrored member of a pair (`cluster-mirror`), the drop rule with a lost
+  // trainer (`cluster-reconnecting`), the record-only inventory
+  // (`cluster-record-only`), a cluster notice queued behind a standing core
+  // notice (`cluster-queued`) and the resolved notice (`cluster-resolved`).
+  "cluster-mirror",
+  "cluster-reconnecting",
+  "cluster-record-only",
+  "cluster-queued",
+  "cluster-resolved",
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting —
   // `home_state` carries `unfinishedRideId` and `canFreeRide: false`, and the
   // harness clears the marker once `resume_unfinished_ride` or `start_fresh`
@@ -816,6 +829,33 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(sessionStateFixture),
     setup_state: { ...setupStateRowsFixture, firstRun: false }
   },
+  // Cluster-Session CS-14 (CLU-10/12/19, NFR-50/55): the ride's cluster states
+  // on the same default ride snapshot — the Mirrored member of a pair, the
+  // drop rule (`reconnecting cluster`) with a lost trainer, the record-only
+  // inventory, a cluster notice queued behind the standing core notice of the
+  // `standing` ride, and the resolved notice of that ride with the default
+  // session. The four NFR-50 states share the `session-state` ride data so the
+  // box measurement diffs the cluster surface alone.
+  "cluster-mirror": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateMirrorFixture
+  },
+  "cluster-reconnecting": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateReconnectingFixture
+  },
+  "cluster-record-only": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateRecordOnlyFixture
+  },
+  "cluster-queued": {
+    ...fixtureSet(sessionStateStandingFixture),
+    cluster_state: clusterStateConnectedFixture
+  },
+  "cluster-resolved": {
+    ...fixtureSet(resolvedNoticeAnswer(sessionStateStandingFixture)),
+    cluster_state: clusterStateFixture
+  },
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting — the
   // `home_state` carries the ride id and `canFreeRide: false`; the harness
   // (createFixtureTransport) clears the marker once `resume_unfinished_ride`
@@ -943,6 +983,21 @@ export function withControlMode(session: unknown, mode: GoControlMode): SessionS
   snapshot.enforcing = mode === "erg";
   snapshot.setpoint = mode === "erg" ? "applied" : "idle";
   snapshot.writtenTargetW = mode === "erg" ? snapshot.targetW : null;
+  return snapshot;
+}
+
+/**
+ * The resolved-notice snapshot (CS-14, NFR-50): the set's live notices marked
+ * resolved and no longer standing, so the reserved rail reads its `resolved`
+ * state while the ride (and the cluster strip) stands — the fifth state of the
+ * NFR-50 box measurement.
+ */
+export function resolvedNoticeAnswer(session: unknown): SessionStateDto {
+  const snapshot = structuredClone(session) as SessionStateDto;
+  const live = snapshot.live ?? null;
+  if (live === null) return snapshot;
+  const notices = Array.isArray(live.notices) ? live.notices : [];
+  live.notices = notices.map((notice) => ({ ...notice, standing: false, state: "resolved" }));
   return snapshot;
 }
 

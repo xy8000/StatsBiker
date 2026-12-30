@@ -20,6 +20,7 @@ import {
   fixtureUnfinishedRideId,
   isFixtureSetName,
   nextBlockAnswer,
+  resolvedNoticeAnswer,
   withControlMode
 } from "./transport";
 import { capabilities, homeState, setTransport, startFresh, toErrorDto, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
@@ -86,6 +87,11 @@ describe("fixture transport", () => {
       "cluster-refused",
       "cluster-scanning",
       "cluster-permission",
+      "cluster-mirror",
+      "cluster-reconnecting",
+      "cluster-record-only",
+      "cluster-queued",
+      "cluster-resolved",
       "unfinished"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
@@ -152,6 +158,55 @@ describe("fixture transport", () => {
     const setup = (await permission("setup_state")) as SetupDto;
     expect(setup.firstRun).toBe(false);
     expect(setup.permissionRows).toHaveLength(3);
+  });
+
+  it("answers the ride's cluster states in the CS-14 sets (CLU-10/12/19, NFR-50)", async () => {
+    const mirror = (await createFixtureTransport("cluster-mirror")("cluster_state")) as {
+      session: { role: string; leases: unknown[]; members: Array<{ role: string }> };
+    };
+    expect(mirror.session.role).toBe("mirrored");
+    expect(mirror.session.leases).toHaveLength(2);
+    expect(mirror.session.members.some((member) => member.role === "main")).toBe(true);
+
+    const reconnecting = (await createFixtureTransport("cluster-reconnecting")("cluster_state")) as {
+      session: { reconnecting: boolean; leases: Array<{ state: string }> };
+    };
+    expect(reconnecting.session.reconnecting).toBe(true);
+    expect(reconnecting.session.leases.map((lease) => lease.state)).toEqual(["lost"]);
+
+    const recordOnly = (await createFixtureTransport("cluster-record-only")("cluster_state")) as {
+      session: { recordOnly: boolean; leases: unknown[]; notice: { kind: string } };
+    };
+    expect(recordOnly.session.recordOnly).toBe(true);
+    expect(recordOnly.session.leases).toEqual([]);
+    expect(recordOnly.session.notice.kind).toBe("record_only");
+
+    // `cluster-queued`: the standing core notice with the connected session's
+    // `role_change` cluster notice queued behind it.
+    const queuedSession = (await createFixtureTransport("cluster-queued")("session_state")) as SessionStateDto;
+    expect(queuedSession.live?.notices?.[0]?.standing).toBe(true);
+    const queuedCluster = (await createFixtureTransport("cluster-queued")("cluster_state")) as {
+      session: { notice: { kind: string } };
+    };
+    expect(queuedCluster.session.notice.kind).toBe("role_change");
+
+    // `cluster-resolved`: the same ride with its notice cleared, default session.
+    const resolved = (await createFixtureTransport("cluster-resolved")("session_state")) as SessionStateDto;
+    expect(resolved.live?.notices?.map((notice) => notice.state)).toEqual(["resolved"]);
+    expect(resolved.live?.notices?.every((notice) => !notice.standing)).toBe(true);
+
+    // The helper's edges: no live readout, no notice list, and a snapshot
+    // whose notices are all cleared (the body copied, the answer marked).
+    const withoutLive = resolvedNoticeAnswer({ live: null, elapsedMs: 10 });
+    expect(withoutLive.live).toBeNull();
+    expect(withoutLive.elapsedMs).toBe(10);
+    const withoutNotices = resolvedNoticeAnswer({ live: { notices: null, powerW: 180 } });
+    expect(withoutNotices.live?.notices).toEqual([]);
+    expect(withoutNotices.live?.powerW).toBe(180);
+    const withStanding = resolvedNoticeAnswer({
+      live: { notices: [{ id: "n", standing: true, state: "raised" }] }
+    });
+    expect(withStanding.live?.notices).toEqual([{ id: "n", standing: false, state: "resolved" }]);
   });
 
   it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {

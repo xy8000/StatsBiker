@@ -1298,12 +1298,14 @@ a rebuild serves a possibly stale `dist/`.
 | File | Carries |
 |---|---|
 | `e2e/playwright.config.ts` | Chromium-only project, base URL `http://127.0.0.1:4173`, the `webServer` (`npm --prefix .. run preview`), traces/screenshots on failure in `e2e/test-results` (git-ignored) |
-| `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
+| `e2e/layout.ts` | the shared NFR-63 helper, the NFR-27 box-stability capture, the NFR-50 text-scale helper (`applyTextScale`) and the NFR-55 accessibility-tree reader (`collectAccessibilityTree`) |
 | `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five routes at the six widths (each route names its header selector and h1: `sb-screen-header-phone h1` on home / choose / preRide / summary, `sb-ride-header h1` with the running block's name on workout — LIVE-01/LIVE-04) |
+| `e2e/cluster.spec.ts` | Cluster-Sync-MVP + CS-12/CS-14: the six-width gate on every cluster fixture set (the CS-14 session sets included), the wide/compact rows, the session rows of the mirrored member, the drop rule and the record-only inventory |
 | `e2e/notice.spec.ts` | UI-14: the notice dialog's two equal slots and its 8 s caption, the NFR-27 box stability around opening/closing it (`?route=workout&fixture=notice`), and the workout route with a notice at the six widths |
 | `e2e/summary.spec.ts` | UI-15/UI-16: the summary statistics, zone table and SS line, the interval table's six columns, the ride graph, devices line and sync row, `Quit`/`Done` (`?route=summary&fixture=default`) |
 | `e2e/tones.spec.ts` | UI-17: the polled `countdownStart` + `intervalBoundary` signals sound the five beeps once (a recording `AudioContext` installed by `addInitScript`, the shell's own 100 ms poll advanced with Playwright's clock), beside the screen's remaining times and progress bar, with no `<audio>` element (`?route=workout&fixture=tones`) |
 | `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
+| `e2e/cluster-session.spec.ts` | CS-14: the ride's role slot and chip strip on every member state, the acknowledgement rule (spinner, quiet `Not applied` notice, screen unchanged), the cluster notice and its queue behind an open core notice, the same controls on both members, the NFR-55 accessibility-tree sweep and the NFR-50 box measurement at 100 % and 200 % text |
 
 ### The six-width layout gate — `e2e/layout.ts`
 
@@ -6796,6 +6798,103 @@ Q18 = c, Q65 = a).
   (3) A late command answer after the 5 s notice is painted as the core sends
   it; the quiet notice stays until the athlete taps it (the notice is local
   feedback, not a replicated state).
+
+## Cluster-Session CS-14 — the browser proof: six-width gate, NFR-50 boxes, NFR-55 tree (CLU-10, CLU-12, CLU-19, PLT-03, NFR-50, NFR-55, 2026-12-30)
+
+The proof card of the session slice: no product code, the browser evidence over
+the built `ui/dist` for the cluster screen's session rows and the ride's cluster
+surfaces.
+
+- **Fixtures** — `ui/tests/fixtures/cluster-state-mirror.json` (this device is
+  the Pixel 8: `role: mirrored`, the pair's Main LP-XPS 15 owns the trainer
+  with an active permit `fence 7` and a proxied `read` heart-rate row
+  `via LP-XPS 15`), `cluster-state-reconnecting.json` (the drop rule:
+  `reconnecting: true`, one `lost` trainer row, no known row) and
+  `cluster-state-record-only.json` (`recordOnly`, no lease, no known row, the
+  `record_only` warning notice).
+- **Fixture sets** (`ui/src/fixtures/transport.ts`, `FIXTURE_SETS` + `FIXTURES`)
+  — `cluster-mirror`, `cluster-reconnecting`, `cluster-record-only` (the three
+  cluster states on the default ride snapshot) and the two NFR-50 notice states
+  `cluster-queued` (the `standing` ride's standing ERG notice with the
+  `cluster-connected` session, so the cluster's `role_change` notice is queued
+  behind it) and `cluster-resolved` (`resolvedNoticeAnswer(sessionStateStandingFixture)`
+  — the new harness helper that marks a set's live notices `resolved` — with
+  the default session). The four NFR-50 states share the `session-state` ride
+  data, so the box measurement diffs the cluster surface alone.
+- **`ui/e2e/cluster.spec.ts`** — the six-width NFR-63 gate now runs over
+  `cluster-mirror`, `cluster-reconnecting` and `cluster-record-only` as well;
+  a new test reads the session rows on the phone and the laptop against the
+  one Devices table (issues 632–638) and the LEASES table: the pair chip
+  `Quorum 1 of 2 · pair`, `held`, the three Devices rows of the mirrored
+  member (this device `Pixel 8 · phone` with role `Mirrored` at the laptop
+  width, the Main `LP-XPS 15 · laptop` with role `Main`, the remembered
+  `Garmin HRM`), the permitted trainer row (`permit · fence 7 · <x> s left`,
+  `permit`, `link score 3 of 3`) and the proxied read row (`LP-XPS 15 · read ·
+  via LP-XPS 15`, `no permit`, `link score 2 of 3`), `reconnecting cluster`
+  with the `lost · re-claim` row (no button, no `Take over`), and the
+  record-only band `No trainer · record only` (the band keeps its 56 px on the
+  laptop) with the empty-inventory note and no session empty state.
+- **`ui/e2e/cluster-session.spec.ts`** (new) — the ride's cluster surfaces in
+  the browser:
+  - the wide role/state slot (`Main`, `Mirrored · LP-XPS 15 leads`,
+    `Record only`, `reconnecting cluster`, hidden without a session) and the
+    bottom-bar chips (one per live lease, three score bars with
+    `aria-label="link score N of 3"`, `<Kind> · <name> · <capability>`,
+    `· via <device>` on the proxied row, no chip for a `lost` lease);
+  - the acknowledgement rule on the Mirrored member at 390 and 1440: the press
+    rings the pressed slot (`Applying…`, `data-pending="pause"`), nothing is
+    applied optimistically, and after ~5 s the ring stops with one quiet
+    `Not applied` notice (`no acknowledgement from the Main · the screen stays
+    as it was`) in the rail / phone row while every measured box is unchanged;
+  - the cluster notice standing in the reserved rail (`Role changed · a new
+    Main holds the session`, no action slots, `data-rail="recoverable"`) and
+    in the phone's reserved row, its queue behind the standing ERG notice
+    (`cluster-queued`: the rail keeps `ERG target not taken`, the cluster
+    notice does not appear) and the cleared `resolved` rail with the chips
+    still in place;
+  - the same controls on both members at 390 and 1440 (identical control
+    inventory, no read-only attribute, no `Take over`);
+  - **NFR-55** — the full Chromium accessibility tree (CDP
+    `Accessibility.getFullAXTree`, names and descriptions) of every screen
+    route, the five cluster states and the eight ride states carries
+    no `rating`, `rank`, `weight`, `scoreboard`, `leaderboard` or `winner`;
+    the strip's only score text is its `link score N of 3` label (CLU-19's
+    per-peripheral link score, never a device rating).
+- **`ui/e2e/layout.ts`** — `applyTextScale(page, factor)` writes the doubled
+  `--type-*` size tokens inline on the root (style-guide §3 rule 3: at 200 %
+  text scaling every token doubles), and `collectAccessibilityTree(page)` reads
+  the Chromium accessibility tree over CDP for the NFR-55 sweep.
+- **NFR-50 measured boxes** (`cluster-session.spec.ts`, the five states
+  `cluster-empty` / `default` / `cluster-queued` / `cluster-connected` /
+  `cluster-resolved`, 0.01 px tolerance, **0 px movement in all six runs**):
+
+  | view | text | boxes held identical across the five states (px) |
+  |---|---|---|
+  | portrait 390 × 844 | 100 % | gauge `358 × 280` at (16, 88) · zone bar `358 × 12` at (16, 384) · value rows `358 × 263.92` at (16, 412), power row `320 × 43.98` at (16, 432) · control band `358 × 56` at (16, 689) · action bar `390 × 89` at (0, 755) |
+  | portrait 390 × 844 | 200 % | gauge `358 × 280` at (16, 168) · zone bar at y 464 · value rows `358 × 499.92` at (16, 492), power row `320 × 87.98` at (16, 528) · control band `358 × 135.95` at (16, 991.92) · action bar unchanged at (0, 755) |
+  | landscape 844 × 390 | 100 % | gauge `796 × 280` at (24, 88) · zone bar `796 × 12` at (24, 384) · value rows `796 × 263.92` at (24, 412), power row `758 × 43.98` at (24, 432) · control band `796 × 56` at (24, 675.92) · action bar `844 × 89` at (0, 301) |
+  | landscape 844 × 390 | 200 % | gauge `796 × 280` at (24, 168) · zone bar at y 464 · value rows `796 × 499.92` at (24, 492), power row `758 × 87.98` at (24, 528) · control band `796 × 135.95` at (24, 991.92) · action bar unchanged at (0, 301) |
+  | laptop 1440 × 900 | 100 % | stats column `364.28 × 360` at (24, 88) · power cell `364.28 × 110` · target cell `364.28 × 58` at (24, 214) · chart column `995.70 × 725` at (420.28, 88) · chart panel `995.70 × 645` · **chart plot area `961.70 × 555` at (437.28, 165)** · rail band `961.70 × 56` at (437.28, 101) · overview `995.70 × 64` at (420.28, 749) |
+  | laptop 1440 × 900 | 200 % | stats column `364.28 × 972` at (24, 88) · power cell `364.28 × 268` · target cell `364.28 × 140` at (24, 372) · chart column `995.70 × 972` at (420.28, 88) · chart panel `995.70 × 892` · **chart plot area `961.70 × 802` at (437.28, 165)** · rail band `961.70 × 56` at (437.28, 101) · overview `995.70 × 64` at (420.28, 996) |
+
+  The chips row appears (empty → strip → notice → resolved) inside the footer
+  the ScaleStepper already sizes (its 56 px box sets the footer height at
+  100 % text), so the chart column, the plot area and the stats column keep
+  their boxes; the phone's cluster notice is the reserved row inside the
+  gauge's free band, so the value rows never move.
+- **Recorded — the compact 04 ride carries no chips strip**: the chips row is
+  the wide L03 bottom-bar row (CS-13 decision 1: the phone's 844 px frame
+  holds no topbar and no second bar; the compact screen keeps
+  `data-cluster-role` and the reserved notice row, the Cluster screen carries
+  the inventory). The phone box measurement therefore covers the value rows
+  and the reserved notice row, and the NFR-50 "strip" states on the phone are
+  the role attribute and the notice row; CLU-19's during-ride strip is drawn
+  on the laptop ride only — flagged for the operator's review of the first
+  runnable slice.
+- **Tests** — `ui/src/fixtures/transport.test.ts` (the five new sets and the
+  resolved-notice helper), `ui/e2e/cluster.spec.ts` (the extended six-width
+  gate and the session-rows test), `ui/e2e/cluster-session.spec.ts` (the six
+  tests above). No Rust change, no new command (the registry stays at 8).
 
 ## Cluster link indicator — three bars, no Connect/Disconnect, no `not reachable` (issue 633)
 
