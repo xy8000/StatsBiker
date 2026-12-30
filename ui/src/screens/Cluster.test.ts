@@ -32,6 +32,7 @@ import {
   capabilityWord,
   clusterDeviceRows,
   clusterStateWord,
+  deviceKindWord,
   deviceLineText,
   displayNameCollisions,
   formatPairingCode,
@@ -2755,6 +2756,12 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(quorumChipText({ members: 2, quorum: 1, held: true, pair: true })).toBe(
       "Quorum 1 of 2 · pair"
     );
+    expect(deviceKindWord("trainer")).toBe("Trainer");
+    expect(deviceKindWord("heart_rate")).toBe("Heart rate");
+    expect(deviceKindWord("power")).toBe("Power");
+    expect(deviceKindWord("cadence")).toBe("Cadence");
+    expect(deviceKindWord("speed")).toBe("Speed");
+    expect(deviceKindWord("odd")).toBe("odd");
     for (const key of NOTICE_KEYS_LIST) {
       const kind = key.split(".").at(-1) ?? "";
       expect(noticeText(kind)).toBe(t(key));

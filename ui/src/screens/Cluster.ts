@@ -248,6 +248,22 @@ export function noticeText(kind: string): string {
   return key === undefined ? kind : t(key);
 }
 
+const DEVICE_KIND_KEYS: Readonly<Record<string, StringKey>> = {
+  trainer: "screens.preRideCheck.deviceRole.control",
+  control: "screens.preRideCheck.deviceRole.control",
+  power: "screens.preRideCheck.deviceRole.power",
+  cadence: "screens.preRideCheck.deviceRole.cadence",
+  heart_rate: "screens.preRideCheck.deviceRole.heartRate",
+  heartRate: "screens.preRideCheck.deviceRole.heartRate",
+  speed: "screens.preRideCheck.deviceRole.speed"
+};
+
+/** The peripheral kind word (`trainer` -> `Trainer`; the ride's device chips read it too, CS-13). */
+export function deviceKindWord(kind: string): string {
+  const key = DEVICE_KIND_KEYS[kind];
+  return key === undefined ? kind : t(key);
+}
+
 /** The list signature of one lease row (rebuild only when a field changed). */
 export function leaseSignature(lease: ClusterSessionLeaseDto): string {
   const permit = lease.activePermit;
