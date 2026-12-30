@@ -2326,7 +2326,7 @@ atMs: number,
 /**
  * `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
  * | `syncState` | `dialFailed` | `sessionFormed` | `sessionAdopted` |
- * `leaderChanged` | `joinRefused`.
+ * `leaderChanged` | `joinRefused` | `sessionFault`.
  */
 kind: string, 
 /**

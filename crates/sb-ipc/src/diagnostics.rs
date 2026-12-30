@@ -87,7 +87,7 @@ pub struct ClusterLogEntryDto {
     pub at_ms: i64,
     /// `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
     /// | `syncState` | `dialFailed` | `sessionFormed` | `sessionAdopted` |
-    /// `leaderChanged` | `joinRefused`.
+    /// `leaderChanged` | `joinRefused` | `sessionFault`.
     pub kind: &'static str,
     /// The display name of the device the event is about.
     pub device_name: String,

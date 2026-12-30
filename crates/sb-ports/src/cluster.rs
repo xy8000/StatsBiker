@@ -151,12 +151,21 @@ pub enum ClusterLogKind {
     /// A peer's session join was refused (issue 670); the entry carries the
     /// refusal word (`protocol version` — the session sub-version differed).
     JoinRefused,
+    /// The session lane of this member died and was restarted (issue 676);
+    /// the entry names this device and carries the fault word: `panic` (the
+    /// lane thread panicked), `core` (the openraft core task of the lane
+    /// stopped under it) or `start` (the lane's runtime or its openraft node
+    /// could not be started). While the lane is down the derived session
+    /// state reads unavailable, and the lane comes back without an app
+    /// restart.
+    SessionFault,
 }
 
 impl ClusterLogKind {
     /// The contract word (`linkRestored`, `linkLost`, `paired`,
     /// `pairingRefused`, `unpaired`, `syncState`, `dialFailed`,
-    /// `sessionFormed`, `sessionAdopted`, `leaderChanged`, `joinRefused`).
+    /// `sessionFormed`, `sessionAdopted`, `leaderChanged`, `joinRefused`,
+    /// `sessionFault`).
     pub fn word(self) -> &'static str {
         match self {
             ClusterLogKind::LinkRestored => "linkRestored",
@@ -170,6 +179,7 @@ impl ClusterLogKind {
             ClusterLogKind::SessionAdopted => "sessionAdopted",
             ClusterLogKind::LeaderChanged => "leaderChanged",
             ClusterLogKind::JoinRefused => "joinRefused",
+            ClusterLogKind::SessionFault => "sessionFault",
         }
     }
 
@@ -187,6 +197,7 @@ impl ClusterLogKind {
             "sessionAdopted" => Some(ClusterLogKind::SessionAdopted),
             "leaderChanged" => Some(ClusterLogKind::LeaderChanged),
             "joinRefused" => Some(ClusterLogKind::JoinRefused),
+            "sessionFault" => Some(ClusterLogKind::SessionFault),
             _ => None,
         }
     }
@@ -1324,6 +1335,7 @@ mod tests {
             (ClusterLogKind::SessionAdopted, "sessionAdopted"),
             (ClusterLogKind::LeaderChanged, "leaderChanged"),
             (ClusterLogKind::JoinRefused, "joinRefused"),
+            (ClusterLogKind::SessionFault, "sessionFault"),
         ];
         for (kind, word) in kinds {
             assert_eq!(kind.word(), word);
