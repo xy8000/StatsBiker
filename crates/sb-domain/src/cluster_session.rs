@@ -16,9 +16,16 @@
 //! * the permit table has no standing lease: a permit is granted on demand
 //!   when the owner has something to write, renewed only while values change
 //!   and released when writing stops (operator decision 2026-12-29, CLU-07).
+//!
+//! The one-shot actions carry the **acknowledgement rule** of CLU-10 (pending
+//! until the Main's applied mark, `≈ 5 s` fallback) and the **shadow log**: the
+//! local record of the replicated ride stream under the one ride id, from
+//! which a cluster ride finalises once from the Main's log — a shadow log that
+//! disagrees is a conflict for review, never a merge (PLT-17, DATA-02).
 
 use std::collections::VecDeque;
 
+use crate::content_hash::Hasher;
 use crate::device::DeviceId;
 
 // --- §4.7 constants (one source: this module) -------------------------------
@@ -1445,6 +1452,326 @@ impl ReachMeter {
                 break;
             }
             self.probes.pop_front();
+        }
+    }
+}
+
+// --- §8.7.3 the acknowledgement rule of a control (CLU-10, PLT-03) ----------
+
+/// The unique id of one action request: the device that pressed the control,
+/// the instant it was pressed (epoch milliseconds) and that member's request
+/// counter. Two devices requesting the same action are two requests with two
+/// ids; the same request re-synced carries the same id and is never queued
+/// twice (CLU-08, CLU-10).
+pub fn action_event_id(device_id: &str, requested_at_ms: i64, seq: u64) -> String {
+    format!("{device_id}:{requested_at_ms}:{seq}")
+}
+
+/// Where a control pressed on a member stands (CLU-10, PLT-03): `Pending`
+/// until the Main's applied mark arrives, `Acknowledged` once it did, and
+/// `NotApplied` after `ACTION_ACK_TIMEOUT_MS` without it — one quiet notice
+/// and the screen unchanged. Never an optimistic apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AckState {
+    Pending,
+    Acknowledged,
+    NotApplied,
+}
+
+/// The wait of one control press: the event it submitted — the unique id, the
+/// action and the `requested at` instant in epoch milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionWait {
+    pub id: String,
+    pub action: SessionAction,
+    pub requested_at_ms: i64,
+}
+
+impl ActionWait {
+    pub fn new(id: impl Into<String>, action: SessionAction, requested_at_ms: i64) -> Self {
+        Self {
+            id: id.into(),
+            action,
+            requested_at_ms,
+        }
+    }
+
+    /// The state of the wait at `now_ms` (epoch milliseconds): the Main's
+    /// applied mark wins at every instant — an applied event is acknowledged
+    /// whatever the clock says; without it a wait older than
+    /// `ACTION_ACK_TIMEOUT_MS` is `NotApplied`.
+    pub fn state(&self, now_ms: i64, applied_by_main: bool) -> AckState {
+        if applied_by_main {
+            AckState::Acknowledged
+        } else if self.timed_out(now_ms) {
+            AckState::NotApplied
+        } else {
+            AckState::Pending
+        }
+    }
+
+    /// `≈ 5 s` without the Main's acknowledgement (CLU-10).
+    pub fn timed_out(&self, now_ms: i64) -> bool {
+        now_ms.saturating_sub(self.requested_at_ms) >= ACTION_ACK_TIMEOUT_MS
+    }
+}
+
+// --- the shadow log and finalise once (CLU-10, PLT-17, DATA-02) --------------
+
+/// The notice id of the §7 point 8 conflict record: one `ride_connection_log`
+/// `notice` row when a member's shadow log disagrees with the Main's log
+/// (recorded for review, never merged).
+pub const SHADOW_CONFLICT_NOTICE: &str = "shadow_log_conflict";
+
+/// One row of a member's shadow log of the replicated ride stream (CLU-10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShadowRow {
+    /// One event the Main applied: its unique id, its semantic action and the
+    /// `requested at` instant.
+    Event {
+        id: String,
+        action: SessionAction,
+        requested_at_ms: i64,
+    },
+    /// One 1 Hz metric sample as its owner published it.
+    Metric {
+        device_id: String,
+        peripheral_id: String,
+        metric: String,
+        at_ms: i64,
+        value: i64,
+    },
+}
+
+/// The one finalisation of a cluster ride (CLU-10, DATA-02): always from the
+/// Main's log — its digest and row count — never merged with a shadow log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShadowFinalisation {
+    pub ride_id: String,
+    /// The digest of the Main's log the ride was finalised from.
+    pub digest: String,
+    /// The number of rows of the Main's log.
+    pub rows: usize,
+    /// `true` while this member's shadow log agreed with the Main's log, or
+    /// was a partial shadow (the member joined the ride mid-way).
+    pub agreed: bool,
+    /// The instant of the finalisation (epoch milliseconds).
+    pub at_ms: i64,
+}
+
+/// The answer to the one finalisation of a ride.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FinalisationOutcome {
+    /// Finalised once from the Main's log; the local shadow log agreed.
+    Agreed(ShadowFinalisation),
+    /// Finalised once from the Main's log; the local shadow log disagrees —
+    /// recorded for review (`SHADOW_CONFLICT_NOTICE`), never merged.
+    Conflict(ShadowFinalisation),
+    /// The ride already finalised: nothing is compared, written or merged
+    /// again.
+    AlreadyFinalised(ShadowFinalisation),
+}
+
+/// The local shadow log of the replicated ride stream (CLU-10): every event
+/// the Main applied and every 1 Hz metric sample this member saw, under the
+/// one ride id and for the whole ride (not the document's 120 s window), so a
+/// failover loses nothing the survivor saw. A cluster ride finalises once
+/// from the Main's log; a shadow log that disagrees is a conflict for review
+/// (PLT-17, DATA-02), never a merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShadowLog {
+    ride_id: String,
+    complete: bool,
+    rows: Vec<ShadowRow>,
+    finalisation: Option<ShadowFinalisation>,
+}
+
+impl ShadowLog {
+    /// A fresh shadow log of `ride_id`; `complete` is `true` when the member
+    /// held the ride from its start, `false` for a shadow that began mid-way
+    /// (a member that joined the session after the ride started).
+    pub fn new(ride_id: impl Into<String>, complete: bool) -> Self {
+        Self {
+            ride_id: ride_id.into(),
+            complete,
+            rows: Vec::new(),
+            finalisation: None,
+        }
+    }
+
+    pub fn ride_id(&self) -> &str {
+        &self.ride_id
+    }
+
+    /// `true` when this log covers the ride from its start.
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    pub fn rows(&self) -> &[ShadowRow] {
+        &self.rows
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// The finalisation of this member, `None` until the ride finalised.
+    pub fn finalisation(&self) -> Option<&ShadowFinalisation> {
+        self.finalisation.as_ref()
+    }
+
+    pub fn is_finalised(&self) -> bool {
+        self.finalisation.is_some()
+    }
+
+    /// Record one applied event; a pending event is not a ride row yet and an
+    /// id already recorded is never recorded twice.
+    pub fn record_event(&mut self, event: &SessionEvent) -> bool {
+        if !event.applied {
+            return false;
+        }
+        if self
+            .rows
+            .iter()
+            .any(|row| matches!(row, ShadowRow::Event { id, .. } if *id == event.id))
+        {
+            return false;
+        }
+        self.rows.push(ShadowRow::Event {
+            id: event.id.clone(),
+            action: event.action,
+            requested_at_ms: event.requested_at_ms,
+        });
+        true
+    }
+
+    /// Record one 1 Hz metric sample; the same sample (source and instant)
+    /// seen again with the same value changes nothing, and a value that
+    /// changed for that instant updates the row the way the document does.
+    pub fn record_metric(
+        &mut self,
+        device_id: &str,
+        peripheral_id: &str,
+        metric: &str,
+        at_ms: i64,
+        value: i64,
+    ) -> bool {
+        for row in self.rows.iter_mut() {
+            if let ShadowRow::Metric {
+                device_id: row_device,
+                peripheral_id: row_peripheral,
+                metric: row_metric,
+                at_ms: row_at,
+                value: row_value,
+            } = row
+                && row_device == device_id
+                && row_peripheral == peripheral_id
+                && row_metric == metric
+                && *row_at == at_ms
+            {
+                if *row_value == value {
+                    return false;
+                }
+                *row_value = value;
+                return true;
+            }
+        }
+        self.rows.push(ShadowRow::Metric {
+            device_id: device_id.to_string(),
+            peripheral_id: peripheral_id.to_string(),
+            metric: metric.to_string(),
+            at_ms,
+            value,
+        });
+        true
+    }
+
+    /// The content digest of the log (`fnv1a64:<16 hex digits>`, the same
+    /// FNV-1a 64-bit hash the ride's content hash uses): independent of the
+    /// order the rows arrived in — the events by `(requested_at, id)`, the
+    /// metric samples by `(device, peripheral, metric, at_ms)`.
+    pub fn digest(&self) -> String {
+        let mut events: Vec<(&str, SessionAction, i64)> = Vec::new();
+        let mut metrics: Vec<(&str, &str, &str, i64, i64)> = Vec::new();
+        for row in &self.rows {
+            match row {
+                ShadowRow::Event {
+                    id,
+                    action,
+                    requested_at_ms,
+                } => events.push((id, *action, *requested_at_ms)),
+                ShadowRow::Metric {
+                    device_id,
+                    peripheral_id,
+                    metric,
+                    at_ms,
+                    value,
+                } => metrics.push((
+                    device_id.as_str(),
+                    peripheral_id.as_str(),
+                    metric.as_str(),
+                    *at_ms,
+                    *value,
+                )),
+            }
+        }
+        events.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(b.0)));
+        metrics.sort_by(|a, b| {
+            a.0.cmp(b.0)
+                .then_with(|| a.1.cmp(b.1))
+                .then_with(|| a.2.cmp(b.2))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+        let mut hasher = Hasher::new();
+        hasher.str("ride_id", &self.ride_id);
+        hasher.u64("rows", self.rows.len() as u64);
+        for (id, action, requested_at_ms) in &events {
+            hasher.str("event", id);
+            hasher.str("action", action.word());
+            hasher.i64("requested_at_ms", *requested_at_ms);
+        }
+        for (device_id, peripheral_id, metric, at_ms, value) in &metrics {
+            hasher.str("device", device_id);
+            hasher.str("peripheral", peripheral_id);
+            hasher.str("metric", metric);
+            hasher.i64("at_ms", *at_ms);
+            hasher.i64("value", *value);
+        }
+        format!("fnv1a64:{:016x}", hasher.finish())
+    }
+
+    /// Finalise the ride once from the Main's log (its `digest` and `rows`):
+    /// a second call answers `AlreadyFinalised` and writes, compares or
+    /// merges nothing. A complete shadow log whose digest differs from the
+    /// Main's is a `Conflict` (recorded for review, never merged); a partial
+    /// shadow log — the member joined the ride mid-way — cannot disagree.
+    pub fn finalise_once(
+        &mut self,
+        main_digest: &str,
+        main_rows: usize,
+        at_ms: i64,
+    ) -> FinalisationOutcome {
+        if let Some(finalisation) = self.finalisation.clone() {
+            return FinalisationOutcome::AlreadyFinalised(finalisation);
+        }
+        let agreed = !self.complete || self.digest() == main_digest;
+        let finalisation = ShadowFinalisation {
+            ride_id: self.ride_id.clone(),
+            digest: main_digest.to_string(),
+            rows: main_rows,
+            agreed,
+            at_ms,
+        };
+        self.finalisation = Some(finalisation.clone());
+        if agreed {
+            FinalisationOutcome::Agreed(finalisation)
+        } else {
+            FinalisationOutcome::Conflict(finalisation)
         }
     }
 }
@@ -3259,5 +3586,166 @@ mod tests {
         assert_eq!(meter.recompute(20_000, None), Some(Reach::UNMEASURED));
         assert_eq!(meter.measurements(20_000, None).rtt_p95_ms, None);
         assert_eq!(meter.measurements(20_000, None).loss_permille, None);
+    }
+
+    // --- CS-10: the acknowledgement rule and the shadow log ----------------
+
+    fn applied_event(id: &str, action: SessionAction, requested_at_ms: i64) -> SessionEvent {
+        SessionEvent {
+            id: id.to_string(),
+            action,
+            requested_at_ms,
+            applied: true,
+        }
+    }
+
+    #[test]
+    fn clu10_an_action_event_id_is_unique_per_device_instant_and_request() {
+        assert_eq!(action_event_id("dev-a", 1_700, 0), "dev-a:1700:0");
+        assert_eq!(action_event_id("dev-a", 1_700, 1), "dev-a:1700:1");
+        // Two devices requesting the same action at the same instant are two
+        // requests with two ids.
+        assert_ne!(
+            action_event_id("dev-a", 1_700, 0),
+            action_event_id("dev-b", 1_700, 0)
+        );
+    }
+
+    #[test]
+    fn clu10_a_control_is_pending_until_the_ack_and_not_applied_after_five_seconds() {
+        let wait = ActionWait::new("dev-a:1000:0", SessionAction::Next, 1_000);
+        assert_eq!(wait.id, "dev-a:1000:0");
+        assert_eq!(wait.action, SessionAction::Next);
+        assert!(!wait.timed_out(5_999));
+        // No optimistic apply: pending for the whole timeout window.
+        assert_eq!(wait.state(1_000, false), AckState::Pending);
+        assert_eq!(wait.state(5_999, false), AckState::Pending);
+        // ~5 s unacknowledged: the one quiet `not applied` fallback.
+        assert!(wait.timed_out(6_000));
+        assert_eq!(wait.state(6_000, false), AckState::NotApplied);
+        // The Main's applied mark wins at every instant.
+        assert_eq!(wait.state(5_000, true), AckState::Acknowledged);
+        assert_eq!(wait.state(9_000, true), AckState::Acknowledged);
+        // A clock that reads before the press stays pending, never negative.
+        assert_eq!(wait.state(0, false), AckState::Pending);
+    }
+
+    #[test]
+    fn clu10_the_shadow_log_records_each_row_once_and_digests_it_in_a_canonical_order() {
+        let mut a = ShadowLog::new("ride-1", true);
+        assert_eq!(a.ride_id(), "ride-1");
+        assert!(a.is_complete());
+        assert!(a.is_empty());
+        assert!(a.record_event(&applied_event("e-2", SessionAction::Next, 2_000)));
+        assert!(a.record_event(&applied_event("e-1", SessionAction::Pause, 1_000)));
+        assert!(
+            !a.record_event(&applied_event("e-1", SessionAction::Pause, 1_000)),
+            "a duplicate id is never recorded twice"
+        );
+        // A pending event is not a ride row yet.
+        let pending = SessionEvent {
+            applied: false,
+            ..applied_event("e-3", SessionAction::Stop, 3_000)
+        };
+        assert!(!a.record_event(&pending));
+        assert!(a.record_metric("dev-a", "trainer-1", "power", 1_000, 210));
+        assert!(a.record_metric("dev-a", "trainer-1", "power", 2_000, 215));
+        assert!(!a.record_metric("dev-a", "trainer-1", "power", 2_000, 215));
+        // The same instant with a new value updates the row, as the document
+        // does; the row count stays.
+        assert!(a.record_metric("dev-a", "trainer-1", "power", 2_000, 216));
+        assert_eq!(a.len(), 4);
+        let digest = a.digest();
+        assert!(
+            digest.starts_with("fnv1a64:") && digest.len() == "fnv1a64:".len() + 16,
+            "{digest}"
+        );
+        assert_eq!(digest, a.clone().digest(), "deterministic");
+        assert_eq!(a.rows().len(), 4);
+
+        // The same rows in another arrival order digest equal.
+        let mut b = ShadowLog::new("ride-1", true);
+        b.record_metric("dev-a", "trainer-1", "power", 1_000, 210);
+        b.record_metric("dev-a", "trainer-1", "power", 2_000, 216);
+        b.record_event(&applied_event("e-1", SessionAction::Pause, 1_000));
+        b.record_event(&applied_event("e-2", SessionAction::Next, 2_000));
+        assert_eq!(b.digest(), digest);
+
+        // One row more, one number different or another ride: another digest.
+        let mut more = b.clone();
+        more.record_metric("dev-a", "trainer-1", "power", 3_000, 219);
+        assert_ne!(more.digest(), digest);
+        let mut changed = b.clone();
+        changed.record_metric("dev-a", "trainer-1", "power", 2_000, 217);
+        assert_ne!(changed.digest(), digest);
+        let mut other_ride = ShadowLog::new("ride-2", true);
+        other_ride.record_metric("dev-a", "trainer-1", "power", 1_000, 210);
+        other_ride.record_metric("dev-a", "trainer-1", "power", 2_000, 216);
+        other_ride.record_event(&applied_event("e-1", SessionAction::Pause, 1_000));
+        other_ride.record_event(&applied_event("e-2", SessionAction::Next, 2_000));
+        assert_ne!(
+            other_ride.digest(),
+            digest,
+            "the ride id is part of the digest"
+        );
+    }
+
+    #[test]
+    fn clu10_a_ride_finalises_once_from_the_mains_log_and_a_disagreement_is_a_conflict() {
+        let mut log = ShadowLog::new("ride-1", true);
+        log.record_event(&applied_event("e-1", SessionAction::EndRide, 2_000));
+        let main_digest = log.digest();
+
+        // The first finalisation comes from the Main's log and agrees.
+        let outcome = log.finalise_once(&main_digest, 1, 3_000);
+        let FinalisationOutcome::Agreed(first) = outcome.clone() else {
+            panic!("the same log agrees: {outcome:?}");
+        };
+        assert_eq!(first.ride_id, "ride-1");
+        assert_eq!(first.digest, main_digest);
+        assert_eq!(first.rows, 1);
+        assert!(first.agreed);
+        assert_eq!(first.at_ms, 3_000);
+        assert!(log.is_finalised());
+        assert_eq!(log.finalisation(), Some(&first));
+        // Finalise once: a second call writes, compares and merges nothing.
+        assert_eq!(
+            log.finalise_once(&main_digest, 1, 4_000),
+            FinalisationOutcome::AlreadyFinalised(first)
+        );
+
+        // A complete shadow log holding a row the Main's log lacks disagrees.
+        let mut other = ShadowLog::new("ride-1", true);
+        other.record_event(&applied_event("e-1", SessionAction::EndRide, 2_000));
+        other.record_metric("dev-a", "hr-1", "heart_rate", 1_500, 142);
+        let outcome = other.finalise_once(&main_digest, 1, 3_000);
+        let FinalisationOutcome::Conflict(recorded) = outcome else {
+            panic!("the extra row disagrees: {outcome:?}");
+        };
+        assert!(!recorded.agreed);
+        // Never merged: the finalisation carries the Main's digest and rows
+        // and the shadow log keeps its own rows untouched.
+        assert_eq!(recorded.digest, main_digest);
+        assert_eq!(recorded.rows, 1);
+        assert_eq!(other.len(), 2);
+        assert_ne!(other.digest(), main_digest);
+        assert_eq!(
+            other.finalise_once(&main_digest, 1, 4_000),
+            FinalisationOutcome::AlreadyFinalised(recorded)
+        );
+        assert_eq!(SHADOW_CONFLICT_NOTICE, "shadow_log_conflict");
+
+        // A partial shadow log (joined mid-way) never records a conflict.
+        let mut partial = ShadowLog::new("ride-1", false);
+        assert!(!partial.is_complete());
+        let outcome = partial.finalise_once(&main_digest, 1, 3_000);
+        assert!(
+            matches!(outcome, FinalisationOutcome::Agreed(_)),
+            "{outcome:?}"
+        );
+        assert!(matches!(
+            partial.finalise_once(&main_digest, 1, 4_000),
+            FinalisationOutcome::AlreadyFinalised(_)
+        ));
     }
 }

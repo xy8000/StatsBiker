@@ -128,6 +128,21 @@ impl ConnectionLogEntry {
         Self::new(attempt.at, ConnectionLogEvent::Reconnect(attempt.clone()))
     }
 
+    /// The §7 point 8 shadow-log conflict record (CLU-10): one `notice` row
+    /// with the notice id [`SHADOW_CONFLICT_NOTICE`]
+    /// (`crate::cluster_session::SHADOW_CONFLICT_NOTICE`, `event=raised`) —
+    /// the review surface of a shadow log that disagreed with the Main's log;
+    /// the two logs are never merged.
+    pub fn shadow_log_conflict(at: Millis) -> Self {
+        Self::new(
+            at,
+            ConnectionLogEvent::Notice {
+                notice_id: crate::cluster_session::SHADOW_CONFLICT_NOTICE.to_owned(),
+                event: NoticeLogEvent::Raised,
+            },
+        )
+    }
+
     /// The stable kind word of this row (`device`, `setpoint`, `fault`,
     /// `notice`, `reconnect`).
     pub fn kind(&self) -> &'static str {
@@ -1228,5 +1243,28 @@ mod tests {
         );
         // The skip belongs to the reader: each row on its own is still refused.
         assert!(ConnectionLogEntry::from_stored_parts(600, "bogus", "foo=bar").is_none());
+    }
+
+    #[test]
+    fn clu10_the_shadow_log_conflict_is_one_notice_row_that_round_trips() {
+        let entry = ConnectionLogEntry::shadow_log_conflict(ms(1_200));
+        assert_eq!(entry.kind(), "notice");
+        assert_eq!(
+            entry.to_line(),
+            "1200\tnotice\tnotice=shadow_log_conflict\tevent=raised"
+        );
+        assert_eq!(
+            ConnectionLogEntry::parse_line(&entry.to_line()),
+            Some(entry.clone()),
+            "the stored row reads back as the same entry"
+        );
+        assert_eq!(
+            ConnectionLogEntry::from_stored_parts(
+                1_200,
+                "notice",
+                "notice=shadow_log_conflict\tevent=raised"
+            ),
+            Some(entry)
+        );
     }
 }

@@ -373,9 +373,11 @@ pub struct ClusterSessionLease {
     pub received_age_ms: Option<u64>,
 }
 
-/// The nine announcement kinds of the reserved notice rail (CLU-12): the
-/// eight drawn kinds of DSN-10 plus the `no eligible Main` standing notice
-/// CLU-05 requires. The DTO carries the snake_case word.
+/// The ten announcement kinds of the reserved notice rail (CLU-12): the
+/// eight drawn kinds of DSN-10, the `no eligible Main` standing notice CLU-05
+/// requires and the quiet `not applied` notice of CLU-10's acknowledgement
+/// rule (a control unacknowledged after ≈ 5 s, one notice, the screen
+/// unchanged). The DTO carries the snake_case word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionNoticeKind {
     RoleChange,
@@ -387,11 +389,12 @@ pub enum SessionNoticeKind {
     ClaimConflict,
     NoEligibleMain,
     PairingRequest,
+    NotApplied,
 }
 
 impl SessionNoticeKind {
     /// Every kind, in the order of the contract words.
-    pub const ALL: [SessionNoticeKind; 9] = [
+    pub const ALL: [SessionNoticeKind; 10] = [
         SessionNoticeKind::RoleChange,
         SessionNoticeKind::LinkStep,
         SessionNoticeKind::QuorumLoss,
@@ -401,6 +404,7 @@ impl SessionNoticeKind {
         SessionNoticeKind::ClaimConflict,
         SessionNoticeKind::NoEligibleMain,
         SessionNoticeKind::PairingRequest,
+        SessionNoticeKind::NotApplied,
     ];
 
     /// The contract word (`role_change`, `link_step`, …).
@@ -415,6 +419,7 @@ impl SessionNoticeKind {
             SessionNoticeKind::ClaimConflict => "claim_conflict",
             SessionNoticeKind::NoEligibleMain => "no_eligible_main",
             SessionNoticeKind::PairingRequest => "pairing_request",
+            SessionNoticeKind::NotApplied => "not_applied",
         }
     }
 
@@ -622,7 +627,7 @@ mod tests {
             .iter()
             .map(|kind| kind.word())
             .collect();
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
         let mut unique = kinds.clone();
         unique.sort_unstable();
         unique.dedup();
