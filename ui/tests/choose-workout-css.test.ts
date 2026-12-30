@@ -70,14 +70,22 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("var(--color-border-subtle)");
   });
 
-  it(`${PATH} insets the estimate card on the content column and keeps its inner padding`, () => {
+  it(`${PATH} insets the estimate card on the content column and keeps its compact inner padding`, () => {
     const css = stripComments(readCss(PATH));
     const rule = css.slice(css.indexOf(".sb-screen-choose-workout__estimate {"));
-    expect(rule.slice(0, rule.indexOf("}"))).toContain("margin-inline: var(--space-4)");
-    expect(rule.slice(0, rule.indexOf("}"))).toContain("padding: var(--space-3)");
-    // The wide panel keeps the card's 12 px inner padding instead of
+    const block = rule.slice(0, rule.indexOf("}"));
+    expect(block).toContain("margin-inline: var(--space-4)");
+    // Issue #656: no caption row any more, so the card shrinks to the 8 px
+    // spacing step and drops the stacked gap the label used to fill.
+    expect(block).toContain("padding: var(--space-2)");
+    expect(block).not.toContain("gap:");
+    // The wide panel keeps the card's 8 px inner padding instead of
     // cancelling the inline padding with the `> *` rule (v0.1.7 report).
-    expect(css).toContain(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {");
+    const wide = css.slice(
+      css.indexOf(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {")
+    );
+    expect(wide).not.toBe("");
+    expect(wide.slice(0, wide.indexOf("}"))).toContain("padding: var(--space-2)");
   });
 
   it(`${PATH} sets the repeat stepper and the derived duration in one row with no caption`, () => {
