@@ -387,7 +387,7 @@ describe("ScreenSync ATHLETE VALUES control (UI-49, SYNC-15)", () => {
     const afterFirst = calls.length;
     click(directionButtons(screen)[0]);
     await flush();
-    expect(calls.length).toBe(afterFirst);
+    expect(calls).toHaveLength(afterFirst);
 
     release({ ...defaultValues(), direction: "twoWay" });
     await flush();

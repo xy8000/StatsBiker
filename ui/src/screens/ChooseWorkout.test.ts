@@ -1793,7 +1793,7 @@ describe("choose screen unfinished-ride gate (issue 462 finding 11)", () => {
       new CustomEvent("sb-action", { detail: { name: CHOOSE_WORKOUT_ACTIONS.import } })
     );
     await flush();
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
     expect(emitted).toEqual([]);
 
     // The offer's two buttons route to the shell's Resume / Start fresh handler.

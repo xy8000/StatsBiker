@@ -387,7 +387,7 @@ export class ScreenAuditLog extends SbElement {
   }
 
   /** `Export log`: the save dialog with the core's name, then the write. */
-  private startExport(): void {
+  private async startExport(): Promise<void> {
     const preview = this.#preview;
     if (this.#exporting || preview === null) return;
     const suggested = typeof preview.suggestedFileName === "string" ? preview.suggestedFileName : "";
@@ -397,38 +397,27 @@ export class ScreenAuditLog extends SbElement {
     this.#written = null;
     this.#actionError = null;
     this.requestRender();
-    pickExportDestination(suggested).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          // A cancelled save dialog writes nothing and is not an error.
-          this.#exporting = false;
-          this.requestRender();
-          return;
-        }
-        exportSyncAudit(this.rideIdOrNull(), chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#exporting = false;
-            this.#written = answer;
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#exporting = false;
-            this.#actionError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
+    try {
+      const path = await pickExportDestination(suggested);
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        // A cancelled save dialog writes nothing and is not an error.
         this.#exporting = false;
-        this.#actionError = toErrorDto(error).message;
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportSyncAudit(this.rideIdOrNull(), chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#exporting = false;
+      this.#written = answer;
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#exporting = false;
+      this.#actionError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   // ---- rendering ------------------------------------------------------------
@@ -754,7 +743,7 @@ export class ScreenAuditLog extends SbElement {
   private retryExport(): void {
     if (this.#actionError === null) return;
     this.#actionError = null;
-    this.startExport();
+    void this.startExport();
   }
 
   private readonly onAction = (event: Event): void => {
@@ -766,7 +755,7 @@ export class ScreenAuditLog extends SbElement {
         this.load();
         break;
       case AUDIT_LOG_ACTIONS.export:
-        this.startExport();
+        void this.startExport();
         break;
       default:
         // `back` and unknown actions: the shell's route table answers back.

@@ -714,9 +714,7 @@ describe("wide shell composition (UI-18)", () => {
     // L12 History (UI-26): the wide table renders from the history read and
     // the screen reports its count subtitle through ScreenContext.setHeader.
     expect(shell.querySelector(".sb-screen-history__wide-table")).not.toBeNull();
-    expect(
-      shell.querySelectorAll(".sb-screen-history__wide-row").length
-    ).toBe(2);
+    expect(shell.querySelectorAll(".sb-screen-history__wide-row")).toHaveLength(2);
     expect(
       shell.querySelector("sb-laptop-shell .sb-screen-header__subtitle")?.textContent
     ).toBe("2 rides · local only");

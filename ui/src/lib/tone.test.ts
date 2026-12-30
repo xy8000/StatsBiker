@@ -465,7 +465,7 @@ describe("TonePlayer — reset and silent paths", () => {
   it("creates no audio element and asks the DOM for nothing", () => {
     const { tones: playerUnderTest } = player();
     playerUnderTest.consume([countdown(0), boundary(0)]);
-    expect(document.querySelectorAll("audio").length).toBe(0);
+    expect(document.querySelectorAll("audio")).toHaveLength(0);
   });
 });
 

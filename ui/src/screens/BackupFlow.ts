@@ -689,11 +689,9 @@ export class BackupFlow extends SbElement {
     const backup = this.#mode === "backup";
     const readFailed = !backup && this.#failure === "read";
 
-    const label = backup
-      ? t("screens.backupFlow.backup.failed.title")
-      : readFailed
-        ? t("screens.backupFlow.restore.readFailed.title")
-        : t("screens.backupFlow.restore.failed.title");
+    let label = t("screens.backupFlow.restore.failed.title");
+    if (backup) label = t("screens.backupFlow.backup.failed.title");
+    else if (readFailed) label = t("screens.backupFlow.restore.readFailed.title");
 
     const notice = document.createElement("sb-notice") as Notice;
     notice.classList.add("sb-backup-flow__notice");
@@ -703,14 +701,10 @@ export class BackupFlow extends SbElement {
       cause: this.#errorMessage
     });
 
-    const reassurance = this.paragraph(
-      "sb-backup-flow__reassurance",
-      backup
-        ? t("screens.backupFlow.backup.failed.reassurance")
-        : readFailed
-          ? t("screens.backupFlow.restore.readFailed.reassurance")
-          : t("screens.backupFlow.restore.failed.reassurance")
-    );
+    let reassuranceText = t("screens.backupFlow.restore.failed.reassurance");
+    if (backup) reassuranceText = t("screens.backupFlow.backup.failed.reassurance");
+    else if (readFailed) reassuranceText = t("screens.backupFlow.restore.readFailed.reassurance");
+    const reassurance = this.paragraph("sb-backup-flow__reassurance", reassuranceText);
 
     let primary: ButtonPrimary;
     if (readFailed) {

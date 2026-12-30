@@ -264,8 +264,8 @@ test("the compact phone Settings keeps its document scroll", async ({ page }) =>
   await openSettings(page, 390, 844);
   await setAthleteName(page, LONG_NAME);
 
-  expect(await page.locator("sb-laptop-shell").count()).toBe(0);
-  expect(await page.locator("sb-nav-rail").count()).toBe(0);
+  await expect(page.locator("sb-laptop-shell")).toHaveCount(0);
+  await expect(page.locator("sb-nav-rail")).toHaveCount(0);
   const measured = await page.evaluate(() => ({
     innerHeight: window.innerHeight,
     innerWidth: window.innerWidth,

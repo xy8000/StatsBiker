@@ -1253,9 +1253,8 @@ export class RideGraph extends SbElement {
     // the window, 2026-12-19); RIDE_GRAPH_HEIGHT is its floor and the
     // happy-dom fallback. The detail graph keeps its fixed height.
     const measuredHeight = Math.floor(parts.plot.clientHeight);
-    const height = detail
-      ? DETAIL_GRAPH_HEIGHT
-      : Math.max(RIDE_GRAPH_HEIGHT, measuredHeight > 0 ? measuredHeight : RIDE_GRAPH_HEIGHT);
+    const measured = measuredHeight > 0 ? measuredHeight : RIDE_GRAPH_HEIGHT;
+    const height = detail ? DETAIL_GRAPH_HEIGHT : Math.max(RIDE_GRAPH_HEIGHT, measured);
     this.#plotHeight = height;
     this.#observedSize = `${width}x${parts.plot.clientHeight}`;
     return { width, height };

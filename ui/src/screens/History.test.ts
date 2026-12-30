@@ -626,7 +626,7 @@ describe("history row tap and action sheet", () => {
     await flush();
 
     for (const row of rows(screen)) {
-      expect(row.querySelectorAll("button").length).toBe(0);
+      expect(row.querySelectorAll("button")).toHaveLength(0);
       expect(row.textContent ?? "").not.toContain("Export");
     }
     expect(screen.querySelector(".sb-screen-history__list")?.textContent ?? "").not.toContain(
@@ -1238,7 +1238,7 @@ describe("L12 History wide table (UI-26)", () => {
 
     // No export control on any row (DATA-05 lives on the ride detail).
     for (const row of rows) {
-      expect(row.querySelectorAll("button").length).toBe(0);
+      expect(row.querySelectorAll("button")).toHaveLength(0);
     }
     expect(screen.querySelector(".sb-screen-history__wide-table")?.textContent ?? "").not.toContain(
       "Export"
@@ -2150,7 +2150,7 @@ describe("history multi-select and batch actions (issue 419)", () => {
     expect(result.textContent).toBe("Queued 2 rides");
     expect(result.getAttribute("data-tone")).toBe("info");
     // The history was re-read and the result line survived the re-read.
-    expect(historyCalls(stub.calls).length).toBe(readsBefore + 1);
+    expect(historyCalls(stub.calls)).toHaveLength(readsBefore + 1);
     expect(result.hidden).toBe(false);
 
     // A filter change clears the result line.

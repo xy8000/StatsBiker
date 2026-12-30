@@ -85,11 +85,11 @@ test("the Ride tab opens the ride-start screen — no ride starts until an optio
   );
   await expect(start.getByRole("button", { name: "Choose workout" })).toBeVisible();
   await expect(start.getByRole("button", { name: "Free ride" })).toBeVisible();
-  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout")).toHaveCount(0);
 
   await start.getByRole("button", { name: "Choose workout" }).click();
   await expect(page.locator("sb-screen-choose-workout")).toBeVisible();
-  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout")).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -108,7 +108,7 @@ test("the ride-start screen's Free ride option opens the free-ride step and star
   const step = page.locator("sb-screen-free-ride-start");
   await expect(step).toBeVisible();
   await expect(step.locator("sb-screen-header-phone h1")).toHaveText("Free ride");
-  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout")).toHaveCount(0);
   const startButton = step.getByRole("button", { name: "Start" });
   await expect(startButton).toBeVisible();
   const figure = step.locator(".sb-lead-in-countdown__figure");
@@ -128,14 +128,14 @@ test("the ride-start screen's Free ride option opens the free-ride step and star
   await page.clock.runFor(1000);
   await expect(figure).toHaveText("1");
   // 4 000 ms in: still the step, no ride yet.
-  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout")).toHaveCount(0);
 
   // The fifth second launches `start_free_ride` and the workout route. (The
   // fixture set answers every poll with its static `session_state`, so the
   // screen's `data-ride` word is not asserted here — the route is.)
   await page.clock.runFor(1000);
   await expect(page.locator("sb-screen-workout")).toBeVisible();
-  expect(await page.locator("sb-screen-free-ride-start").count()).toBe(0);
+  await expect(page.locator("sb-screen-free-ride-start")).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -213,7 +213,7 @@ test("the wide rail reaches History and Settings and opens the library from Ride
     "aria-current",
     "page"
   );
-  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout")).toHaveCount(0);
   await page.locator("sb-screen-ride-start").getByRole("button", { name: "Choose workout" }).click();
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
 
@@ -248,7 +248,7 @@ test("the wide rail's Devices item opens the devices route and pair renders insi
     "aria-current",
     "page"
   );
-  expect(await pair.locator("sb-screen-header-phone").count()).toBe(0);
+  await expect(pair.locator("sb-screen-header-phone")).toHaveCount(0);
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
 
@@ -305,7 +305,7 @@ test("the sync route boots compact and wide inside the LaptopShell with Settings
     "aria-current",
     "page"
   );
-  expect(await wide.locator("sb-screen-header-phone").count()).toBe(0);
+  await expect(wide.locator("sb-screen-header-phone")).toHaveCount(0);
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
 

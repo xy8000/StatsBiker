@@ -87,11 +87,12 @@ function normaliseActionability(value: string | null | undefined): NoticeActiona
 
 /** The slot list of the `actions` prop: `"pause sim"` or `["pause"]` → words. */
 function normaliseActions(value: string | readonly unknown[] | null | undefined): string[] {
-  const words: readonly unknown[] = Array.isArray(value)
-    ? value
-    : typeof value === "string"
-      ? value.split(/[\s,]+/)
-      : [];
+  let words: readonly unknown[] = [];
+  if (Array.isArray(value)) {
+    words = value;
+  } else if (typeof value === "string") {
+    words = value.split(/[\s,]+/);
+  }
   const slots: string[] = [];
   for (const word of words) {
     const slot = String(word ?? "")

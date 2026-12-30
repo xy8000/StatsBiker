@@ -563,7 +563,7 @@ export class ScreenDiagnostics extends SbElement {
   }
 
   /** `pick_export_destination` with the suggested name, then `export_diagnostics`. */
-  private runReportExport(format: DiagnosticsFormat): void {
+  private async runReportExport(format: DiagnosticsFormat): Promise<void> {
     if (this.#reportBusy) return;
     const generation = this.#generation;
     this.#reportBusy = true;
@@ -571,44 +571,33 @@ export class ScreenDiagnostics extends SbElement {
     this.#reportResult = null;
     this.#reportError = null;
     this.requestRender();
-    pickExportDestination(diagnosticsReportName(format)).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          // A cancelled save dialog writes nothing and is not an error.
-          this.#reportBusy = false;
-          this.requestRender();
-          return;
-        }
-        exportDiagnostics(format, chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#reportBusy = false;
-            this.#reportResult = answer;
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#reportBusy = false;
-            this.#reportError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
+    try {
+      const path = await pickExportDestination(diagnosticsReportName(format));
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        // A cancelled save dialog writes nothing and is not an error.
         this.#reportBusy = false;
-        this.#reportError = toErrorDto(error).message;
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportDiagnostics(format, chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#reportBusy = false;
+      this.#reportResult = answer;
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#reportBusy = false;
+      this.#reportError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   /** `Retry` on a failed report write: the save dialog and the write again. */
   private retryReportExport(): void {
     if (this.#reportError === null || this.#reportBusy) return;
-    this.runReportExport(this.#reportFormat);
+    void this.runReportExport(this.#reportFormat);
   }
 
   // ---- connection-log export (UI-35's existing export) -----------------------
@@ -641,7 +630,7 @@ export class ScreenDiagnostics extends SbElement {
   }
 
   /** The save dialog with the preview's name, then `export_connection_log`. */
-  private runLogExport(format: DiagnosticsFormat): void {
+  private async runLogExport(format: DiagnosticsFormat): Promise<void> {
     if (!this.#logOpen || this.#logState === "busy") return;
     const preview = this.previewOrNull();
     if (!canExportDiagnosticsConnectionLog(preview)) return;
@@ -653,42 +642,31 @@ export class ScreenDiagnostics extends SbElement {
     this.#logResult = null;
     this.#logError = "";
     this.requestRender();
-    pickExportDestination(suggested).then(
-      (path) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const chosen = typeof path === "string" ? path.trim() : "";
-        if (chosen === "") {
-          this.#logState = "choice";
-          this.requestRender();
-          return;
-        }
-        exportConnectionLog(rideId, format, chosen).then(
-          (answer) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#logState = "written";
-            this.#logResult = answer;
-            this.requestRender();
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#logState = "failed";
-            this.#logError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        this.#logState = "failed";
-        this.#logError = toErrorDto(error).message;
+    try {
+      const path = await pickExportDestination(suggested);
+      if (generation !== this.#generation || !this.isConnected) return;
+      const chosen = typeof path === "string" ? path.trim() : "";
+      if (chosen === "") {
+        this.#logState = "choice";
         this.requestRender();
+        return;
       }
-    );
+      const answer = await exportConnectionLog(rideId, format, chosen);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#logState = "written";
+      this.#logResult = answer;
+      this.requestRender();
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#logState = "failed";
+      this.#logError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   private retryLogExport(): void {
     if (this.#logState !== "failed") return;
-    this.runLogExport(this.#logFormat);
+    void this.runLogExport(this.#logFormat);
   }
 
   // ---- rendering -------------------------------------------------------------
@@ -942,6 +920,9 @@ export class ScreenDiagnostics extends SbElement {
     const failed = state === "failed";
     const preview = this.previewOrNull();
     const result = this.#logResult;
+    let primaryLabel = "";
+    if (written) primaryLabel = t("screens.diagnostics.export.done");
+    else if (failed) primaryLabel = t("screens.diagnostics.export.retry");
 
     parts.logForm.applyProps({
       title: t("screens.diagnostics.export.logTitle"),
@@ -949,11 +930,7 @@ export class ScreenDiagnostics extends SbElement {
       // guard, so the preview is never null in the choice state.
       body: choice ? diagnosticsConnectionLogText(preview as ConnectionLogPreviewDto) : "",
       closable: false,
-      primaryLabel: written
-        ? t("screens.diagnostics.export.done")
-        : failed
-          ? t("screens.diagnostics.export.retry")
-          : "",
+      primaryLabel,
       primaryName: failed ? DIAGNOSTICS_ACTIONS.logRetry : DIAGNOSTICS_ACTIONS.logClose,
       primaryDisabled: state === "busy" || choice,
       secondaryLabel: written ? "" : t("common.cancel"),
@@ -1106,11 +1083,11 @@ export class ScreenDiagnostics extends SbElement {
     const sheetText = this.exportOption("text", t("screens.diagnostics.export.text"), t("screens.diagnostics.export.textCaption"));
     sheetJson.addEventListener("click", () => {
       this.closeReportSheet();
-      this.runReportExport("json");
+      void this.runReportExport("json");
     });
     sheetText.addEventListener("click", () => {
       this.closeReportSheet();
-      this.runReportExport("text");
+      void this.runReportExport("text");
     });
     const sheetOptions = document.createElement("div");
     sheetOptions.className = "sb-screen-diagnostics__export-options";
@@ -1235,10 +1212,10 @@ export class ScreenDiagnostics extends SbElement {
         this.openReportSheet();
         break;
       case DIAGNOSTICS_ACTIONS.reportJson:
-        this.runReportExport("json");
+        void this.runReportExport("json");
         break;
       case DIAGNOSTICS_ACTIONS.reportText:
-        this.runReportExport("text");
+        void this.runReportExport("text");
         break;
       case DIAGNOSTICS_ACTIONS.dismissReport:
         this.closeReportSheet();

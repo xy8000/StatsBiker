@@ -44,8 +44,8 @@ test("the wide exit opens the guarded leave: cancels without ending, confirms to
   await openRide(page, WIDE);
   await expect(page.locator("sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
   // No dialog element exists on a ride that is not being left (NTC-02).
-  expect(await page.locator("sb-dialog-danger").count()).toBe(0);
-  expect(await page.locator("sb-dialog-shell").count()).toBe(0);
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
   await page.locator(".sb-ride-topbar__exit").click();
   const card = page.locator("sb-dialog-danger");
@@ -63,7 +63,7 @@ test("the wide exit opens the guarded leave: cancels without ending, confirms to
   // Cancel closes the card and keeps the ride screen (still recording).
   await card.locator("sb-button-secondary").click();
   await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
-  expect(await page.locator("sb-dialog-shell").count()).toBe(0);
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(page.locator(RIDE)).toBeVisible();
   await expect(page.locator("sb-ride-topbar")).toBeVisible();
 

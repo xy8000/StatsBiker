@@ -116,7 +116,7 @@ describe("ipc transport seam", () => {
       throw { message: "trainer timed out", retryable: true };
     });
     installBridge(tauriInvoke);
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "trainer timed out",
       retryable: true
     });
@@ -124,14 +124,14 @@ describe("ipc transport seam", () => {
     setTransport(async () => {
       throw new Error("fixture missing");
     });
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "fixture missing",
       retryable: false
     });
   });
 
   it("rejects with a non-retryable ErrorDto when no bridge is present", async () => {
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "not running inside the shell",
       retryable: false
     });

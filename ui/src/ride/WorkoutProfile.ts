@@ -451,7 +451,9 @@ interface AxisLabel {
 /** One label box from its anchor point and estimated width. */
 function axisLabel(text: string, x: number, anchor: AxisLabel["anchor"]): AxisLabel {
   const width = textWidth(text);
-  const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+  let left = x - width / 2;
+  if (anchor === "start") left = x;
+  else if (anchor === "end") left = x - width;
   return { x, anchor, text, left, right: left + width };
 }
 

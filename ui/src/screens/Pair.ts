@@ -1114,7 +1114,9 @@ export class ScreenPair extends SbElement {
     }`;
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
-    const overlay = sheet ? parts.sheetShell : error ? parts.errorDialog : null;
+    let overlay: HTMLElement | null = null;
+    if (sheet) overlay = parts.sheetShell;
+    else if (error) overlay = parts.errorDialog;
     if (this.#wide) {
       this.replaceChildren(...(overlay === null ? [parts.body] : [parts.body, overlay]));
       return;

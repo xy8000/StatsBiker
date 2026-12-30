@@ -1199,8 +1199,9 @@ export class ScreenSettings extends SbElement {
       parts.retentionRow.focus();
       return;
     }
-    const card =
-      kind === "athleteName" ? parts.athleteCard : kind === "ftp" ? parts.ftpCard : parts.maxHrCard;
+    let card = parts.maxHrCard;
+    if (kind === "athleteName") card = parts.athleteCard;
+    else if (kind === "ftp") card = parts.ftpCard;
     card.actionButton.focus();
   }
 

@@ -491,7 +491,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       })
     );
     await flush();
-    expect(backend.calls.length).toBe(beforeMalformed);
+    expect(backend.calls).toHaveLength(beforeMalformed);
   });
 
   it("resumes the ride a crash left unfinished from the home banner (DATA-01, BE-27)", async () => {
@@ -508,7 +508,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const buttons = shell.querySelectorAll(
       "sb-screen-home sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
-    expect(buttons.length).toBe(2);
+    expect(buttons).toHaveLength(2);
     click(buttons[0] ?? null);
     await flush();
 
@@ -530,7 +530,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const buttons = shell.querySelectorAll(
       "sb-screen-home sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
-    expect(buttons.length).toBe(2);
+    expect(buttons).toHaveLength(2);
     click(buttons[1] ?? null);
     await flush();
 
@@ -1315,7 +1315,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.error).toBeNull();
     const sessions = commands(backend.calls).filter((c) => c === "session_state").length;
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
-    expect(commands(backend.calls).filter((c) => c === "session_state").length).toBe(sessions);
+    expect(commands(backend.calls).filter((c) => c === "session_state")).toHaveLength(sessions);
   });
 
   it("disables Next on the last block and never sends next_block (no NoNextBlock crash)", async () => {
@@ -1569,7 +1569,7 @@ describe("live shell — unfinished-ride gate (issue 462 finding 11)", () => {
     const buttons = shell.querySelectorAll(
       "sb-screen-choose-workout sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
-    expect(buttons.length).toBe(2);
+    expect(buttons).toHaveLength(2);
     click(buttons[1] ?? null);
     await flush();
     await flush();
@@ -1607,7 +1607,7 @@ describe("live shell — unfinished-ride gate (issue 462 finding 11)", () => {
     const buttons = shell.querySelectorAll(
       "sb-screen-choose-workout sb-unfinished-ride-offer .sb-unfinished-offer__actions > sb-button-secondary"
     );
-    expect(buttons.length).toBe(2);
+    expect(buttons).toHaveLength(2);
     click(buttons[0] ?? null);
     await flush();
     await flush();

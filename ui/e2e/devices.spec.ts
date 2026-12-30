@@ -569,7 +569,7 @@ test("the wide footer bar holds Add device at the right end of the main column, 
   for (const width of [1200, 1280, 1440, 1920]) {
     const screen = await openDevices(page, "default", width);
     // No ⋯ in any wide header (ISSUE-249).
-    expect(await page.locator("sb-laptop-shell sb-screen-header sb-menu-button").count()).toBe(0);
+    await expect(page.locator("sb-laptop-shell sb-screen-header sb-menu-button")).toHaveCount(0);
     expect(await screen.locator(".sb-screen-devices__toolbar").count()).toBe(0);
     const footer = page.locator("sb-laptop-shell .sb-laptop-shell__footer");
     await expect(footer).toBeVisible();

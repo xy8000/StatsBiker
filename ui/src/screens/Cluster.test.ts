@@ -2328,7 +2328,7 @@ describe("Cluster row actions", () => {
     // Unknown action falls through.
     sendAction(screen, { name: "somethingElse" });
     await flush();
-    expect(calls.length).toBe(before);
+    expect(calls).toHaveLength(before);
 
     // cancelPair while no dialog is open and closeRefusal while closed are no-ops.
     sendAction(screen, { name: CLUSTER_ACTIONS.cancelPair });

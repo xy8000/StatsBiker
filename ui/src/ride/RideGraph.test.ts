@@ -147,7 +147,7 @@ describe("plan segments and runs", () => {
       { tStartMs: 0, tEndMs: 60_000, targetW: 250, fromW: 250, toW: 250, zone: "z3" }
     ]);
     // No FTP is involved at all: the function takes the overview only.
-    expect(planSegments.length).toBe(1);
+    expect(planSegments).toHaveLength(1);
     expect(planSegments([])).toEqual([]);
     expect(planSegments(null)).toEqual([]);
   });

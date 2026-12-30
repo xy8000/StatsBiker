@@ -41,7 +41,7 @@ test("compact 390: the pair surface states both capability rows from the diagnos
   await expect(ant).toContainText("Available");
   await expect(ant).toHaveAttribute("data-state", "idle");
   const primary = screen.locator("sb-bottom-bar-two-action .sb-bottom-bar__slot--primary");
-  expect(await primary.isDisabled()).toBe(true);
+  await expect(primary).toBeDisabled();
   await assertNoViolations(page, "capabilities pair compact 390");
 });
 

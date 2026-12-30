@@ -2093,11 +2093,9 @@ describe("Retention dialog", () => {
     ).toEqual([2, 2, 2]);
 
     // The action row stays at two buttons (Cancel left, Apply right).
-    expect(
-      dialog.querySelectorAll(
+    expect(dialog.querySelectorAll(
         ".sb-dialog-form__actions sb-button-secondary, .sb-dialog-form__actions sb-button-primary"
-      ).length
-    ).toBe(2);
+      )).toHaveLength(2);
 
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
     expect(text(screen, ".sb-screen-settings__hint")).toBe("Nothing is deleted automatically.");

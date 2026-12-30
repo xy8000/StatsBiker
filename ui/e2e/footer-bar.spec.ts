@@ -141,9 +141,7 @@ test("the Workouts footer: one Choose primary, disabled without a selection, ena
   expect(Math.round(box.y + box.height)).toBe(900 - 12);
   // The detail panel is not open; no second Choose exists in the content
   // (the hidden library-error dialog's primary is the only other button).
-  expect(
-    await page.locator(".sb-screen-choose-workout__wide-layout sb-button-primary").count()
-  ).toBe(0);
+  await expect(page.locator(".sb-screen-choose-workout__wide-layout sb-button-primary")).toHaveCount(0);
 
   // Opening a row (with its pre-ride plan) frees the footer primary.
   await page
@@ -153,9 +151,7 @@ test("the Workouts footer: one Choose primary, disabled without a selection, ena
     .click();
   await expect(page.locator(".sb-screen-choose-workout__wide-detail")).toBeVisible();
   await expect(primary).not.toHaveAttribute("aria-disabled", "true");
-  expect(
-    await page.locator(".sb-screen-choose-workout__wide-detail sb-button-primary").count()
-  ).toBe(0);
+  await expect(page.locator(".sb-screen-choose-workout__wide-detail sb-button-primary")).toHaveCount(0);
 
   // Closing the row locks it again.
   await page
@@ -192,7 +188,7 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   // exists before a workout is selected. ISSUE-458: its bottom footer is the
   // phone tab bar — DOM order is header → body → error view → tab bar
   // (the Home/History order), `Workouts` active, pinned to the frame bottom.
-  expect(await screen.locator(".sb-screen-choose-workout__footer").count()).toBe(0);
+  await expect(screen.locator(".sb-screen-choose-workout__footer")).toHaveCount(0);
   const order = await screen.evaluate((node) =>
     [...node.children].map((child) => child.tagName.toLowerCase())
   );
@@ -205,7 +201,7 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   const tabBar = screen.locator("sb-tab-bar");
   await expect(tabBar).toBeVisible();
   await expect(tabBar).toHaveAttribute("active", "workouts");
-  expect(await tabBar.locator(".sb-tab-bar__slot").count()).toBe(4);
+  await expect(tabBar.locator(".sb-tab-bar__slot")).toHaveCount(4);
   await expect(tabBar.locator(".sb-tab-bar__slot[data-item='workouts']")).toHaveAttribute(
     "aria-current",
     "page"
@@ -216,9 +212,7 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   expect(Math.round(tabBarBox.height)).toBe(56);
   // The hidden dialogs carry their own dialog primaries; the screen body
   // holds no primary until a row's detail is open.
-  expect(
-    await screen.locator(".sb-screen-choose-workout__body sb-button-primary").count()
-  ).toBe(0);
+  await expect(screen.locator(".sb-screen-choose-workout__body sb-button-primary")).toHaveCount(0);
 
   // A tap on the profile strip (the lower half of the card) opens the detail.
   const row = screen.locator(
@@ -229,7 +223,7 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   await expect(detail).toBeVisible();
   // One graph in the open row: the thumbnail is detached and the detail's
   // full profile is the row's only <sb-workout-profile>.
-  expect(await row.locator("sb-workout-profile").count()).toBe(1);
+  await expect(row.locator("sb-workout-profile")).toHaveCount(1);
   await expect(row.locator("sb-workout-profile")).toHaveAttribute("data-mode", "full");
 
   // Choose is the detail block's last child (after the estimate block), on
@@ -251,7 +245,7 @@ test("compact 390: the Workouts Choose sits at the end of the open detail block,
   // A second tap on the card closes it and the thumbnail comes back.
   await row.locator("sb-list-tile").click();
   await expect(detail).toBeHidden();
-  expect(await row.locator("sb-workout-profile").count()).toBe(1);
+  await expect(row.locator("sb-workout-profile")).toHaveCount(1);
   await expect(row.locator("sb-workout-profile")).toHaveAttribute("data-mode", "thumbnail");
 
   // Open again and route from the card's primary.
@@ -275,8 +269,8 @@ test("the Ready-to-ride footer: GO sits in the footer bar, not in the body (ISSU
   await expect(footer).toBeVisible();
   await expect(primary).toHaveText("GO");
   // The body carries no GO: no wide-actions row and no primary in the screen.
-  expect(await page.locator(".sb-screen-pre-ride-check__wide-actions").count()).toBe(0);
-  expect(await page.locator("sb-screen-pre-ride-check sb-button-primary").count()).toBe(0);
+  await expect(page.locator(".sb-screen-pre-ride-check__wide-actions")).toHaveCount(0);
+  await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toHaveCount(0);
   const box = await primary.boundingBox();
   if (box === null) throw new Error("no footer GO box");
   expect(Math.round(box.width)).toBe(200);
@@ -317,7 +311,7 @@ test("compact 390: Ready to ride keeps its footer bar with GO and starts the rid
   expect(Math.round(box.width)).toBe(390 - 32);
   expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
   // Exactly one GO in the compact screen (the wide footer bar is not there).
-  expect(await screen.locator("sb-button-primary").count()).toBe(1);
+  await expect(screen.locator("sb-button-primary")).toHaveCount(1);
 
   await primary.click();
   await expect(page.locator("sb-screen-workout")).toBeVisible();

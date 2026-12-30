@@ -230,10 +230,7 @@ declare global {
 const defaultTransport: Transport = (command, args) => {
   const bridge = window.__TAURI__;
   if (!bridge) {
-    return Promise.reject({
-      message: "not running inside the shell",
-      retryable: false
-    } satisfies ErrorDto);
+    return Promise.reject(new Error("not running inside the shell"));
   }
   return bridge.core.invoke(command, args);
 };
@@ -271,12 +268,23 @@ export function toErrorDto(error: unknown): ErrorDto {
   return { message: String(error), retryable: false };
 }
 
+/**
+ * A wire `ErrorDto` as a rejection reason: a real `Error` that carries the
+ * DTO's `retryable`, `reason` and `copyKey` fields, so every catch path that
+ * reads the DTO keeps reading the same shape.
+ */
+export function errorFromDto(dto: ErrorDto): Error {
+  return Object.assign(new Error(dto.message), dto);
+}
+
 /** The single path every command wrapper takes. */
 function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const call = transport ?? defaultTransport;
   return call(command, args)
     .then((value) => value as T)
-    .catch((error: unknown) => Promise.reject(toErrorDto(error)));
+    .catch((error: unknown) => {
+      throw errorFromDto(toErrorDto(error));
+    });
 }
 
 export const capabilities = () => invoke<CapabilitiesDto>("capabilities");
@@ -1346,10 +1354,7 @@ export type BackBridge = (
 const defaultBackBridge: BackBridge = (handler) => {
   const onBack = window.__TAURI__?.app?.onBackButtonPress;
   if (typeof onBack !== "function") {
-    return Promise.reject({
-      message: "not running inside the shell",
-      retryable: false
-    } satisfies ErrorDto);
+    return Promise.reject(new Error("not running inside the shell"));
   }
   return onBack(handler);
 };

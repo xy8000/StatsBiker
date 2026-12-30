@@ -1085,7 +1085,7 @@ export class ScreenSync extends SbElement {
     this.#actionError = null;
     this.clearProbe();
     if (!next) {
-      this.writeSwitch(false, null);
+      void this.writeSwitch(false, null);
       return;
     }
     const generation = this.#generation;
@@ -1103,7 +1103,7 @@ export class ScreenSync extends SbElement {
           this.requestRender();
           return;
         }
-        this.writeSwitch(true, null);
+        void this.writeSwitch(true, null);
       },
       (error: unknown) => {
         if (generation !== this.#generation || token !== this.#toggleToken || !this.isConnected) {
@@ -1121,53 +1121,42 @@ export class ScreenSync extends SbElement {
    * answer to the switch-on prompt was `upload`, queue the earlier rides next
    * and render the status the command answers.
    */
-  private writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): void {
+  private async writeSwitch(enabled: boolean, answer: EarlierRidesAnswer | null): Promise<void> {
     const generation = this.#generation;
     this.#busy = true;
     this.clearProbe();
     this.requestRender();
-    setSyncSwitch("rideUpload", enabled).then(
-      (switches) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        const dto = this.#dto;
-        if (dto !== null) {
-          this.#dto = { ...dto, switches };
-          this.requestRender();
-        }
-        if (answer !== "upload") {
-          this.#busy = false;
-          this.requestRender();
-          this.load();
-          return;
-        }
-        enqueueEarlierRides(answer).then(
-          (status) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.applyDto(status);
-          },
-          (error: unknown) => {
-            if (generation !== this.#generation || !this.isConnected) return;
-            this.#busy = false;
-            this.#actionError = toErrorDto(error).message;
-            this.requestRender();
-          }
-        );
-      },
-      (error: unknown) => {
-        if (generation !== this.#generation || !this.isConnected) return;
-        this.#busy = false;
-        this.#actionError = toErrorDto(error).message;
+    try {
+      const switches = await setSyncSwitch("rideUpload", enabled);
+      if (generation !== this.#generation || !this.isConnected) return;
+      const dto = this.#dto;
+      if (dto !== null) {
+        this.#dto = { ...dto, switches };
         this.requestRender();
       }
-    );
+      if (answer !== "upload") {
+        this.#busy = false;
+        this.requestRender();
+        this.load();
+        return;
+      }
+      const status = await enqueueEarlierRides(answer);
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.applyDto(status);
+    } catch (error: unknown) {
+      if (generation !== this.#generation || !this.isConnected) return;
+      this.#busy = false;
+      this.#actionError = toErrorDto(error).message;
+      this.requestRender();
+    }
   }
 
   /** Apply the switch-on prompt's answer: write the switch on, then upload. */
   private answerPrompt(answer: EarlierRidesAnswer): void {
     if (this.#promptCount === null) return;
     this.#promptCount = null;
-    this.writeSwitch(true, answer);
+    void this.writeSwitch(true, answer);
   }
 
   /** Close the switch-on prompt without an answer (scrim / Escape). */
@@ -1322,7 +1311,7 @@ export class ScreenSync extends SbElement {
   private turnSyncOff(): void {
     if (this.#dto === null || this.#busy) return;
     this.closeCredential();
-    this.writeSwitch(false, null);
+    void this.writeSwitch(false, null);
   }
 
   // ---- the conflict sheet and the upload-failed sheet (UI-40, SYNC-05/06/08) --
@@ -1631,7 +1620,7 @@ export class ScreenSync extends SbElement {
    * arrives as a proposal; `off` makes zero requests and deletes nothing.
    * A second press while the chain runs is ignored.
    */
-  private requestDirection(word: AthleteDirectionWord): void {
+  private async requestDirection(word: AthleteDirectionWord): Promise<void> {
     const dto = this.#dto;
     if (dto === null || this.#athleteBusy || this.#proposalBusy) return;
     const current = dto.athleteValues?.direction ?? "off";
@@ -1651,37 +1640,29 @@ export class ScreenSync extends SbElement {
       this.#actionError = toErrorDto(error).message;
       this.requestRender();
     };
-    setSyncSwitch("metadata", opening).then(
-      (switches) => {
-        if (stale()) return;
-        const currentDto = this.#dto;
-        if (currentDto !== null) this.#dto = { ...currentDto, switches };
-        setAthleteValueDirection(word).then(
-          (answer: AthleteValuesDto) => {
-            if (stale()) return;
-            const answered = this.#dto;
-            if (answered !== null) {
-              this.#dto = { ...answered, athleteValues: answer };
-            }
-            if (!opening) {
-              this.#athleteBusy = false;
-              this.requestRender();
-              return;
-            }
-            syncAthleteValues().then(
-              (run) => {
-                if (stale()) return;
-                this.#athleteBusy = false;
-                this.applyAthleteRun(run);
-              },
-              fail
-            );
-          },
-          fail
-        );
-      },
-      fail
-    );
+    try {
+      const switches = await setSyncSwitch("metadata", opening);
+      if (stale()) return;
+      const currentDto = this.#dto;
+      if (currentDto !== null) this.#dto = { ...currentDto, switches };
+      const answer = await setAthleteValueDirection(word);
+      if (stale()) return;
+      const answered = this.#dto;
+      if (answered !== null) {
+        this.#dto = { ...answered, athleteValues: answer };
+      }
+      if (!opening) {
+        this.#athleteBusy = false;
+        this.requestRender();
+        return;
+      }
+      const run = await syncAthleteValues();
+      if (stale()) return;
+      this.#athleteBusy = false;
+      this.applyAthleteRun(run);
+    } catch (error: unknown) {
+      fail(error);
+    }
   }
 
   /** Apply one athlete-value read answer to the status and re-render. */
@@ -1838,12 +1819,9 @@ export class ScreenSync extends SbElement {
       parts.queue.replaceChildren();
     }
 
-    const errorLine =
-      this.#actionError !== null
-        ? this.#actionError
-        : this.#probeOutcome === "failed"
-          ? this.#probeError
-          : "";
+    let errorLine = "";
+    if (this.#actionError !== null) errorLine = this.#actionError;
+    else if (this.#probeOutcome === "failed") errorLine = this.#probeError;
     parts.actionError.hidden = errorLine === "";
     parts.actionError.textContent = errorLine;
 
@@ -1898,12 +1876,9 @@ export class ScreenSync extends SbElement {
     const el = document.createElement("sb-queue-row") as QueueRow;
     el.classList.add("sb-screen-sync__row");
     el.dataset.rideId = row.rideId;
-    const action =
-      row.state === "conflict"
-        ? SYNC_ACTIONS.openConflict
-        : row.state === "failed"
-          ? SYNC_ACTIONS.openFailed
-          : "";
+    let action = "";
+    if (row.state === "conflict") action = SYNC_ACTIONS.openConflict;
+    else if (row.state === "failed") action = SYNC_ACTIONS.openFailed;
     const meta = queueRowMeta(row);
     const shownMeta =
       action === ""
@@ -2588,7 +2563,7 @@ export class ScreenSync extends SbElement {
         break;
       case SYNC_ACTIONS.athleteDirection: {
         const index = (detail as { index?: unknown }).index;
-        this.requestDirection(athleteDirectionWord(index));
+        void this.requestDirection(athleteDirectionWord(index));
         break;
       }
       case SYNC_ACTIONS.proposal:

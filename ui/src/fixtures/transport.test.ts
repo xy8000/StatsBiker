@@ -22,7 +22,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, homeState, setTransport, startFresh, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, homeState, setTransport, startFresh, toErrorDto, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -135,7 +135,7 @@ describe("fixture transport", () => {
     // The `backup-newer` set refuses only `restore_preview`; its message names
     // the found and the supported version.
     const newer = createFixtureTransport("backup-newer");
-    await expect(newer("restore_preview")).rejects.toEqual(BACKUP_NEWER_ERROR);
+    await expect(newer("restore_preview").catch(toErrorDto)).resolves.toEqual(BACKUP_NEWER_ERROR);
     expect(BACKUP_NEWER_ERROR.message).toContain("format version 3");
     expect(BACKUP_NEWER_ERROR.message).toContain("format version 2");
     expect(BACKUP_NEWER_ERROR.retryable).toBe(false);
@@ -147,7 +147,7 @@ describe("fixture transport", () => {
 
   it("rejects cluster_state with the Android permission start failure in the cluster-permission set (issue 493)", async () => {
     const permission = createFixtureTransport("cluster-permission");
-    await expect(permission("cluster_state")).rejects.toEqual(CLUSTER_PERMISSION_ERROR);
+    await expect(permission("cluster_state").catch(toErrorDto)).resolves.toEqual(CLUSTER_PERMISSION_ERROR);
     // The set's Setup answer is a re-open with the three permission rows.
     const setup = (await permission("setup_state")) as SetupDto;
     expect(setup.firstRun).toBe(false);
@@ -156,7 +156,7 @@ describe("fixture transport", () => {
 
   it("rejects capabilities in the error set so the error screen is reachable (ISSUE-261)", async () => {
     const errorSet = createFixtureTransport("error");
-    await expect(errorSet("capabilities")).rejects.toEqual(CAPABILITIES_ERROR);
+    await expect(errorSet("capabilities").catch(toErrorDto)).resolves.toEqual(CAPABILITIES_ERROR);
     // The other commands still answer the default set.
     expect(((await errorSet("devices_state")) as DevicesDto).devices).toHaveLength(3);
   });
@@ -600,7 +600,7 @@ describe("fixture transport", () => {
     expect(((await transport("session_state")) as SessionStateDto).controlMode).toBe("sim");
 
     // SIM → ERG has no control channel: the core's DEV-05 refusal.
-    await expect(transport("set_control_mode", { mode: "erg" })).rejects.toEqual(
+    await expect(transport("set_control_mode", { mode: "erg" }).catch(toErrorDto)).resolves.toEqual(
       NO_DEVICE_MODE_ERROR
     );
     expect(((await transport("session_state")) as SessionStateDto).controlMode).toBe("sim");
@@ -1141,7 +1141,7 @@ describe("fixture transport", () => {
     expect(((await noBle("scan_devices")) as ScanResultDto).devices).toHaveLength(5);
 
     const failed = createFixtureTransport("pair-failed");
-    await expect(failed("scan_devices", { timeoutMs: 12000 })).rejects.toEqual(
+    await expect(failed("scan_devices", { timeoutMs: 12000 }).catch(toErrorDto)).resolves.toEqual(
       PAIR_SCAN_ERROR
     );
     // The other commands still answer the default set.
@@ -1167,7 +1167,7 @@ describe("fixture transport", () => {
     const connectFailed = createFixtureTransport("pair-connect-failed");
     const connectScan = (await connectFailed("scan_devices", { timeoutMs: 12000 })) as ScanResultDto;
     expect(connectScan.devices).toHaveLength(5);
-    await expect(connectFailed("pair_device", { deviceId: "ble:44:55:66:77:88:99" })).rejects.toEqual(
+    await expect(connectFailed("pair_device", { deviceId: "ble:44:55:66:77:88:99" }).catch(toErrorDto)).resolves.toEqual(
       PAIR_CONNECT_ERROR
     );
     expect(PAIR_CONNECT_ERROR.retryable).toBe(false);
@@ -1244,7 +1244,7 @@ describe("fixture transport", () => {
     expect(faultState.resolved.find((row) => row.metric === "power")?.deviceId).toBe(
       "ble:11:22:33:44:55:66"
     );
-    expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(3);
+    expect((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).toHaveLength(3);
   });
 
   it("adds the v0.4 sync fixture answers (UI-36, RC-10, RC-11)", async () => {
@@ -1418,7 +1418,7 @@ describe("fixture transport", () => {
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
-    await expect(transport("no_such_command")).rejects.toEqual({
+    await expect(transport("no_such_command").catch(toErrorDto)).resolves.toEqual({
       message: "no fixture for command: no_such_command",
       retryable: false
     });
@@ -1438,7 +1438,7 @@ describe("fixture transport", () => {
 
   it("is never the default transport", async () => {
     createFixtureTransport("default");
-    await expect(capabilities()).rejects.toEqual({
+    await expect(capabilities().catch(toErrorDto)).resolves.toEqual({
       message: "not running inside the shell",
       retryable: false
     });

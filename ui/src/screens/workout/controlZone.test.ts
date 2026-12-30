@@ -521,7 +521,7 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
     const bar = actionBar(screen);
     expect(bar.primaryLabel).toBe("Pause");
     expect(bar.querySelector<HTMLElement>(".sb-bottom-bar-two-action__slot-secondary")?.hidden).toBe(true);
-    expect(bar.querySelectorAll(".sb-bottom-bar__slot:not([hidden])").length).toBe(1);
+    expect(bar.querySelectorAll(".sb-bottom-bar__slot:not([hidden])")).toHaveLength(1);
     expect(screen.querySelector('[class*="slot-next"]')).toBeNull();
   });
 

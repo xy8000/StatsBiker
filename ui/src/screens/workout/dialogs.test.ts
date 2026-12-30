@@ -101,7 +101,7 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(screen.querySelector(".sb-screen-workout__end-shell")).toBeNull();
     // The card has no close control and no second confirm step.
     expect(screen.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
-    expect(screen.querySelectorAll("sb-dialog-form").length).toBe(1);
+    expect(screen.querySelectorAll("sb-dialog-form")).toHaveLength(1);
   });
 
   it("emits resume from Continue", async () => {
@@ -165,7 +165,7 @@ describe("04 Workout screen — the short-ride end dialog (SYNC-18, issue 588)",
     expect(endShellOf(screen)?.hidden).toBe(false);
     // The DSN-14 card behind it is hidden: one dialog stands on screen.
     expect(scrim(screen).hidden).toBe(true);
-    expect(visibleDialogs(screen).length).toBe(1);
+    expect(visibleDialogs(screen)).toHaveLength(1);
     const card = endCardOf(screen);
     expect(card?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
       t("screens.workout.endDecision.title")
@@ -193,7 +193,7 @@ describe("04 Workout screen — the short-ride end dialog (SYNC-18, issue 588)",
 
     expect(endShellOf(screen)?.hidden).toBe(false);
     expect(scrim(screen).hidden).toBe(true);
-    expect(visibleDialogs(screen).length).toBe(1);
+    expect(visibleDialogs(screen)).toHaveLength(1);
     const actions = [
       ...(endCardOf(screen)?.querySelectorAll("sb-button-secondary, sb-button-primary") ?? [])
     ];
@@ -247,7 +247,7 @@ describe("04 Workout screen — the short-ride end dialog (SYNC-18, issue 588)",
 
     expect(screen.endDecisionOpen).toBe(true);
     expect(endShellOf(screen)?.hidden).toBe(false);
-    expect(visibleDialogs(screen).length).toBe(1);
+    expect(visibleDialogs(screen)).toHaveLength(1);
   });
 
   it("asks the mounted screen from the module and answers false with no screen", async () => {

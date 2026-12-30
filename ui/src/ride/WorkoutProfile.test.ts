@@ -884,7 +884,7 @@ describe("<sb-workout-profile> element", () => {
     document.body.append(element);
     await flush();
 
-    expect(callbacks.length).toBe(1);
+    expect(callbacks).toHaveLength(1);
     expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 488 240");
 
     width = 1168;
