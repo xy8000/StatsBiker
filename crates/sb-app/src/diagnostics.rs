@@ -36,6 +36,12 @@
 //! * **Connection-log entry.** The caller passes the existing BE-51 preview
 //!   (format, ride id, entry count, suggested file name — never a raw payload
 //!   or an entry line, DSN-09 decision 3).
+//! * **Cluster log.** The caller passes the cluster service's in-memory event
+//!   log, newest first (issue 639, PLT-20, CLU-01): the named events with
+//!   their timestamps the Diagnostics cluster-log row and its read-only view
+//!   print. Local only, nothing uploaded; the shell edge maps it onto
+//!   `DiagnosticsDto.clusterLog` (at most `CLUSTER_LOG_VIEW_LIMIT` entries
+//!   plus the ring total).
 //! * **Sync summary.** The existing RC-11 [`sync_status`](crate::sync_status)
 //!   while a destination is configured (its aggregate state is not
 //!   `notConfigured`), `None` otherwise. The credential record is
@@ -135,6 +141,9 @@ pub struct DiagnosticsView {
     /// (CLU-01, issue 514): the report export carries one `cluster_advert`
     /// entry each — a dropped advert is never silent.
     pub cluster_ignored: Vec<sb_ports::IgnoredAdvert>,
+    /// The cluster service's event log, newest first (issue 639, PLT-20,
+    /// CLU-01): the named events with timestamps, local only.
+    pub cluster_log: Vec<sb_ports::ClusterLogEntry>,
 }
 
 /// The probe → state-word mapping of the capability matrix (BE-78, PLT-12):
@@ -214,6 +223,7 @@ pub fn diagnostics(
     sync: DiagnosticsSyncPorts<'_>,
     errors: &dyn ErrorReportPort,
     ignored_adverts: &[sb_ports::IgnoredAdvert],
+    cluster_log: &[sb_ports::ClusterLogEntry],
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
@@ -241,6 +251,7 @@ pub fn diagnostics(
         errors: reports,
         sync_summary,
         cluster_ignored: ignored_adverts.to_vec(),
+        cluster_log: cluster_log.to_vec(),
     })
 }
 
@@ -500,6 +511,7 @@ mod tests {
             },
             &InMemoryErrorReports::default(),
             &[],
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -552,6 +564,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -609,6 +622,7 @@ mod tests {
             },
             &InMemoryErrorReports::default(),
             &[],
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.version, "0.1.17");
@@ -642,6 +656,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -677,6 +692,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -741,6 +757,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -863,6 +880,7 @@ mod tests {
             },
             &InMemoryErrorReports::default(),
             &[],
+            &[],
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -945,6 +963,7 @@ mod tests {
             },
             &InMemoryErrorReports::default(),
             &[],
+            &[],
         )
         .expect_err("the refusing schema fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
@@ -981,6 +1000,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &InMemoryErrorReports::default(),
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -1031,6 +1051,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &crash_port,
+            &[],
             &[],
         )
         .expect("the diagnostics read answers");
@@ -1099,6 +1120,7 @@ mod tests {
             },
             &InMemoryErrorReports::default(),
             &ignored,
+            &[],
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.cluster_ignored, ignored);
@@ -1169,6 +1191,7 @@ mod tests {
                 trust: &InMemoryClusterTrust::new(),
             },
             &RefusingReports,
+            &[],
             &[],
         )
         .expect_err("the refusing port fails the read");

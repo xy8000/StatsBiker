@@ -11,9 +11,9 @@
 //! are read with `include_str!`.
 
 use sb_ipc::{
-    CapabilityRowDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto, StorageDto,
-    SyncCredentialDto, SyncDestinationRowDto, SyncLinkDto, SyncStatusDto, capability_row_dto,
-    diagnostics_report_dto, storage_dto, sync_switches_dto,
+    CapabilityRowDto, ClusterLogDto, ConnectionLogPreviewDto, DiagnosticsDto, DiagnosticsReportDto,
+    StorageDto, SyncCredentialDto, SyncDestinationRowDto, SyncLinkDto, SyncStatusDto,
+    capability_row_dto, cluster_log_dto, diagnostics_report_dto, storage_dto, sync_switches_dto,
 };
 
 const STORAGE_GOLDEN: &str = include_str!("golden/storage_dto.json");
@@ -185,6 +185,35 @@ fn sync_summary() -> SyncStatusDto {
     }
 }
 
+/// The cluster log entries of the golden diagnostics DTO (issue 639, PLT-20,
+/// CLU-01): one sync state, one pairing refusal with a reason, one pairing.
+fn cluster_log_entries() -> Vec<sb_app::ClusterLogEntry> {
+    use sb_app::{ClusterLogEntry, ClusterLogKind};
+    vec![
+        ClusterLogEntry {
+            at_ms: 1_797_445_452_000,
+            kind: ClusterLogKind::SyncState,
+            device_name: "Pixel 8".into(),
+            state: Some("synced".into()),
+            reason: None,
+        },
+        ClusterLogEntry {
+            at_ms: 1_797_445_370_000,
+            kind: ClusterLogKind::PairingRefused,
+            device_name: "ThinkPad".into(),
+            state: None,
+            reason: Some("not in the trust list".into()),
+        },
+        ClusterLogEntry {
+            at_ms: 1_797_445_320_000,
+            kind: ClusterLogKind::Paired,
+            device_name: "Pixel 8".into(),
+            state: None,
+            reason: None,
+        },
+    ]
+}
+
 fn diagnostics() -> DiagnosticsDto {
     DiagnosticsDto {
         version: "0.1.17".into(),
@@ -193,6 +222,7 @@ fn diagnostics() -> DiagnosticsDto {
         capabilities: capabilities(),
         connection_log: connection_log_preview(),
         sync_summary: Some(sync_summary()),
+        cluster_log: cluster_log_dto(&cluster_log_entries()),
     }
 }
 
@@ -204,6 +234,7 @@ fn diagnostics_no_sync() -> DiagnosticsDto {
         capabilities: capabilities(),
         connection_log: connection_log_no_ride(),
         sync_summary: None,
+        cluster_log: cluster_log_dto(&[]),
     }
 }
 
@@ -240,6 +271,7 @@ fn diagnostics_dto_golden_with_sync_summary() {
         sorted_keys(&json),
         [
             "capabilities",
+            "clusterLog",
             "connectionLog",
             "schemaVersion",
             "storage",
@@ -276,6 +308,7 @@ fn diagnostics_dto_golden_without_a_sync_summary() {
         sorted_keys(&json),
         [
             "capabilities",
+            "clusterLog",
             "connectionLog",
             "schemaVersion",
             "storage",
@@ -283,6 +316,40 @@ fn diagnostics_dto_golden_without_a_sync_summary() {
             "version"
         ]
     );
+}
+
+/// PLT-20, CLU-01 (issue 639): the DTO carries newest-first entries, keeps
+/// the newest 50 and names the ring total; an empty ring yields an empty list
+/// with total 0.
+#[test]
+fn plt20_clu01_the_cluster_log_dto_carries_newest_first_entries_and_the_total() {
+    use sb_app::{ClusterLogEntry, ClusterLogKind};
+    let entries: Vec<ClusterLogEntry> = (0..60)
+        .rev()
+        .map(|index| ClusterLogEntry {
+            at_ms: 1_797_445_000_000 - index,
+            kind: ClusterLogKind::LinkRestored,
+            device_name: format!("device-{index}"),
+            state: None,
+            reason: None,
+        })
+        .collect();
+    let dto = cluster_log_dto(&entries);
+    assert_eq!(dto.total, 60);
+    assert_eq!(dto.entries.len(), 50);
+    assert_eq!(dto.entries[0].kind, "linkRestored");
+    assert_eq!(dto.entries[0].at_ms, 1_797_445_000_000 - 59);
+    assert_eq!(dto.entries[0].device_name, "device-59");
+    assert_eq!(dto.entries[49].device_name, "device-10");
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(
+        sorted_keys(&json),
+        ["entries", "total"],
+        "the cluster log DTO carries the entries and the total only"
+    );
+    let empty: ClusterLogDto = cluster_log_dto(&[]);
+    assert!(empty.entries.is_empty());
+    assert_eq!(empty.total, 0);
 }
 
 #[test]
@@ -411,6 +478,10 @@ fn every_field_is_rendered_by_ui_45_or_ui_46_or_carries_this_test() {
             "UI-45 capability matrix / UI-46 pair surface",
         ),
         ("connectionLog", "UI-45 Connection log — last ride entry"),
+        (
+            "clusterLog",
+            "UI-45 Diagnostics cluster-log row and its read-only view (issue 639)",
+        ),
         (
             "syncSummary",
             "UI-45 sync section (requirement governs, §6 item 20)",

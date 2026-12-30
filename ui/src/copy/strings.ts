@@ -2444,7 +2444,41 @@ export const strings = {
         entryOne: "entry",
         entryOther: "entries",
         lastRide: "last ride",
-        joined: " · "
+        joined: " · ",
+        // Issue 639 (PLT-20, CLU-01): the Diagnostics cluster-log row between
+        // the connection-log row and the error-reports row — `<n> entries ·
+        // newest <HH:MM>` or the empty sentence.
+        clusterLog: "Cluster log",
+        clusterLogEmpty: "No cluster events yet",
+        newest: "newest"
+      },
+      // The read-only cluster log of the Diagnostics screen (issue 639,
+      // PLT-20, CLU-01): the dialog and its closed event vocabulary. Local
+      // only, in memory only — nothing is uploaded.
+      clusterLog: {
+        dialogTitle: "Cluster log",
+        subtitle: "newest first · local only · nothing uploaded",
+        close: "Close",
+        more: "showing newest",
+        of: "of",
+        restartNote: "Cleared when the app restarts.",
+        emptyHint:
+          "Link changes, pairing attempts and sync state changes appear here while the app runs.",
+        events: {
+          linkRestored: "link restored",
+          linkLost: "link lost",
+          paired: "paired",
+          pairingRefused: "pairing refused",
+          unpaired: "unpaired",
+          sync: "sync"
+        },
+        // The four cluster-state words of CLU-23 (§635) the `sync` line carries.
+        states: {
+          synced: "synced",
+          syncing: "syncing",
+          degraded: "degraded",
+          error: "error"
+        }
       },
       // The report preview lines: the same fact words the plain-text export
       // starts with (DEV-10 parity by construction).

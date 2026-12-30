@@ -75,6 +75,67 @@ pub fn capability_row_dto(row: &'static str, state: &'static str) -> CapabilityR
     CapabilityRowDto { row, state }
 }
 
+/// One entry of the cluster log of the Diagnostics screen (`clusterLog`,
+/// issue 639, PLT-20, CLU-01): the instant, the event kind word, the display
+/// name of the device the event is about (captured with the entry — a removed
+/// device keeps its name) and the state / reason word where they apply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterLogEntryDto {
+    /// The event instant, epoch milliseconds.
+    pub at_ms: i64,
+    /// `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
+    /// | `syncState`.
+    pub kind: &'static str,
+    /// The display name of the device the event is about.
+    pub device_name: String,
+    /// The cluster-state word of a `syncState` event (`synced` | `syncing` |
+    /// `degraded` | `error`); `null` otherwise.
+    pub state: Option<String>,
+    /// The reason word of a `pairingRefused` event; `null` otherwise.
+    pub reason: Option<String>,
+}
+
+/// The read-only cluster log of the Diagnostics screen (issue 639, PLT-20,
+/// CLU-01): the newest `CLUSTER_LOG_VIEW_LIMIT` entries, newest first, and
+/// the total number of events the in-memory ring holds (at most 256). Local
+/// only, in memory only — cleared when the app restarts; nothing is uploaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterLogDto {
+    /// The newest entries, newest first (at most 50).
+    pub entries: Vec<ClusterLogEntryDto>,
+    /// How many events the core ring holds (at most 256).
+    pub total: usize,
+}
+
+/// One [`ClusterLogEntryDto`] (issue 639, PLT-20, CLU-01).
+pub fn cluster_log_entry_dto(entry: &sb_app::ClusterLogEntry) -> ClusterLogEntryDto {
+    ClusterLogEntryDto {
+        at_ms: entry.at_ms,
+        kind: entry.kind.word(),
+        device_name: entry.device_name.clone(),
+        state: entry.state.clone(),
+        reason: entry.reason.clone(),
+    }
+}
+
+/// The diagnostics cluster log (issue 639, PLT-20, CLU-01): the entries come
+/// newest first from the core ring; the DTO keeps the newest
+/// `CLUSTER_LOG_VIEW_LIMIT` of them and carries the ring's total beside them.
+pub fn cluster_log_dto(entries: &[sb_app::ClusterLogEntry]) -> ClusterLogDto {
+    ClusterLogDto {
+        entries: entries
+            .iter()
+            .take(sb_app::CLUSTER_LOG_VIEW_LIMIT)
+            .map(cluster_log_entry_dto)
+            .collect(),
+        total: entries.len(),
+    }
+}
+
 /// The answer of `diagnostics {}` (RC-12, PLT-10, PLT-12, DSN-09, BE-78):
 /// the build version, the schema version, storage health, the capability
 /// matrix, the connection-log entry and the sync summary.
@@ -117,6 +178,11 @@ pub struct DiagnosticsDto {
     /// The sync summary: the RC-11 [`SyncStatusDto`] while a destination is
     /// configured, `null` otherwise — UI-45's sync section.
     pub sync_summary: Option<SyncStatusDto>,
+    /// The cluster log (issue 639, PLT-20, CLU-01): the newest 50 named
+    /// events of the in-memory ring, newest first, and the ring total —
+    /// the Diagnostics LOGS cluster-log row and its read-only view. Local
+    /// only, nothing uploaded.
+    pub cluster_log: ClusterLogDto,
 }
 
 /// The written-state answer of `export_diagnostics { format,
@@ -184,6 +250,7 @@ pub fn diagnostics_dto(view: &sb_app::DiagnosticsView) -> DiagnosticsDto {
             .sync_summary
             .as_ref()
             .map(|status| sync_status_dto(status, &StatusExtras::none())),
+        cluster_log: cluster_log_dto(&view.cluster_log),
     }
 }
 
