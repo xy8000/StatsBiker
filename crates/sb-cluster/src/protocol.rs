@@ -525,6 +525,51 @@ pub fn read_frame<R: Read>(reader: &mut R) -> Result<Frame, ReadFrameError> {
     decode_frame(&payload)
 }
 
+/// A resumable frame reader for a polled link (CS-07): the bytes received so
+/// far stay buffered across a read timeout, so a pass that times out in the
+/// middle of a frame neither loses the bytes nor desynchronises the stream.
+/// One reader frames the bytes of one connection in arrival order.
+#[derive(Debug, Default)]
+pub struct FrameReader {
+    buffer: Vec<u8>,
+}
+
+impl FrameReader {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Buffer `bytes` and answer the next complete frame, if one is buffered.
+    /// A length prefix above the 4 KiB limit is refused at once.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Option<Frame>, ReadFrameError> {
+        self.buffer.extend_from_slice(bytes);
+        self.next_frame()
+    }
+
+    /// The next complete frame of the buffer, `None` while the buffer holds
+    /// only part of one.
+    pub fn next_frame(&mut self) -> Result<Option<Frame>, ReadFrameError> {
+        if self.buffer.len() < 2 {
+            return Ok(None);
+        }
+        let length = usize::from(u16::from_be_bytes([self.buffer[0], self.buffer[1]]));
+        if length > CLUSTER_MAX_FRAME_BYTES {
+            return Err(ReadFrameError::TooLarge(length));
+        }
+        if self.buffer.len() < 2 + length {
+            return Ok(None);
+        }
+        let frame = decode_frame(&self.buffer[2..2 + length])?;
+        self.buffer.drain(..2 + length);
+        Ok(Some(frame))
+    }
+
+    /// How many bytes are buffered (a partial frame still waiting).
+    pub fn buffered(&self) -> usize {
+        self.buffer.len()
+    }
+}
+
 fn read_exact<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Result<(), ReadFrameError> {
     let mut filled = 0;
     while filled < buffer.len() {
@@ -980,5 +1025,83 @@ mod tests {
             check_session_version(SESSION_PROTO - 1).unwrap_err(),
             RefusalReason::ProtocolVersion
         );
+    }
+
+    #[test]
+    fn cs07_the_frame_reader_resumes_a_frame_split_across_two_polled_reads() {
+        let bytes = encode_frame(&Frame::Ping).expect("a ping encodes");
+        let mut reader = FrameReader::new();
+        // The first polled read delivers only the length prefix and a part of
+        // the payload: nothing is lost when the read times out there.
+        let (head, tail) = bytes.split_at(3);
+        assert!(
+            reader
+                .push(head)
+                .expect("a partial frame buffers")
+                .is_none()
+        );
+        assert_eq!(reader.buffered(), 3);
+        assert!(
+            reader
+                .next_frame()
+                .expect("a partial frame is no error")
+                .is_none()
+        );
+        assert_eq!(
+            reader.push(tail).expect("the rest decodes"),
+            Some(Frame::Ping)
+        );
+        assert_eq!(reader.buffered(), 0);
+        // Two frames in one read come out one per call, in order.
+        let mut two = encode_frame(&Frame::Ping).expect("a ping encodes");
+        two.extend(encode_frame(&Frame::Accepted).expect("an accepted encodes"));
+        assert_eq!(
+            reader.push(&two).expect("two frames decode"),
+            Some(Frame::Ping)
+        );
+        assert_eq!(
+            reader.next_frame().expect("the second frame decodes"),
+            Some(Frame::Accepted)
+        );
+        assert!(
+            reader
+                .next_frame()
+                .expect("the buffer is drained")
+                .is_none()
+        );
+        // A byte at a time still frames correctly.
+        let mut reader = FrameReader::new();
+        let mut seen = Vec::new();
+        for byte in &bytes {
+            if let Ok(Some(frame)) = reader.push(std::slice::from_ref(byte)) {
+                seen.push(frame);
+            }
+        }
+        assert_eq!(seen, vec![Frame::Ping]);
+        assert_eq!(reader.buffered(), 0);
+    }
+
+    #[test]
+    fn cs07_the_frame_reader_refuses_an_oversized_length_prefix_at_once() {
+        let mut reader = FrameReader::new();
+        let oversize = ((CLUSTER_MAX_FRAME_BYTES + 1) as u16).to_be_bytes();
+        let refused = reader.push(&oversize);
+        assert!(
+            matches!(refused, Err(ReadFrameError::TooLarge(_))),
+            "{refused:?}"
+        );
+        // A length prefix alone is not a frame yet.
+        let mut reader = FrameReader::new();
+        assert!(reader.push(&[0x00]).expect("one byte buffers").is_none());
+        assert_eq!(reader.buffered(), 1);
+        assert!(
+            reader
+                .push(&[0x02, b'{'])
+                .expect("half the prefix buffers")
+                .is_none()
+        );
+        // The complete payload "{ }" is no frame: an invalid frame ends the
+        // link (the caller closes on `Err`).
+        assert!(reader.push(b"}").is_err());
     }
 }

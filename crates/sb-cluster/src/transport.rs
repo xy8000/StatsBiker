@@ -418,6 +418,18 @@ impl TlsConn {
         }
     }
 
+    /// Read whatever bytes already arrived into `buffer` (a polled read, CS-07):
+    /// answers the byte count, zero means the peer closed the connection. The
+    /// caller frames the bytes itself ([`crate::protocol::FrameReader`]), so a
+    /// read timeout in the middle of a frame keeps what was read.
+    pub fn read_bytes(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::Read;
+        match self {
+            TlsConn::Client(stream) => stream.read(buffer),
+            TlsConn::Server(stream) => stream.read(buffer),
+        }
+    }
+
     /// Read and discard whatever the peer already sent (bounded to a few
     /// frames of 20 ms). A socket that is closed with unread data in its
     /// receive buffer answers with a RST, which would discard the `Refuse`

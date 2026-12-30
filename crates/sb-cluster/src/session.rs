@@ -90,8 +90,8 @@ use std::time::{Duration, Instant};
 use openraft::async_runtime::WatchReceiver;
 use openraft::metrics::RaftMetrics;
 use sb_domain::cluster_session::{
-    GrantRefusal, MemberKind, Presence, SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole,
-    WriteVerdict, may_hold_permit,
+    GrantRefusal, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach, ReachMeter,
+    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionRole, WriteVerdict, may_hold_permit,
 };
 use sb_ports::cluster_session::{
     ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
@@ -127,6 +127,10 @@ pub const SESSION_LANE_BEAT_MS: u64 = 250;
 /// still hold the leader lease) bumps no term, so the ladder retries on this
 /// cadence until a leader is back.
 pub const ELECTION_TRIGGER_AGAIN_MS: i64 = 250;
+/// CS-07/CLU-04: how long one session-RPC reach probe waits for its reply. A
+/// probe still waiting at the next beat is not repeated; a probe without a
+/// reply inside this window is one lost message of the reach measurement.
+pub const REACH_PROBE_TTL_MS: u64 = 1_000;
 
 /// CLU-11: a leader whose heartbeat missed `SESSION_LOST_AFTER_BEATS` beats is
 /// lost — the election ladder starts there (§8.7.5: "heartbeat misses reach
@@ -215,6 +219,13 @@ pub struct SessionLaneStatus {
     /// claims, with the owner verdict, the fence and whether a write may go
     /// out right now.
     pub write_gates: Vec<PeripheralWriteGate>,
+    /// This member's measured reach of its own link to the mesh (CS-07,
+    /// CLU-04): internal diagnostics — the reach is never part of a DTO, a
+    /// screen, a notice or a log line (NFR-55).
+    pub reach: Reach,
+    /// The measurements behind the reach of the current window (round-trip
+    /// p95 and loss share, CS-07): diagnostics only, never shown (NFR-55).
+    pub reach_measurements: Option<sb_domain::cluster_session::ReachMeasurements>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
     /// The session block for `ClusterSnapshot.session`: `None` while no
@@ -238,6 +249,8 @@ impl Default for SessionLaneStatus {
             main_device_id: None,
             quorum: None,
             write_gates: Vec::new(),
+            reach: Reach::UNMEASURED,
+            reach_measurements: None,
             error: None,
             state: None,
         }
@@ -351,6 +364,15 @@ enum LaneEvent {
     },
     /// This member's own reach points (CLU-04).
     Reach { points: u8 },
+    /// One measured session-RPC probe of this member's own link (CS-07): the
+    /// round trip when the peer answered, `None` for a probe without a reply.
+    /// The lane's own probe task feeds it; a test scripts a delay/loss
+    /// profile through [`SessionLaneHandle::note_probe`].
+    Probe { rtt_ms: Option<u32> },
+    /// A probe the lane sent to `peer` settled (answered or timed out).
+    ProbeSettled { peer: String, rtt_ms: Option<u32> },
+    /// This member's own link class (`wired` on Ethernet, else the radio).
+    Transport { kind: ClusterTransportKind },
     /// The one ride id of the session (CLU-08).
     Ride { ride_id: String },
     /// This member leaves the session cleanly (§8.7.2 rule 4).
@@ -468,6 +490,21 @@ impl SessionLaneHandle {
     /// `1` marginal, `2` usable, `4` good, `6` wired.
     pub fn publish_reach(&self, points: u8) {
         let _ = self.events.send(LaneEvent::Reach { points });
+    }
+
+    /// Record one measured session-RPC round trip of this member's own link
+    /// (CS-07, CLU-04): the round trip in milliseconds when a peer answered,
+    /// `None` for a probe that got no reply (one lost message). The lane's own
+    /// probe task records its answers here every beat; a test scripts a
+    /// delay/loss profile on the same seam.
+    pub fn note_probe(&self, rtt_ms: Option<u32>) {
+        let _ = self.events.send(LaneEvent::Probe { rtt_ms });
+    }
+
+    /// This member's own link class for the reach table (`wired` is the
+    /// Ethernet class of §8.7.1; `unknown` and `wifi` take the radio rows).
+    pub fn set_transport(&self, kind: ClusterTransportKind) {
+        let _ = self.events.send(LaneEvent::Transport { kind });
     }
 
     /// The one ride id of the session, created at Start (CLU-08).
@@ -717,6 +754,10 @@ impl SessionLane {
                         gate_allowed: BTreeMap::new(),
                         gate_stopped: BTreeMap::new(),
                         lapsed_permits: BTreeMap::new(),
+                        reach: ReachMeter::new(),
+                        transport: ClusterTransportKind::Unknown,
+                        probes_in_flight: BTreeSet::new(),
+                        last_no_eligible: None,
                     };
                     lane.run(events_rx).await;
                 });
@@ -913,6 +954,15 @@ struct Lane {
     /// it expires, so the lane remembers which fence lapsed and keeps that
     /// gate closed until a fresh grant takes a new fence.
     lapsed_permits: BTreeMap<String, u64>,
+    /// This member's own reach measurement (CS-07, CLU-04).
+    reach: ReachMeter,
+    /// This member's own link class for the reach table.
+    transport: ClusterTransportKind,
+    /// The peers with a reach probe still waiting for its reply.
+    probes_in_flight: BTreeSet<String>,
+    /// The `no eligible Main` state of the last published state (§8.7.1
+    /// rule 9), so the warning notice is raised and cleared once.
+    last_no_eligible: Option<bool>,
 }
 
 impl Lane {
@@ -965,11 +1015,65 @@ impl Lane {
     /// Raft append RPCs only flow between the leader and its followers, so the
     /// beat is what lets two followers hear each other; every frame heard
     /// stamps the sender's presence (`presence_from_heartbeat`, three missed
-    /// beats = lost).
-    fn beat(&self) {
+    /// beats = lost). The same beat sends one reach probe to every peer: the
+    /// round trip of the probe is this device's own link measurement for the
+    /// reach table (CS-07, CLU-04).
+    fn beat(&mut self) {
         for peer in self.outbound.link_ids() {
             let _ = self.outbound.send_frame(&peer, &Frame::Ping);
+            self.send_probe(&peer);
         }
+    }
+
+    /// Send one session-RPC probe to `peer` and record its round trip when it
+    /// settles: an answer is one measured round trip, a probe without a reply
+    /// inside `REACH_PROBE_TTL_MS` (or a link that has gone) one lost message.
+    /// One probe per peer in flight, so a slow peer never piles probes up.
+    fn send_probe(&mut self, peer: &str) {
+        if self.probes_in_flight.contains(peer) {
+            return;
+        }
+        let id = self.outbound.next_id();
+        let Some(waiter) = self.outbound.register(id) else {
+            return;
+        };
+        let Ok(payload) = serde_json::to_vec(&SessionRpc::Probe { id }) else {
+            self.outbound.forget(id);
+            return;
+        };
+        let started = Instant::now();
+        if self
+            .outbound
+            .send_message(peer, SessKind::Raft, &payload)
+            .is_err()
+        {
+            self.outbound.forget(id);
+            self.on_probe_settled(peer.to_string(), None);
+            return;
+        }
+        self.probes_in_flight.insert(peer.to_string());
+        let events = self.events.clone();
+        let peer = peer.to_string();
+        tokio::spawn(async move {
+            let rtt_ms =
+                match tokio::time::timeout(Duration::from_millis(REACH_PROBE_TTL_MS), waiter).await
+                {
+                    Ok(Ok(_reply)) => {
+                        let elapsed = started.elapsed().as_millis();
+                        Some(u32::try_from(elapsed).unwrap_or(u32::MAX))
+                    }
+                    _ => None,
+                };
+            let _ = events.send(LaneEvent::ProbeSettled { peer, rtt_ms });
+        });
+    }
+
+    /// One probe of `peer` settled: the peer is free for the next probe and
+    /// the round trip (or the loss) enters this member's reach window.
+    fn on_probe_settled(&mut self, peer: String, rtt_ms: Option<u32>) {
+        self.probes_in_flight.remove(&peer);
+        let now = self.uptime_ms();
+        self.reach.record_probe(now, rtt_ms);
     }
 
     /// One wake-up event: frames, link identities, the synchronous handle's
@@ -997,6 +1101,16 @@ impl Lane {
                     device_id: self.own.device_id.clone(),
                     points,
                 });
+            }
+            LaneEvent::Probe { rtt_ms } => {
+                let now = self.uptime_ms();
+                self.reach.record_probe(now, rtt_ms);
+            }
+            LaneEvent::ProbeSettled { peer, rtt_ms } => {
+                self.on_probe_settled(peer, rtt_ms);
+            }
+            LaneEvent::Transport { kind } => {
+                self.transport = kind;
             }
             LaneEvent::Ride { ride_id } => {
                 self.queue(SessionRequest::Ride { ride_id });
@@ -1648,9 +1762,10 @@ impl Lane {
         self.form_if_creator().await;
         let metrics = self.raft.metrics().borrow_watched().clone();
         let leader = metrics.current_leader == Some(self.own_node);
+        let now = self.uptime_ms();
+        self.publish_reach(now);
         if leader {
             let table = self.machine.membership();
-            let now = self.uptime_ms();
             let main = table.main_device_id.clone();
             // A member that left cleanly never designates a successor, but it
             // still reconciles the membership it is handing over (the pair's
@@ -1988,6 +2103,51 @@ impl Lane {
         });
     }
 
+    /// The wired Mbps of the reach table: the Ethernet class when this
+    /// member's own link is wired (the platform port exposes the class, not
+    /// the OS link speed), `None` on the radio.
+    fn wired_mbps(&self) -> Option<u32> {
+        (self.transport == ClusterTransportKind::Wired).then_some(REACH_WIRED_MIN_MBPS)
+    }
+
+    /// Publish this member's own reach into the replicated table (CS-07,
+    /// CLU-04): the measurement is recomputed every `SCORE_RECOMPUTE_MS` and
+    /// the `Reach` entry is queued whenever the measured points differ from
+    /// this member's row, so every member reads the same reach of every member.
+    fn publish_reach(&mut self, now: i64) {
+        if self.left {
+            return;
+        }
+        // The wired row of the reach table is the Ethernet class of §8.7.1.
+        let wired_mbps = self.wired_mbps();
+        let Some(measured) = self.reach.recompute(now, wired_mbps) else {
+            return;
+        };
+        let table = self.machine.membership();
+        let Some(row) = table.members.get(&self.own.device_id) else {
+            // No join row committed yet: the join carries reach 0 and the
+            // measurement is queued on the first drive tick after it.
+            return;
+        };
+        if row.reach_points != measured.points() {
+            self.queue(SessionRequest::Reach {
+                device_id: self.own.device_id.clone(),
+                points: measured.points(),
+            });
+        }
+    }
+
+    /// §8.7.1 rule 9: every member's reach is measured and none is 2 or above.
+    fn no_eligible_main(&self, table: &MembershipTable) -> bool {
+        let candidates = membership::candidates(table, "");
+        candidates
+            .iter()
+            .any(|candidate| candidate.reach != Reach::UNMEASURED)
+            && !candidates
+                .iter()
+                .any(|candidate| candidate.reach.is_eligible())
+    }
+
     /// Derive and publish the session state of the table (CLU-03, CLU-06,
     /// CLU-11): role, presence, quorum of N, fence, inventory rows and the
     /// newest notice.
@@ -1996,7 +2156,8 @@ impl Lane {
         let table = self.machine.membership();
         let derived = view(&table, &self.own.device_id, &self.last_heard, now);
         let epoch = self.epoch_at(now);
-        self.record_notice(&derived, epoch);
+        let no_eligible = self.no_eligible_main(&table);
+        self.record_notice(&derived, epoch, no_eligible);
         let gates = self.update_write_gates(&table, &derived, epoch);
         let own_session_id = self
             .status
@@ -2040,6 +2201,8 @@ impl Lane {
         };
         status.fence = table.fence;
         status.main_device_id = derived.main_device_id.clone();
+        status.reach = self.reach.reach();
+        status.reach_measurements = Some(self.reach.measurements(now, self.wired_mbps()));
         status.quorum = Some(ClusterSessionQuorum {
             members: derived.quorum.members,
             quorum: derived.quorum.quorum,
@@ -2051,13 +2214,17 @@ impl Lane {
     }
 
     /// The newest notice of the session (CLU-12): quorum loss and restoration
-    /// take the rail first, then a role or Main change. The first published
-    /// state raises no notice.
-    fn record_notice(&mut self, view: &MembershipView, epoch_ms: i64) {
+    /// take the rail first, then a role or Main change, then the `no eligible
+    /// Main` warning of §8.7.1 rule 9 (CS-07) — raised when every member's
+    /// reach turns marginal and cleared on its own as soon as one member is
+    /// back at reach 2, without a click. The first published state raises no
+    /// notice.
+    fn record_notice(&mut self, view: &MembershipView, epoch_ms: i64, no_eligible: bool) {
         let held_changed = self.last_held.map(|held| (held, view.held));
         let role_changed = self
             .last_role
             .is_some_and(|role| role != view.own_role || self.last_main != view.main_device_id);
+        let eligibility_changed = self.last_no_eligible != Some(no_eligible);
         if let Some((was, now)) = held_changed
             && was != now
         {
@@ -2082,10 +2249,25 @@ impl Lane {
                 severity: NoticeSeverity::Info,
                 at_ms: epoch_ms,
             });
+        } else if eligibility_changed && no_eligible {
+            self.notice = Some(ClusterSessionNotice {
+                kind: SessionNoticeKind::NoEligibleMain,
+                severity: NoticeSeverity::Warning,
+                at_ms: epoch_ms,
+            });
+        } else if eligibility_changed
+            && self
+                .notice
+                .as_ref()
+                .is_some_and(|notice| notice.kind == SessionNoticeKind::NoEligibleMain)
+        {
+            // The first member back at reach 2 resolves the warning on its own.
+            self.notice = None;
         }
         self.last_role = Some(view.own_role);
         self.last_main = view.main_device_id.clone();
         self.last_held = Some(view.held);
+        self.last_no_eligible = Some(no_eligible);
     }
 }
 
@@ -2374,6 +2556,11 @@ fn dispatch_message(
                 send_rpc(&outbound, &peer, &reply);
             });
         }
+        SessionRpc::Probe { id } => {
+            // The peer's reach probe (CS-07): answered at once from the lane
+            // thread, no Raft state touched — the probe measures the link.
+            send_rpc(outbound, from, &SessionRpc::ProbeReply { id });
+        }
         SessionRpc::Propose { id, request } => {
             let raft = raft.clone();
             let outbound = outbound.clone();
@@ -2393,6 +2580,7 @@ fn dispatch_message(
         reply @ (SessionRpc::VoteReply { .. }
         | SessionRpc::AppendReply { .. }
         | SessionRpc::ProposeReply { .. }
+        | SessionRpc::ProbeReply { .. }
         | SessionRpc::Failed { .. }) => {
             outbound.deliver(reply);
         }

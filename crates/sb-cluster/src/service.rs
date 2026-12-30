@@ -44,7 +44,7 @@ use sb_ports::{
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
 use crate::identity::ensure_device_identity;
-use crate::protocol::{Frame, HelloIntent, PairResponse, ReadFrameError};
+use crate::protocol::{Frame, FrameReader, HelloIntent, PairResponse, ReadFrameError};
 use crate::replication::{EngineOutput, ReplicationEngine};
 use crate::transport::{TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider};
 use crate::trust::{
@@ -54,7 +54,17 @@ use crate::trust::{
 /// How often the accept loop looks at the stop flag while no connection
 /// arrives.
 const ACCEPT_POLL: Duration = Duration::from_millis(25);
-/// The socket read timeout of a connection reader: one keepalive tick.
+/// The socket read timeout of a connection reader: the polled tick. A short
+/// tick (CS-07) keeps the connection lock free for an outbound frame: the
+/// reader holds the TLS connection while it waits for bytes, so a frame the
+/// session lane queued — a Raft RPC, a reach probe — would otherwise wait up
+/// to the tick per hop, and the probe round trip would measure the poll
+/// instead of the link (reach 4 needs a p95 of 30 ms or less, reach 6 five).
+/// A half-read frame keeps its bytes in the link's `FrameReader`, so a short
+/// tick never loses a frame or desynchronises the stream.
+const LINK_READ_TICK: Duration = Duration::from_millis(3);
+/// The idle tick of a connection reader: the replication pump and keepalive
+/// cadence (a received frame pumps at once).
 const LINK_POLL: Duration = Duration::from_millis(200);
 /// The keepalive interval of an open trust channel (plan §5.3.6).
 const PING_INTERVAL: Duration = Duration::from_secs(1);
@@ -650,6 +660,8 @@ impl Inner {
     ) {
         let mut last_ping = Instant::now();
         let mut last_rx = Instant::now();
+        let mut last_pump = Instant::now();
+        let mut reader = FrameReader::new();
         #[cfg(feature = "session")]
         let mut session_ready = false;
         #[cfg(not(feature = "session"))]
@@ -670,7 +682,7 @@ impl Inner {
             if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
                 break;
             }
-            match read_link_step(&conn) {
+            match read_link_step(&conn, &mut reader) {
                 LinkStep::Closed => break,
                 LinkStep::Frame(frame) => {
                     let mut lane = LinkLane {
@@ -686,13 +698,19 @@ impl Inner {
                     if !self.handle_link_frame(&mut lane, frame) {
                         break;
                     }
+                    // A frame received: the replication lane pumps at once.
+                    last_pump = Instant::now();
+                    self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
                 }
-                LinkStep::Idle => {}
+                LinkStep::Idle => {
+                    // The idle tick keeps the keepalive and replication cadence
+                    // at `LINK_POLL`; the read itself polls at `LINK_READ_TICK`.
+                    if last_pump.elapsed() >= LINK_POLL {
+                        last_pump = Instant::now();
+                        self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
+                    }
+                }
             }
-            // The lane's own tick: send what changed since the last one and
-            // exchange the digests once quiescent. A broken writer keeps
-            // reading (for the peer's `Refuse`) but stops sending.
-            self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
             #[cfg(feature = "session")]
             self.pump_session(&conn, &session_rx, &mut can_send);
             if last_rx.elapsed() > PING_TIMEOUT {
@@ -1732,15 +1750,35 @@ enum LinkStep {
     Closed,
 }
 
-/// One read attempt on an established replication link: a frame, an idle poll
-/// timeout or a closed connection.
-fn read_link_step(conn: &Mutex<TlsConn>) -> LinkStep {
+/// One read attempt on an established replication link: a frame (from the
+/// bytes buffered so far or from one polled read), an idle poll timeout or a
+/// closed connection. The read polls at `LINK_READ_TICK` and keeps the bytes
+/// of a half-read frame in `reader`, so a short tick neither loses a frame nor
+/// desynchronises the stream (CS-07).
+fn read_link_step(conn: &Mutex<TlsConn>, reader: &mut FrameReader) -> LinkStep {
+    match reader.next_frame() {
+        Ok(Some(frame)) => return LinkStep::Frame(frame),
+        Ok(None) => {}
+        Err(_) => return LinkStep::Closed,
+    }
     match conn.lock() {
         Ok(mut guard) => {
-            guard.set_read_timeout(Some(LINK_POLL));
-            match guard.read_frame() {
-                Ok(frame) => LinkStep::Frame(frame),
-                Err(error) if error.is_timeout() => LinkStep::Idle,
+            guard.set_read_timeout(Some(LINK_READ_TICK));
+            let mut chunk = [0u8; 4_100];
+            match guard.read_bytes(&mut chunk) {
+                Ok(0) => LinkStep::Closed,
+                Ok(read) => match reader.push(&chunk[..read]) {
+                    Ok(Some(frame)) => LinkStep::Frame(frame),
+                    Ok(None) => LinkStep::Idle,
+                    Err(_) => LinkStep::Closed,
+                },
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.kind() == std::io::ErrorKind::TimedOut
+                        || error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    LinkStep::Idle
+                }
                 Err(_) => LinkStep::Closed,
             }
         }
@@ -1821,6 +1859,10 @@ impl ClusterService {
         let discovery_look_at_ms = clock.epoch_millis() as i64;
         #[cfg(feature = "session")]
         let session = crate::session::SessionLane::start(&device, clock.epoch_millis() as i64);
+        // CS-07: this device's own link class for the reach table of the
+        // session (`wired` is the Ethernet class, the radio otherwise).
+        #[cfg(feature = "session")]
+        session.handle().set_transport(transport);
         let inner = Arc::new(Inner {
             trust: Mutex::new(trust),
             discovery: Mutex::new(discovery),

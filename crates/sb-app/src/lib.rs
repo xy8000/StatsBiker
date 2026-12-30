@@ -26,6 +26,7 @@
 
 pub mod backup;
 pub mod cluster;
+pub mod cluster_measure;
 pub mod cluster_replication;
 pub mod cluster_session;
 pub mod connection_log_export;
