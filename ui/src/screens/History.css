@@ -620,8 +620,10 @@
   min-inline-size: 0;
 }
 
+/* The card block (radius, rim, clip, full column width) is the shared
+ * `.sb-table-surface` (ui/src/lib/tableSurface.css); this sheet keeps only the
+ * table layout and colours. */
 .sb-screen-history__wide-table {
-  inline-size: 100%;
   table-layout: fixed;
   border-collapse: collapse;
   margin: 0;

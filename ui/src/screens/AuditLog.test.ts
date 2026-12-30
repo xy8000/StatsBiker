@@ -362,6 +362,7 @@ describe("audit log screen (wide)", () => {
 
     const table = screen.querySelector("table.sb-screen-audit-log__table") as HTMLTableElement;
     expect(table).not.toBeNull();
+    expect(table.classList.contains("sb-table-surface")).toBe(true);
     expect(table.getAttribute("aria-label")).toBe("Audit log");
     const cols = table.querySelectorAll("colgroup col");
     expect(cols).toHaveLength(5);

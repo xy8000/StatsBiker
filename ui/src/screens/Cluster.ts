@@ -65,6 +65,7 @@
 // the reason word (or the pairing state for a paired row).
 
 import "./Cluster.css";
+import "../lib/tableSurface.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ClusterBlock } from "../components/ClusterBlock";
@@ -2162,7 +2163,10 @@ export class ScreenCluster extends SbElement {
       rule.className = "sb-screen-cluster__rule";
       rule.setAttribute("aria-hidden", "true");
       const table = document.createElement("div");
-      table.className = "sb-screen-cluster__devices-table";
+      // The rounded card block is the shared `.sb-table-surface`
+      // (ui/src/lib/tableSurface.css); the wide role="table" element is the
+      // surface itself, never a second wrapper.
+      table.className = "sb-screen-cluster__devices-table sb-table-surface";
       const list = document.createElement("ul");
       list.className = `sb-screen-cluster__list ${listClass}`;
       table.append(list);
@@ -2233,7 +2237,7 @@ export class ScreenCluster extends SbElement {
     leasesRule.className = "sb-screen-cluster__rule";
     leasesRule.setAttribute("aria-hidden", "true");
     const leasesTable = document.createElement("div");
-    leasesTable.className = "sb-screen-cluster__leases-table";
+    leasesTable.className = "sb-screen-cluster__leases-table sb-table-surface";
     const leasesColumns = this.createColumns("sb-screen-cluster__lease-columns", [
       { className: "sb-screen-cluster__column-peripheral", key: "screens.cluster.session.lease.columns.peripheral" },
       { className: "sb-screen-cluster__column-owner", key: "screens.cluster.session.lease.columns.owner" },

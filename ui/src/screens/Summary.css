@@ -195,7 +195,6 @@
  * column, numeric cells are right-aligned and nothing is clipped (a narrow
  * column wraps at the space and the row grows). */
 .sb-screen-summary__interval-table {
-  inline-size: 100%;
   table-layout: fixed;
   border-collapse: collapse;
   margin: 0;
@@ -579,7 +578,6 @@
  */
 
 .sb-screen-summary__wide-zone-table {
-  inline-size: 100%;
   table-layout: fixed;
   border-collapse: collapse;
   margin: 0;

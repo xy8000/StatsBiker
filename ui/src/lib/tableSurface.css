@@ -1,0 +1,55 @@
+/* .sb-table-surface — the one rounded table block (operator request 2026-12-30:
+ * "rounding the edges of all tables (using components i hope) so that the
+ * edges align the edges of other cards").
+ *
+ * Every table block in the app (History L12, the Summary wide zone / HR-zone
+ * tables and its interval table, the Devices role="table" grid, the Cluster
+ * device and lease tables and the AuditLog wide table) mounts this sheet with
+ * a side-effect import and adds the class to its table element (precedent
+ * `tableBand.css`, `wideActionBar.css`). The sheet owns the card look, so no
+ * screen keeps a corner, rim or clip copy of its own:
+ *
+ *   - the card radius `radius.md` (8), or `radius.lg` (12) where the table
+ *     sits under a lg panel (L04 Summary's ChartPanel column) — one value per
+ *     screen, `sb-table-surface-lg` is the opt-in;
+ *   - the 1 px rim in the box's own fill token (`color-border-surface` on
+ *     `color-bg-surface`, the v0.1.4 "a box has no highlighted rim" rule);
+ *   - the clip (`overflow: hidden`) so the `.sb-table-band` header's top
+ *     corners, the first/last row and the row hover fills / History selected
+ *     outline follow the radius. No table header is sticky (checked);
+ *   - `box-sizing: border-box` and the full column width so the outer edge
+ *     stays on the same x as the cards above and below it.
+ *
+ * The rim is an inset `outline` (`outline-offset: -1px`) rather than a
+ * `border`: a border would shrink the content box by 2 px and, on a
+ * `border-collapse: collapse` table, shift the first column half a pixel —
+ * the columns must keep their full column width (ISSUE-259). An inset
+ * box-shadow is painted below the cells (the accent band and hover fills
+ * would cover it); an outline paints over them and follows the border radius.
+ *
+ * The cells stay square (`radius.none` in style-guide §5) and the block keeps
+ * `elevation.0` (§6) — this component rounds the table BLOCK only (recorded
+ * in ui/README.md and style-guide §5/§19).
+ *
+ * Geometry literals (the 1 px rim, the 1 px outline offset) carry the card
+ * border that has no token step (FocusRing precedent); every colour and the
+ * radius resolve from the token layer.
+ */
+
+.sb-table-surface {
+  box-sizing: border-box;
+  inline-size: 100%;
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  outline: 1px solid var(--color-border-surface);
+  outline-offset: -1px;
+}
+
+/* L04 Summary only: the zone and interval tables sit in the content column
+ * under the contract ChartPanel, whose card radius is `radius.lg` (12) — the
+ * table block matches the panel above it. Every other screen's cards are
+ * `radius.md` (8). */
+.sb-table-surface-lg {
+  border-radius: var(--radius-lg);
+}

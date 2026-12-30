@@ -209,6 +209,13 @@ ramp.
 Notice action buttons use `radius.md`. A pill reads as a chip, not an action;
 the notice's two slots are actions and must read as actions.
 
+The **table block** is a card surface (`radius.md`, or `radius.lg` where it
+sits beside a lg panel — the L04 Summary ChartPanel column) aligned to the
+cards above, below and beside it; its **cells stay square** (`radius.none`,
+§19) and the block keeps `elevation.0` (§6). Shared component:
+`ui/src/lib/tableSurface.css` (`.sb-table-surface`, operator request
+2026-12-30).
+
 **Measured in V01.1 (2026-12-13).** 6,457 shapes carry a radius, in 15 values:
 `0` 4,987 · `8` 734 · `1.5` 168 · `1` 115 · `12` 107 · `2` 98 · `999` 94 ·
 `4` 68 · `6` 38 · `3` 17 · `10` 17 · `20` 6 · `16` 4 · `11` 3 · `9` 1.
@@ -980,6 +987,15 @@ window, one nav rail, one content area.
   `color.accent.on-brand` (`type.caption` 11/600 uppercase); the compact
   (phone) table keeps the neutral `color.text.secondary` caption header
   without a fill (operator decision 2026-12-21, ISSUE-260, #347).
+- **The table block is a rounded card surface** (2026-12-30, operator request:
+  the table edges align the edges of the other cards): the whole table block
+  carries the card radius `radius.md` (8) — `radius.lg` (12) on the Summary
+  column beside the ChartPanel — the card rim token on `color.bg.surface` and
+  a clip so the accent band corners and the first/last row follow the radius
+  (`ui/src/lib/tableSurface.css`, `.sb-table-surface`). The cells stay square
+  (`radius.none`, §5) and the block stays `elevation.0` (§6): rounding the
+  block changes neither. This is the recorded reading of §5/§6; the Penpot
+  masters are not edited.
 - **A column is one x-range, shared by its header and its cells** (2026-12-06, operator
   review of `L11`): numbers are right-aligned to the column's right edge and their header
   label is right-aligned to that same edge; text is left-aligned with its header on the

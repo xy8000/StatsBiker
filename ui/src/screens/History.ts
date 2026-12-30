@@ -91,6 +91,7 @@
 
 import "./History.css";
 import "../lib/tableBand.css";
+import "../lib/tableSurface.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogShell } from "../components/DialogShell";
@@ -878,7 +879,9 @@ export class ScreenHistory extends SbElement {
 
   private buildWideTable(rides: readonly HistoryRideDto[]): HTMLTableElement {
     const table = document.createElement("table");
-    table.className = "sb-screen-history__wide-table";
+    // The rounded card block is the shared `.sb-table-surface`
+    // (ui/src/lib/tableSurface.css); this sheet keeps only the column layout.
+    table.className = "sb-screen-history__wide-table sb-table-surface";
     table.setAttribute("aria-label", t("screens.history.wide.tableLabel"));
 
     const colgroup = document.createElement("colgroup");

@@ -693,6 +693,8 @@ describe("Cluster mounting and states", () => {
       "Not in the cluster"
     ]);
     for (const table of tables) expect(table.getAttribute("role")).toBe("table");
+    // The wide role="table" elements are the shared rounded surfaces themselves.
+    for (const table of tables) expect(table.classList.contains("sb-table-surface")).toBe(true);
     const headersOf = (index: number): (string | null)[] =>
       [...(tables[index]?.querySelectorAll('[role="columnheader"]') ?? [])].map(
         (cell) => cell.textContent
@@ -868,6 +870,8 @@ describe("Cluster mounting and states", () => {
     );
     expect(empty?.parentElement).toBe(section ?? null);
     expect(empty?.previousElementSibling?.className).toContain("sb-screen-cluster__devices-table");
+    // The compact table block carries the same shared surface as the wide one.
+    expect(empty?.previousElementSibling?.classList.contains("sb-table-surface")).toBe(true);
     const labels = [...screen.querySelectorAll(".sb-section-label__label")].map(
       (entry) => entry.textContent
     );
@@ -3342,6 +3346,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     const { screen } = await mountReady(state, { wide: true });
     const leaseTable = screen.querySelector<HTMLElement>(".sb-screen-cluster__leases-table");
     expect(leaseTable?.getAttribute("role")).toBe("table");
+    expect(leaseTable?.classList.contains("sb-table-surface")).toBe(true);
     expect(leaseTable?.getAttribute("aria-label")).toBe("Leases");
     const headers = [...(leaseTable?.querySelectorAll('[role="columnheader"]') ?? [])].map(
       (cell) => cell.textContent

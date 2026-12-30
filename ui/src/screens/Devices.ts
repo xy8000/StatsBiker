@@ -88,6 +88,7 @@
 
 import "./Devices.css";
 import "../lib/tableBand.css";
+import "../lib/tableSurface.css";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
@@ -1940,7 +1941,10 @@ export class ScreenDevices extends SbElement {
     layout.hidden = true;
 
     const table = document.createElement("div");
-    table.className = "sb-screen-devices__table";
+    // The rounded card block is the shared `.sb-table-surface`
+    // (ui/src/lib/tableSurface.css); the role="table" element is the surface
+    // itself, never a second wrapper.
+    table.className = "sb-screen-devices__table sb-table-surface";
     table.setAttribute("role", "table");
     table.setAttribute("aria-label", t("screens.devices.tableLabel"));
     table.addEventListener("click", this.onTableClick);

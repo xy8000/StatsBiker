@@ -775,6 +775,10 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(mounted.headers.at(-1)).toEqual({ title: "Devices", subtitle: "" });
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(false);
+    // The role="table" element is the shared rounded surface itself.
+    const tableSurface = screen.querySelector(".sb-screen-devices__table");
+    expect(tableSurface?.getAttribute("role")).toBe("table");
+    expect(tableSurface?.classList.contains("sb-table-surface")).toBe(true);
 
     // ISSUE-249: `Add device` is written to the wide shell footer, not drawn
     // in a body row of the screen.
