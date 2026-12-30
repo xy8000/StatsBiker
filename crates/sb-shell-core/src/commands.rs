@@ -1645,6 +1645,42 @@ pub async fn leave_app(state: State<'_, AppState>) -> Result<(), ErrorDto> {
     .await
 }
 
+/// Toggle OS fullscreen on the desktop window (issue 658): the laptop ride
+/// screen's fullscreen button; the JS payload is `{ fullscreen }` (Tauri maps
+/// it to the `fullscreen` parameter) and `window` is the calling webview window
+/// Tauri injects. No DTO: the answer is `()` when the window accepted the state
+/// change. The shell owns no window — the calling window arrives as the
+/// `sb_ports::FullscreenPort` seam (`crate::window::TauriWindow`, Tauri's own
+/// `WebviewWindow::set_fullscreen`), so host tests drive the same shell method
+/// over a double. A platform with no desktop window (the Android phone) has
+/// nothing to toggle and refuses with a non-retryable `ErrorDto`, the way
+/// `leave_app` does; the phone never calls it. `async` behind `run_blocking`
+/// like `set_screen_awake`; the call holds no shell state and never waits on a
+/// device.
+#[tauri::command]
+pub async fn set_fullscreen<R: tauri::Runtime>(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow<R>,
+    fullscreen: bool,
+) -> Result<(), ErrorDto> {
+    let startup = state.0.clone();
+    run_blocking(move || {
+        let shell = startup.shell(STARTUP_WAIT)?;
+        let window = crate::window::TauriWindow::new(window);
+        if shell.set_fullscreen(&window, fullscreen) {
+            Ok(())
+        } else {
+            Err(ErrorDto {
+                reason: None,
+                copy_key: None,
+                message: "this platform has no desktop window to go fullscreen".to_owned(),
+                retryable: false,
+            })
+        }
+    })
+    .await
+}
+
 /// The LAN cluster state (Cluster-Sync-MVP, plan §5.5/§5.6): this device, the
 /// discovered peers, the trust list, the refused rows and the pairing window.
 /// The answer is the full `ClusterStateDto`, never a delta, and the work runs

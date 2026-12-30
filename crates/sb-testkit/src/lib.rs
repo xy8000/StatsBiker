@@ -18,6 +18,7 @@ pub mod cluster_session;
 pub mod duplicates;
 pub mod error_reports;
 pub mod fake_intervals;
+pub mod fullscreen;
 pub mod garmin_fixtures;
 pub mod gear_watts;
 pub mod history;
@@ -75,6 +76,7 @@ pub use fake_intervals::{
     UNSCRIPTED_BODY, activity_body, athlete_body, sport_settings_body, strava_upload_created_body,
     strava_upload_error_body, upload_already_exists_body, upload_created_body,
 };
+pub use fullscreen::FakeFullscreen;
 pub use garmin_fixtures::{
     FAKE_GARMIN_TOKEN, GARMIN_FIT_FIXTURE, GARMIN_FIXTURE_START_EPOCH_MS,
     GARMIN_FIXTURE_START_TIME_GMT, GARMIN_ZIP_FIXTURE, GarminDetailsRow,
