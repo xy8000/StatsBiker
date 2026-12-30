@@ -37,6 +37,25 @@ pub fn link_present(last_seen_age_ms: Option<u64>) -> bool {
     last_seen_age_ms.is_some_and(|age| age < LINK_LOST_SILENCE_MS)
 }
 
+/// CLU-01 (issue 669): whether the reconnect driver may dial a paired peer
+/// now. Only a peer without an installed link is dialled: an installed link
+/// is owned by its loop, which ends the link itself once its frames stop
+/// flowing ([`link_silence_ended`]) and thereby arms the redial. The
+/// debounced presence of [`link_present`] is a presentation reading and never
+/// a redial signal — a long catch-up once aged it out and replaced a link
+/// that was still installed.
+pub fn link_redial_due(link_installed: bool) -> bool {
+    !link_installed
+}
+
+/// CLU-01 (issue 669): whether a link loop's channel is over because nothing
+/// was heard for the lost-silence window. The loop ends the channel on the
+/// same window [`link_present`] debounces, instead of leaving a silent link
+/// installed while the reconnect driver would have replaced it.
+pub fn link_silence_ended(silence_ms: u64) -> bool {
+    !link_present(Some(silence_ms))
+}
+
 /// The wait before the next redial after `failed_attempts` consecutive failed
 /// attempts (CLU-01). `0` — a paired peer seen on the network that was never
 /// connected in this process — is dialled at once; `1` (the link just dropped)
@@ -237,6 +256,27 @@ mod tests {
         hysteresis.reset();
         assert_eq!(hysteresis.level(), 1);
         assert_eq!(hysteresis.observe(LinkScore::THREE), 3);
+    }
+
+    #[test]
+    fn clu01_issue669_an_installed_link_is_never_redialled_and_silence_ends_its_loop() {
+        // A peer with an installed link is owned by that link's loop: even a
+        // debounced presence that aged out (5 s without a keepalive) is not a
+        // redial signal while the link is installed.
+        assert!(link_present(Some(2_000)));
+        assert!(!link_redial_due(true), "an installed link is not redialled");
+        assert!(!link_present(Some(LINK_LOST_SILENCE_MS + 100)));
+        assert!(
+            !link_redial_due(true),
+            "an aged-out presence alone never redials an installed link"
+        );
+        assert!(link_redial_due(false), "a peer without a link is dialled");
+        // The loop itself ends the channel on the lost-silence window.
+        assert!(!link_silence_ended(0));
+        assert!(!link_silence_ended(LINK_LOST_SILENCE_MS - 1));
+        assert!(link_silence_ended(LINK_LOST_SILENCE_MS));
+        assert!(link_silence_ended(LINK_LOST_SILENCE_MS + 1));
+        assert!(link_silence_ended(12_000));
     }
 
     #[test]

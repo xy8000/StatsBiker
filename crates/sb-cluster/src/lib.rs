@@ -14,6 +14,14 @@
 //!   ten wrong codes invalidate the session, SPAKE2 (`spake2` 0.4) binds the
 //!   code to the TLS certificates, both sides pin after the code matched,
 //!   paired devices rejoin without a code (`trust`, `service`).
+//! * **link lane** — one loop thread per installed link: polled reads, a
+//!   bounded outbound queue written in slices between the reads (session
+//!   frames and the 1 s `Ping` ahead of the replication batch, a full socket
+//!   window ends a turn at `LINK_WRITE_TIMEOUT`) and a first-contact
+//!   catch-up in batches of `PUSH_BATCH_FRAMES` frames. The loop ends a
+//!   channel that heard nothing for the 5 s lost-silence window itself, and
+//!   the reconnect driver dials only a peer without an installed link
+//!   (`sb_domain::cluster_link::link_redial_due`, issue 669).
 //!
 //! The trust and replication path is synchronous and blocking. Behind the
 //! `session` feature (default) the Cluster-Session slice adds the `session`

@@ -33,7 +33,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use sb_domain::cluster_link::{link_present, redial_delay_ms};
+use sb_domain::cluster_link::{link_present, link_redial_due, link_silence_ended, redial_delay_ms};
 use sb_ports::{
     CLUSTER_LOG_LIMIT, CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort,
     ClusterDiscoveryState, ClusterIdentityPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
@@ -46,9 +46,13 @@ use sb_ports::{
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
 use crate::identity::ensure_device_identity;
-use crate::protocol::{Frame, FrameReader, HelloIntent, PairResponse, ReadFrameError};
+use crate::protocol::{
+    Frame, FrameReader, HelloIntent, PairResponse, ReadFrameError, encode_frame,
+};
 use crate::replication::{EngineOutput, ReplicationEngine};
-use crate::transport::{TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider};
+use crate::transport::{
+    LINK_WRITE_TIMEOUT, TlsConn, cert_der_from_pem, detect_local_transport, ensure_provider,
+};
 use crate::trust::{
     Confirmation, PairingSession, confirm_hash, der_to_pem, hex_decode, hex_encode, sha256_hex,
 };
@@ -77,6 +81,10 @@ const PING_TIMEOUT: Duration = Duration::from_secs(3);
 const RECONNECT_TICK: Duration = Duration::from_secs(1);
 /// The frame log keeps the newest entries for tests and diagnostics.
 const FRAME_LOG_LIMIT: usize = 256;
+/// The plaintext one outbound pump step hands to the TLS layer at most, so
+/// one loop turn never holds the connection lock for a whole catch-up
+/// (issue 669).
+const OUTBOUND_PUMP_BYTES: usize = 32 * 1024;
 
 /// Configuration of one service (the identity comes from the store and the
 /// keystore).
@@ -581,14 +589,23 @@ impl Inner {
         Some(step(guard.as_mut()))
     }
 
-    /// Send an engine step's frames on the link and log them. Answers whether
-    /// the channel is still usable.
+    /// Queue an engine step's frames on the link and log them. Answers
+    /// whether the channel is still usable: a closed step (`Refuse`, a failed
+    /// lane) stops further sends, but its frames still drain from the queue.
+    /// `urgent` puts the step ahead of the bulk queue, which the lane's
+    /// opening `RepHello` uses to stay the channel's first replication frame
+    /// even when the session outbox already holds its `SessHello`.
     ///
-    /// The frames are logged **before** the connection lock is taken: the lock
-    /// order is `state` → `conn` (as in `close_link` and `Drop`), never the
-    /// other way round — logging inside the connection lock would deadlock
-    /// against a service being dropped while the lane sends.
-    fn send_engine_output(&self, conn: &Arc<Mutex<TlsConn>>, output: EngineOutput) -> bool {
+    /// The frames are logged **before** anything is written and the queue is
+    /// filled without the connection lock, so no caller holds `conn` across a
+    /// step (issue 669: a whole catch-up in one locked write burst starved
+    /// the loop's own reader and its keepalive).
+    fn queue_engine_output(
+        &self,
+        outbound: &mut Outbound,
+        output: EngineOutput,
+        urgent: bool,
+    ) -> bool {
         let mut frames = output.frames;
         if let Some(reason) = output.refuse {
             frames.push(Frame::Refuse {
@@ -597,13 +614,10 @@ impl Inner {
         }
         for frame in &frames {
             self.log_frame("tx", frame);
-        }
-        let Ok(mut guard) = conn.lock() else {
-            return false;
-        };
-        for frame in &frames {
-            if guard.write_frame(frame).is_err() {
-                return false;
+            if urgent || matches!(frame, Frame::Refuse { .. }) {
+                outbound.push_urgent(frame);
+            } else {
+                outbound.push_bulk(frame);
             }
         }
         !output.close
@@ -834,10 +848,10 @@ impl Inner {
     }
 
     /// CLU-01 (issue 633): one pass of the reconnect driver — dial every
-    /// paired peer that is on the local network right now, not present, not
-    /// held closed by a deliberate `disconnect` and not waiting out its
-    /// backoff, at most one dial in flight per peer. Each dial runs on its own
-    /// thread so the 1 s tick never blocks on an unreachable peer.
+    /// paired peer that is on the local network right now, has no installed
+    /// link, is not held closed by a deliberate `disconnect` and not waiting
+    /// out its backoff, at most one dial in flight per peer. Each dial runs
+    /// on its own thread so the 1 s tick never blocks on an unreachable peer.
     fn reconnect_pass(self: &Arc<Self>) {
         let paired = self
             .trust
@@ -849,7 +863,6 @@ impl Inner {
             .lock()
             .map(|discovery| discovery.peers())
             .unwrap_or_default();
-        let now_ms = self.now_ms();
         let now = Instant::now();
         let mut to_dial: Vec<String> = Vec::new();
         {
@@ -861,12 +874,11 @@ impl Inner {
                 if state.manual_blocks.contains(device_id) {
                     continue;
                 }
-                let present = state.links.get(device_id).is_some_and(|link| {
-                    let age_ms = (now_ms - link.last_seen_ms).max(0) as u64;
-                    link_present(Some(age_ms))
-                });
-                if present {
-                    // A live link resets the backoff.
+                // CLU-01 (issue 669): only a peer without an installed link
+                // is dialled. An installed link is owned by its loop, which
+                // ends it on the lost-silence window; the debounced presence
+                // aging out during a long catch-up is not a redial signal.
+                if !link_redial_due(state.links.contains_key(device_id)) {
                     state.redial.remove(device_id);
                     continue;
                 }
@@ -942,8 +954,13 @@ impl Inner {
         name: String,
         platform: ClusterPlatform,
         transport: ClusterTransportKind,
-        conn: TlsConn,
+        mut conn: TlsConn,
     ) {
+        // CLU-01 (issue 669): a link write blocks at most one short write
+        // tick on a full socket window; the link never inherits the 5 s
+        // handshake timeout, so a slow peer cannot stall the reader and the
+        // keepalive.
+        conn.set_write_timeout(Some(LINK_WRITE_TIMEOUT));
         let conn = Arc::new(Mutex::new(conn));
         let closed = Arc::new(AtomicBool::new(false));
         let link_id = self.next_link_id.fetch_add(1, Ordering::SeqCst);
@@ -1031,7 +1048,8 @@ impl Inner {
         // A failed write does not end the reader at once: the peer may have
         // sent `Refuse` just before closing, and that frame still has to be
         // read (the refused row would otherwise never be recorded).
-        let mut can_send = self.send_engine_output(&conn, began);
+        let mut outbound = Outbound::default();
+        let mut can_send = self.queue_engine_output(&mut outbound, began, true);
         loop {
             if closed.load(Ordering::SeqCst) || self.stop.load(Ordering::SeqCst) {
                 break;
@@ -1045,6 +1063,7 @@ impl Inner {
                         conn: &conn,
                         engine: &mut engine,
                         can_send: &mut can_send,
+                        outbound: &mut outbound,
                         last_rx: &mut last_rx,
                         #[cfg(feature = "session")]
                         session_ready: &mut session_ready,
@@ -1054,19 +1073,31 @@ impl Inner {
                     }
                     // A frame received: the replication lane pumps at once.
                     last_pump = Instant::now();
-                    self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
+                    self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
                 }
                 LinkStep::Idle => {
                     // The idle tick keeps the keepalive and replication cadence
                     // at `LINK_POLL`; the read itself polls at `LINK_READ_TICK`.
                     if last_pump.elapsed() >= LINK_POLL {
                         last_pump = Instant::now();
-                        self.pump_link(&conn, &mut engine, &mut can_send, &mut last_ping);
+                        self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
                     }
                 }
             }
             #[cfg(feature = "session")]
-            self.pump_session(&conn, &session_rx, &mut can_send);
+            self.pump_session(&session_rx, &mut outbound, &mut can_send);
+            // Issue 669: the queue drains between the reads, a bounded slice
+            // per turn and never past the short link write timeout.
+            if !outbound.is_empty() && !outbound.pump(&conn) {
+                can_send = false;
+                outbound.clear();
+            }
+            if link_silence_ended(last_rx.elapsed().as_millis() as u64) {
+                // CLU-01 (issue 669): the loop owns the teardown — a channel
+                // that heard nothing for the lost-silence window ends here
+                // (which removes the link and arms the redial).
+                break;
+            }
             if last_rx.elapsed() > PING_TIMEOUT && !can_send {
                 // A reader that can no longer send gives the peer's `Refuse` a
                 // few seconds, then ends the lane.
@@ -1185,7 +1216,7 @@ impl Inner {
                 // Plan §10.6 point 2: the key of a displaced link record goes
                 // before this step sends or applies anything else.
                 self.release_keys(&output, lane.engine);
-                if *lane.can_send && !self.send_engine_output(lane.conn, output) {
+                if *lane.can_send && !self.queue_engine_output(lane.outbound, output, false) {
                     *lane.can_send = false;
                 }
                 true
@@ -1212,56 +1243,52 @@ impl Inner {
         self.record_refused(device_id, &name, platform, reason);
     }
 
-    /// The lane's periodic tick: send what the engine produces and the
-    /// keepalive once its interval elapsed. A broken writer keeps reading
-    /// (for the peer's `Refuse`) but stops sending.
+    /// The lane's periodic tick: queue what the engine produces (one bounded
+    /// replication batch at a time, issue 669) and the keepalive once its
+    /// interval elapsed. A broken writer keeps reading (for the peer's
+    /// `Refuse`) but stops sending.
     fn pump_link(
         &self,
-        conn: &Arc<Mutex<TlsConn>>,
         engine: &mut ReplicationEngine,
+        outbound: &mut Outbound,
         can_send: &mut bool,
         last_ping: &mut Instant,
     ) {
         if engine.is_failed() {
             *can_send = false;
         }
-        if *can_send {
+        if *can_send && outbound.is_empty() {
             let output = self
                 .with_replication(|store| engine.tick(store, self.now_ms()))
                 .unwrap_or_default();
             self.release_keys(&output, engine);
-            if !self.send_engine_output(conn, output) {
+            if !self.queue_engine_output(outbound, output, false) {
                 *can_send = false;
             }
         }
-        if *can_send && last_ping.elapsed() >= PING_INTERVAL && !self.send_ping(conn, last_ping) {
-            *can_send = false;
+        if *can_send && last_ping.elapsed() >= PING_INTERVAL {
+            self.log_frame("tx", &Frame::Ping);
+            outbound.push_urgent(&Frame::Ping);
+            *last_ping = Instant::now();
         }
     }
 
-    /// Drain the session lane's outbox onto this link: every `SessHello` /
-    /// `SessMsg` frame the lane queued for this peer is written back to back.
-    /// A failed write marks the writer broken, as for the replication frames.
+    /// Queue the session lane's outbox onto this link: every `SessHello` /
+    /// `SessMsg` frame the lane queued for this peer goes to the front of the
+    /// outbound queue, ahead of a replication batch (issue 669).
     #[cfg(feature = "session")]
     fn pump_session(
         &self,
-        conn: &Arc<Mutex<TlsConn>>,
         session_rx: &std::sync::mpsc::Receiver<Frame>,
+        outbound: &mut Outbound,
         can_send: &mut bool,
     ) {
         for frame in session_rx.try_iter() {
             if !*can_send {
                 continue;
             }
-            let sent = conn
-                .lock()
-                .map(|mut guard| guard.write_frame(&frame).is_ok())
-                .unwrap_or(false);
-            if sent {
-                self.log_frame("tx", &frame);
-            } else {
-                *can_send = false;
-            }
+            self.log_frame("tx", &frame);
+            outbound.push_urgent(&frame);
         }
     }
 
@@ -1282,20 +1309,6 @@ impl Inner {
                 return;
             }
         }
-    }
-
-    /// Write one keepalive frame; a successful write moves `last_ping`.
-    fn send_ping(&self, conn: &Arc<Mutex<TlsConn>>, last_ping: &mut Instant) -> bool {
-        let sent = conn
-            .lock()
-            .map(|mut guard| guard.write_frame(&Frame::Ping).is_ok())
-            .unwrap_or(false);
-        if !sent {
-            return false;
-        }
-        self.log_frame("tx", &Frame::Ping);
-        *last_ping = Instant::now();
-        true
     }
 
     /// Record that a frame of this lane arrived: the instant of the last
@@ -2204,6 +2217,101 @@ enum LinkStep {
     Closed,
 }
 
+/// One outbound frame of a link: its encoded bytes and how many of them the
+/// TLS layer already accepted.
+struct OutFrame {
+    bytes: Vec<u8>,
+    offset: usize,
+}
+
+/// The bounded outbound queue of one link (issue 669).
+///
+/// The link loop queues frames and writes them in slices between its reads:
+/// at most [`OUTBOUND_PUMP_BYTES`] of plaintext per loop turn, and a full
+/// socket window ends the turn at the short [`LINK_WRITE_TIMEOUT`] instead of
+/// holding the connection for the 5 s handshake timeout. The keepalive and
+/// the session outbox (`urgent`) go ahead of a replication batch (`bulk`) as
+/// soon as the frame in flight is complete, so a first-contact catch-up never
+/// buries `SessHello`/`SessMsg` or the 1 s `Ping`.
+#[derive(Default)]
+struct Outbound {
+    urgent: VecDeque<OutFrame>,
+    bulk: VecDeque<OutFrame>,
+    in_flight: Option<OutFrame>,
+}
+
+impl Outbound {
+    fn push_urgent(&mut self, frame: &Frame) {
+        if let Ok(bytes) = encode_frame(frame) {
+            self.urgent.push_back(OutFrame { bytes, offset: 0 });
+        }
+    }
+
+    fn push_bulk(&mut self, frame: &Frame) {
+        if let Ok(bytes) = encode_frame(frame) {
+            self.bulk.push_back(OutFrame { bytes, offset: 0 });
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.in_flight.is_none() && self.urgent.is_empty() && self.bulk.is_empty()
+    }
+
+    fn clear(&mut self) {
+        self.urgent.clear();
+        self.bulk.clear();
+        self.in_flight = None;
+    }
+
+    /// Write as much of the queue as the socket takes right now: at most
+    /// [`OUTBOUND_PUMP_BYTES`] of plaintext, never blocking past the link
+    /// write timeout. Answers `false` when the channel is broken.
+    fn pump(&mut self, conn: &Mutex<TlsConn>) -> bool {
+        let Ok(mut guard) = conn.lock() else {
+            return false;
+        };
+        let mut budget = OUTBOUND_PUMP_BYTES;
+        loop {
+            if self.in_flight.is_none() {
+                let next = self.urgent.pop_front().or_else(|| self.bulk.pop_front());
+                let Some(next) = next else {
+                    break;
+                };
+                self.in_flight = Some(next);
+            }
+            let Some(frame) = self.in_flight.as_mut() else {
+                break;
+            };
+            while frame.offset < frame.bytes.len() && budget > 0 {
+                match guard.write_plain(&frame.bytes[frame.offset..]) {
+                    Ok(0) => break,
+                    Ok(written) => {
+                        frame.offset += written;
+                        budget = budget.saturating_sub(written);
+                    }
+                    Err(_) => return false,
+                }
+            }
+            match guard.flush_out() {
+                Ok(true) => {}
+                Ok(false) => return true,
+                Err(_) => return false,
+            }
+            if frame.offset >= frame.bytes.len() {
+                self.in_flight = None;
+            } else {
+                // The TLS layer's buffer is full: flush made room but no
+                // plaintext was accepted this turn — retry on the next one.
+                return true;
+            }
+            if budget == 0 {
+                return true;
+            }
+        }
+        true
+    }
+}
+
 /// The CLU-23 cluster-state word of one replication row (issue 639): the
 /// service's `blocked` → `error` (a share that cannot proceed), `stale` →
 /// `degraded` (no live link or a stale cursor), `pending` → `syncing`,
@@ -2278,6 +2386,7 @@ struct LinkLane<'a> {
     conn: &'a Arc<Mutex<TlsConn>>,
     engine: &'a mut ReplicationEngine,
     can_send: &'a mut bool,
+    outbound: &'a mut Outbound,
     last_rx: &'a mut Instant,
     /// Whether the peer's `SessHello` of this channel was accepted (the
     /// session sub-version matched); `SessMsg` before it ends the link.

@@ -41,6 +41,12 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a connection may spend on one frame during the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How long one outbound write of an installed link may wait on a full
+/// socket window before the link loop takes another turn (issue 669). The
+/// link does not inherit the 5 s handshake timeout: a slow peer's window must
+/// not stall the keepalive, the reader or the session outbox.
+pub const LINK_WRITE_TIMEOUT: Duration = Duration::from_millis(50);
+
 /// Install the process-wide rustls crypto provider (idempotent).
 pub fn ensure_provider() {
     static ONCE: Once = Once::new();
@@ -322,6 +328,72 @@ pub enum TlsConn {
     Server(StreamOwned<ServerConnection, TcpStream>),
 }
 
+/// One polled TLS read (issue 669): deliver already decrypted plaintext when
+/// present, else read one chunk of ciphertext and decrypt it. Unlike
+/// `Stream::read` it never flushes a pending write first, so a full send
+/// window cannot block the reader from the peer's keepalive.
+macro_rules! poll_read {
+    ($conn:expr, $sock:expr, $buffer:expr) => {{
+        use std::io::Read;
+        let conn = &mut $conn;
+        let sock = &mut $sock;
+        match conn.reader().read($buffer) {
+            Ok(0) => return Ok(0),
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error),
+        }
+        match conn.read_tls(sock) {
+            Ok(0) => return Ok(0),
+            Ok(_) => {}
+            Err(error) => return Err(error),
+        }
+        if conn.process_new_packets().is_err() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "tls record",
+            ));
+        }
+        match conn.reader().read($buffer) {
+            Ok(read) => Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Err(
+                std::io::Error::new(std::io::ErrorKind::WouldBlock, "no plaintext yet"),
+            ),
+            Err(error) => Err(error),
+        }
+    }};
+}
+
+/// Hand the TLS layer's buffered bytes to the socket (issue 669). `Ok(true)`
+/// = everything handed over, `Ok(false)` = the socket window is full right
+/// now (retry on the next tick), `Err` = the channel is broken.
+macro_rules! flush_tls {
+    ($conn:expr, $sock:expr) => {{
+        let conn = &mut $conn;
+        let sock = &mut $sock;
+        while conn.wants_write() {
+            match conn.write_tls(sock) {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::WriteZero,
+                        "tls flush",
+                    ));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
+    }};
+}
+
 impl TlsConn {
     /// Dial `addr:port`, run the mutual-TLS handshake and answer the stream
     /// plus the server certificate's DER. `pinned` refuses any certificate
@@ -402,6 +474,11 @@ impl TlsConn {
         let _ = self.sock().set_read_timeout(timeout);
     }
 
+    /// Set the socket's write timeout (`None` = blocking).
+    pub fn set_write_timeout(&mut self, timeout: Option<Duration>) {
+        let _ = self.sock().set_write_timeout(timeout);
+    }
+
     /// Write one frame and flush.
     pub fn write_frame(&mut self, frame: &Frame) -> Result<(), ReadFrameError> {
         match self {
@@ -422,11 +499,35 @@ impl TlsConn {
     /// answers the byte count, zero means the peer closed the connection. The
     /// caller frames the bytes itself ([`crate::protocol::FrameReader`]), so a
     /// read timeout in the middle of a frame keeps what was read.
+    ///
+    /// The polled read never flushes a pending write first (issue 669): the
+    /// TLS layer holds buffered outbound bytes while the peer's receive window
+    /// is full, and the reader must keep reading the peer's keepalive then.
     pub fn read_bytes(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        use std::io::Read;
         match self {
-            TlsConn::Client(stream) => stream.read(buffer),
-            TlsConn::Server(stream) => stream.read(buffer),
+            TlsConn::Client(stream) => poll_read!(stream.conn, stream.sock, buffer),
+            TlsConn::Server(stream) => poll_read!(stream.conn, stream.sock, buffer),
+        }
+    }
+
+    /// Hand plaintext bytes to the TLS layer without touching the socket
+    /// (issue 669): answers how many bytes the layer accepted, `0` while its
+    /// buffer is full. Flush with [`TlsConn::flush_out`] and retry.
+    pub fn write_plain(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use std::io::Write;
+        match self {
+            TlsConn::Client(stream) => stream.conn.writer().write(bytes),
+            TlsConn::Server(stream) => stream.conn.writer().write(bytes),
+        }
+    }
+
+    /// Hand the TLS layer's buffered bytes to the socket. `Ok(true)` = all
+    /// handed over; `Ok(false)` = the socket window is full right now (retry
+    /// on the next tick); `Err` = the channel is broken (issue 669).
+    pub fn flush_out(&mut self) -> std::io::Result<bool> {
+        match self {
+            TlsConn::Client(stream) => flush_tls!(stream.conn, stream.sock),
+            TlsConn::Server(stream) => flush_tls!(stream.conn, stream.sock),
         }
     }
 
