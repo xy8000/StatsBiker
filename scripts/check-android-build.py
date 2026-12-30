@@ -237,6 +237,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from android_build_gate.checks import check_all  # noqa: E402
 from android_build_gate.constants import (  # noqa: E402
+    ADAPTIVE_ICON_LAUNCHER_REL,
+    ADAPTIVE_ICON_ROUND_REL,
     ANDROID_TARGET,
     APP_IDENTIFIER,
     ARCH,
@@ -246,6 +248,8 @@ from android_build_gate.constants import (  # noqa: E402
     GEN_REL,
     GITIGNORE,
     GRADLE_REL,
+    ICON_BACKGROUND_REL,
+    ICON_FOREGROUND_REL,
     LAUNCH_TEST_REL,
     MANIFEST_REL,
     PAGE_SIZE_VALUE,
@@ -284,6 +288,12 @@ def _git_ignored(path: str) -> bool:
 def _is_secret_path(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     return name in SECRET_BASENAMES or name.endswith(SECRET_SUFFIXES)
+
+
+def _read_optional(rel: str) -> str | None:
+    """Read a repo-relative text file, None when it is absent (the gate reports it)."""
+    path = ROOT / rel
+    return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
 def main(argv: list[str]) -> int:
@@ -359,6 +369,14 @@ def main(argv: list[str]) -> int:
             "tracked_android": tracked_android,
             "tracked_secret_files": tracked_secret_files,
             "manifest": (ROOT / MANIFEST_REL).read_text(encoding="utf-8"),
+            # Issue 684: the Android adaptive launcher icon layers. A missing
+            # file is reported by the gate, not a crash here.
+            "adaptive_icon": {
+                "ic_launcher": _read_optional(ADAPTIVE_ICON_LAUNCHER_REL),
+                "ic_launcher_round": _read_optional(ADAPTIVE_ICON_ROUND_REL),
+                "background": _read_optional(ICON_BACKGROUND_REL),
+                "foreground": _read_optional(ICON_FOREGROUND_REL),
+            },
             "proguard": (ROOT / PROGUARD_REL).read_text(encoding="utf-8"),
             "gradle": (ROOT / GRADLE_REL).read_text(encoding="utf-8"),
             "verification_metadata": (
@@ -424,7 +442,9 @@ def main(argv: list[str]) -> int:
         "assertion in both android jobs, the release signing config in "
         "app/build.gradle.kts "
         "(conditional on keystore.properties, BE-97), the BE-93 manifest "
-        "(BT/location permissions, optional BLE feature), the BE-99 manifest "
+        "(BT/location permissions, optional BLE feature), the issue 684 adaptive launcher "
+        "icon (mipmap-anydpi-v26 ic_launcher and ic_launcher_round reference the full-bleed "
+        "#0E1116 background and the mark foreground drawables), the BE-99 manifest "
         "(the four recording foreground-service permissions, the one "
         "RideRecordingService with connectedDevice and exported=false, no other "
         "service or receiver), the BE-100 RideRecordingService.kt source contract and "

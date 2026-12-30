@@ -6982,7 +6982,8 @@ comment on issue #660 (read-only design card: the comment on
   with the opaque canvas fill and `overflow: hidden`, so a window shorter than
   the column clips it instead of scrolling.
 - **Plate**: the icon master `docs/brand/statsbiker-icon.svg` inlined unchanged
-  (the circle background of issue 655 and both `#1F5EFF` mark paths), no
+  (the rounded-square `rx=116` background of issue 684 and both `#1F5EFF` mark
+  paths), no
   radius, rim, filter or shadow, it does not theme. `ui/index.html` sits
   outside `scripts/check-token-usage.py` (which walks `ui/src`), so
   `ui/tests/start-picture.test.ts` pins the inline SVG to the master, the

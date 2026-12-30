@@ -29,7 +29,7 @@ Linux tarball, a Linux AppImage and a signed Android APK (see
   component-to-code map in
   [`docs/design-system/component-contract.md`](docs/design-system/component-contract.md).
 - [`docs/brand/README.md`](docs/brand/README.md) — the app-icon master
-  (`statsbiker-icon.svg`, circular `#0E1116` tile), the shipped icon sizes, the
+  (`statsbiker-icon.svg`, rounded-square `#0E1116` tile), the shipped icon sizes, the
   headless-Chromium render procedure and the Android launcher wiring decisions.
 - [`docs/architecture/README.md`](docs/architecture/README.md) — the architecture
   documentation in arc42 form: goals and constraints, context, solution strategy,

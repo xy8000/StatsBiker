@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- StatsBiker icon background: the circular brand canvas tile from
-     docs/brand/statsbiker-icon.svg (<circle cx="256" cy="256" r="256">
-     scaled to the 108 x 108 dp viewport: r = 54 about 54,54).
-     No mipmap-anydpi-v26 adaptive-icon XML references this drawable
-     (issue 655 decision, see docs/brand/README.md); it is kept geometrically
-     consistent with the master so a future adaptive icon starts from the same
-     circle. -->
+<!-- StatsBiker adaptive-icon background layer (issue 684): the brand canvas
+     colour #0E1116 from docs/brand/statsbiker-icon.svg, full-bleed on the
+     108 x 108 dp viewport (M0,0 H108 V108 H0 Z). No mask of its own — the
+     launcher clips the layer to the device's icon shape (circle, squircle,
+     rounded square, ...), so the tile reaches the slot edge in every shape.
+     Referenced by res/mipmap-anydpi-v26/ic_launcher.xml and ic_launcher_round.xml;
+     the legacy mipmap-*/ic_launcher*.png renders stay the API 24/25 fallback
+     (docs/brand/README.md). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -13,5 +14,5 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#0E1116"
-        android:pathData="M54,0 A54,54 0 1,0 54,108 A54,54 0 1,0 54,0 Z" />
+        android:pathData="M0,0 H108 V108 H0 Z" />
 </vector>
