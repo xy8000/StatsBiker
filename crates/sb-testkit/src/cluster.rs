@@ -17,9 +17,9 @@ use sb_ports::{
     ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterRidePosition, ClusterRideRead,
     ClusterServicePort, ClusterSessionState, ClusterSnapshot, ClusterTransportKind,
     ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, KnownDevice, LinkOutcome,
-    PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState, PortError, ProxiedReading,
-    PublishedPeripheral, RefusalReason, RefusedPeer, SessionCommand, SessionCommandAck, ThisDevice,
-    TrustedPeer,
+    PairingCode, PairingFailure, PairingOutcome, PeerAdvert, PeerReplicationState, PortError,
+    ProxiedReading, PublishedPeripheral, RefusalReason, RefusedPeer, SessionCommand,
+    SessionCommandAck, ThisDevice, TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -873,6 +873,9 @@ impl ClusterServicePort for FakeClusterService {
             .find(|peer| peer.id == device_id)
             .cloned()
         else {
+            data.pairing_outcome = Some(PairingOutcome::Failed {
+                reason: PairingFailure::HostNotFound,
+            });
             return self.build(&mut data);
         };
         let now_ms = data.clock.now_ms();

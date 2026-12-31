@@ -287,8 +287,13 @@ fn invalid_input_and_an_unknown_device_are_error_dtos() {
 
     let unknown = shell
         .cluster_pair_with_code("not-a-device", FAKE_PAIRING_CODE)
-        .expect_err("an unknown device is an error");
-    assert!(!unknown.retryable);
+        .expect("CLU-02: a host no longer nearby is a state outcome, not an error DTO");
+    let outcome = unknown
+        .pairing_outcome
+        .as_ref()
+        .expect("the host not found outcome rides in the DTO");
+    assert_eq!(outcome.state, "failed");
+    assert_eq!(outcome.reason.as_deref(), Some("host not found"));
 
     for error in [
         shell
