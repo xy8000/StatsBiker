@@ -3833,7 +3833,7 @@ describe("Settings live refresh (issue 692)", () => {
     const after = calls.length;
     await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 3);
     await flush();
-    expect(calls.length).toBe(after);
+    expect(calls).toHaveLength(after);
   });
 
   it("refreshes the cluster row every tick and retention/sync every tenth tick", async () => {

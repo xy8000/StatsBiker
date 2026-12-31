@@ -1474,18 +1474,8 @@ export function createFixtureTransport(name: string): Transport {
     }
     return undefined;
   };
-  const handleSessionCommand: FixtureCommandHandler = (command, args) => {
-    if (command === "step_scale") {
-      const delta =
-        typeof args?.delta === "number" && Number.isFinite(args.delta) ? args.delta : 0;
-      return Promise.resolve(scaleSnapshot(table.step_scale, delta));
-    }
-    if (command === "session_state") {
-      return Promise.resolve(scaleSnapshot(table.session_state));
-    }
-    if (command === "athlete_settings") {
-      return Promise.resolve(athleteSettingsAnswer());
-    }
+  const handleAthleteSettingsCommand: FixtureCommandHandler = (command, args) => {
+    if (command === "athlete_settings") return Promise.resolve(athleteSettingsAnswer());
     if (command === "save_max_hr" || command === "estimate_max_hr") {
       athleteSettings = structuredClone(table[command]);
       return Promise.resolve(athleteSettingsAnswer());
@@ -1501,6 +1491,17 @@ export function createFixtureTransport(name: string): Transport {
       athleteName = typeof request?.name === "string" ? request.name.trim() : "";
       athleteSettings = withAthleteName(athleteSettings);
       return Promise.resolve(athleteSettingsAnswer());
+    }
+    return undefined;
+  };
+  const handleSessionCommand: FixtureCommandHandler = (command, args) => {
+    if (command === "step_scale") {
+      const delta =
+        typeof args?.delta === "number" && Number.isFinite(args.delta) ? args.delta : 0;
+      return Promise.resolve(scaleSnapshot(table.step_scale, delta));
+    }
+    if (command === "session_state") {
+      return Promise.resolve(scaleSnapshot(table.session_state));
     }
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
@@ -1949,6 +1950,7 @@ export function createFixtureTransport(name: string): Transport {
     handlePairScanTimingCommand,
     handleFreeRideCommand,
     handleNoDeviceCommand,
+    handleAthleteSettingsCommand,
     handleSessionCommand,
     handleRetentionCommand,
     handleSyncCredentialCommand,

@@ -1878,7 +1878,7 @@ function pollTick(screen: ScreenSettings): void {
   );
   const retention = slow ? retentionState().catch(() => null) : Promise.resolve(null);
   const sync = slow ? syncStatus().catch(() => null) : Promise.resolve(null);
-  Promise.all([dto, cluster, retention, sync]).then(
+  void Promise.all([dto, cluster, retention, sync]).then(
     ([dtoNext, clusterNext, retentionNext, syncNext]) => {
       if (token !== pollToken) return;
       pollInFlight = false;
