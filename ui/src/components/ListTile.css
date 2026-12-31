@@ -4,8 +4,10 @@
  * inset on the title's cap centre (color.status.success), the name 13/400/18
  * in color.text.primary, the meta line 11/400/14 in color.text.secondary and
  * the status label 12/600/16 at the right edge. Fluid width (NFR-63); the row
- * is at least the master's 72 px and grows with its text at 200 % scaling
- * (style-guide §7 rule 1 — nothing truncates).
+ * is at least the master's 72 px and grows with its meta text at 200 % scaling
+ * (style-guide §7 rule 1). The title wraps by default; a device-name tile
+ * opts into the one-line ellipsis with `truncate-title` (`.sb-name-cell`,
+ * issue 732).
  *
  * The dot sits on the title's row (grid area dot, the title's line box is its
  * row), so centring it in that row is the cap-centre alignment of the

@@ -119,6 +119,7 @@ import { contentionNote, deviceLimitNote } from "../lib/contention";
 import { formatAge, formatMetricValue, formatPercent } from "../lib/format";
 import { DEVICES_CHANGED_ACTION, deviceKindLabel } from "./Pair";
 import { createDeviceStatus, deviceTone } from "../lib/deviceStatus";
+import { writeNameCell } from "../lib/nameCell";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the Devices screen handles (and the shell observes). */
@@ -1488,7 +1489,7 @@ export class ScreenDevices extends SbElement {
     cell.classList.add("sb-screen-devices__device-cell");
     const name = document.createElement("span");
     name.className = "sb-screen-devices__device-name";
-    name.textContent = row.line.name;
+    writeNameCell(name, row.line.name);
     cell.append(name);
     // The meta line is attached only when it adds information (ISSUE-234):
     // the read-only label, or the role word when it differs from the kind
@@ -1581,7 +1582,7 @@ export class ScreenDevices extends SbElement {
     head.className = "sb-screen-devices__panel-head";
     const title = document.createElement("h2");
     title.className = "sb-screen-devices__panel-title";
-    title.textContent = device.line.name;
+    writeNameCell(title, device.line.name);
     const meta = document.createElement("p");
     meta.className = "sb-screen-devices__panel-meta";
     meta.textContent = devicePanelMetaText(device);
@@ -1762,7 +1763,7 @@ export class ScreenDevices extends SbElement {
 
       const name = document.createElement("span");
       name.className = "sb-screen-devices__priority-name";
-      name.textContent = roleLabel(metric);
+      writeNameCell(name, roleLabel(metric));
 
       const orderRow = priorityRow(priorities, metric);
       const ids = orderRow === undefined ? [] : orderRow.deviceIds;

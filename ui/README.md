@@ -7370,3 +7370,27 @@ beside it.
   four 1 Hz repaints), `tests/cluster-css.test.ts` (resting tokens, label type, band 56 px, no
   animation), `e2e/cluster.spec.ts` (resting line on `cluster-mirror` and `cluster-reconnecting`,
   notice wins on `cluster-record-only`, band height 56 at both widths, 0 px band/members shift).
+
+## Long device names — one-line truncation (issue 732)
+
+- **One shared rule**: `ui/src/lib/nameCell.{css,ts}` (`.sb-name-cell` = `min-inline-size: 0`,
+  `overflow: hidden`, `text-overflow: ellipsis`, `white-space: nowrap`; `writeNameCell(el, name)`
+  writes the text, adds the class and repeats the full name in `title`; `clearNameCell` undoes it).
+  The accessible name is the text itself and stays complete — no `aria-label`.
+- **Surfaces**: `DeviceRow` (pre-ride, Pair connected), `ClusterRowWide` name text,
+  `ClusterRowPhone` name, `DeviceChip` label (via its own `render()` override over
+  `DotLabelChip`), the cluster remembered and lease names, the Devices L08 device cell, panel title
+  and priority name, and `ListTile` device titles through the new opt-in `truncate-title` boolean
+  (Home device line, Pair scan tile). Workout and permission ListTile titles keep wrapping.
+- **Recorded conflict**: style-guide §7 rule 1 (the "nothing truncates" reading in the component
+  headers) is superseded for device names by issue 732; NFR-63 ("the title truncates before a
+  control moves") is the authority. The four component header comments were updated.
+- **Deliberate exclusions**: the NavRail rail-foot label (`kind · name · state` ends in the state
+  word — style-guide §20 rule 3), the ScreenHeaderPhone subtitle, and prose lines that embed the
+  name (DeviceRow meta, cluster `__remembered-meta`, `__lease-owner` / `__lease-permit`): at 390 px
+  the remembered row is 73 px and the lease row 101 px with the 47-char name because of those
+  sentences, not the name cell.
+- **Tests**: `tests/name-cell-css.test.ts`, `src/lib/nameCell.test.ts`, the per-surface assertions
+  in the component/screen test files, and `e2e/long-device-name.spec.ts` (long name written into
+  the mounted name cell: row height equals the stock height, ellipsis active, `title` carries the
+  name, no layout violation at 390 / 1200 / 1440).

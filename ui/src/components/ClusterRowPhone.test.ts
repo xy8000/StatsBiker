@@ -42,7 +42,7 @@ describe("ClusterRowPhone rendering", () => {
     expect(el.classList.contains("sb-cluster-row-phone")).toBe(true);
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-cluster-row-phone__dot",
-      "sb-cluster-row-phone__name",
+      "sb-cluster-row-phone__name sb-name-cell",
       "sb-cluster-row-phone__meta",
       "sb-cluster-row-phone__trail",
       "sb-cluster-row-phone__rule"
@@ -164,6 +164,15 @@ describe("ClusterRowPhone rendering", () => {
     expect(el.actionSlot).toBe(slot);
     expect(el.querySelector(".sb-cluster-row-phone__action > button")).toBe(button);
     expect(slot.textContent).toBe("Pair…");
+  });
+  it("marks the name as a one-line name cell with the full name in title (issue 732)", async () => {
+    const long = "Garmin HRM-Pro Plus Heart Rate Monitor:1234567890";
+    const el = create({ ...SAMPLE, name: long });
+    await flush();
+    const name = el.querySelector<HTMLElement>(".sb-cluster-row-phone__name");
+    expect(name?.classList.contains("sb-name-cell")).toBe(true);
+    expect(name?.textContent).toBe(long);
+    expect(name?.getAttribute("title")).toBe(long);
   });
 });
 

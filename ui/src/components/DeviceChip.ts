@@ -15,12 +15,21 @@
 import "./DeviceChip.css";
 import { type StringKey } from "../copy/strings";
 import { DotLabelChip } from "../lib/labelChip";
+import { writeNameCell } from "../lib/nameCell";
 
 export class DeviceChip extends DotLabelChip {
   static readonly observedAttributes = ["label"];
 
   protected readonly hostClass = "sb-device-chip";
   protected readonly sampleKey: StringKey = "components.deviceChip.label";
+
+  protected override render(): void {
+    super.render();
+    // The label truncates on one line (`.sb-name-cell`, issue 732): a long
+    // device name keeps the chip at its 20 px master height.
+    const label = this.querySelector<HTMLElement>(".sb-device-chip__label")!;
+    writeNameCell(label, this.displayLabel);
+  }
 }
 
 if (!customElements.get("sb-device-chip")) {
