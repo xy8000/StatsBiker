@@ -64,7 +64,7 @@ Checks (one PASS/FAIL line each):
      in `WryActivity.getAppClass`.
   T9 every Kotlin class and method the Rust probe calls over JNI by name
      (`crates/sb-adapter-android/src/jni_bridge.rs`: `apiLevel`, `openSettings`,
-     `applyState`, … — sixteen methods plus the `Probe` and
+     `applyState`, … — nineteen methods plus the `Probe` and
      `RideRecordingService` classes) is a string in the APK's `classes*.dex`
      (#434): the release build is R8-minified, R8's default rule keeps only
      `native <methods>`, and the v0.1.20 release APK lost every one of those
@@ -1175,6 +1175,9 @@ VALID_JNI_METHODS = (
     "setScreenAwake",
     "leaveApp",
     "applyState",
+    "configureChannel",
+    "showLive",
+    "clearLive",
     "startService",
     "stopService",
     "peers",
