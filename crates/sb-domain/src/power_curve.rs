@@ -31,9 +31,17 @@
 //!   covers `min(ride length, 60 min)`.
 //! * **Average.** The half-up mean of the window, `Σ power × Δt / Δ` over
 //!   the window's full length with its zeros included — the same rounding
-//!   the summary's averages use ([`crate::summary`]). The best effort of a
+//!   the summary's averages use ([`crate::summary`]). The *raw best* of a
 //!   duration is the highest such mean over every window of that length the
 //!   ride holds.
+//! * **Monotonic envelope.** The *reported* point of a duration is the lower
+//!   of its raw best mean and the reported point of the next shorter
+//!   standard duration, so the emitted curve never rises with duration
+//!   (DATA-15, issue 700). Only a non-multiple pair of standard durations
+//!   (20 s→30 s, 2→5 min, 20→30 min, 30→45 min, 45→60 min) can have a raw
+//!   rise — between whole multiples the raw mean cannot rise — and that rise
+//!   is never displayed. Every reported value is a power the ride sustained
+//!   for at least that duration: the cap only understates, never overstates.
 
 use std::collections::BTreeMap;
 
@@ -77,6 +85,7 @@ pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint>
         return Vec::new();
     };
     let mut curve = Vec::new();
+    let mut previous: Option<u16> = None;
     for duration_s in POWER_CURVE_DURATIONS_S {
         let length_ms = i64::from(duration_s) * 1_000;
         if length_ms > duration_ms {
@@ -85,10 +94,15 @@ pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint>
         let best_watt_ms = timeline.best_window(length_ms);
         // Half-up mean over the window's length, the summary's rounding.
         let length_ms = u64::try_from(length_ms).unwrap_or(u64::MAX);
-        let watts = (best_watt_ms + length_ms / 2) / length_ms;
+        let raw_watts = (best_watt_ms + length_ms / 2) / length_ms;
+        let raw_watts = u16::try_from(raw_watts).unwrap_or(u16::MAX);
+        // The monotone envelope over the ascending ladder (DATA-15, issue
+        // 700): round first, clamp after, so the emitted curve never rises.
+        let watts = previous.map_or(raw_watts, |prev| raw_watts.min(prev));
+        previous = Some(watts);
         curve.push(PowerCurvePoint {
             duration_s,
-            best_power_w: Watt::saturating(u16::try_from(watts).unwrap_or(u16::MAX)),
+            best_power_w: Watt::saturating(watts),
         });
     }
     curve
@@ -448,7 +462,9 @@ mod tests {
                 (30, 200),
                 (60, 200),
                 (120, 195),
-                (300, 196),
+                // The raw 5 min best is 196 W (a rise over 2 min's 195 W);
+                // the monotone envelope caps it at the 2 min point.
+                (300, 195),
                 (600, 195),
                 (1_200, 195),
                 (1_800, 195),
@@ -457,6 +473,119 @@ mod tests {
             "50 min ride with 4 s silences every 2 min: every standard \
              duration up to 45 min is reported, none above the ride's length"
         );
+    }
+
+    /// DATA-15 monotonic envelope: a genuine raw rise between two
+    /// non-multiple standard durations is capped at the next shorter point.
+    /// The pattern is 1 Hz, 90 s at 300 W then 30 s at 150 W, repeating —
+    /// 2 min 263 W, raw 5 min 270 W, reported 5 min 263 W.
+    #[test]
+    fn data_15_a_non_multiple_rise_is_capped_to_the_previous_point() {
+        let powers: Vec<u16> = (0..1_200)
+            .map(|second| if second % 120 < 90 { 300 } else { 150 })
+            .collect();
+        assert_eq!(
+            curve_of_hz_ride(&powers),
+            vec![
+                (1, 300),
+                (5, 300),
+                (10, 300),
+                (20, 300),
+                (30, 300),
+                (60, 300),
+                (120, 263),
+                (300, 263),
+                (600, 263),
+                (1_200, 263),
+            ],
+            "a 90 s / 30 s interval ride rises at 2 min -> 5 min raw \
+             (263 W -> 270 W); the envelope reports 263 W at both"
+        );
+    }
+
+    /// DATA-15 monotonic envelope: the zero-fill of the 2026-12-30 gap rule
+    /// is itself a source of a raw rise — 1 Hz 250 W with a 4 s silence
+    /// every 20 s gives 20 s 213 W and raw 30 s 225 W; the reported 30 s
+    /// point is capped at 213 W.
+    #[test]
+    fn data_15_a_gap_rise_between_twenty_and_thirty_seconds_is_capped() {
+        let samples: Vec<Sample> = (0..1_200)
+            .filter(|second| second % 20 < 16)
+            .enumerate()
+            .map(|(seq, second)| power_sample(seq as u64 + 1, second * 1_000, 250))
+            .collect();
+        let curve = curve_at_pairs(&samples, 1_200_000);
+        assert_eq!(
+            curve,
+            vec![
+                (1, 250),
+                (5, 250),
+                (10, 250),
+                (20, 213),
+                (30, 213),
+                (60, 213),
+                (120, 213),
+                (300, 213),
+                (600, 213),
+                (1_200, 213),
+            ],
+            "a 4 s silence every 20 s rises 20 s -> 30 s raw (213 W -> 225 W); \
+             the envelope reports 213 W at both"
+        );
+    }
+
+    /// DATA-15 monotonic envelope: over the whole emitted vector no point is
+    /// higher than the point before it — for an interval ride, a ride with
+    /// silences and a 5 min / 5 min block ride alike.
+    #[test]
+    fn data_15_the_curve_never_rises_with_duration() {
+        let assert_non_increasing = |powers: &[u16], label: &str| {
+            let curve = curve_of_hz_ride(powers);
+            assert!(!curve.is_empty(), "{label}: the ride reports a curve");
+            for pair in curve.windows(2) {
+                assert!(
+                    pair[1].1 <= pair[0].1,
+                    "{label}: {} s at {} W rises above {} s at {} W",
+                    pair[1].0,
+                    pair[1].1,
+                    pair[0].0,
+                    pair[0].1
+                );
+            }
+        };
+
+        // 90 s at 300 W + 30 s at 150 W, 20 min.
+        let intervals: Vec<u16> = (0..1_200)
+            .map(|second| if second % 120 < 90 { 300 } else { 150 })
+            .collect();
+        assert_non_increasing(&intervals, "interval ride");
+
+        // 5 min at 325 W + 5 min at 162 W, 60 min (the canonical single-ride
+        // counter-example: raw 30 min 244 W, raw 45 min 253 W).
+        let blocks: Vec<u16> = (0..3_600)
+            .map(|second| if second % 600 < 300 { 325 } else { 162 })
+            .collect();
+        assert_non_increasing(&blocks, "5 min block ride");
+
+        // A ride with a 4 s silence every 20 s is checked on its own sample
+        // series (a silence is a missing sample, not a zero sample).
+        let samples: Vec<Sample> = (0..1_200)
+            .filter(|second| second % 20 < 16)
+            .enumerate()
+            .map(|(seq, second)| power_sample(seq as u64 + 1, second * 1_000, 250))
+            .collect();
+        let curve = curve_at_pairs(&samples, 1_200_000);
+        assert!(!curve.is_empty());
+        for pair in curve.windows(2) {
+            assert!(
+                pair[1].1 <= pair[0].1,
+                "silences: {} s at {} W rises above {} s at {} W",
+                pair[1].0,
+                pair[1].1,
+                pair[0].0,
+                pair[0].1
+            );
+        }
     }
 
     /// DATA-15 gap rule: uncovered time before the first reading and after
