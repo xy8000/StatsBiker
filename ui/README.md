@@ -6719,9 +6719,8 @@ The Intervals.icu destination row of the Sync screen reads the replicated
     transport word and the owned kinds (`Trainer, Heart rate`, `—` when none).
     No weight, reach or score: the view carries none by construction (NFR-55).
   - **`QUORUM`** — the `Quorum 2 of 3` chip (`Quorum 1 of 2 · pair` at N = 2),
-    the `held` / `no quorum` word, `This device · Main`, the drop rule's
-    `reconnecting cluster` word while `session.reconnecting` and the CLU-20
-    `STORE — complete replica on every member …` line.
+    the `held` / `no quorum` word, `This device · Main` and the drop rule's
+    `reconnecting cluster` word while `session.reconnecting`.
   - **`LEASES`** — one row per peripheral: three score bars (4/8/12 px, filled
     by `lease.score`, `aria-label` `link score N of 3`), the owner with the
     capability word and `· via <device>` on the proxied path, the active permit
@@ -6740,7 +6739,7 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   `capabilityWord`, `leaseStateWord`, `permitTtlText`, `quorumChipText`,
   `noticeText`, `deviceKindWord`, `ownsText`.
 - **Copy** — `screens.cluster.session.*` (sections, roles, presence, quorum,
-  store, reconnecting, scoreLabel/scoreOutOf, lease.*, known.*, capability.*,
+  reconnecting, scoreLabel/scoreOutOf, lease.*, known.*, capability.*,
   ttlLeft, via, notice.<kind>).
 - **No new command** (the registry stays at 8), no `cluster_take_over`, no Rust
   change — the session and KNOWN DTOs landed with CS-03 and CS-08.
@@ -6749,7 +6748,7 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   `null`, heart-rate with priority 1); the other sets keep `known: []`.
 - **Tests** — `ui/src/screens/Cluster.test.ts` describe "Cluster session block
   (CS-12 …)": the word helpers and pass-throughs, the pre-ride state (members,
-  pair chip, `STORE —` line, lease without an active permit, read-only KNOWN,
+  pair chip, lease without an active permit, read-only KNOWN,
   empty band), the running state (active permit with fence and TTL, TTL
   rebuild on the 1 Hz tick, three members, two KNOWN rows), the notice band
   (one notice, newest kind, every kind worded, cleared to hidden), reconnecting
@@ -7210,7 +7209,7 @@ Penpot).
   status head -> notice band -> `Cluster members` (from `session.members[]`: own row `this device`,
   role word, bars from the paired peer, `Unpair`) -> `Not in the cluster` (this device when not in
   the membership table, paired non-members, nearby-only, refused-only) -> `Leases` -> `Remembered`
-  (read-only, from `session.known`, after `Leases`) -> `STORE —` line. The per-device state word,
+  (read-only, from `session.known`, after `Leases`). The `STORE —` line was removed in issue 693. The per-device state word,
   the 8 px state dot and the wide `STATE` column are gone; the three bars stay. Helpers:
   `clusterStatusWord`, `clusterStatusMark`, `clusterMemberRows`, `clusterNotInClusterRows`,
   `clusterRememberedRows`; `clusterDeviceRows` and `clusterStateWord` are removed.

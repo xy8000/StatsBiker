@@ -1327,9 +1327,6 @@ export const strings = {
           pair: "pair",
           noQuorum: "no quorum"
         },
-        // CLU-20's completeness statement — the DSN-10 `STORE —` line.
-        store:
-          "STORE — complete replica on every member · any one device works alone with the others off · a joiner is complete when its snapshot lands",
         // Q19/Q20: the drop rule's overview word.
         reconnecting: "reconnecting cluster",
         // CLU-15 / CLU-19: the link score as three bars, never a number.

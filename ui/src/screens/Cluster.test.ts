@@ -900,6 +900,9 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector(".sb-screen-cluster__band")).toBeNull();
     expect(screen.querySelector(".sb-screen-cluster__session-empty")).toBeNull();
     expect(screen.querySelector(".sb-screen-cluster__leases-table")).toBeNull();
+    // issue 693: no STORE — line element or wrapper in the no-session state.
+    expect(screen.querySelector(".sb-screen-cluster__store")).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__session-foot")).toBeNull();
   });
 
   it("shows the scanning line with the shared ring and the word while discovery is scanning (issue 499)", async () => {
@@ -3136,9 +3139,9 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     );
     // Q19/Q20: no separate reconnecting line under LEASES any more.
     expect(screen.querySelector(".sb-screen-cluster__quorum-reconnect")).toBeNull();
-    expect(screen.querySelector(".sb-screen-cluster__store")?.textContent).toBe(
-      "STORE — complete replica on every member · any one device works alone with the others off · a joiner is complete when its snapshot lands"
-    );
+    // issue 693: the STORE — line is gone (no element, no wrapper) in the session.
+    expect(screen.querySelector(".sb-screen-cluster__store")).toBeNull();
+    expect(screen.querySelector(".sb-screen-cluster__session-foot")).toBeNull();
 
     // CLU-07 / CLU-15: nothing is written, so the row shows NO active permit.
     const lease = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');

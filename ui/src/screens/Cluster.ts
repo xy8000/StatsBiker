@@ -818,8 +818,6 @@ interface ClusterParts {
   leasesEmpty: HTMLParagraphElement;
   rememberedSection: HTMLElement;
   rememberedList: HTMLUListElement;
-  sessionFoot: HTMLDivElement;
-  storeLine: HTMLParagraphElement;
   compactPair: ButtonPrimary;
   pairingShell: DialogShell;
   pairingForm: DialogForm;
@@ -1097,7 +1095,8 @@ export class ScreenCluster extends SbElement {
 
     // Section order (issue 668, design comment §1): status head -> notice
     // band (only while a session runs) -> Cluster members -> Not in the
-    // cluster -> Leases -> Remembered (only while non-empty) -> Store line.
+    // cluster -> Leases -> Remembered (only while non-empty). The STORE —
+    // line was removed in issue 693.
     // `Cluster members` attaches only while a session runs with rows; `Not in
     // the cluster` only while it has rows; the remembered list only while the
     // session carries entries.
@@ -1108,7 +1107,6 @@ export class ScreenCluster extends SbElement {
     if (session !== null) {
       blocks.push(parts.leasesSection);
       if (clusterRememberedRows(dto).length > 0) blocks.push(parts.rememberedSection);
-      blocks.push(parts.sessionFoot);
     }
     parts.sections.replaceChildren(...blocks);
     if (session !== null) this.renderSession(parts, session);
@@ -1402,7 +1400,6 @@ export class ScreenCluster extends SbElement {
   private renderSession(parts: ClusterParts, session: ClusterSessionDto): void {
     this.renderBand(parts, session);
     this.renderLeases(parts, session);
-    parts.storeLine.textContent = t("screens.cluster.session.store");
   }
 
   /** CLU-12: the reserved 56 px band holds one notice (or none) — never a stack. */
@@ -2253,14 +2250,6 @@ export class ScreenCluster extends SbElement {
     leasesEmpty.hidden = true;
     leasesSection.append(leasesLabel, leasesRule, leasesTable, leasesEmpty);
 
-    // ---- the session's quiet line (CLU-20) --------------------------------
-    const sessionFoot = document.createElement("div");
-    sessionFoot.className = "sb-screen-cluster__session-foot";
-    const storeLine = document.createElement("p");
-    storeLine.className = "sb-screen-cluster__store";
-    storeLine.textContent = t("screens.cluster.session.store");
-    sessionFoot.append(storeLine);
-
     const compactPair = document.createElement("sb-button-primary") as ButtonPrimary;
     compactPair.classList.add("sb-screen-cluster__pair");
     compactPair.applyProps({
@@ -2396,8 +2385,6 @@ export class ScreenCluster extends SbElement {
       leasesEmpty,
       rememberedSection,
       rememberedList,
-      sessionFoot,
-      storeLine,
       compactPair,
       pairingShell,
       pairingForm,
