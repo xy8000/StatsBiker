@@ -305,7 +305,10 @@ const TREE_ROUTES: readonly string[] = [
   "/?route=workout&fixture=cluster-record-only",
   "/?route=workout&fixture=cluster-connected",
   "/?route=workout&fixture=cluster-queued",
-  "/?route=workout&fixture=cluster-resolved"
+  "/?route=workout&fixture=cluster-resolved",
+  // Issue 695: the mirrored workout read (the ride hosted by LP-XPS 15).
+  "/?route=workout&fixture=cluster-mirror-ride",
+  "/?route=workout&fixture=cluster-mirror-ride-paused"
 ];
 
 test("the accessibility tree of every screen and the strip carries no rating, rank or weight (NFR-55)", async ({

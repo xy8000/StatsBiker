@@ -1,0 +1,317 @@
+{
+  "thisDevice": {
+    "id": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+    "shortId": "8f3c",
+    "name": "LP-XPS 15",
+    "platform": "laptop",
+    "transport": "wired"
+  },
+  "nearby": [
+    {
+      "deviceId": "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b",
+      "shortId": "b07d",
+      "name": "Tab S6",
+      "platform": "phone",
+      "transport": "wifi",
+      "paired": false,
+      "connected": false,
+      "linkLevel": 0,
+      "refusedReason": null
+    }
+  ],
+  "paired": [
+    {
+      "deviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+      "name": "Pixel 8",
+      "platform": "phone",
+      "pairedAtMs": 1798342697000,
+      "keyPinned": true,
+      "connected": true,
+      "lastSeenAgeMs": 400,
+      "linkLevel": 3,
+      "clusterState": "synced",
+      "replication": {
+        "state": "current",
+        "pendingCount": 0,
+        "lastConvergedAtMs": 1798342697318,
+        "lastHlc": {
+          "physMs": 1798342697318,
+          "logical": 0,
+          "deviceShortId": "8f3c"
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "deviceId": "c5e2f7a1b3d4e5f60718293a4b5c6d7e",
+      "name": "ThinkPad",
+      "platform": "laptop",
+      "askedAtMs": 1798340000000,
+      "reason": "not in the trust list"
+    }
+  ],
+  "pairing": null,
+  "pairingOutcome": null,
+  "protocolVersion": 2,
+  "dataVersion": 36,
+  "discovery": "settled",
+  "clusterState": "synced",
+  "clusterStatus": "synced",
+  "session": {
+    "sessionId": "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
+    "rideId": "ride-6a1f0c2e",
+    "role": "main",
+    "fence": 7,
+    "quorum": {
+      "members": 2,
+      "quorum": 1,
+      "held": true,
+      "pair": true
+    },
+    "members": [
+      {
+        "deviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "name": "LP-XPS 15",
+        "platform": "laptop",
+        "role": "main",
+        "presence": "current",
+        "transport": "wired",
+        "owns": [
+          "trainer"
+        ],
+        "displayOnly": false
+      },
+      {
+        "deviceId": "a41f0b2c3d4e5f60718293a4b5c6d7e8",
+        "name": "Pixel 8",
+        "platform": "phone",
+        "role": "mirrored",
+        "presence": "current",
+        "transport": "wifi",
+        "owns": [
+          "heart_rate"
+        ],
+        "displayOnly": false
+      }
+    ],
+    "leases": [
+      {
+        "peripheralId": "tacx-neo-2t",
+        "name": "Tacx NEO 2T",
+        "kind": "trainer",
+        "ownerDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "ownerDeviceName": "LP-XPS 15",
+        "capability": "control",
+        "score": 3,
+        "rssiDbm": -52,
+        "rttP95Ms": 18,
+        "lossPermille": 2,
+        "activePermit": null,
+        "state": "permit",
+        "viaDeviceId": null,
+        "viaDeviceName": null,
+        "receivedAgeMs": null
+      }
+    ],
+    "reconnecting": false,
+    "recordOnly": false,
+    "known": [
+      {
+        "deviceId": "11aa22bb33cc44dd55ee66ff77889900",
+        "name": "Wahoo Kickr",
+        "role": "control",
+        "priority": null,
+        "rememberedByDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+        "rememberedByDeviceName": "LP-XPS 15"
+      }
+    ],
+    "notice": null,
+    "ride": {
+      "rideId": "ride-6a1f0c2e",
+      "phase": "running",
+      "hostDeviceId": "9c1f4a2b7d8e3f6051a2b3c4d5e6f708",
+      "hostDeviceName": "LP-XPS 15",
+      "workoutId": "starter-sweet-spot-3x10",
+      "name": "Sweet Spot 3 × 10",
+      "description": "Three ten-minute blocks at 90 % FTP.",
+      "plan": {
+        "workoutId": "starter-sweet-spot-3x10",
+        "name": "Sweet Spot 3 × 10",
+        "repeatCount": 3,
+        "blocks": [
+          {
+            "index": 0,
+            "label": "Warm-up",
+            "kind": "warmup",
+            "durationS": 600,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 66
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 1,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 90
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 2,
+            "label": "2 min at 60 %",
+            "kind": "recovery",
+            "durationS": 120,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 60
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 3,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 90
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 4,
+            "label": "2 min at 60 %",
+            "kind": "recovery",
+            "durationS": 120,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 60
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 5,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 90
+              }
+            },
+            "cadenceRpm": null
+          },
+          {
+            "index": 6,
+            "label": "Cool-down",
+            "kind": "cooldown",
+            "durationS": 360,
+            "target": {
+              "kind": "power",
+              "value": {
+                "kind": "percentFtp",
+                "percent": 50
+              }
+            },
+            "cadenceRpm": null
+          }
+        ],
+        "totalDurationS": 3000,
+        "totalWorkKj": 518,
+        "checksum": "fnv1a64:0123456789abcdef"
+      },
+      "repeat": {
+        "count": 3,
+        "min": 1,
+        "max": 99
+      },
+      "blockIndex": 5,
+      "blockCount": 7,
+      "repeatIndex": 1,
+      "elapsedMs": 2250000,
+      "remainingMs": 750000,
+      "freeRide": false,
+      "targetW": 203,
+      "controlMode": "erg",
+      "scalePercent": 100,
+      "ftpW": 225,
+      "startScalePercent": 100,
+      "effectiveFtpW": 225,
+      "canScaleUp": true,
+      "canScaleDown": true,
+      "freeTargetMinW": 25,
+      "freeTargetMaxW": 1500,
+      "freeTargetStepW": 5,
+      "gearLevel": null,
+      "desired": {
+        "watts": 203,
+        "mode": "erg",
+        "scale": "100",
+        "gear": null
+      },
+      "metrics": {
+        "powerW": 218,
+        "powerAgeMs": 180,
+        "heartRateBpm": 142,
+        "heartRateAgeMs": 260,
+        "cadenceRpm": 87,
+        "cadenceAgeMs": 190,
+        "powerVia": "Tacx NEO 2T",
+        "heartRateVia": "Garmin HRM"
+      },
+      "graph": [
+        {
+          "tMs": -4000,
+          "powerW": 214,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": -3000,
+          "powerW": 219,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": -2000,
+          "powerW": 216,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": -1000,
+          "powerW": 221,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 0,
+          "powerW": 218,
+          "heartRateBpm": 142
+        }
+      ],
+      "seq": 412,
+      "tick": 412,
+      "nowMs": 1798342997000
+    }
+  }
+}

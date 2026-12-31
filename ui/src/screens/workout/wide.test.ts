@@ -1,6 +1,9 @@
 // <sb-screen-workout> wide L03 Ride tests (UI-20; LIVE-02, LIVE-03, issue 348).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import clusterMirrorRideFixture from "../../../tests/fixtures/cluster-state-mirror-ride.json";
+import type { ClusterRideDto, ClusterSessionDto } from "../../ipc";
+import { mirrorSessionDto } from "./mirror";
 import { BottomBarTwoAction } from "../../components/BottomBarTwoAction";
 import { OverviewStrip } from "../../components/OverviewStrip";
 import { ScaleStepper } from "../../components/ScaleStepper";
@@ -1070,6 +1073,48 @@ describe("04 Workout screen — wide fullscreen toggle (issues 658, 691)", () =>
   it("does not render the fullscreen toggle in the compact phone composition", async () => {
     const screen = await renderDto(fixtureDto());
     expect(screen.querySelector(".sb-screen-workout__fullscreen")).toBeNull();
+  });
+
+  it("renders the mirrored wide ride with the host in the role slot and the sparse 1 Hz graph (issue 695)", async () => {
+    const state = structuredClone(clusterMirrorRideFixture) as unknown as {
+      session: ClusterSessionDto | null;
+    };
+    const session = state.session;
+    const ride = session?.ride ?? null;
+    if (session === null || ride === null) throw new Error("mirror-ride fixture has no ride");
+    const screen = await renderWideScreen(
+      mirrorSessionDto(ride as ClusterRideDto, session, ride.nowMs ?? 0)
+    );
+    screen.clusterSession = session;
+    await flush();
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+    const roleSlot = screen.querySelector<HTMLElement>(".sb-screen-workout__role");
+    expect(roleSlot?.hidden).toBe(false);
+    expect(roleSlot?.textContent).toBe("Mirrored · LP-XPS 15 leads");
+    // The document's 1 Hz series reaches the wide chart model.
+    expect(wideGraph(screen).samples.length).toBe(5);
+    // The scale stepper and the mode switch sit in the wide footer as on the host.
+    expect(screen.querySelector(".sb-screen-workout__wide-bar sb-scale-stepper")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-bar sb-segmented-control")).not.toBeNull();
+  });
+
+  it("renders a mirrored wide ride whose graph is still empty (first seconds of a mirror)", async () => {
+    const state = structuredClone(clusterMirrorRideFixture) as unknown as {
+      session: ClusterSessionDto | null;
+    };
+    const session = state.session;
+    const ride = session?.ride ?? null;
+    if (session === null || ride === null) throw new Error("mirror-ride fixture has no ride");
+    const empty = { ...ride, graph: [] };
+    const screen = await renderWideScreen(
+      mirrorSessionDto(empty, session, ride.nowMs ?? 0)
+    );
+    screen.clusterSession = session;
+    await flush();
+    expect(wideGraph(screen).samples).toEqual([]);
+    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
   });
 });
 
