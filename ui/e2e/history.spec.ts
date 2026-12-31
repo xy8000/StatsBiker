@@ -514,6 +514,28 @@ test("L12 History multi-select at 1440 px: checkbox column plan, Select all, fil
   expect(Math.round(headCheckBox.width)).toBe(44);
   expect(Math.round(headCheckBox.height)).toBe(44);
 
+  // The header band cell is a static cell and covers the checkbox column like
+  // every other caption cell (issue 728): a positioned th paints above the
+  // `.sb-table-surface` inset rim and lifted the band's top edge 1 px there.
+  const headerPositions = await screen
+    .locator(".sb-screen-history__wide-table thead th")
+    .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).position));
+  expect(headerPositions.length).toBeGreaterThan(0);
+  expect(headerPositions.every((position) => position === "static")).toBe(true);
+  const band = page.locator(".sb-screen-history__wide-table thead");
+  const bandBox = await band.boundingBox();
+  const headCellBox = await band
+    .locator("th[data-column='checkbox']")
+    .boundingBox();
+  if (bandBox === null || headCellBox === null) throw new Error("header band has no box");
+  expect(Math.round(bandBox.height)).toBe(40);
+  expect(Math.round(headCellBox.height)).toBe(40);
+  expect(headCellBox.y).toBeCloseTo(bandBox.y, 1);
+  // The 44 px hit stays centred on the band (within half a pixel).
+  const headCentre = headCheckBox.y + headCheckBox.height / 2;
+  const bandCentre = bandBox.y + bandBox.height / 2;
+  expect(Math.abs(headCentre - bandCentre)).toBeLessThanOrEqual(0.5);
+
   // Checking one row: partial selection -> indeterminate header, the shared
   // wide footer shows `Delete 1…` and `Sync 1`.
   const footer = page.locator("sb-laptop-shell .sb-wide-action-bar");
