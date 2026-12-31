@@ -329,6 +329,22 @@ test("the session rows read the mirrored member, the drop rule and the record-on
       "Quorum 1 of 2 · pair"
     );
     await expect(screen.locator(".sb-screen-cluster__band")).toBeVisible();
+    // Issue 697: with no notice the band shows the resting status line for
+    // the settled word (`synced`), and the notice row is hidden.
+    await expect(screen.locator(".sb-screen-cluster__resting")).toBeVisible();
+    await expect(screen.locator(".sb-screen-cluster__resting-label")).toHaveText(
+      "Session healthy · all devices in sync"
+    );
+    await expect(screen.locator(".sb-screen-cluster__resting")).toHaveAttribute(
+      "data-status",
+      "synced"
+    );
+    await expect(screen.locator(".sb-screen-cluster__notice")).toBeHidden();
+    const mirrorBand = await screen.locator(".sb-screen-cluster__band").boundingBox();
+    if (mirrorBand === null) throw new Error("the resting band has no box");
+    expect(Math.round(mirrorBand.height), `band height at ${width} px`).toBe(56);
+    const mirrorMembers = await screen.locator(".sb-screen-cluster__members-list").boundingBox();
+    if (mirrorMembers === null) throw new Error("the members list has no box");
     await expect(members).toHaveCount(2);
     // DTO order (the core sorts by deviceId): LP-XPS 15 (Main) then own row.
     await expect(members.nth(0)).toContainText("LP-XPS 15 · laptop");
@@ -365,6 +381,14 @@ test("the session rows read the mirrored member, the drop rule and the record-on
       "reconnecting cluster"
     );
     await expect(screen.locator(".sb-screen-cluster__status-role")).toHaveText("Mirrored · ");
+    // Issue 697: the resting line follows the drop rule's settled word.
+    await expect(screen.locator(".sb-screen-cluster__resting-label")).toHaveText(
+      "Reconnecting · the session keeps running here"
+    );
+    await expect(screen.locator(".sb-screen-cluster__resting")).toHaveAttribute(
+      "data-status",
+      "reconnecting"
+    );
     await expect(members).toHaveCount(2);
     const lost = screen.locator(".sb-screen-cluster__lease");
     await expect(lost).toHaveCount(1);
@@ -386,12 +410,26 @@ test("the session rows read the mirrored member, the drop rule and the record-on
     await expect(screen.locator(".sb-screen-cluster__notice-label")).toHaveText(
       "No trainer · record only"
     );
-    if (width === 1440) {
-      // The reserved notice band keeps its 56 px (CS-12, DSN-10).
-      const band = await screen.locator(".sb-screen-cluster__band").boundingBox();
-      if (band === null) throw new Error("the notice band has no box");
-      expect(Math.round(band.height)).toBe(56);
-    }
+    // Issue 697: a notice wins the band; the resting row is hidden.
+    await expect(screen.locator(".sb-screen-cluster__resting")).toBeHidden();
+    await expect(screen.locator(".sb-screen-cluster__band")).toHaveAttribute(
+      "data-notice",
+      "record_only"
+    );
+    // The reserved notice band keeps its 56 px at both widths (CS-12, DSN-10).
+    const noticeBand = await screen.locator(".sb-screen-cluster__band").boundingBox();
+    if (noticeBand === null) throw new Error("the notice band has no box");
+    expect(Math.round(noticeBand.height), `band height at ${width} px`).toBe(56);
+    // 0 px shift across the two band states (cross-fixture: the static fixtures
+    // cannot toggle a notice inside one page load): the band box and the
+    // `Cluster members` list keep their y on the resting (cluster-mirror) and
+    // notice (cluster-record-only) fixtures at the same width.
+    expect(Math.round(noticeBand.y), `band y at ${width} px`).toBe(Math.round(mirrorBand.y));
+    const noticeMembers = await screen.locator(".sb-screen-cluster__members-list").boundingBox();
+    if (noticeMembers === null) throw new Error("the members list has no box");
+    expect(Math.round(noticeMembers.y), `members y at ${width} px`).toBe(
+      Math.round(mirrorMembers.y)
+    );
     await expect(screen.locator(".sb-screen-cluster__lease")).toHaveCount(0);
     await expect(screen.locator(".sb-screen-cluster__session-empty")).toContainText(
       "No peripheral in the inventory — a record-only ride until one connects."

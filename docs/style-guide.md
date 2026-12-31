@@ -395,6 +395,14 @@ two-line box, never a dialog, and carry **no action slots** — the two-slot gro
 belongs to the ERG setpoint notice (requirements §9.7) — so the box's geometry
 and everything around it are unchanged when one appears.
 
+The Cluster screen's reserved 56 px band is never empty while a session runs
+(issue 697): with no notice open it shows a one-line resting status read from
+`clusterStatus` (`Session healthy · all devices in sync` on `synced`, one
+sentence per settled word), in the notice row's anatomy — an 8 px tone dot in
+the §2 tone of its state and a `type.label` label in `color.text.primary` — with
+no severity icon and no action slot; a notice replaces it in the same box
+without moving anything.
+
 ### The mesh status strip
 
 Mesh presence and peripheral control are a **status display**, not a notice: the
@@ -623,7 +631,8 @@ Rules:
    four C1/C2 permutations (NFR-30).
 3. Review checklist, applied to every UI change: no hard-coded primary; no
    layout animation; no colour-only status; the reserved box present when empty
-   (status row on the phone, rail on the laptop); every number tabular; the six
+   (status row on the phone, rail on the laptop, the Cluster screen's 56 px
+   notice band with its resting status line); every number tabular; the six
    workout numbers unchanged in count and order.
 4. A new visual value is added here in the same PR that uses it. The style guide
    is a deliverable (PLT-14), not documentation written after the fact.

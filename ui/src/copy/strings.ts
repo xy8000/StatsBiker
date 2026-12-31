@@ -1379,6 +1379,18 @@ export const strings = {
           no_eligible_main: "No eligible Main · every link is marginal",
           pairing_request: "Pairing request · a device wants to pair",
           record_only: "No trainer · record only"
+        },
+        // Issue 697: the band's resting status line — shown while a session
+        // runs with no notice open, derived from `clusterStatus`. The band's
+        // empty state, not a notice: one row, one sentence per settled word.
+        resting: {
+          synced: "Session healthy · all devices in sync",
+          syncing: "Catching up · changes are on their way",
+          joining: "Joining · the session snapshot is on its way",
+          noQuorum: "No quorum · recording continues, writes wait",
+          reconnecting: "Reconnecting · the session keeps running here",
+          degraded: "Degraded · a device is behind, data may lag",
+          error: "Sync error · an exchange with a device failed"
         }
       },
       actions: {

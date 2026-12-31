@@ -6711,10 +6711,15 @@ The Intervals.icu destination row of the Sync screen reads the replicated
   Cluster screen from `ClusterStateDto.session`, drawn above `THIS DEVICE`
   (DSN-10 order):
   - the reserved **56 px notice band** (`sb-screen-cluster__band`) holding one
-    notice or none — never a stack; `data-kind` and `data-severity` carry the
+    visible row — a notice while one is open, the resting status line otherwise
+    (issue 697), never a stack; `data-kind` and `data-severity` carry the
     DTO words, the label is the `screens.cluster.session.notice.<kind>` string.
     Ten kinds are worded (the eight drawn DSN-10 kinds, `no_eligible_main` and
-    `record_only`); an unknown kind prints as-is.
+    `record_only`); an unknown kind prints as-is. With no notice open the
+    band's second persistent row `.sb-screen-cluster__resting` shows one line
+    derived from `clusterStatus` in the notice row's anatomy (8 px tone dot +
+    `type.label` label), `band[data-state]` reads `notice` / `resting` /
+    `empty`.
   - **`MEMBERS`** — one row per member: the role word, the presence word, the
     transport word and the owned kinds (`Trainer, Heart rate`, `—` when none).
     No weight, reach or score: the view carries none by construction (NFR-55).
@@ -7315,3 +7320,30 @@ beside it.
 - **Tests**: `Settings.test.ts` (replicated FTP change visible within one poll, open dialog
   guard, unchanged poll renders nothing, hidden document skip, unmount stops the poll, slow
   retention/sync cadence); `Cluster.test.ts` advances by the constant.
+
+## Cluster notice band — the resting status line (issue 697)
+
+- **With no notice open the reserved 56 px band shows a status, never an empty box.** The band
+  `.sb-screen-cluster__band` holds exactly one visible row: the notice `.sb-screen-cluster__notice`
+  while `session.notice` is set, otherwise the resting row `.sb-screen-cluster__resting` (a second
+  persistent sibling, appended after the notice row in fixed order). Both toggle `hidden`; nothing
+  is added, removed or reordered, so the band keeps its 56 px and a notice arriving or clearing
+  shifts nothing.
+- **Copy** (`screens.cluster.session.resting.*`, one line per settled `clusterStatus` word):
+  `synced` → `Session healthy · all devices in sync`; `syncing` → `Catching up · changes are on
+  their way`; `joining` → `Joining · the session snapshot is on its way`; `no quorum` → `No
+  quorum · recording continues, writes wait`; `reconnecting` → `Reconnecting · the session keeps
+  running here`; `degraded` → `Degraded · a device is behind, data may lag`; `error` → `Sync
+  error · an exchange with a device failed`. Unknown words print as-is; `""` and `no session`
+  while a session exists leave both rows hidden (`band[data-state="empty"]`). No second copy:
+  `restingText` mirrors `noticeText`.
+- **Attributes**: `band[data-notice]` is unchanged (`""` without a notice, `notice.kind` with
+  one); `band[data-state]` is `notice` | `resting` | `empty`; `resting[data-status]` is the settled
+  word (absent when hidden). The dot tone is the head's own map (`synced` success; `joining` /
+  `syncing` info; `no quorum` / `reconnecting` / `degraded` warning; `error` danger; unknown
+  neutral) — tokens only, no ring, no `role`/`aria-live` (the head is the live region).
+- **Tests**: `Cluster.test.ts` (resting word table + head/band agreement, notice ↔ resting swap
+  with node identity and one visible row, `empty`/`no session`/unknown words, node identity over
+  four 1 Hz repaints), `tests/cluster-css.test.ts` (resting tokens, label type, band 56 px, no
+  animation), `e2e/cluster.spec.ts` (resting line on `cluster-mirror` and `cluster-reconnecting`,
+  notice wins on `cluster-record-only`, band height 56 at both widths, 0 px band/members shift).
