@@ -462,3 +462,40 @@ describe("NavRail stylesheet", () => {
     expect(css).toMatch(/\.sb-nav-rail__foot\s*\{[^}]*margin-block-start:\s*auto/);
   });
 });
+
+describe("NavRail ring node identity (issue 731)", () => {
+  it("keeps the rail ring node across an active change and a one-row state flip", async () => {
+    const el = create({
+      devices: [
+        { label: "Trainer · Kickr · Connecting", tone: "warning", state: "connecting" },
+        { label: "Power · Assioma · Ready", tone: "success", state: "ready" }
+      ]
+    });
+    await flush();
+    const ring = el.querySelector(".sb-nav-rail__device .sb-spinner");
+    expect(ring).not.toBeNull();
+
+    // A nav change re-renders the rail but leaves every device row alone.
+    el.active = "devices";
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).toBe(ring);
+
+    // Re-assigning equal devices renders nothing.
+    el.devices = [...el.devices];
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).toBe(ring);
+
+    // Flipping the second row rebuilds only that row; the busy row keeps its ring.
+    el.devices = [
+      { label: "Trainer · Kickr · Connecting", tone: "warning", state: "connecting" },
+      { label: "Power · Assioma · Reconnecting", tone: "warning", state: "reconnecting" }
+    ];
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__device .sb-spinner")).toBe(ring);
+
+    // An empty strip removes every row.
+    el.devices = [];
+    await flush();
+    expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+  });
+});

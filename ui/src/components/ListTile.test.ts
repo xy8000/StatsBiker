@@ -312,3 +312,34 @@ describe("ListTile stylesheet", () => {
     expect(unresolvedVars(css)).toEqual([]);
   });
 });
+
+describe("ListTile busy ring identity (issue 731)", () => {
+  it("keeps the same ring node across a re-render while the status stays busy", async () => {
+    const el = create({
+      title: "Tile",
+      meta: "Meta",
+      status: "Syncing",
+      statusBusy: true
+    });
+    await flush();
+    const ring = el.querySelector(".sb-spinner");
+    expect(ring).not.toBeNull();
+
+    el.title = "Other tile";
+    await flush();
+    expect(el.querySelector(".sb-spinner")).toBe(ring);
+    expect(el.querySelector(".sb-list-tile__title")?.textContent).toBe("Other tile");
+
+    el.statusBusy = false;
+    await flush();
+    expect(el.querySelector(".sb-spinner")).toBeNull();
+    el.statusBusy = true;
+    await flush();
+    expect(el.querySelector(".sb-spinner")).not.toBeNull();
+
+    el.status = "";
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(true);
+    expect(el.querySelector(".sb-spinner")).toBeNull();
+  });
+});

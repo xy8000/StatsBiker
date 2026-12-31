@@ -382,3 +382,38 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
 });
+
+describe("pending ring node identity (issue 731)", () => {
+  it("keeps the pending ring node across a re-render while the action is pending", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+
+    const state = structuredClone(clusterMirrorRideFixture) as unknown as {
+      session: ClusterSessionDto | null;
+    };
+    const session = state.session;
+    const ride = session?.ride ?? null;
+    if (session === null || ride === null) throw new Error("mirror-ride fixture has no ride");
+    Workout.updateCluster(session);
+    const dto = mirrorSessionDto(ride, session, ride.nowMs ?? 0);
+    Workout.update(dto);
+    await flush();
+
+    expect(Workout.beginPending(WORKOUT_ACTIONS.next, {})).toBe(true);
+    await flush();
+    const ring = screen.querySelector(".sb-screen-workout__pending");
+    expect(ring).not.toBeNull();
+
+    // A polled update while pending re-renders the screen but keeps the ring node.
+    Workout.update(structuredClone(dto));
+    await flush();
+    expect(screen.querySelector(".sb-screen-workout__pending")).toBe(ring);
+
+    const acked = { ...ride, blockIndex: (ride.blockIndex ?? 0) + 1 };
+    Workout.update(mirrorSessionDto(acked, session, ride.nowMs ?? 0));
+    await flush();
+    expect(screen.querySelector(".sb-screen-workout__pending")).toBeNull();
+  });
+});

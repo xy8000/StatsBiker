@@ -145,6 +145,8 @@ describe("free-ride start step (v0.1.6)", () => {
       "sb-screen-free-ride-start__actions",
       "sb-screen-free-ride-start__mode"
     ]);
+    screen.applyProps({ wide: true });
+    await flush();
     screen.applyProps({ wide: false });
     await flush();
     expect(

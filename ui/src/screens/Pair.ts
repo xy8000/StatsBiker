@@ -124,7 +124,7 @@ import {
   type ErrorDto
 } from "../ipc";
 import { capabilityAvailable } from "../lib/capabilities";
-import { SbElement } from "../lib/element";
+import { SbElement, reconcileKeyedChildren } from "../lib/element";
 import { ErrorDialog } from "../lib/errorDialog";
 import { createSpinner as createBusyRing } from "../lib/spinner";
 import { deviceStateBusy, deviceStateLabel, deviceTone } from "../lib/deviceStatus";
@@ -898,18 +898,19 @@ export class ScreenPair extends SbElement {
           : t("screens.pair.nearby")
     });
     parts.deviceList.hidden = this.#phase !== "nearby";
-    const signature = this.#devices
-      .map(
-        (device) =>
-          `${device.id}|${device.name}|${device.kind}|${device.paired ? 1 : 0}|${
-            device.ready ? 1 : 0
-          }|${device.controllable ? 1 : 0}|${this.#pairingId === device.id ? 1 : 0}`
-      )
-      .join("\n");
-    if (parts.deviceList.dataset.signature === signature) return;
-    parts.deviceList.dataset.signature = signature;
-    parts.deviceList.replaceChildren(
-      ...this.#devices.map((device) => this.createDeviceRow(device))
+    // Keyed reconcile: a pairing tile (and its busy ring) keeps its node when
+    // another device's row changes in a scan update (issue 731).
+    reconcileKeyedChildren(
+      parts.deviceList,
+      this.#devices.map((device) => ({
+        key: device.id,
+        signature: `${device.id}|${device.name}|${device.kind}|${
+          device.paired ? 1 : 0
+        }|${device.ready ? 1 : 0}|${device.controllable ? 1 : 0}|${
+          this.#pairingId === device.id ? 1 : 0
+        }`,
+        build: () => this.createDeviceRow(device)
+      }))
     );
   }
 

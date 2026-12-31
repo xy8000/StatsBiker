@@ -2421,3 +2421,34 @@ describe("pair screen wide composition and module", () => {
     expect(() => Pair.unmount()).not.toThrow();
   });
 });
+
+describe("pair busy ring node identity (issue 731)", () => {
+  it("keeps the pairing tile and its ring node across a re-render", async () => {
+    const pending = deferred<DevicesDto>();
+    const { transport } = transportWith((command) => {
+      if (command === "pair_device") return pending.promise;
+      if (command === "devices_state") return Promise.resolve(emptyDevicesDto());
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    clickTile(screen, POWER);
+    await flush();
+    const row = tile(screen, POWER);
+    const ring = row.querySelector(".sb-screen-pair__spinner");
+    expect(ring).not.toBeNull();
+
+    // A re-render while the pair is in flight keeps the row and its ring node.
+    screen.wide = true;
+    await flush();
+    expect(tile(screen, POWER)).toBe(row);
+    expect(tile(screen, POWER).querySelector(".sb-screen-pair__spinner")).toBe(ring);
+    screen.wide = false;
+    await flush();
+    expect(tile(screen, POWER)).toBe(row);
+
+    pending.resolve({} as unknown as DevicesDto);
+    await flush();
+  });
+});

@@ -3595,3 +3595,45 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe("weird");
   });
 });
+
+describe("Cluster ring node identity across the poll (issue 731)", () => {
+  it("skips an identical DTO and keeps the scan and head rings on a changed one", async () => {
+    const state = {
+      ...(structuredClone(clusterStateEmptyFixture) as unknown as ClusterStateDto),
+      discovery: "scanning",
+      clusterStatus: "joining"
+    };
+    const { screen } = await mountReady(state);
+    const scanRing = screen.querySelector(".sb-screen-cluster__scan .sb-spinner");
+    const headRing = screen.querySelector(".sb-screen-cluster__status-spinner");
+    expect(scanRing).not.toBeNull();
+    expect(headRing).not.toBeNull();
+    const sections = screen.querySelector<HTMLElement>(".sb-screen-cluster__sections");
+    expect(sections).not.toBeNull();
+    if (sections === null) return;
+
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(sections, { childList: true });
+
+    screen.applyState(structuredClone(state));
+    await flush();
+    expect(mutations).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-cluster__scan .sb-spinner")).toBe(scanRing);
+    expect(screen.querySelector(".sb-screen-cluster__status-spinner")).toBe(headRing);
+
+    // A changed DTO still renders: the head flips off its spinner, both rings keep
+    // their nodes and the sections are not re-attached.
+    const changed = structuredClone(state);
+    changed.clusterStatus = "no session";
+    screen.applyState(changed);
+    await flush();
+    expect(mutations).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-cluster__scan .sb-spinner")).toBe(scanRing);
+    expect(screen.querySelector(".sb-screen-cluster__status-spinner")).toBe(headRing);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__status-spinner")?.hidden).toBe(
+      true
+    );
+    observer.disconnect();
+  });
+});
