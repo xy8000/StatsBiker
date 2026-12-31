@@ -459,7 +459,10 @@
 }
 
 .sb-screen-workout__wide-bar .sb-screen-workout__actions {
-  flex: 1 1 auto;
+  /* The action bar keeps its content width (Next 132 + Pause 200); the
+   * peripheral chips block shrinks and wraps instead, so the two slots never
+   * fall below the NFR-63 44 px floor at 1200 px (issue 715). */
+  flex: 0 0 auto;
   /* L03 master (laptop-ride-brief §3 bottom bar): Pause 32,832 leads at the
    * left edge and Next sits beside it; the ERG/SIM switch holds the right
    * end. `row-reverse` + `flex-end` puts the bar's own slots (Next, Pause in
@@ -608,7 +611,9 @@
 .sb-screen-workout__chips {
   display: flex;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-4);
   min-inline-size: 0;
 }
