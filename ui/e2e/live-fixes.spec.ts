@@ -148,6 +148,110 @@ test("the footer drops the SCALE label and centres its controls on one 44 px lin
   await expect(page.locator("sb-screen-workout .sb-scale-stepper__label:visible")).toHaveCount(0);
 });
 
+// Issue 733: the wide control bar keeps its three blocks (actions, scale
+// stepper, ERG|SIM switch) side by side with the switch anchored at the bar's
+// right end, the next/pause slots at the contract's 132/200 px, even 16 px
+// gaps across the right-hand group, no box intersection, and a track outline
+// that reads against the bar's fill.
+type BarBox = { name: string; left: number; right: number; top: number; bottom: number; width: number };
+
+for (const width of [1200, 1440] as const) {
+  for (const fixture of ["default", "cluster-mirror-ride", "free"] as const) {
+    test(`the wide control bar right-anchors its controls without overlap (${fixture} @ ${width} px)`, async ({
+      page
+    }) => {
+      await openRide(page, width, fixture);
+      const measured = await page.evaluate(() => {
+        const bar = document.querySelector(".sb-screen-workout__wide-bar") as HTMLElement | null;
+        if (bar === null) throw new Error("missing wide bar");
+        const barRect = bar.getBoundingClientRect();
+        const specs: [string, string][] = [
+          ["pause", ".sb-bottom-bar-two-action__slot-primary"],
+          ["next", ".sb-bottom-bar-two-action__slot-secondary"],
+          ["stepper", "sb-scale-stepper, sb-stepper"],
+          ["chips", ".sb-screen-workout__chips"],
+          ["mode", "sb-segmented-control"]
+        ];
+        const boxes: BarBox[] = [];
+        for (const [name, selector] of specs) {
+          const node = bar.querySelector(selector) as HTMLElement | null;
+          if (node === null) continue;
+          if (node.closest("[hidden]") !== null) continue;
+          if (getComputedStyle(node).display === "none") continue;
+          const rect = node.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          boxes.push({
+            name,
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width
+          });
+        }
+        const mode = bar.querySelector("sb-segmented-control");
+        return {
+          boxes,
+          barRight: barRect.right,
+          barPaddingRight: parseFloat(getComputedStyle(bar).paddingRight),
+          barFill: getComputedStyle(bar).backgroundColor,
+          modeBorder: mode === null ? "" : getComputedStyle(mode).borderTopColor,
+          modeBorderWidth: mode === null ? "" : getComputedStyle(mode).borderTopWidth
+        };
+      });
+
+      const byName = new Map(measured.boxes.map((box) => [box.name, box]));
+      const mode = byName.get("mode");
+      expect(mode, "mode switch box").toBeDefined();
+      // The switch holds the bar's right end.
+      const contentRight = measured.barRight - measured.barPaddingRight;
+      expect(Math.abs((mode as BarBox).right - contentRight), "mode right edge").toBeLessThanOrEqual(1);
+      // The track outline reads on the bar (border-as-fill would match the fill).
+      expect(measured.modeBorderWidth).toBe("1px");
+      expect(measured.modeBorder).not.toBe(measured.barFill);
+
+      const pause = byName.get("pause");
+      expect(pause, "primary slot box").toBeDefined();
+      expect(Math.abs((pause as BarBox).width - 200), "primary slot width").toBeLessThanOrEqual(1);
+      const next = byName.get("next");
+      if (next !== undefined) {
+        expect(Math.abs(next.width - 132), "secondary slot width").toBeLessThanOrEqual(1);
+      }
+
+      // No pairwise intersection (the adjacent Pause/Next pair is one bar).
+      const boxes = measured.boxes;
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const a = boxes[i] as BarBox;
+          const b = boxes[j] as BarBox;
+          if (a.name === "pause" && b.name === "next") continue;
+          if (b.name === "pause" && a.name === "next") continue;
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          expect(
+            overlapX <= 0.5 || overlapY <= 0.5,
+            `${a.name} / ${b.name} overlap ${overlapX} x ${overlapY}`
+          ).toBe(true);
+        }
+      }
+
+      // The right-hand group (stepper, chips when present, mode switch) sits
+      // on the default flex gap with even 16 px steps.
+      const group = boxes
+        .filter((box) => box.name === "stepper" || box.name === "chips" || box.name === "mode")
+        .sort((a, b) => a.left - b.left);
+      for (let i = 1; i < group.length; i += 1) {
+        const previous = group[i - 1] as BarBox;
+        const current = group[i] as BarBox;
+        expect(
+          Math.abs(current.left - previous.right - 16),
+          `gap ${previous.name} -> ${current.name}`
+        ).toBeLessThanOrEqual(0.5);
+      }
+    });
+  }
+}
+
 for (const width of [1200, 1440] as const) {
   test(`a dense 14-block plan keeps every overview label inside its segment at ${width} px`, async ({
     page

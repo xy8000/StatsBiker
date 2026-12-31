@@ -459,10 +459,13 @@
 }
 
 .sb-screen-workout__wide-bar .sb-screen-workout__actions {
-  /* The action bar keeps its content width (Next 132 + Pause 200); the
-   * peripheral chips block shrinks and wraps instead, so the two slots never
-   * fall below the NFR-63 44 px floor at 1200 px (issue 715). */
-  flex: 0 0 auto;
+  /* The actions box grows into any free space so the stepper, chips and mode
+   * switch stay right-anchored at the bar's right end (issue 733; #715 had
+   * dropped the grow and the strip packed left), and never shrinks below its
+   * content width (Next 132 + Pause 200); the peripheral chips block shrinks
+   * and wraps instead, so the two slots never fall below the NFR-63 44 px
+   * floor at 1200 px (issue 715). */
+  flex: 1 0 auto;
   /* L03 master (laptop-ride-brief §3 bottom bar): Pause 32,832 leads at the
    * left edge and Next sits beside it; the ERG/SIM switch holds the right
    * end. `row-reverse` + `flex-end` puts the bar's own slots (Next, Pause in
@@ -475,6 +478,15 @@
   padding: 0;
   background-color: transparent;
   border-block-start: none;
+}
+
+/* The contract BottomBarTwoAction grows its secondary slot to the 132 px
+ * master width only inside free space; the actions box sizes to its content
+ * (minus the grow above, which goes to the box, not the slots), so the slot
+ * would size to its label (Next 74) and a label change would move the bar
+ * (NFR-30). Pin the master's constant (issue 733). */
+.sb-screen-workout__wide-bar .sb-screen-workout__actions .sb-bottom-bar-two-action__slot-secondary {
+  flex: 0 0 132px;
 }
 
 /* The analysis-density slots are 40 px; the NFR-63 floor is 44 px (the
@@ -498,6 +510,12 @@
 
 .sb-screen-workout__wide-bar .sb-screen-workout__mode {
   flex: 0 0 auto;
+  /* The bar's own fill is color.bg.surface and the contract track's border is
+   * color.border.surface (border-as-fill, 2026-12-19), so on this bar the
+   * track reads as no box and the idle segment is a bare word. The
+   * interactive outline takes color.border.strong like the stepper's -/+ boxes
+   * and the secondary slot in the same row (issue 733). */
+  border-color: var(--color-border-strong);
 }
 
 /* The 40 px analysis track reaches the 44 px floor (NFR-63; the UI-19 call). */
