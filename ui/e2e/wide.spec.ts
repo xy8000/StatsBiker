@@ -776,7 +776,8 @@ const RIDE_BOXES = {
   chart: ".sb-screen-workout__wide-chart",
   panel: "sb-chart-panel",
   rail: ".sb-ride-graph__band",
-  plot: ".sb-ride-graph__plot"
+  plot: ".sb-ride-graph__plot",
+  fullscreen: ".sb-screen-workout__fullscreen"
 } as const;
 
 test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, chart, reserved rail", async ({
@@ -802,9 +803,9 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
     page.locator("sb-screen-workout .sb-screen-workout__wide-bar .sb-scale-stepper__value")
   ).toHaveText("100");
   await expect(page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
-  // The screen-level fullscreen toggle sits in the ride's own top row beside
-  // the contract topbar (issue #658); the fixture transport acks the command
-  // so the click flips the pressed state and the accessible name.
+  // The fullscreen toggle sits inside the ride header's trailing slot (issues
+  // #658, #691); the fixture transport acks the command so the click flips
+  // the pressed state, the accessible name and the icon path.
   const fullscreen = page.locator("sb-screen-workout .sb-screen-workout__fullscreen");
   await expect(fullscreen).toBeVisible();
   await expect(fullscreen).toHaveAttribute("aria-label", "Fullscreen");
@@ -944,6 +945,76 @@ for (const width of WIDE_WIDTHS) {
     expect(violations, formatViolations(`L03 ride at ${width}`, violations)).toEqual([]);
   });
 }
+
+test("the fullscreen toggle sits inside the ride header on the header surface at 1200/1440/1920 (#691)", async ({
+  page
+}) => {
+  for (const width of WIDE_WIDTHS) {
+    await openRide(page, width);
+    const header = page.locator("sb-screen-workout sb-ride-topbar");
+    const fullscreen = page.locator(
+      "sb-screen-workout sb-ride-topbar .sb-screen-workout__fullscreen"
+    );
+    await expect(fullscreen).toBeVisible();
+    // Descendant of the header, not a sibling beside it on the canvas.
+    await expect(page.locator("sb-screen-workout .sb-screen-workout__wide-top > .sb-screen-workout__fullscreen")).toHaveCount(0);
+    await expect(
+      page.locator("sb-screen-workout .sb-ride-topbar__trailing > .sb-screen-workout__fullscreen")
+    ).toHaveCount(1);
+
+    const headerBox = await header.boundingBox();
+    const buttonBox = await fullscreen.boundingBox();
+    if (headerBox === null || buttonBox === null) throw new Error("fullscreen toggle has no box");
+    expect(Math.round(buttonBox.width)).toBe(44);
+    expect(Math.round(buttonBox.height)).toBe(44);
+    // Box containment: 24 px from the window's inline end, inside the 64 px row.
+    expect(
+      Math.abs(buttonBox.x + buttonBox.width - (headerBox.x + headerBox.width - 24))
+    ).toBeLessThanOrEqual(0.5);
+    expect(buttonBox.y).toBeGreaterThanOrEqual(headerBox.y - 0.5);
+    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height + 0.5);
+    expect(Math.round(buttonBox.x + buttonBox.width / 2 - (headerBox.x + headerBox.width - 46))).toBe(0);
+
+    const iconBox = await page
+      .locator("sb-screen-workout sb-ride-topbar .sb-screen-workout__fullscreen-icon")
+      .boundingBox();
+    if (iconBox === null) throw new Error("fullscreen icon has no box");
+    expect(Math.round(iconBox.width)).toBe(24);
+    expect(Math.round(iconBox.height)).toBe(24);
+    expect(Math.abs(iconBox.x - (buttonBox.x + 10))).toBeLessThanOrEqual(0.5);
+
+    const roleBox = await page.locator("sb-screen-workout .sb-screen-workout__role").boundingBox();
+    if (roleBox !== null) {
+      expect(Math.abs(roleBox.x + roleBox.width - (width - 80))).toBeLessThanOrEqual(0.5);
+    }
+
+    // On the header surface at rest (transparent or the header's own computed
+    // fill), and visibly different while pressed — computed values, no literal.
+    const restBg = await fullscreen.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const headerBg = await header.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(restBg === "rgba(0, 0, 0, 0)" || restBg === headerBg).toBe(true);
+
+    const path = page.locator(
+      "sb-screen-workout sb-ride-topbar .sb-screen-workout__fullscreen-icon path"
+    );
+    const enterPath = await path.getAttribute("d");
+    const boxesAtRest = await captureBoxes(page, RIDE_BOXES);
+    await fullscreen.click();
+    await expect(fullscreen).toHaveAttribute("aria-pressed", "true");
+    const pressedBg = await fullscreen.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(pressedBg).not.toBe(restBg);
+    expect(await path.getAttribute("d")).not.toBe(enterPath);
+
+    // No box shifts between the toggle states (NFR-27, NFR-50).
+    const boxesPressed = await captureBoxes(page, RIDE_BOXES);
+    const movements = diffBoxes(boxesAtRest, boxesPressed);
+    expect(movements, formatMovements(`fullscreen toggle at ${width}`, movements)).toEqual([]);
+
+    await fullscreen.click();
+    await expect(fullscreen).toHaveAttribute("aria-pressed", "false");
+    expect(await path.getAttribute("d")).toBe(enterPath);
+  }
+});
 
 test("the notice stays in the reserved rail on the laptop — no dialog (NTC-02)", async ({ page }) => {
   await openRide(page, 1440, "notice");

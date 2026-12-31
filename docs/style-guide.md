@@ -970,8 +970,11 @@ window, one nav rail, one content area.
   athlete is looking at a chart from two metres, and 216 px of navigation is 15 % of the
   canvas that carries no information during the effort. The ride becomes a 56-high screen header
   and a content area that spans 1440. Navigation is **locked** mid-ride: the only exits
-  are the screen header chevron (700 ms hold) and leaving OS fullscreen. The rail returns on
-  L04, and every other screen keeps it.
+  are the screen header chevron (700 ms hold) and leaving OS fullscreen. On the laptop the ride
+  header carries the OS fullscreen toggle at its trailing end, inside the header surface
+  (`cmp / ride-topbar` trailing slot): no fill at rest, `color.bg.subtle` while pressed, a 24 px
+  inline-SVG expand/contract icon (`currentColor`, 1.5) in the 24 px glyph slot beside the exit
+  control. The rail returns on L04, and every other screen keeps it.
   Inside the ride: a 360-wide column of numbers and the interval queue on the left, a
   984-wide chart at 424, an overview strip, a session strip, and an 88-high bottom bar
   (`Pause` the only brand fill). The notice keeps its reserved 56-high rail above the

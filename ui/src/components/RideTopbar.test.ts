@@ -159,6 +159,45 @@ describe("RideTopbar rendering", () => {
     click(el.querySelector(".sb-ride-topbar__exit"));
     expect(actions).toEqual([{ name: "exit" }]);
   });
+
+  it("renders the consumer-owned trailing slot last and keeps its children across renders", async () => {
+    const el = create();
+    await flush();
+
+    const slot = el.trailingSlot;
+    expect(slot.className).toBe("sb-ride-topbar__trailing");
+    expect(slot.children.length).toBe(0);
+    // Fixed region order: exit, name, scale host, trailing slot.
+    expect([...el.children].map((child) => child.className.split(" ")[0])).toEqual([
+      "sb-ride-topbar__exit",
+      "sb-ride-topbar__name",
+      "sb-ride-topbar__scale",
+      "sb-ride-topbar__trailing"
+    ]);
+    expect(el.trailingSlot).toBe(slot);
+
+    const marker = document.createElement("button");
+    marker.className = "test-trailing-control";
+    slot.append(marker);
+
+    el.scaleHidden = true;
+    el.name = "Sweet Spot";
+    await flush();
+    expect(el.trailingSlot).toBe(slot);
+    expect(slot.children.length).toBe(1);
+    expect(slot.children[0]).toBe(marker);
+  });
+
+  it("exposes the trailing slot before the element is connected", () => {
+    const el = document.createElement("sb-ride-topbar") as RideTopbar;
+    const slot = el.trailingSlot;
+    expect(slot.className).toBe("sb-ride-topbar__trailing");
+    expect(slot.children.length).toBe(0);
+    // Repeated reads return the same node; connecting keeps it.
+    expect(el.trailingSlot).toBe(slot);
+    document.body.appendChild(el);
+    expect(el.trailingSlot).toBe(slot);
+  });
 });
 
 describe("RideTopbar prop getters", () => {
@@ -198,5 +237,20 @@ describe("RideTopbar stylesheet", () => {
     expect(host).toContain("display: flex");
     expect(host).toContain("align-items: center");
     expect(host).toContain("margin-inline-start: auto");
+  });
+
+  it("pins the trailing slot to the row end and resets the margin when the scale is visible (issue 691)", () => {
+    const slot = /\.sb-ride-topbar__trailing\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(slot).toContain("display: flex");
+    expect(slot).toContain("flex: 0 0 auto");
+    expect(slot).toContain("align-items: center");
+    expect(slot).toContain("gap: var(--space-3)");
+    expect(slot).toContain("margin-inline-start: auto");
+    expect(css).toContain(
+      ".sb-ride-topbar__scale:not([hidden]) + .sb-ride-topbar__trailing"
+    );
+    expect(css).toMatch(
+      /\.sb-ride-topbar__scale:not\(\[hidden\]\) \+ \.sb-ride-topbar__trailing\s*\{[^}]*margin-inline-start:\s*0/
+    );
   });
 });

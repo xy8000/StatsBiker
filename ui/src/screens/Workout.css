@@ -561,21 +561,28 @@
   min-inline-size: 0;
 }
 
-/* The screen-level fullscreen toggle in the wide ride's own top row (issue
- * 658): a glyph-only control beside the contract RideTopbar — the contract's
- * trailing slot is its hidden ScaleStepper, so the contract stays untouched
- * (conflict recorded in ui/README.md). The shared icon-button geometry gives
- * it the 44 px target of --density-target-min at analysis density; the topbar's
- * own 24 px end inset and the button's same margin keep the master's right
- * inset. aria-pressed carries the state with a raised fill, never a new rim. */
+/* The ride-header fullscreen toggle (issues 658, 691): a flex child of the
+ * contract RideTopbar's trailing slot, so the header's --color-bg-surface is
+ * its backdrop at rest — no fill declaration of its own. The shared icon-button
+ * geometry gives it the 44 px target of --density-target-min at analysis
+ * density and the topbar's 24 px end inset; the exit control's own corner
+ * radius and colour keep it the sibling of the exit glyph. aria-pressed
+ * carries the state with a fill step, never a new rim. */
 .sb-screen-workout__fullscreen {
-  align-self: center;
-  margin-inline-end: var(--space-5);
   color: var(--color-text-primary);
+  border-radius: var(--radius-sm);
 }
 
 .sb-screen-workout__fullscreen[aria-pressed="true"] {
-  background-color: var(--color-bg-raised);
+  background-color: var(--color-bg-subtle);
+}
+
+/* The master's 24 px glyph slot (RideTopbar exit glyph 24 x 24 at 32, 16):
+ * a block box, so the shared glyph span's line box adds no baseline slack. */
+.sb-screen-workout__fullscreen-icon {
+  display: block;
+  inline-size: 24px;
+  block-size: 24px;
 }
 
 .sb-screen-workout__role {

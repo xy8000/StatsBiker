@@ -84,17 +84,30 @@ describe("wide L03 Ride — Workout.css", () => {
     );
   });
 
-  it("keeps the fullscreen toggle in the wide top row at the 44 px analysis target (#658)", () => {
-    expect(css).toMatch(/\.sb-screen-workout__fullscreen\s*\{[^}]*align-self:\s*center/);
+  it("keeps the fullscreen toggle in the ride header at the 44 px analysis target (issues #658, #691)", () => {
+    const base = /\.sb-screen-workout__fullscreen\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    // On the header surface: the base rule declares no background at all (the
+    // header's --color-bg-surface shows through), and keeps the exit radius.
+    expect(base).toContain("color: var(--color-text-primary)");
+    expect(base).toContain("border-radius: var(--radius-sm)");
+    expect(base).not.toContain("background-color");
+    expect(base).not.toContain("align-self");
+    expect(base).not.toContain("margin-inline-end");
+    expect(base).not.toMatch(/border\s*:|box-shadow\s*:|outline\s*:/);
     expect(css).toMatch(
-      /\.sb-screen-workout__fullscreen\[aria-pressed="true"\]\s*\{[^}]*background-color:\s*var\(--color-bg-raised\)/
+      /\.sb-screen-workout__fullscreen\[aria-pressed="true"\]\s*\{[^}]*background-color:\s*var\(--color-bg-subtle\)/
     );
+    expect(css).not.toContain("--color-bg-raised");
+    const icon = /\.sb-screen-workout__fullscreen-icon\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(icon).toContain("display: block");
+    expect(icon).toContain("inline-size: 24px");
+    expect(icon).toContain("block-size: 24px");
     // The shared icon-button box carries --density-target-min (44 px at
     // analysis density), so the glyph button meets the NFR-63 floor.
     const iconCss = stripComments(readCss("src/lib/iconButton.css"));
     expect(iconCss).toMatch(/\.sb-icon-button\s*\{[^}]*block-size:\s*var\(--density-target-min\)/);
     expect(iconCss).toMatch(/\.sb-icon-button\s*\{[^}]*inline-size:\s*var\(--density-target-min\)/);
-    // The cluster role/state slot keeps its distance from the new glyph.
+    // The cluster role/state slot keeps its distance from the glyph.
     expect(css).toMatch(
       /\.sb-screen-workout__role\s*\{[^}]*inset-inline-end:\s*calc\(var\(--space-5\)\s*\+\s*var\(--density-target-min\)\s*\+\s*var\(--space-3\)\)/
     );

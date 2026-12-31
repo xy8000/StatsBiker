@@ -6,7 +6,8 @@
 // fill or stroke of its own (base.css resets the native button), sized by
 // lib/iconButton.css from the NFR-63 density tokens. The caller owns the
 // `click` listener; the accessible name is the button's aria-label and the
-// glyph is hidden from assistive technology.
+// glyph is hidden from assistive technology. The glyph is a catalogue string
+// (the chrome text glyphs) or a Node (an inline SVG drawn by the caller).
 
 import "./iconButton.css";
 
@@ -19,7 +20,7 @@ export function createIconButton(
   buttonClass: string,
   glyphClass: string,
   label: string,
-  glyph: string
+  glyph: string | Node
 ): IconButton {
   const button = document.createElement("button");
   button.type = "button";
@@ -29,7 +30,8 @@ export function createIconButton(
   const glyphEl = document.createElement("span");
   glyphEl.className = `sb-icon-button__glyph ${glyphClass}`;
   glyphEl.setAttribute("aria-hidden", "true");
-  glyphEl.textContent = glyph;
+  if (typeof glyph === "string") glyphEl.textContent = glyph;
+  else glyphEl.replaceChildren(glyph);
   button.replaceChildren(glyphEl);
 
   return { button, glyph: glyphEl };
