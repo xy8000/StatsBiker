@@ -540,7 +540,7 @@ CREATE TABLE cluster_session_permits (         -- last known permit rows (owner 
     "workoutId": "test-pre-ride", "name": "Golden pre-ride", "description": null,
     "plan": { /* PlanDto, identical shape to session_state_dto.json */ }, "repeat": null,
     "blockIndex": 1, "blockCount": 2, "repeatIndex": null,
-    "elapsedMs": 900000, "remainingMs": 480000, "freeRide": false,
+    "elapsedMs": 900000, "remainingMs": 480000, "blockRemainingMs": 151000, "freeRide": false,
     "targetW": 200, "controlMode": "erg", "scalePercent": 100,
     "ftpW": 200, "startScalePercent": 100, "effectiveFtpW": 200,
     "canScaleUp": true, "canScaleDown": true,

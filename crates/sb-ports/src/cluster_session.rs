@@ -623,6 +623,9 @@ pub struct ClusterRidePosition {
     pub elapsed_ms: i64,
     /// Remaining plan time at the tick (milliseconds; 0 on a free ride).
     pub remaining_ms: i64,
+    /// Remaining time of the executing block at the tick (milliseconds; 0 on
+    /// a free ride). Issue 699: the mirror notification's interval clock.
+    pub block_remaining_ms: i64,
     /// The block being executed (the document's `interval_index`).
     pub interval_index: Option<u32>,
     /// The repeat index, when the plan has a repeat group.

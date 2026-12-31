@@ -385,6 +385,9 @@ pub struct ClusterRideDto {
     pub repeat_index: Option<u32>,
     pub elapsed_ms: i64,
     pub remaining_ms: i64,
+    /// The executing block's remaining time (issue 699): the mirror
+    /// notification's interval clock, beside the workout clock `remaining_ms`.
+    pub block_remaining_ms: i64,
     pub free_ride: bool,
     pub target_w: Option<u16>,
     /// `erg` | `sim`.
@@ -438,6 +441,7 @@ pub fn cluster_ride_dto(view: &ClusterRideView) -> ClusterRideDto {
         repeat_index: view.repeat_index,
         elapsed_ms: view.elapsed_ms,
         remaining_ms: view.remaining_ms,
+        block_remaining_ms: view.block_remaining_ms,
         free_ride: view.free_ride,
         target_w: view.target_w,
         control_mode: view.control_mode.clone(),
@@ -622,7 +626,7 @@ pub fn mirror_session_dto(ride: &ClusterRideDto) -> crate::SessionStateDto {
             heart_rate_bpm: None,
             cadence_rpm: None,
         },
-        block_remaining_ms: ride.remaining_ms,
+        block_remaining_ms: ride.block_remaining_ms,
         workout_remaining_ms: ride.remaining_ms,
         plan_elapsed_ms: if ride.free_ride {
             None

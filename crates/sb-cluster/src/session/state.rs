@@ -61,7 +61,8 @@ pub const SECTION_DESIRED: &str = "desired";
 
 /// The session-state words: `phase`, `ride_id`, `seq`, `tick`, `now_ms`,
 /// `last_action` and `applied_events` come from the Main, while the ride
-/// position words (`elapsed_ms`, `remaining_ms`, `interval_index`,
+/// position words (`elapsed_ms`, `remaining_ms`, `block_remaining_ms`,
+/// `interval_index`,
 /// `repeat_index`, `target_w`, `control_mode`, `scale_percent`, `ftp_w`,
 /// `effective_ftp_w`, `gear_level`, `free_ride`, `host`) come from the ride
 /// host's position publisher — one writer per key.
@@ -70,6 +71,9 @@ pub const KEY_RIDE_ID: &str = "ride_id";
 pub const KEY_SESSION_ID: &str = "session_id";
 pub const KEY_ELAPSED_MS: &str = "elapsed_ms";
 pub const KEY_REMAINING_MS: &str = "remaining_ms";
+/// The executing block's remaining time (issue 699): the mirror
+/// notification's interval clock, beside the workout clock `remaining_ms`.
+pub const KEY_BLOCK_REMAINING_MS: &str = "block_remaining_ms";
 pub const KEY_INTERVAL_INDEX: &str = "interval_index";
 pub const KEY_REPEAT_INDEX: &str = "repeat_index";
 /// The host-resolved effective target in watts (issue 695).
@@ -421,6 +425,10 @@ impl SessionDocument {
         put(KEY_HOST, &position.host_device_id);
         put(KEY_ELAPSED_MS, &position.elapsed_ms.to_string());
         put(KEY_REMAINING_MS, &position.remaining_ms.to_string());
+        put(
+            KEY_BLOCK_REMAINING_MS,
+            &position.block_remaining_ms.to_string(),
+        );
         if let Some(index) = position.interval_index {
             put(KEY_INTERVAL_INDEX, &index.to_string());
         }

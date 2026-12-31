@@ -266,6 +266,7 @@
       "repeatIndex": 1,
       "elapsedMs": 3000000,
       "remainingMs": 0,
+      "blockRemainingMs": 0,
       "freeRide": false,
       "targetW": 203,
       "controlMode": "erg",

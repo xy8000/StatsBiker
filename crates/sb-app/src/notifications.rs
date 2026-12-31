@@ -312,10 +312,9 @@ pub fn mirror_view(ride: &ClusterRideView, session: &ClusterSessionView) -> Opti
         cadence: mirror_metric(ride.metrics.cadence_rpm, ride.metrics.cadence_age_ms),
         heart_rate: mirror_metric(ride.metrics.heart_rate_bpm, ride.metrics.heart_rate_age_ms),
         target_w: ride.target_w,
-        // The replicated document carries one remaining time (the workout's);
-        // the mirror shows it for both clocks rather than inventing a block
-        // clock the document does not publish.
-        interval_remaining_ms: ride.remaining_ms,
+        // The replicated document publishes the Main's two clocks separately
+        // (issue 699): the executing block's clock and the workout's clock.
+        interval_remaining_ms: ride.block_remaining_ms,
         workout_remaining_ms: ride.remaining_ms,
         elapsed_ms: ride.elapsed_ms,
         gear_level: ride.gear_level,
@@ -946,7 +945,8 @@ mod tests {
             block_label: Some("Sweet Spot".to_owned()),
             repeat_index: None,
             elapsed_ms: 12_000,
-            remaining_ms: 151_000,
+            remaining_ms: 872_000,
+            block_remaining_ms: 151_000,
             free_ride,
             target_w: Some(258),
             control_mode: "erg".to_owned(),
@@ -1044,6 +1044,10 @@ mod tests {
         assert_eq!(notification.title, "Mirrored · Sweet Spot");
         assert_eq!(notification.text, "245 W of 258 W · 2:31 left");
         assert_eq!(
+            notification.lines[2], "Interval left 2:31 · Workout left 14:32",
+            "issue 699: each clock slot shows its own clock, not the workout clock twice"
+        );
+        assert_eq!(
             notification.summary.as_deref(),
             Some("Controlled by Pixel 8 · phone")
         );
@@ -1055,6 +1059,23 @@ mod tests {
         .expect("a paused mirror ride has a view");
         assert!(paused.paused);
         assert_eq!(paused.action, Some(LiveAction::Resume));
+        let paused_notification = render(&paused, None);
+        assert_eq!(
+            paused_notification.text,
+            "Interval left 2:31 · Workout left 14:32"
+        );
+        assert_eq!(
+            paused_notification.lines[2],
+            "Interval left 2:31 · Workout left 14:32"
+        );
+        assert_eq!(
+            paused.interval_remaining_ms, 151_000,
+            "issue 699: the interval slot carries the block clock"
+        );
+        assert_eq!(
+            paused.workout_remaining_ms, 872_000,
+            "issue 699: the workout slot carries the workout clock"
+        );
         assert!(
             mirror_view(
                 &mirror_ride("finished", false),

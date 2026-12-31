@@ -164,7 +164,13 @@ pub struct ClusterRideView {
     pub block_label: Option<String>,
     pub repeat_index: Option<u32>,
     pub elapsed_ms: i64,
+    /// The workout remaining published by the Main (the document's
+    /// `remaining_ms`).
     pub remaining_ms: i64,
+    /// The executing block's remaining time published by the Main (the
+    /// document's `block_remaining_ms`, issue 699); 0 when an older host does
+    /// not publish it or on a free ride.
+    pub block_remaining_ms: i64,
     pub free_ride: bool,
     pub target_w: Option<u16>,
     pub control_mode: String,
@@ -225,6 +231,11 @@ pub fn cluster_ride_view(
     let remaining_ms = read
         .session
         .get("remaining_ms")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let block_remaining_ms = read
+        .session
+        .get("block_remaining_ms")
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
     let scale_percent = parse_u16(&read.session, "scale_percent").unwrap_or(100);
@@ -312,6 +323,7 @@ pub fn cluster_ride_view(
         repeat_index: parse_u32(&read.session, "repeat_index"),
         elapsed_ms,
         remaining_ms,
+        block_remaining_ms,
         free_ride,
         target_w: parse_u16(&read.session, "target_w"),
         control_mode,
