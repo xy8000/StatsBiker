@@ -509,8 +509,8 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   stop the scan, and the UI computes no state (ADR-0006, plan §5.5, §5.6).
 - **Commands**: `cluster_scan` stays (registered) — it re-arms the look at once and answers the
   full `ClusterStateDto`; the UI still calls it on mount of the cluster route and on `Retry`, so
-  the page does not wait up to 5 s for the next lane pass. The 1 Hz `cluster_state` poll renews
-  the look when the interval has passed. No manual Scan button.
+  the page does not wait up to 5 s for the next lane pass. The 100 ms `cluster_state` poll
+  (`CLUSTER_POLL_MS`) renews the look when the interval has passed. No manual Scan button.
 - **Visibility rule**: the status line shows the shared spinner and the word `Scanning` while
   `discovery` is `scanning` and `nearby` is empty — with the always-on look that is the whole
   time until a peer appears; the unchanged `No other StatsBiker device on this local network yet.` shows
@@ -521,7 +521,7 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   (`ui/src/lib/spinner.css`: 16 px box, 2 px ring, brand head, 4 × `motion.slow` = 960 ms,
   transform only) and the word `Scanning` (`screens.cluster.scanning`, 13/400/18
   `--color-text-secondary`, the same type block as the note). The state is set before the
-  list-signature early return, so the 1 Hz poll draws a word change without a list change. Wide
+  list-signature early return, so the 100 ms poll draws a word change without a list change. Wide
   and compact draw the same line from the same section parts; the rows
   (`ClusterRowWide`/`ClusterRowPhone`) and the Settings → Cluster row are untouched; the
   loading phase without a DTO keeps its `Looking for devices on this local network…` paragraph.
@@ -779,8 +779,8 @@ bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) 
   lower by the line's height only.
 - **No status dot and no spinner** on this line; the word carries the state (same as the head's
   word, without the head's mark). No `role`/`aria-live` on the block (same as the head).
-- **Poll:** the shell's best-effort 1 Hz `cluster_state` read on the `preRide` route (the same
-  read as the Cluster screen); each answer repaints only this line, the plan and device nodes
+- **Poll:** the shell's best-effort 100 ms `cluster_state` read (`CLUSTER_POLL_MS`, same cadence
+  as the Cluster screen) on the `preRide` route; each answer repaints only this line, the plan and device nodes
   keep their identity.
 - **Accessibility:** the two ` · ` separator spans are ordinary visible nodes (not
   `aria-hidden`), so `ariaSnapshot()` of the block reads `synced · Main · Quorum 1 of 2 · pair`
