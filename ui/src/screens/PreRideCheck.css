@@ -306,3 +306,59 @@
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
+
+/* issue 696: one quiet line above the check — `status word · role · quorum`
+ * from the Cluster screen head's own words (helpers imported, no second copy).
+ * The parts stay in normal inline flow so the join text node keeps its spaces;
+ * the caption is a full-width line under the word, as on the head. The chip
+ * takes the Cluster head's chip look; no status dot/spinner on this line. */
+.sb-screen-pre-ride-check__cluster {
+  min-inline-size: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The compact body's 24 px gap plus the line's chip made the 390 x 844 check
+ * overflow by 4 px (safe-area gate): the cluster line sits tighter above the
+ * plan card (8 px) so the plan, devices and the pinned GO keep their boxes. */
+.sb-screen-pre-ride-check__body > .sb-screen-pre-ride-check__cluster {
+  margin-block-end: calc(var(--space-2) - var(--space-5));
+}
+
+.sb-screen-pre-ride-check__cluster-word {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pre-ride-check__cluster-role,
+.sb-screen-pre-ride-check__cluster-sep {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-pre-ride-check__cluster-chip {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-3);
+  padding-block: var(--space-1);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pre-ride-check__cluster-chip[data-held="false"] {
+  border-color: var(--color-status-warning);
+}
+
+.sb-screen-pre-ride-check__cluster-caption {
+  display: block;
+  margin-block-start: var(--space-1);
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
