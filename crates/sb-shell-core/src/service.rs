@@ -3033,6 +3033,11 @@ impl ShellInner {
                 .as_ref()
                 .map(|live| live.workout_remaining_ms)
                 .unwrap_or(0),
+            block_remaining_ms: snapshot
+                .live
+                .as_ref()
+                .map(|live| live.block_remaining_ms)
+                .unwrap_or(0),
             interval_index: snapshot
                 .block_index
                 .and_then(|index| u32::try_from(index).ok()),
@@ -8313,6 +8318,7 @@ mod tests {
         session.insert("phase".to_string(), "running".to_string());
         session.insert("elapsed_ms".to_string(), "9000".to_string());
         session.insert("remaining_ms".to_string(), "8000".to_string());
+        session.insert("block_remaining_ms".to_string(), "3000".to_string());
         session.insert("interval_index".to_string(), "1".to_string());
         session.insert("target_w".to_string(), "200".to_string());
         session.insert("control_mode".to_string(), "erg".to_string());
@@ -9121,7 +9127,11 @@ mod tests {
             notification.summary.as_deref(),
             Some("Controlled by Pixel 8 · phone")
         );
-        assert_eq!(notification.text, "210 W of 200 W · 0:08 left");
+        assert_eq!(notification.text, "210 W of 200 W · 0:03 left");
+        assert_eq!(
+            notification.lines[2], "Interval left 0:03 · Workout left 0:08",
+            "issue 699: the interval slot shows the block clock, the workout slot the workout clock"
+        );
         assert_eq!(
             notification.action,
             Some(sb_ports::NotificationAction::Pause)
@@ -9169,6 +9179,7 @@ mod tests {
             .current(sb_ports::NotificationRole::Mirror)
             .expect("the applied snapshot");
         assert_eq!(applied.title, "Paused · Sweet Spot");
+        assert_eq!(applied.text, "Interval left 0:03 · Workout left 0:08");
         assert_eq!(applied.action_label.as_deref(), Some("Continue"));
 
         // A resume press that the Main never answers: pending for 5 s, then

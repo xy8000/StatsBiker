@@ -736,6 +736,7 @@ fn the_golden_ride_block_carries_the_mirrored_workout_read() {
         repeat_index: None,
         elapsed_ms: 900_000,
         remaining_ms: 480_000,
+        block_remaining_ms: 151_000,
         free_ride: false,
         target_w: Some(200),
         control_mode: "erg".to_string(),
@@ -783,6 +784,7 @@ fn the_golden_ride_block_carries_the_mirrored_workout_read() {
     assert_eq!(ride["blockCount"], 2);
     assert_eq!(ride["elapsedMs"], 900_000);
     assert_eq!(ride["remainingMs"], 480_000);
+    assert_eq!(ride["blockRemainingMs"], 151_000);
     assert_eq!(ride["targetW"], 200);
     assert_eq!(ride["controlMode"], "erg");
     assert_eq!(ride["freeTargetMinW"], 25);

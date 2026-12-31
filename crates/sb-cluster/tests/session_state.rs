@@ -614,6 +614,7 @@ fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_ph
         host_device_id: LEFT.to_string(),
         elapsed_ms: 9_000,
         remaining_ms: 480_000,
+        block_remaining_ms: 51_000,
         interval_index: Some(1),
         repeat_index: None,
         target_w: Some(210),
@@ -635,6 +636,7 @@ fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_ph
                 view.session.get("host").map(String::as_str) == Some(LEFT)
                     && view.session.get("elapsed_ms").map(String::as_str) == Some("9000")
                     && view.session.get("remaining_ms").map(String::as_str) == Some("480000")
+                    && view.session.get("block_remaining_ms").map(String::as_str) == Some("51000")
                     && view.session.get("target_w").map(String::as_str) == Some("210")
                     && view.session.get("control_mode").map(String::as_str) == Some("erg")
                     && view.session.get("interval_index").map(String::as_str) == Some("1")
