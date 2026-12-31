@@ -14,11 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use sb_ports::{
     CLUSTER_PROTOCOL_VERSION, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterIdentityPort,
-    ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSessionState,
-    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS,
-    DialIntent, KnownDevice, LinkOutcome, PairingCode, PairingOutcome, PeerAdvert,
-    PeerReplicationState, PortError, ProxiedReading, PublishedPeripheral, RefusalReason,
-    RefusedPeer, SessionCommand, SessionCommandAck, ThisDevice, TrustedPeer,
+    ClusterLinkPort, ClusterPeerLink, ClusterPlatform, ClusterRidePosition, ClusterRideRead,
+    ClusterServicePort, ClusterSessionState, ClusterSnapshot, ClusterTransportKind,
+    ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, KnownDevice, LinkOutcome,
+    PairingCode, PairingOutcome, PeerAdvert, PeerReplicationState, PortError, ProxiedReading,
+    PublishedPeripheral, RefusalReason, RefusedPeer, SessionCommand, SessionCommandAck, ThisDevice,
+    TrustedPeer,
 };
 
 /// The six-digit code the fake service always shows.
@@ -391,6 +392,15 @@ struct ServiceData {
     /// Issue 668 (§3.3): the settle latch of the cluster status head, the way
     /// the cluster service holds one.
     cluster_status: sb_domain::cluster_status::ClusterStatusLatch,
+    /// Issue 695: the scripted document read and the calls the shell made on
+    /// the session ride feed.
+    ride_read: Option<ClusterRideRead>,
+    session_ride: Option<String>,
+    session_plan: Option<(String, String, i64)>,
+    session_desired: Vec<(String, String, i64)>,
+    session_events: Vec<(String, sb_domain::cluster_session::SessionAction, i64)>,
+    session_positions: Vec<ClusterRidePosition>,
+    session_metrics: Vec<(String, String, i64, i64)>,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -431,6 +441,13 @@ impl FakeClusterService {
                 proxied_readings: Vec::new(),
                 command_acks: Vec::new(),
                 cluster_status: sb_domain::cluster_status::ClusterStatusLatch::new(),
+                ride_read: None,
+                session_ride: None,
+                session_plan: None,
+                session_desired: Vec::new(),
+                session_events: Vec::new(),
+                session_positions: Vec::new(),
+                session_metrics: Vec::new(),
             })),
         }
     }
@@ -586,6 +603,61 @@ impl FakeClusterService {
         if let Ok(mut data) = self.data.lock() {
             data.command_acks.push(ack);
         }
+    }
+
+    /// Issue 695: seed the document read `session_document()` answers.
+    pub fn set_ride_read(&self, read: Option<ClusterRideRead>) {
+        if let Ok(mut data) = self.data.lock() {
+            data.ride_read = read;
+        }
+    }
+
+    /// Issue 695: the ride id the shell published last.
+    pub fn session_ride(&self) -> Option<String> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.session_ride.clone())
+    }
+
+    /// Issue 695: the adjusted plan the shell published last.
+    pub fn session_plan(&self) -> Option<(String, String, i64)> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.session_plan.clone())
+    }
+
+    /// Issue 695: every desired value the shell published.
+    pub fn session_desired(&self) -> Vec<(String, String, i64)> {
+        self.data
+            .lock()
+            .map(|data| data.session_desired.clone())
+            .unwrap_or_default()
+    }
+
+    /// Issue 695: every action event the shell submitted.
+    pub fn session_events(&self) -> Vec<(String, sb_domain::cluster_session::SessionAction, i64)> {
+        self.data
+            .lock()
+            .map(|data| data.session_events.clone())
+            .unwrap_or_default()
+    }
+
+    /// Issue 695: every ride position the shell published.
+    pub fn session_positions(&self) -> Vec<ClusterRidePosition> {
+        self.data
+            .lock()
+            .map(|data| data.session_positions.clone())
+            .unwrap_or_default()
+    }
+
+    /// Issue 695: every 1 Hz metric sample the shell published.
+    pub fn session_metrics(&self) -> Vec<(String, String, i64, i64)> {
+        self.data
+            .lock()
+            .map(|data| data.session_metrics.clone())
+            .unwrap_or_default()
     }
 
     fn build(&self, data: &mut ServiceData) -> ClusterSnapshot {
@@ -920,6 +992,61 @@ impl ClusterServicePort for FakeClusterService {
             .lock()
             .map(|data| data.command_acks.clone())
             .unwrap_or_default()
+    }
+
+    fn session_ride(&self, ride_id: &str) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_ride = Some(ride_id.to_string());
+        }
+    }
+
+    fn session_plan(&self, plan_id: &str, plan: &str, at_ms: i64) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_plan = Some((plan_id.to_string(), plan.to_string(), at_ms));
+        }
+    }
+
+    fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_desired
+                .push((key.to_string(), value.to_string(), at_ms));
+        }
+    }
+
+    fn session_event(
+        &self,
+        id: &str,
+        action: sb_domain::cluster_session::SessionAction,
+        requested_at_ms: i64,
+    ) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_events
+                .push((id.to_string(), action, requested_at_ms));
+        }
+    }
+
+    fn session_position(&self, position: &ClusterRidePosition) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_positions.push(position.clone());
+        }
+    }
+
+    fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+        if let Ok(mut data) = self.data.lock() {
+            data.session_metrics.push((
+                peripheral_id.to_string(),
+                metric.to_string(),
+                value,
+                at_ms,
+            ));
+        }
+    }
+
+    fn session_document(&self) -> Option<ClusterRideRead> {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|data| data.ride_read.clone())
     }
 }
 

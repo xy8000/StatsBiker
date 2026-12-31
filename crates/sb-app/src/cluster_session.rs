@@ -21,10 +21,10 @@
 
 use sb_domain::Presence;
 use sb_ports::{
-    ClusterPlatform, ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember,
-    ClusterSessionNotice, ClusterSessionPermit, ClusterSessionState, ClusterTransportKind,
-    LinkScore, NoticeSeverity, PeripheralCapability, PeripheralState, SessionMemberRole,
-    SessionNoticeKind,
+    ClusterPlatform, ClusterRideRead, ClusterRideSample, ClusterSessionKnownDevice,
+    ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice, ClusterSessionPermit,
+    ClusterSessionState, ClusterTransportKind, LinkScore, NoticeSeverity, PeripheralCapability,
+    PeripheralState, SessionMemberRole, SessionNoticeKind,
 };
 
 /// The quorum block of the session view (`members` = N, `quorum`, `held`,
@@ -122,6 +122,208 @@ pub struct ClusterSessionView {
     /// The read-only `KNOWN` section (Q66 = b).
     pub known: Vec<ClusterSessionKnownView>,
     pub notice: Option<ClusterSessionNoticeView>,
+}
+
+/// The live metrics of a mirrored ride (issue 695): the newest 1 Hz sample of
+/// each owner-published metric series with its age at the read instant and the
+/// name of the member that published it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClusterRideMetricsView {
+    pub power_w: Option<u16>,
+    pub power_age_ms: Option<u64>,
+    pub heart_rate_bpm: Option<u8>,
+    pub heart_rate_age_ms: Option<u64>,
+    pub cadence_rpm: Option<u8>,
+    pub cadence_age_ms: Option<u64>,
+    pub power_via: Option<String>,
+    pub heart_rate_via: Option<String>,
+}
+
+/// One point of the mirrored 1 Hz graph series (issue 695): the document's
+/// 120 s metric samples, `t_ms` relative to the read's `now_ms` (≤ 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterRideSampleView {
+    pub t_ms: i64,
+    pub power_w: Option<u16>,
+    pub heart_rate_bpm: Option<u8>,
+}
+
+/// The mirrored workout read of the replicated session document (issue 695):
+/// what every member renders from `ClusterSessionDto.ride`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterRideView {
+    pub ride_id: String,
+    pub phase: String,
+    pub host_device_id: String,
+    pub host_device_name: Option<String>,
+    pub plan_json: Option<String>,
+    pub block_index: Option<u32>,
+    pub repeat_index: Option<u32>,
+    pub elapsed_ms: i64,
+    pub remaining_ms: i64,
+    pub free_ride: bool,
+    pub target_w: Option<u16>,
+    pub control_mode: String,
+    pub scale_percent: u16,
+    pub ftp_w: u16,
+    pub start_scale_percent: u16,
+    pub effective_ftp_w: u16,
+    pub can_scale_up: bool,
+    pub can_scale_down: bool,
+    pub gear_level: Option<u8>,
+    pub desired: std::collections::BTreeMap<String, String>,
+    pub metrics: ClusterRideMetricsView,
+    pub graph: Vec<ClusterRideSampleView>,
+    pub seq: u64,
+    pub tick: u64,
+    pub now_ms: Option<i64>,
+}
+
+fn parse_u16(words: &std::collections::BTreeMap<String, String>, key: &str) -> Option<u16> {
+    words.get(key).and_then(|value| value.parse().ok())
+}
+
+fn parse_u32(words: &std::collections::BTreeMap<String, String>, key: &str) -> Option<u32> {
+    words.get(key).and_then(|value| value.parse().ok())
+}
+
+/// Build the mirrored ride view from the document read (issue 695): `None`
+/// until the member is joined and the session carries a ride id — never a
+/// half-built ride (CLU-09).
+pub fn cluster_ride_view(
+    read: &ClusterRideRead,
+    members: &[(String, String)],
+) -> Option<ClusterRideView> {
+    if !read.joined {
+        return None;
+    }
+    let ride_id = read.session.get("ride_id")?.clone();
+    if ride_id.is_empty() {
+        return None;
+    }
+    let name_of = |device_id: &str| -> Option<String> {
+        members
+            .iter()
+            .find(|(id, _)| id == device_id)
+            .map(|(_, name)| name.clone())
+    };
+    let host_device_id = read.session.get("host").cloned().unwrap_or_default();
+    let phase = read
+        .session
+        .get("phase")
+        .cloned()
+        .unwrap_or_else(|| "running".to_string());
+    let elapsed_ms = read
+        .session
+        .get("elapsed_ms")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let remaining_ms = read
+        .session
+        .get("remaining_ms")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let scale_percent = parse_u16(&read.session, "scale_percent").unwrap_or(100);
+    let ftp_w = parse_u16(&read.session, "ftp_w").unwrap_or(0);
+    let effective_ftp_w = parse_u16(&read.session, "effective_ftp_w").unwrap_or(ftp_w);
+    let control_mode = read
+        .session
+        .get("control_mode")
+        .cloned()
+        .unwrap_or_else(|| "erg".to_string());
+    let free_ride = read
+        .session
+        .get("free_ride")
+        .map(|value| value == "true")
+        .unwrap_or(false);
+    let gear_level = read
+        .session
+        .get("gear_level")
+        .and_then(|value| value.parse().ok());
+
+    let newest = |metric: &str| -> Option<&ClusterRideSample> {
+        read.metrics
+            .iter()
+            .filter(|series| series.metric == metric)
+            .max_by_key(|series| series.at_ms)
+    };
+    let age_of = |series: &ClusterRideSample| -> Option<u64> {
+        read.now_ms
+            .map(|now_ms| (now_ms - series.at_ms).max(0) as u64)
+    };
+    let value_of = |series: &ClusterRideSample| -> Option<i64> {
+        series.samples.last().map(|(_, value)| *value)
+    };
+    let power = newest("power");
+    let heart_rate = newest("heart_rate");
+    let cadence = newest("cadence");
+    let metrics = ClusterRideMetricsView {
+        power_w: power
+            .and_then(value_of)
+            .and_then(|value| u16::try_from(value).ok()),
+        power_age_ms: power.and_then(age_of),
+        heart_rate_bpm: heart_rate
+            .and_then(value_of)
+            .and_then(|value| u8::try_from(value).ok()),
+        heart_rate_age_ms: heart_rate.and_then(age_of),
+        cadence_rpm: cadence
+            .and_then(value_of)
+            .and_then(|value| u8::try_from(value).ok()),
+        cadence_age_ms: cadence.and_then(age_of),
+        power_via: power.and_then(|series| name_of(&series.device_id)),
+        heart_rate_via: heart_rate.and_then(|series| name_of(&series.device_id)),
+    };
+    let base_ms = read.now_ms.unwrap_or(0);
+    let mut points: std::collections::BTreeMap<i64, (Option<u16>, Option<u8>)> =
+        std::collections::BTreeMap::new();
+    if let Some(series) = power {
+        for (at_ms, value) in &series.samples {
+            let point = points.entry(*at_ms - base_ms).or_default();
+            point.0 = u16::try_from(*value).ok();
+        }
+    }
+    if let Some(series) = heart_rate {
+        for (at_ms, value) in &series.samples {
+            let point = points.entry(*at_ms - base_ms).or_default();
+            point.1 = u8::try_from(*value).ok();
+        }
+    }
+    let graph = points
+        .into_iter()
+        .map(|(t_ms, (power_w, heart_rate_bpm))| ClusterRideSampleView {
+            t_ms,
+            power_w,
+            heart_rate_bpm,
+        })
+        .collect();
+
+    Some(ClusterRideView {
+        ride_id,
+        phase,
+        host_device_name: name_of(&host_device_id),
+        host_device_id,
+        plan_json: read.plan.clone(),
+        block_index: parse_u32(&read.session, "interval_index"),
+        repeat_index: parse_u32(&read.session, "repeat_index"),
+        elapsed_ms,
+        remaining_ms,
+        free_ride,
+        target_w: parse_u16(&read.session, "target_w"),
+        control_mode,
+        scale_percent,
+        ftp_w,
+        start_scale_percent: 100,
+        effective_ftp_w,
+        can_scale_up: scale_percent < 150,
+        can_scale_down: scale_percent > 25,
+        gear_level,
+        desired: read.desired.clone(),
+        metrics,
+        graph,
+        seq: read.seq,
+        tick: read.tick,
+        now_ms: read.now_ms,
+    })
 }
 
 /// The remaining validity of a permit at `now_ms` (never below zero, never a

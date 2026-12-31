@@ -575,13 +575,90 @@ impl ClusterRuntime {
     }
 
     /// Send one command for a peripheral (CLU-16): routed to the owner, which
-    /// writes it under its on-demand permit and acknowledges it back. A
-    /// runtime without a cluster service drops it.
+    /// writes it under its on-demand permit and acknowledges it back. A runtime
+    /// without a cluster service drops it.
     pub fn send_command(&self, command: &sb_ports::SessionCommand) {
         let service = self.inner.lock_state().service.clone();
         if let Some(service) = service {
             service.send_command(command);
         }
+    }
+
+    /// Publish the session's one ride id (issue 695). No service drops it.
+    pub fn session_ride(&self, ride_id: &str) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_ride(ride_id);
+        }
+    }
+
+    /// Publish the adjusted plan object being executed (issue 695).
+    pub fn session_plan(&self, plan_id: &str, plan: &str, at_ms: i64) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_plan(plan_id, plan, at_ms);
+        }
+    }
+
+    /// Publish one plain desired value (issue 695).
+    pub fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_desired(key, value, at_ms);
+        }
+    }
+
+    /// Submit one one-shot action event (issue 695).
+    pub fn session_event(
+        &self,
+        id: &str,
+        action: sb_domain::cluster_session::SessionAction,
+        requested_at_ms: i64,
+    ) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_event(id, action, requested_at_ms);
+        }
+    }
+
+    /// Publish the host's ride position words (issue 695).
+    pub fn session_position(&self, position: &sb_ports::ClusterRidePosition) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_position(position);
+        }
+    }
+
+    /// Publish one 1 Hz sample of an owner-published metric series (issue 695).
+    pub fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.session_metric(peripheral_id, metric, value, at_ms);
+        }
+    }
+
+    /// The read of the replicated session document (issue 695): `None`
+    /// without a service or a session document.
+    pub fn session_document(&self) -> Option<sb_ports::ClusterRideRead> {
+        let service = self.inner.lock_state().service.clone();
+        service.and_then(|service| service.session_document())
+    }
+
+    /// The member names of the session snapshot (issue 695), for resolving the
+    /// ride host and the metric publishers.
+    pub fn session_member_names(&self) -> Vec<(String, String)> {
+        let service = self.inner.lock_state().service.clone();
+        service
+            .and_then(|service| {
+                service.snapshot().session.map(|session| {
+                    session
+                        .members
+                        .iter()
+                        .map(|member| (member.device_id.clone(), member.name.clone()))
+                        .collect()
+                })
+            })
+            .unwrap_or_default()
     }
 
     /// The fresh readings proxied from other members' peripherals (CLU-16,
