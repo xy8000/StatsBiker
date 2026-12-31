@@ -565,6 +565,10 @@ describe("fixture transport", () => {
     expect(saved.preRide?.ftpW).toBe(230);
     expect(saved.preRide?.effectiveFtpW).toBe(230);
     expect(saved.preRide?.plan.blocks).toHaveLength(preRide.plan.blocks.length);
+    // Issue 714: a later `pre_ride_check` poll sees the saved answer, not the
+    // initial fixture FTP.
+    const polled = (await transport("pre_ride_check")) as PreRideDto;
+    expect(polled.ftpW).toBe(230);
 
     // The summary set (UI-15): a finalised ride with the six stats, the seven
     // zones in Z1 → Z7 order, the Sweet Spot band, the interval table, the
