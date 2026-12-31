@@ -84,3 +84,16 @@
 -keepclassmembers class de.xy8000.statsbiker.SafeArea$Bridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# Issue #699: RideActionReceiver is the live notification's action target —
+# its `nativeAction` is an `external fun` bound by the JNI symbol
+# `Java_de_xy8000_statsbiker_RideActionReceiver_nativeAction`, and the
+# manifest names the class.
+-keep class de.xy8000.statsbiker.RideActionReceiver { *; }
+
+# Issue #699: `RideOpen.Bridge` is handed to the webview with
+# `addJavascriptInterface` and the bundled frontend reads
+# `window.__sbRideOpen.pending()` (the notification tap's boot read).
+-keepclassmembers class de.xy8000.statsbiker.RideOpen$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

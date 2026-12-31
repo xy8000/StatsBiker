@@ -1,5 +1,6 @@
 package de.xy8000.statsbiker
 
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -59,6 +60,15 @@ class MainActivity : TauriActivity() {
     // is fullscreen, so the insets come from Android; base.css takes the
     // maximum of both sources.
     SafeArea.attach(this)
+    // PLT-22, CLU-10 (issue #699): the live notification's tap starts this
+    // activity with ACTION_OPEN_RIDE — the boot read lands on the Ride screen.
+    RideOpen.onIntent(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    RideOpen.onNewIntent(intent)
   }
 
   // Issue 430, issue 457: wry calls this hook on the main thread from
@@ -68,6 +78,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     SafeArea.onWebViewCreate(webView)
+    RideOpen.onWebViewCreate(webView)
   }
 
   override fun onRequestPermissionsResult(
@@ -92,6 +103,7 @@ class MainActivity : TauriActivity() {
   override fun onDestroy() {
     Probe.detach(this)
     SafeArea.detach()
+    RideOpen.detach()
     super.onDestroy()
   }
 }

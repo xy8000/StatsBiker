@@ -193,6 +193,9 @@ REQUIRED_KEEP_RULES = (
     "-keep class de.xy8000.statsbiker.Probe { *; }",
     "-keep class de.xy8000.statsbiker.RideRecordingService { *; }",
     "-keep class de.xy8000.statsbiker.ClusterDiscovery { *; }",
+    # Issue #699: the live notification's quick-action receiver and its
+    # `nativeAction` external fun (JNI symbol) plus the manifest name.
+    "-keep class de.xy8000.statsbiker.RideActionReceiver { *; }",
 )
 
 # §8.11 ("the app does not record or use a position"): the app's own sources
@@ -248,6 +251,73 @@ MAIN_ACTIVITY_REL = f"{PHONE_KOTLIN_REL}/MainActivity.kt"
 RIDE_SERVICE_KT_REL = f"{PHONE_KOTLIN_REL}/RideRecordingService.kt"
 PROBE_KT_REL = f"{PHONE_KOTLIN_REL}/Probe.kt"
 RIDE_SERVICE_DEX_CLASS = f"L{APP_IDENTIFIER.replace('.', '/')}/RideRecordingService;"
+
+# Issue #699 (PLT-22, CLU-10): the live ride notification's Kotlin surface —
+# the action receiver, the tap bridge object, the small icon and the
+# application-level `attach` hook.
+SB_APPLICATION_KT_REL = f"{PHONE_KOTLIN_REL}/SbApplication.kt"
+RIDE_ACTION_RECEIVER_KT_REL = f"{PHONE_KOTLIN_REL}/RideActionReceiver.kt"
+RIDE_OPEN_KT_REL = f"{PHONE_KOTLIN_REL}/RideOpen.kt"
+RIDE_STAT_ICON_REL = f"{GEN_REL}/app/src/main/res/drawable/ic_stat_ride.xml"
+RIDE_ACTION_RECEIVER_NAME = ".RideActionReceiver"
+RIDE_ACTION_RECEIVER_CLASS = f"{APP_IDENTIFIER}.RideActionReceiver"
+RIDE_ACTION_RECEIVER_DEX_CLASS = f"L{APP_IDENTIFIER.replace('.', '/')}/RideActionReceiver;"
+
+# The live-notification tokens RideRecordingService.kt must carry (#699): the
+# pinned JNI statics, the plain mirror notification id, the InboxStyle /
+# visibility / tap / action builder calls and the receiver hook.
+LIVE_NOTIFICATION_SERVICE_TOKENS = (
+    ("showLive", "the showLive(payload) JNI static (issue #699)"),
+    ("clearLive", "the clearLive(role) JNI static (issue #699)"),
+    ("configureChannel", "the configureChannel(name, description) JNI static (issue #699)"),
+    ("fun attach(context: Context)", "the attach(context) app-context hook (issue #699)"),
+    ("NOTIFICATION_ID_MIRROR", "the plain mirror notification id constant (issue #699)"),
+    ("4202", "the mirror notification id 4202 (issue #699)"),
+    ("RideActionReceiver", "the action receiver the PendingIntents target (issue #699)"),
+    ("InboxStyle", "the NotificationCompat.InboxStyle expanded lines (issue #699)"),
+    ("setContentIntent", "the content intent tap (issue #699)"),
+    ("setVisibility", "the builder visibility (issue #699)"),
+    ("VISIBILITY_PUBLIC", "lock-screen VISIBILITY_PUBLIC (issue #699)"),
+    ("ic_stat_ride", "the monochrome small icon ic_stat_ride (issue #699)"),
+    ("ACTION_OPEN_RIDE", "the OPEN_RIDE tap action (issue #699)"),
+    ("RideActionReceiver.INTENT_PAUSE", "the Pause broadcast intent (issue #699)"),
+    ("RideActionReceiver.INTENT_RESUME", "the Resume broadcast intent (issue #699)"),
+)
+# The old inline ride copy is gone: the Rust renderer owns every string (#699).
+LIVE_NOTIFICATION_SERVICE_FORBIDDEN = (
+    "RIDE_SENTENCE",
+    "Recording ride",
+    "Ride paused",
+    "Ride recording",
+)
+RIDE_ACTION_RECEIVER_TOKENS = (
+    ("RideActionReceiver", "the RideActionReceiver class (issue #699)"),
+    ("BroadcastReceiver", "the BroadcastReceiver base (issue #699)"),
+    ("onReceive", "the onReceive entry (issue #699)"),
+    ("nativeAction", "the nativeAction(action) external fun (issue #699)"),
+    ("INTENT_PAUSE", "the Pause intent action (issue #699)"),
+    ("INTENT_RESUME", "the Resume intent action (issue #699)"),
+    ("de.xy8000.statsbiker.action.PAUSE", "the action.PAUSE intent action word (issue #699)"),
+    ("de.xy8000.statsbiker.action.RESUME", "the action.RESUME intent action word (issue #699)"),
+)
+RIDE_OPEN_KT_TOKENS = (
+    ("sb-open-ride", "the warm-tap DOM event sb-open-ride (issue #699)"),
+    ("ACTION_OPEN_RIDE", "the OPEN_RIDE tap action read (issue #699)"),
+    ("JavascriptInterface", "the @JavascriptInterface boot read (issue #699)"),
+    ("addJavascriptInterface", "the __sbRideOpen JS interface registration (issue #699)"),
+    ("__sbRideOpen", "the window.__sbRideOpen interface name (issue #699)"),
+)
+LIVE_NOTIFICATION_ACTIVITY_TOKENS = (
+    ("RideOpen.onIntent(intent)", "RideOpen.onIntent(intent) in onCreate (issue #699)"),
+    ("override fun onNewIntent(intent: Intent)", "the onNewIntent override (issue #699)"),
+    ("RideOpen.onNewIntent(intent)", "RideOpen.onNewIntent(intent) in onNewIntent (issue #699)"),
+    ("RideOpen.onWebViewCreate(webView)", "RideOpen.onWebViewCreate(webView) (issue #699)"),
+    ("RideOpen.detach()", "RideOpen.detach() in onDestroy (issue #699)"),
+)
+LIVE_NOTIFICATION_APP_TOKENS = (
+    ("RideRecordingService.attach(applicationContext)", "RideRecordingService.attach(applicationContext) in SbApplication.onCreate (issue #699)"),
+)
+RIDE_OPEN_BRIDGE_KEEP = "-keepclassmembers class de.xy8000.statsbiker.RideOpen$Bridge"
 # The service source contract of BE-100 (the mechanism tokens of D-APK-12):
 # the ServiceCompat promotion with the connectedDevice type, the low-importance
 # channel and persistent ride-state notification, the partial wake lock with

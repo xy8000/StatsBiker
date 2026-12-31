@@ -51,7 +51,9 @@ architecture table (`apps/README.md`, `docs/architecture/README.md`).
   so Gradle checks every dependency's sha256 on each build),
   `app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`,
   `app/proguard-rules.pro`, `MainActivity.kt`, `Ble.kt`, `Probe.kt`,
-  `Secrets.kt`, `RideRecordingService.kt`, `Radio.kt`, `SafeArea.kt`, the
+  `Secrets.kt`, `RideRecordingService.kt`, `RideActionReceiver.kt`,
+  `RideOpen.kt`, `Radio.kt`, `SafeArea.kt`, the monochrome
+  `res/drawable/ic_stat_ride.xml` notification icon, the
   carried btleplug Java sources (`app/src/main/java/com/nonpolynomial/…`,
   `app/src/main/java/io/github/gedgygedgy/…`), the `res/` resources and
   `buildSrc/`. **Not tracked**
@@ -151,12 +153,14 @@ otherwise, D-APK-12 (2)) — creates the two `IMPORTANCE_LOW` notification
 channels (API 26+: `ride_recording`, `cluster_sync`), promotes itself with
 `ServiceCompat.startForeground` and
 `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` on API 30+ (0 below), posts the one
-persistent (`setOngoing(true)`, `PRIORITY_LOW`) notification — the
-`ride_recording` channel while the ride role is active (`Recording ride` /
-`Ride paused`, §8.11’s sentence “A ride is running; a trainer drop is reported
-with the screen off”), else the `cluster_sync` channel (`Cluster sync
-running`, “Cluster sync is running while the app is minimised”); with both
-roles the ride title carries the cluster sentence after a dot — acquires
+persistent (`setOngoing(true)`, `PRIORITY_LOW`) notification — the owner’s
+live content on the `ride_recording` channel while the ride role is active
+(see the live ride notification paragraph below; the two constant
+`Recording ride` / `Ride paused` titles and the old §8.11 sentence left
+`RideRecordingService.kt` with issue #699), else the `cluster_sync` channel
+(`Cluster sync running`, “Cluster sync is running while the app is
+minimised”); with both roles the owner’s live notification carries the ride
+text and the cluster sentence is not appended (issue #699) — acquires
 `PowerManager.newWakeLock(PARTIAL_WAKE_LOCK, "StatsBiker::background")` while
 any role is active (released on stop, D-APK-12 (3)) and returns
 **`START_NOT_STICKY`** (D-APK-12 (6); the system never restarts a phantom
@@ -211,6 +215,35 @@ and the built APK’s dex class
 denied-permission behaviour and the wake-lock release at finish are proven on
 the device only** (operator acceptance, BE-105). `apps/phone/README.md` (this
 file) names the same facts; `docs/architecture/README.md` records the port.
+
+**The live ride notification (PLT-22, CLU-10; issue #699).**
+`RideRecordingService.kt` holds no ride notification copy: the Rust side
+renders the finished strings (`crates/sb-app/src/notifications.rs`) and pushes
+one JSON payload through the companion statics `configureChannel(name,
+description)`, `showLive(payload)` and `clearLive(role)` — the pinned JNI
+contract `crates/sb-adapter-android` calls. The owner's live content rides on
+the service's persistent notification (id `4201`, the `ride_recording` channel
+renamed `Live ride` with the Rust-rendered copy, importance LOW, lock-screen
+`VISIBILITY_PUBLIC`); a mirrored cluster ride is the plain ongoing notification
+id `4202` (`NOTIFICATION_ID_MIRROR`) posted by the same static without a second
+service. Both use `NotificationCompat` + `InboxStyle` (up to four lines and a
+summary), the monochrome `res/drawable/ic_stat_ride.xml` small icon, no sound
+(`setOnlyAlertOnce`, `setLocalOnly`, `setShowWhen(false)`), the content intent
+`ACTION_OPEN_RIDE` on `MainActivity` and one action slot (`Pause` / `Continue`
+via `RideActionReceiver`, inert while pending). `RideActionReceiver.kt` is the
+manifest's one non-exported `<receiver>`: it maps the action word onto the
+pinned JNI word (`0` pause, `1` resume, `nativeAction`) for the shell's
+session-lane job, and a fresh process without the library drops the press
+instead of crashing. `SbApplication.onCreate` calls
+`RideRecordingService.attach(applicationContext)` so the statics work without
+an attached activity, and when notifications are denied the owner service
+still records (notification only in `Active apps`) while the mirror posts
+nothing. `RideOpen.kt` carries the tap: the cold-start action sets a flag the
+page reads synchronously through `window.__sbRideOpen.pending()`, a warm
+`onNewIntent` dispatches the `sb-open-ride` DOM event; `ui/src/ipc.ts` and
+`ui/src/app.ts` land on the Ride (`workout`) route. The Setup denied sentence
+(`ui/src/copy/strings.ts`) says the values and the pause stay hidden while the
+ride still records.
 
 **The screen awake flag (BE-101, PLT-22, D-APK-12 (4)).** The workout screen
 holds the display awake while it is visible: `sb-shell-core` gains the Tauri
@@ -454,7 +487,16 @@ peer → the notification is gone and `dumpsys activity services` shows no
 service; `adb shell am kill de.xy8000.statsbiker` during a held cluster →
 notification gone (START_NOT_STICKY), reopen → the service returns; swipe from
 recents → gone; notifications denied → the service still shows in the Task
-Manager (`Active apps`) — executed on
+Manager (`Active apps`); and, for issue #699, the live notification: start a
+ride → `Riding · <block>` with the live values and the `Pause` action, expand →
+up to four InboxStyle lines, tap → the Ride screen; press `Pause` on the lock
+screen → `Paused`, label `Continue`; a mirroring phone shows `Mirrored · <block>`
+with `Controlled by <device> · phone`, its press shows `Pause…` then `Paused`
+or `Not applied` after 5 s; finish → both notifications gone; notifications
+denied → the owner still records with no drawer notification and the mirror
+posts nothing; `adb shell dumpsys notification --noredact de.xy8000.statsbiker`
+for ids `4201`/`4202` and the action, `logcat` for the receiver word, and the
+26/40-character budgets at 100 % and 200 % font — executed on
 the signed release APK `statsbiker-<v>-android-arm64-v8a.apk`
 (`de.xy8000.statsbiker`) and recorded on BE-105's card. **The pass itself is
 not claimed here:** the phone APK is built by `android (apk, aarch64)` on every
@@ -489,7 +531,8 @@ GitHub Actions jobs are the gate:
   recording foreground-service permissions (`POST_NOTIFICATIONS`,
   `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `WAKE_LOCK`) with
   `aapt2 dump permissions`, the one `<service>` (`.RideRecordingService`,
-  `foregroundServiceType="connectedDevice"`, `exported="false"`) with
+  `foregroundServiceType="connectedDevice"`, `exported="false"`) and the one
+  `<receiver>` (`.RideActionReceiver`, `exported="false"`) with
   `aapt2 dump xmltree --file AndroidManifest.xml`, the optional `bluetooth_le`
   feature (`uses-feature-not-required`, never `uses-feature`), the btleplug Java
   classes in the dex string pool (`com.nonpolynomial.**`,
@@ -512,11 +555,15 @@ GitHub Actions jobs are the gate:
   `keystore.properties`), the root `.gitignore` not shadowing `gen/android`
   and ignoring signing key material, the BE-93 manifest, the BE-99 recording
   foreground-service manifest contract (the four permissions and the one
-  `connectedDevice` service, no other service or receiver), the BE-100
+  `connectedDevice` service, the one non-exported `.RideActionReceiver`
+  receiver of the live notification, no second service), the BE-100
   `RideRecordingService.kt` source contract (channels, `IMPORTANCE_LOW`,
   `PRIORITY_LOW`, `PARTIAL_WAKE_LOCK`, the `StatsBiker::background` tag,
   `START_NOT_STICKY`, the Bluetooth prerequisite, `applyState`, `cluster_sync`
-  and the cluster notification lines), the BE-103 non-sticky guard (never
+  and the cluster notification lines), the issue #699 live-notification
+  contract (`showLive`/`clearLive`/`configureChannel`/`attach`, the mirror id
+  `4202`, `InboxStyle`, the tap and action intents, `RideActionReceiver`
+  and `RideOpen`, no inline ride copy), the BE-103 non-sticky guard (never
   `START_STICKY`) and the `Probe.kt` glue tokens, the ProGuard keep
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.

@@ -2777,7 +2777,7 @@ export const strings = {
           bluetoothScan: "Off — the trainer, the pedals and the straps cannot be found",
           location: "Off — nearby devices cannot be found",
           notifications:
-            "Off — a running ride and a dropped trainer stay silent with the screen off",
+            "Off — live ride values and the pause stay hidden with the screen off; the ride still records",
           backgroundActivity: "Off — recording stops when the screen locks",
           batteryExemption: "Off — the app can be put to sleep while a ride records"
         },

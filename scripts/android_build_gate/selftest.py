@@ -638,11 +638,29 @@ def self_test() -> list[str]:
         "exactly one <service> may be declared",
     )
     manifest_plant(
-        "a receiver declared",
-        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n',
-        '        <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />\n'
+        "a second receiver declared",
+        '        <receiver android:name=".RideActionReceiver" android:exported="false" />\n',
+        '        <receiver android:name=".RideActionReceiver" android:exported="false" />\n'
         '        <receiver android:name=".BootReceiver" android:exported="false" />\n',
-        "no <receiver> may be declared",
+        "exactly one <receiver> must be declared",
+    )
+    manifest_plant(
+        "the action receiver is missing",
+        '        <receiver android:name=".RideActionReceiver" android:exported="false" />\n',
+        "",
+        "exactly one <receiver> must be declared",
+    )
+    manifest_plant(
+        "the wrong receiver is declared",
+        '        <receiver android:name=".RideActionReceiver" android:exported="false" />\n',
+        '        <receiver android:name=".BootReceiver" android:exported="false" />\n',
+        'the one <receiver> must be android:name=".RideActionReceiver"',
+    )
+    manifest_plant(
+        "the action receiver is exported",
+        '        <receiver android:name=".RideActionReceiver" android:exported="false" />\n',
+        '        <receiver android:name=".RideActionReceiver" android:exported="true" />\n',
+        'RideActionReceiver must declare android:exported="false"',
     )
     manifest_plant(
         "unexpected location-adjacent permission",
@@ -852,6 +870,22 @@ def self_test() -> list[str]:
         "proguard loses the RideRecordingService keep rule",
         lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.RideRecordingService { *; }\n", "")),
         "-keep class de.xy8000.statsbiker.RideRecordingService { *; }",
+    )
+    plant(
+        "proguard loses the RideActionReceiver keep rule",
+        lambda s: s.__setitem__("proguard", s["proguard"].replace("-keep class de.xy8000.statsbiker.RideActionReceiver { *; }\n", "")),
+        "-keep class de.xy8000.statsbiker.RideActionReceiver { *; }",
+    )
+    plant(
+        "proguard loses the RideOpen bridge keep members",
+        lambda s: s.__setitem__(
+            "proguard",
+            s["proguard"].replace(
+                "-keepclassmembers class de.xy8000.statsbiker.RideOpen$Bridge {\n",
+                "",
+            ),
+        ),
+        RIDE_OPEN_BRIDGE_KEEP,
     )
     plant(
         "Probe keep rule narrowed to native methods only",
@@ -2029,5 +2063,176 @@ def self_test() -> list[str]:
             s["ci"].replace("python3 scripts/apk_launch_test.py --self-test\n", ""),
         ),
         "apk_launch_test.py --self-test",
+    )
+
+    # 23: PLT-22, CLU-10 (issue #699) — the live ride notification's Kotlin
+    # surface (statics, receiver, tap bridge, activity/app hooks, icon) and
+    # the Android job assertions for it.
+    plant(
+        "RideActionReceiver.kt missing",
+        lambda s: s["app_sources"].pop(RIDE_ACTION_RECEIVER_KT_REL, None),
+        "RideActionReceiver.kt is missing",
+    )
+    plant(
+        "RideOpen.kt missing",
+        lambda s: s["app_sources"].pop(RIDE_OPEN_KT_REL, None),
+        "RideOpen.kt is missing",
+    )
+    plant(
+        "SbApplication.kt missing",
+        lambda s: s["app_sources"].pop(SB_APPLICATION_KT_REL, None),
+        "SbApplication.kt is missing",
+    )
+    for token, _label in LIVE_NOTIFICATION_SERVICE_TOKENS:
+        plant(
+            f"RideRecordingService.kt loses {token} (issue #699)",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RIDE_SERVICE_KT_REL,
+                s["app_sources"][RIDE_SERVICE_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token in LIVE_NOTIFICATION_SERVICE_FORBIDDEN:
+        plant(
+            f"RideRecordingService.kt carries the old inline copy {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RIDE_SERVICE_KT_REL,
+                s["app_sources"][RIDE_SERVICE_KT_REL] + f"\n// {t}\n",
+            ),
+            "old inline ride copy",
+        )
+    for token, _label in RIDE_ACTION_RECEIVER_TOKENS:
+        plant(
+            f"RideActionReceiver.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RIDE_ACTION_RECEIVER_KT_REL,
+                s["app_sources"][RIDE_ACTION_RECEIVER_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in RIDE_OPEN_KT_TOKENS:
+        plant(
+            f"RideOpen.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                RIDE_OPEN_KT_REL,
+                s["app_sources"][RIDE_OPEN_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in LIVE_NOTIFICATION_ACTIVITY_TOKENS:
+        plant(
+            f"MainActivity.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                MAIN_ACTIVITY_REL,
+                s["app_sources"][MAIN_ACTIVITY_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    for token, _label in LIVE_NOTIFICATION_APP_TOKENS:
+        plant(
+            f"SbApplication.kt loses {token}",
+            lambda s, t=token: s["app_sources"].__setitem__(
+                SB_APPLICATION_KT_REL,
+                s["app_sources"][SB_APPLICATION_KT_REL].replace(t, "__missing__"),
+            ),
+            token,
+        )
+    plant(
+        "gen/android tracked RideOpen.kt missing",
+        lambda s: s.__setitem__(
+            "tracked_android",
+            [p for p in s["tracked_android"] if p != RIDE_OPEN_KT_REL],
+        ),
+        "RideOpen.kt is missing",
+    )
+    plant(
+        "gen/android tracked ic_stat_ride.xml missing",
+        lambda s: s.__setitem__(
+            "tracked_android",
+            [p for p in s["tracked_android"] if p != RIDE_STAT_ICON_REL],
+        ),
+        "ic_stat_ride.xml is missing",
+    )
+    plant(
+        "apk job RideActionReceiver.kt tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/RideActionReceiver.kt\n",
+                "",
+            ),
+        ),
+        "RideActionReceiver.kt — the live notification's action receiver",
+    )
+    plant(
+        "apk job RideOpen.kt tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
+                "de/xy8000/statsbiker/RideOpen.kt\n",
+                "",
+            ),
+        ),
+        "RideOpen.kt — the live notification's tap bridge",
+    )
+    plant(
+        "apk job ic_stat_ride tree assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          test -f apps/phone/src-tauri/gen/android/app/src/main/res/"
+                "drawable/ic_stat_ride.xml\n",
+                "",
+            ),
+        ),
+        "ic_stat_ride.xml — the live notification's monochrome small icon",
+    )
+    plant(
+        "apk job receiver block assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          RECEIVERS_XML=\"$RUNNER_TEMP/receivers-xmltree.txt\"\n",
+                "",
+            ),
+        ),
+        "live-notification receiver block assertion",
+    )
+    plant(
+        "apk job receiver no-intent-filter assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                '          ! grep -qE \'^[[:space:]]*E: intent-filter\' "$RECEIVERS_XML"\n',
+                "",
+            ),
+        ),
+        "no-intent-filter assertion",
+    )
+    plant(
+        "apk job RideActionReceiver name assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                '          grep -qE \'^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)='
+                '"de\\.xy8000\\.statsbiker\\.RideActionReceiver"\' "$RECEIVERS_XML"\n',
+                "",
+            ),
+        ),
+        "RideActionReceiver name assertion",
+    )
+    plant(
+        "apk job RideActionReceiver dex assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                "          grep -qF 'Lde/xy8000/statsbiker/RideActionReceiver;' "
+                "\"$DEX_STRINGS\"\n",
+                "",
+            ),
+        ),
+        "dex assertion of RideActionReceiver",
     )
     return failures

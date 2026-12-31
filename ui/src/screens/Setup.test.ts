@@ -312,7 +312,9 @@ describe("setup helpers", () => {
       "Off — the trainer, the pedals and the straps cannot be found"
     );
     expect(setupPermissionDeniedText("location")).toBe("Off — nearby devices cannot be found");
-    expect(setupPermissionDeniedText("notifications")).toContain("stay silent with the screen off");
+    expect(setupPermissionDeniedText("notifications")).toContain(
+      "live ride values and the pause stay hidden with the screen off; the ride still records"
+    );
     expect(setupPermissionDeniedText("backgroundActivity")).toBe(
       "Off — recording stops when the screen locks"
     );

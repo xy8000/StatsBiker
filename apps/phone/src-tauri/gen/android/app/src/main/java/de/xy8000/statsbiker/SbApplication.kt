@@ -19,6 +19,9 @@ class SbApplication : Application() {
         super.onCreate()
         ErrorFiles.launchBreadcrumb(this)
         installUncaughtHandler()
+        // PLT-22, CLU-10 (issue #699): the live notification's static entry
+        // points need the application context before any activity attaches.
+        RideRecordingService.attach(applicationContext)
     }
 
     private fun installUncaughtHandler() {

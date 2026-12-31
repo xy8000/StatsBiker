@@ -211,6 +211,30 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed ClusterDiscovery.kt — the Android NSD bridge (CLU-01, PLT-20)",
         ),
         (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideActionReceiver.kt",
+            "the assertion of the committed RideActionReceiver.kt — the live notification's action receiver (issue #699)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideOpen.kt",
+            "the assertion of the committed RideOpen.kt — the live notification's tap bridge (issue #699)",
+        ),
+        (
+            "test -f apps/phone/src-tauri/gen/android/app/src/main/res/drawable/ic_stat_ride.xml",
+            "the assertion of the committed ic_stat_ride.xml — the live notification's monochrome small icon (issue #699)",
+        ),
+        (
+            "receivers-xmltree.txt",
+            "the live-notification receiver block assertion (issue #699)",
+        ),
+        (
+            f':name\\(0x01010003\\)="{re.escape(RIDE_ACTION_RECEIVER_CLASS)}"',
+            "the RideActionReceiver name assertion (issue #699)",
+        ),
+        (
+            RIDE_ACTION_RECEIVER_DEX_CLASS,
+            "the built APK's dex assertion of RideActionReceiver (issue #699)",
+        ),
+        (
             "test -f apps/phone/src-tauri/gen/android/app/src/main/java/"
             "com/nonpolynomial/btleplug/android/impl/Adapter.java",
             "the assertion of the carried btleplug Java source (BE-95)",
@@ -289,8 +313,16 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the connectedDevice foregroundServiceType assertion (BE-99, D-APK-12 (1))",
         ),
         (
-            ":exported\\(0x01010010\\)=false$",
+            ":exported\\(0x01010010\\)=false$' \"$SERVICE_XML\"",
             "the service exported=false assertion (BE-99)",
+        ),
+        (
+            ":exported\\(0x01010010\\)=false$' \"$RECEIVERS_XML\"",
+            "the receiver exported=false assertion (issue #699)",
+        ),
+        (
+            "! grep -qE '^[[:space:]]*E: intent-filter' \"$RECEIVERS_XML\"",
+            "the receiver no-intent-filter assertion (issue #699)",
         ),
         (
             "unzip -p \"$APK\" 'classes*.dex' | strings -a",
@@ -1032,6 +1064,10 @@ def check_gen_android(tracked: list[str], errors: list[str]) -> None:
         RADIO_KT_REL,
         SAFE_AREA_KT_REL,
         CLUSTER_KT_REL,
+        SB_APPLICATION_KT_REL,
+        RIDE_ACTION_RECEIVER_KT_REL,
+        RIDE_OPEN_KT_REL,
+        RIDE_STAT_ICON_REL,
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         ADAPTIVE_ICON_LAUNCHER_REL,
         ADAPTIVE_ICON_ROUND_REL,
@@ -1354,7 +1390,8 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
         )
     # BE-99 (PLT-22; D-APK-12 (1)): exactly one <service> — .RideRecordingService,
     # android:foregroundServiceType="connectedDevice" (one type only), not
-    # exported. No second <service>, no <receiver>.
+    # exported. No second <service>; exactly the one non-exported
+    # .RideActionReceiver of the live notification (issue #699).
     services = application.findall("service")
     if not services:
         errors.append(
@@ -1395,11 +1432,35 @@ def check_manifest(manifest: str, errors: list[str]) -> None:
                 "foreground service is not an exported component (BE-99)"
             )
     for element in application.findall("receiver"):
+        receiver_name = element.get(A + "name")
+        if receiver_name != RIDE_ACTION_RECEIVER_NAME:
+            errors.append(
+                "AndroidManifest.xml: the one <receiver> must be android:name="
+                f'"{RIDE_ACTION_RECEIVER_NAME}" (got {receiver_name or "?"}) — issue #699 '
+                "allows only the live notification's non-exported action receiver"
+            )
+    receivers = application.findall("receiver")
+    if len(receivers) != 1:
         errors.append(
-            "AndroidManifest.xml: no <receiver> may be declared — BE-99 fixes the "
-            "component set to the launcher activity, the FileProvider and the one "
-            f"service {RIDE_SERVICE_NAME} (got {element.get(A + 'name') or '?'})"
+            "AndroidManifest.xml: exactly one <receiver> must be declared — "
+            f'the non-exported {RIDE_ACTION_RECEIVER_NAME} of the live notification '
+            f"(issue #699); found {len(receivers)}"
         )
+    for receiver in receivers:
+        receiver_name = receiver.get(A + "name")
+        if receiver_name == RIDE_ACTION_RECEIVER_NAME:
+            if receiver.get(A + "exported") != "false":
+                errors.append(
+                    f"AndroidManifest.xml: {RIDE_ACTION_RECEIVER_NAME} must declare "
+                    f'android:exported="false" (got {receiver.get(A + "exported")!r}) — '
+                    "the live notification's action receiver is not exported (issue #699)"
+                )
+            if receiver.findall("intent-filter") or receiver.findall("action"):
+                errors.append(
+                    f"AndroidManifest.xml: {RIDE_ACTION_RECEIVER_NAME} must carry no "
+                    "intent filter — the notification's PendingIntents target it "
+                    "explicitly (issue #699)"
+                )
     exported: list[tuple[str, str]] = []
     for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
         for element in application.findall(tag):
@@ -1443,6 +1504,12 @@ def check_proguard(proguard: str, errors: list[str]) -> None:
                 "minification (BE-93, D-APK-6, Q54 = a; #434: the R8-minified release "
                 "APK of v0.1.20 lost every JNI method of Probe/RideRecordingService)"
             )
+    if not any(line.startswith(RIDE_OPEN_BRIDGE_KEEP) for line in rules):
+        errors.append(
+            f"proguard-rules.pro: missing the keep members rule `{RIDE_OPEN_BRIDGE_KEEP}` — "
+            "the WebView reflects on the @JavascriptInterface `pending()` method of the "
+            "notification tap bridge (issue #699)"
+        )
 
 
 def check_no_location_api(app_sources: dict[str, str], errors: list[str]) -> None:
@@ -1581,6 +1648,87 @@ def check_ride_recording_wiring(app_sources: dict[str, str], errors: list[str]) 
                 errors.append(
                     f"{PROBE_KT_REL}: missing {label} (`{token}`) — BE-100 extends the host "
                     "probe glue"
+                )
+
+
+def check_live_notification_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
+    """PLT-22, CLU-10 (issue #699): the live ride notification's Kotlin
+    surface — the service statics (`showLive`/`clearLive`/`configureChannel`/
+    `attach`, 4201 owner and 4202 mirror, InboxStyle, tap and action
+    PendingIntents, the monochrome icon, no inline ride copy), the
+    non-exported `RideActionReceiver` (`nativeAction` JNI word), the `RideOpen`
+    tap bridge and the `MainActivity` / `SbApplication` hooks."""
+    service = app_sources.get(RIDE_SERVICE_KT_REL)
+    if service is None:
+        errors.append(
+            f"{RIDE_SERVICE_KT_REL} is missing — RideRecordingService.kt carries the "
+            "live notification surface (issue #699)"
+        )
+    else:
+        for token, label in LIVE_NOTIFICATION_SERVICE_TOKENS:
+            if token not in service:
+                errors.append(
+                    f"{RIDE_SERVICE_KT_REL}: missing {label} (`{token}`) — issue #699 "
+                    "fixes the live notification mechanism"
+                )
+        for token in LIVE_NOTIFICATION_SERVICE_FORBIDDEN:
+            if token in service:
+                errors.append(
+                    f"{RIDE_SERVICE_KT_REL}: carries the old inline ride copy `{token}` — "
+                    "the notification copy lives once in crates/sb-app/src/notifications.rs "
+                    "(issue #699, no inline Kotlin copy)"
+                )
+    receiver = app_sources.get(RIDE_ACTION_RECEIVER_KT_REL)
+    if receiver is None:
+        errors.append(
+            f"{RIDE_ACTION_RECEIVER_KT_REL} is missing — RideActionReceiver.kt is the "
+            "live notification's quick-action receiver (issue #699)"
+        )
+    else:
+        for token, label in RIDE_ACTION_RECEIVER_TOKENS:
+            if token not in receiver:
+                errors.append(
+                    f"{RIDE_ACTION_RECEIVER_KT_REL}: missing {label} (`{token}`) — issue "
+                    "#699 fixes the notification action path"
+                )
+    open_bridge = app_sources.get(RIDE_OPEN_KT_REL)
+    if open_bridge is None:
+        errors.append(
+            f"{RIDE_OPEN_KT_REL} is missing — RideOpen.kt is the live notification's "
+            "tap route into the Ride screen (issue #699)"
+        )
+    else:
+        for token, label in RIDE_OPEN_KT_TOKENS:
+            if token not in open_bridge:
+                errors.append(
+                    f"{RIDE_OPEN_KT_REL}: missing {label} (`{token}`) — issue #699 fixes "
+                    "the notification tap bridge"
+                )
+    activity = app_sources.get(MAIN_ACTIVITY_REL)
+    if activity is None:
+        errors.append(
+            f"{MAIN_ACTIVITY_REL} is missing — MainActivity wires the notification tap "
+            "and action hooks (issue #699)"
+        )
+    else:
+        for token, label in LIVE_NOTIFICATION_ACTIVITY_TOKENS:
+            if token not in activity:
+                errors.append(
+                    f"{MAIN_ACTIVITY_REL}: missing {label} (`{token}`) — issue #699 wires "
+                    "the live notification taps into the activity"
+                )
+    application = app_sources.get(SB_APPLICATION_KT_REL)
+    if application is None:
+        errors.append(
+            f"{SB_APPLICATION_KT_REL} is missing — SbApplication attaches the "
+            "application context for the live notification statics (issue #699)"
+        )
+    else:
+        for token, label in LIVE_NOTIFICATION_APP_TOKENS:
+            if token not in application:
+                errors.append(
+                    f"{SB_APPLICATION_KT_REL}: missing {label} (`{token}`) — issue #699 "
+                    "attaches the context before any activity"
                 )
 
 
@@ -1942,6 +2090,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_ble_wiring(sources["app_sources"], errors)
     check_secret_store_wiring(sources["app_sources"], errors)
     check_ride_recording_wiring(sources["app_sources"], errors)
+    check_live_notification_wiring(sources["app_sources"], errors)
     check_screen_awake_wiring(sources["app_sources"], errors)
     check_radio_signal_wiring(sources["app_sources"], errors)
     check_cluster_discovery_wiring(sources["app_sources"], errors)

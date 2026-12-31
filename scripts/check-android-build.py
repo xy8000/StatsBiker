@@ -77,8 +77,9 @@ fails when:
      android:foregroundServiceType="connectedDevice"
      android:exported="false" />` (BE-99, PLT-22, D-APK-12 (1): one type
      `connectedDevice`, the `health`/`dataSync`/`location` types rejected),
-     declares a second `<service>` or a `<receiver>`, or exports any component
-     other than the generated launcher activity;
+     declares a second `<service>`, a `<receiver>` other than the one
+     non-exported `.RideActionReceiver` of the live notification (issue #699),
+     or exports any component other than the generated launcher activity;
   9. `gen/android/app/proguard-rules.pro` loses one of its keep rules — the two
      btleplug rules the crate's README names (`com.nonpolynomial.**`,
      `io.github.gedgygedgy.**` — D-APK-6, Q54 = a) or the phone's own

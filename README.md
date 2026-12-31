@@ -446,9 +446,13 @@ coverage** (worst files are printed so the gap is actionable):
 
 [`.github/workflows/sonar.yml`](.github/workflows/sonar.yml) scans the tree
 with SonarQube Cloud on every pull request and on `main`, into the project
-`xy8000_StatsBiker` (the badge above). It is a **scan-only** CI-based analysis
-— no coverage is imported, the 80 % line gate stays in the `coverage` job of
-ci.yml — and it authenticates through **GitHub OIDC**, not a stored token:
+`xy8000_StatsBiker` (the badge above). It is a CI-based analysis: the scan
+imports the Rust and UI lcov reports for the quality gate's `new_coverage`
+condition; the app's own Kotlin under
+`apps/phone/src-tauri/gen/android/**/de/xy8000/**` is excluded from coverage
+measurement (`sonar.coverage.exclusions`) because it runs only on Android,
+but stays in analysis scope; the 80 % line gate stays in the `coverage` job
+of ci.yml. It authenticates through **GitHub OIDC**, not a stored token:
 `SonarSource/sonarqube-auth-action@v1.2` exchanges the job's identity token
 (`id-token: write`) for a short-lived, project-scoped token and exports it as
 `SONAR_TOKEN` for `SonarSource/sonarqube-scan-action@v9` right after it. The
