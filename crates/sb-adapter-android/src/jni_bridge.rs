@@ -21,10 +21,10 @@ use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use sb_ports::SetupPermissionRow;
 
 use crate::app_exit::AppExitBridge;
+use crate::background::BackgroundBridge;
 use crate::bridge::{AndroidBridge, OsState};
 use crate::cluster::ClusterBridge;
 use crate::document_write::DocumentWriteBridge;
-use crate::recording::RecordingBridge;
 use crate::screen_awake::ScreenAwakeBridge;
 
 /// The JavaVM of the app process: captured once, when Kotlin first attaches
@@ -124,10 +124,10 @@ fn with_probe_result<T>(
 }
 
 /// Attach this thread and run `call` against the Kotlin
-/// `RideRecordingService` class (its companion object's `@JvmStatic` methods)
-/// through the running activity's class loader (BE-100). `None` when no
-/// activity was attached yet or the call failed.
-fn with_recording_service<T>(
+/// `RideRecordingService` class (its companion object's `@JvmStatic` method)
+/// through the running activity's class loader (BE-100, issue #694). `None`
+/// when no activity was attached yet or the call failed.
+fn with_background_service<T>(
     call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>,
 ) -> Option<T> {
     let vm = VM.get()?;
@@ -144,40 +144,22 @@ fn with_recording_service<T>(
     .flatten()
 }
 
-/// The production recording control: calls the static methods of
-/// `RideRecordingService` (`gen/android/.../RideRecordingService.kt`) over
-/// JNI. A failed call answers `false` — never a panic and never a phantom
-/// service.
+/// The production background control: calls the one static entry
+/// `RideRecordingService.applyState(rideState, clusterActive)` of
+/// `RideRecordingService.kt` over JNI (issue #694). A failed call answers
+/// `false` — never a panic and never a phantom service.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct JniRecording;
+pub(crate) struct JniBackground;
 
-impl RecordingBridge for JniRecording {
-    fn start(&self) -> bool {
-        with_recording_service(|env, class| {
-            let answer =
-                env.call_static_method(class, jni_str!("startRecording"), jni_sig!("()Z"), &[])?;
-            answer.z()
-        })
-        .unwrap_or(false)
-    }
-
-    fn set_paused(&self, paused: bool) -> bool {
-        with_recording_service(|env, class| {
+impl BackgroundBridge for JniBackground {
+    fn apply(&self, ride_state: i32, cluster_active: bool) -> bool {
+        with_background_service(|env, class| {
             let answer = env.call_static_method(
                 class,
-                jni_str!("setRecordingState"),
-                jni_sig!("(Z)Z"),
-                &[JValue::Bool(paused)],
+                jni_str!("applyState"),
+                jni_sig!("(IZ)Z"),
+                &[JValue::Int(ride_state), JValue::Bool(cluster_active)],
             )?;
-            answer.z()
-        })
-        .unwrap_or(false)
-    }
-
-    fn stop(&self) -> bool {
-        with_recording_service(|env, class| {
-            let answer =
-                env.call_static_method(class, jni_str!("stopRecording"), jni_sig!("()Z"), &[])?;
             answer.z()
         })
         .unwrap_or(false)

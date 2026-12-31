@@ -64,7 +64,7 @@ Checks (one PASS/FAIL line each):
      in `WryActivity.getAppClass`.
   T9 every Kotlin class and method the Rust probe calls over JNI by name
      (`crates/sb-adapter-android/src/jni_bridge.rs`: `apiLevel`, `openSettings`,
-     `startRecording`, … — twelve methods plus the `Probe` and
+     `applyState`, … — sixteen methods plus the `Probe` and
      `RideRecordingService` classes) is a string in the APK's `classes*.dex`
      (#434): the release build is R8-minified, R8's default rule keeps only
      `native <methods>`, and the v0.1.20 release APK lost every one of those
@@ -1174,9 +1174,7 @@ VALID_JNI_METHODS = (
     "openSettings",
     "setScreenAwake",
     "leaveApp",
-    "startRecording",
-    "setRecordingState",
-    "stopRecording",
+    "applyState",
     "startService",
     "stopService",
     "peers",
@@ -1530,12 +1528,12 @@ def self_test() -> int:
         ),
         symbols=VALID_SYMBOLS,
     )
-    # … the recording service's method names too …
+    # … the background service's JNI entry too …
     run(
-        "dex without the startRecording method name",
+        "dex without the applyState method name",
         {**all_pass, "T9": False},
-        {"T9": "startRecording"},
-        dex_strings=tuple(s for s in VALID_JNI_DEX_STRINGS if s != "startRecording"),
+        {"T9": "applyState"},
+        dex_strings=tuple(s for s in VALID_JNI_DEX_STRINGS if s != "applyState"),
         symbols=VALID_SYMBOLS,
     )
     # … the class the Rust side loads by name …

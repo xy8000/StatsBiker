@@ -30,7 +30,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sb_ipc::{ClusterStateDto, ErrorDto, cluster_state_dto};
-use sb_ports::{ClockPort, ClusterServicePort, KnownDevice, PublishedPeripheral};
+use sb_ports::{
+    ClockPort, ClusterKeepAlivePort, ClusterServicePort, KnownDevice, PublishedPeripheral,
+};
 
 /// How often the `sb-cluster` lane refreshes discovery and looks at the link
 /// state of the paired peers.
@@ -86,6 +88,12 @@ struct ClusterInner {
     /// every `CLUSTER_POLL_INTERVAL` (≥ 1 Hz, `INVENTORY_REFRESH_MS`).
     inventory: Mutex<Vec<PublishedPeripheral>>,
     poll_interval: Duration,
+    /// The phone's background lifetime for the cluster (PLT-22, CLU-21,
+    /// issue #694): held while the phone has something to replicate.
+    keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+    /// The last background state the platform accepted: `None` until the
+    /// first pass is accepted, so the lane edge-triggers the port.
+    background: Mutex<Option<bool>>,
 }
 
 impl ClusterInner {
@@ -231,23 +239,54 @@ impl ClusterInner {
         Ok(cluster_state_dto(&view))
     }
 
-    /// One pass of the background lane: refresh the discovery list. The
-    /// automatic connect and redial of paired peers is the service's own
-    /// reconnect driver (CLU-01, issue 633) — the lane dials nothing, so a
-    /// manual `disconnect` block lives in the service with the link state.
+    /// One pass of the background lane: refresh the discovery list and
+    /// publish the inventory. The automatic connect and redial of paired
+    /// peers is the service's own reconnect driver (CLU-01, issue 633) — the
+    /// lane dials nothing, so a manual `disconnect` block lives in the
+    /// service with the link state.
+    ///
+    /// PLT-22 / CLU-21 (issue #694): the pass also evaluates the hold rule —
+    /// the phone holds its background lifetime exactly while it has something
+    /// to replicate: a paired peer, an open pairing window or a running
+    /// cluster session. No paired peer, no pairing window, no session → no
+    /// service and no notification.
     fn pass(&self) {
         let service = self.lock_state().service.clone();
-        if let Some(service) = service {
-            service.refresh_discovery();
-            // CLU-15: the inventory is refreshed at least every pass (≥ 1 Hz);
-            // the session lane hands the live-linked peripherals of the device
-            // registry over as they change.
-            let inventory = self
-                .inventory
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            service.publish_peripherals(&inventory);
+        let held = match service {
+            Some(service) => {
+                service.refresh_discovery();
+                // CLU-15: the inventory is refreshed at least every pass (≥ 1 Hz);
+                // the session lane hands the live-linked peripherals of the device
+                // registry over as they change.
+                let inventory = self
+                    .inventory
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                service.publish_peripherals(&inventory);
+                let snapshot = service.snapshot();
+                !snapshot.paired.is_empty()
+                    || snapshot.pairing.is_some()
+                    || snapshot.session.is_some()
+            }
+            None => false,
+        };
+        self.apply_background(held);
+    }
+
+    /// Edge-trigger the cluster keep-alive port: a state equal to the last
+    /// accepted one is skipped, a refused call leaves the last accepted state
+    /// unchanged so the next pass retries (PLT-22, CLU-21, issue #694).
+    fn apply_background(&self, held: bool) {
+        let mut background = self
+            .background
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *background == Some(held) {
+            return;
+        }
+        if self.keep_alive.set_cluster_active(held) {
+            *background = Some(held);
         }
     }
 }
@@ -304,14 +343,31 @@ impl ClusterRuntime {
     pub fn new(
         service: Arc<dyn ClusterServicePort + Send + Sync>,
         clock: Arc<dyn ClockPort + Send + Sync>,
+        keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
     ) -> Self {
-        Self::build(Some(service), String::new(), clock, CLUSTER_POLL_INTERVAL)
+        Self::build(
+            Some(service),
+            String::new(),
+            clock,
+            CLUSTER_POLL_INTERVAL,
+            keep_alive,
+        )
     }
 
     /// A runtime with no cluster port: every cluster command answers `reason`
     /// as a retryable `ErrorDto` (plan §5.6: no listener, no network).
-    pub fn unavailable(reason: impl Into<String>, clock: Arc<dyn ClockPort + Send + Sync>) -> Self {
-        Self::build(None, reason.into(), clock, CLUSTER_POLL_INTERVAL)
+    pub fn unavailable(
+        reason: impl Into<String>,
+        clock: Arc<dyn ClockPort + Send + Sync>,
+        keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+    ) -> Self {
+        Self::build(
+            None,
+            reason.into(),
+            clock,
+            CLUSTER_POLL_INTERVAL,
+            keep_alive,
+        )
     }
 
     /// A runtime whose service is opened now and reopened while it is missing
@@ -320,7 +376,11 @@ impl ClusterRuntime {
     /// cluster command tries `opener` again. The cause of the failed attempt
     /// stays the retryable error until an open succeeds; the lane starts
     /// once, when the service first exists.
-    pub fn retryable(opener: ClusterOpener, clock: Arc<dyn ClockPort + Send + Sync>) -> Self {
+    pub fn retryable(
+        opener: ClusterOpener,
+        clock: Arc<dyn ClockPort + Send + Sync>,
+        keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+    ) -> Self {
         let runtime = Self {
             inner: Arc::new(ClusterInner {
                 state: Mutex::new(ClusterState {
@@ -332,6 +392,8 @@ impl ClusterRuntime {
                 clock,
                 inventory: Mutex::new(Vec::new()),
                 poll_interval: CLUSTER_POLL_INTERVAL,
+                keep_alive,
+                background: Mutex::new(None),
             }),
             runner: Mutex::new(None),
             lane_starts: AtomicU64::new(0),
@@ -348,6 +410,7 @@ impl ClusterRuntime {
         reason: String,
         clock: Arc<dyn ClockPort + Send + Sync>,
         poll_interval: Duration,
+        keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
     ) -> Self {
         Self {
             inner: Arc::new(ClusterInner {
@@ -360,6 +423,8 @@ impl ClusterRuntime {
                 clock,
                 inventory: Mutex::new(Vec::new()),
                 poll_interval,
+                keep_alive,
+                background: Mutex::new(None),
             }),
             runner: Mutex::new(None),
             lane_starts: AtomicU64::new(0),
@@ -425,9 +490,17 @@ impl ClusterRuntime {
 
     /// Stop the `sb-cluster` lane and wait at most the grace for it to end;
     /// past the grace the thread is detached so closing the window never
-    /// hangs on a dial.
+    /// hangs on a dial. The cluster role of the background service is
+    /// released here, not in `stop()` (a lane restart calls `stop()` — issue
+    /// 492, #694); a ride role that still holds keeps the service.
     pub fn shutdown(&self) {
         self.stop();
+        *self
+            .inner
+            .background
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        let _ = self.inner.keep_alive.set_cluster_active(false);
     }
 
     fn stop(&self) {
@@ -829,8 +902,13 @@ pub use sim::{SIM_LAPTOP_ID, SIM_PAIRING_CODE, SIM_PHONE_ID, SimClusterService};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{ClusterPlatform, ClusterServicePort, ClusterSnapshot, PeerAdvert, TrustedPeer};
-    use sb_testkit::{FAKE_PAIRING_CODE, FakeClusterService, fake_this_device};
+    use sb_ports::{
+        ClusterPlatform, ClusterServicePort, ClusterSessionQuorum, ClusterSessionState,
+        ClusterSnapshot, PeerAdvert, SessionMemberRole, TrustedPeer,
+    };
+    use sb_testkit::{
+        FAKE_PAIRING_CODE, FakeClusterKeepAlive, FakeClusterService, fake_this_device,
+    };
     use std::sync::atomic::AtomicU64;
     use std::time::Instant;
 
@@ -886,10 +964,21 @@ mod tests {
     }
 
     fn runtime_over_fake() -> (FakeClusterService, ClusterRuntime) {
+        let (service, _keep_alive, runtime) = runtime_over_fake_with_keep_alive();
+        (service, runtime)
+    }
+
+    fn runtime_over_fake_with_keep_alive()
+    -> (FakeClusterService, FakeClusterKeepAlive, ClusterRuntime) {
         let service = FakeClusterService::new(device(), 1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
-        let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
-        (service, runtime)
+        let keep_alive = FakeClusterKeepAlive::new();
+        let runtime = ClusterRuntime::new(
+            Arc::new(service.clone()),
+            clock,
+            Arc::new(keep_alive.clone()),
+        );
+        (service, keep_alive, runtime)
     }
 
     /// CLU-01, issue 514: the runtime hands the discovery's dropped adverts
@@ -903,7 +992,11 @@ mod tests {
         // empty when the service records none or none is wired.
         assert!(runtime.cluster_log().is_empty());
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
-        let unavailable = ClusterRuntime::unavailable("no cluster wired", clock);
+        let unavailable = ClusterRuntime::unavailable(
+            "no cluster wired",
+            clock,
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         assert!(unavailable.ignored_adverts().is_empty());
         assert!(!unavailable.ignored_adverts().iter().any(|_| true));
         assert!(unavailable.cluster_log().is_empty());
@@ -913,7 +1006,11 @@ mod tests {
     fn the_state_poll_renews_the_always_on_look_and_cluster_scan_answers_scanning() {
         let service = FakeClusterService::new(device(), 1_000_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
-        let runtime = ClusterRuntime::new(Arc::new(service.clone()), clock);
+        let runtime = ClusterRuntime::new(
+            Arc::new(service.clone()),
+            clock,
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         let fake_clock = service.clock();
         assert_eq!(runtime.state().unwrap().discovery, "scanning");
         // The 1 Hz poll path (`state` refreshes discovery first) renews the look
@@ -1009,8 +1106,11 @@ mod tests {
     #[test]
     fn an_unwired_runtime_answers_the_reason_as_a_retryable_error() {
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000));
-        let runtime =
-            ClusterRuntime::unavailable("no listener on this platform", Arc::clone(&clock));
+        let runtime = ClusterRuntime::unavailable(
+            "no listener on this platform",
+            Arc::clone(&clock),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         let error = runtime.state().unwrap_err();
         assert!(error.retryable);
         assert_eq!(error.message, "no listener on this platform");
@@ -1085,6 +1185,7 @@ mod tests {
             String::new(),
             clock,
             Duration::from_millis(5),
+            Arc::new(FakeClusterKeepAlive::new()),
         );
         service.add_nearby(peer());
         service.add_paired(TrustedPeer {
@@ -1148,7 +1249,8 @@ mod tests {
         let clock = StepClock::new(1_000);
         assert_eq!(clock.monotonic_millis(), 1_000);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000));
-        let runtime = ClusterRuntime::unavailable("no port", clock);
+        let runtime =
+            ClusterRuntime::unavailable("no port", clock, Arc::new(FakeClusterKeepAlive::new()));
         runtime.inner.pass();
         assert!(runtime.state().is_err());
     }
@@ -1168,7 +1270,11 @@ mod tests {
             last_converged_at_ms: Some(1_000_000),
             last_hlc: None,
         });
-        let runtime = ClusterRuntime::new(Arc::new(service), Arc::new(StepClock::new(1_000_000)));
+        let runtime = ClusterRuntime::new(
+            Arc::new(service),
+            Arc::new(StepClock::new(1_000_000)),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         let state = runtime.connect(&peer().id).unwrap();
         assert!(state.paired[0].connected);
         assert_eq!(state.paired[0].link_level, 3);
@@ -1177,7 +1283,11 @@ mod tests {
         assert_eq!(state.nearby[0].link_level, 3);
         // Nothing paired: no cluster word.
         let empty = FakeClusterService::new(device(), 1_000_000);
-        let runtime = ClusterRuntime::new(Arc::new(empty), Arc::new(StepClock::new(1_000_000)));
+        let runtime = ClusterRuntime::new(
+            Arc::new(empty),
+            Arc::new(StepClock::new(1_000_000)),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         assert_eq!(runtime.state().unwrap().cluster_state, None);
     }
 
@@ -1187,8 +1297,13 @@ mod tests {
         service.set_refresh_delay(Duration::from_millis(1_500));
         let port: Arc<dyn ClusterServicePort + Send + Sync> = Arc::new(service);
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
-        let runtime =
-            ClusterRuntime::build(Some(port), String::new(), clock, Duration::from_millis(5));
+        let runtime = ClusterRuntime::build(
+            Some(port),
+            String::new(),
+            clock,
+            Duration::from_millis(5),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
         runtime.start();
         std::thread::sleep(Duration::from_millis(30));
         let started = Instant::now();
@@ -1279,6 +1394,7 @@ mod tests {
                 }
             }),
             clock,
+            Arc::new(FakeClusterKeepAlive::new()),
         );
         // The constructor tried once; still no service and no lane.
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
@@ -1327,6 +1443,7 @@ mod tests {
                 Ok(Arc::new(service) as Arc<dyn ClusterServicePort + Send + Sync>)
             }),
             clock,
+            Arc::new(FakeClusterKeepAlive::new()),
         ));
         let first = {
             let runtime = Arc::clone(&runtime);
@@ -1352,5 +1469,113 @@ mod tests {
         assert!(runtime.is_running());
         assert_eq!(runtime.lane_starts(), 1, "one lane for both retries");
         runtime.shutdown();
+    }
+
+    fn running_session() -> ClusterSessionState {
+        ClusterSessionState {
+            session_id: "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e".to_string(),
+            ride_id: None,
+            role: SessionMemberRole::Main,
+            fence: 7,
+            quorum: ClusterSessionQuorum {
+                members: 2,
+                quorum: 1,
+                held: true,
+                pair: true,
+            },
+            members: Vec::new(),
+            leases: Vec::new(),
+            reconnecting: false,
+            record_only: false,
+            known: Vec::new(),
+            notice: None,
+        }
+    }
+
+    /// PLT-22 / CLU-21 (issue #694): with no paired peer, no pairing window
+    /// and no session the phone holds no background service — the release is
+    /// sent once and not repeated on every pass; a running session holds it
+    /// on the edge only, and `shutdown()` releases it again.
+    #[test]
+    fn an_idle_cluster_never_holds_the_background_service() {
+        let (service, keep_alive, runtime) = runtime_over_fake_with_keep_alive();
+        runtime.inner.pass();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [false], "idle: no repeat per pass");
+        assert!(!keep_alive.is_active());
+
+        service.set_session(Some(running_session()));
+        runtime.inner.pass();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [false, true], "held once on the edge");
+        assert!(keep_alive.is_active());
+
+        runtime.shutdown();
+        assert_eq!(keep_alive.calls(), [false, true, false]);
+        assert!(!keep_alive.is_active());
+    }
+
+    /// PLT-22 / CLU-21 (issue #694): an open pairing window or a paired peer
+    /// holds the background lifetime; closing the window or unpairing the
+    /// last peer releases it.
+    #[test]
+    fn a_paired_peer_or_pairing_window_holds_and_unpairing_releases_the_background() {
+        let (service, keep_alive, runtime) = runtime_over_fake_with_keep_alive();
+        service.start_pairing();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [true], "the pairing window holds");
+        runtime.cancel_pairing().unwrap();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [true, false]);
+        assert!(!keep_alive.is_active());
+
+        service.add_nearby(peer());
+        runtime.start_pairing().unwrap();
+        runtime
+            .pair_with_code(&peer().id, FAKE_PAIRING_CODE)
+            .unwrap();
+        runtime.inner.pass();
+        runtime.inner.pass();
+        assert_eq!(
+            keep_alive.calls(),
+            [true, false, true],
+            "a paired peer holds once, not per pass"
+        );
+        runtime.unpair(&peer().id).unwrap();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [true, false, true, false]);
+        assert!(!keep_alive.is_active());
+    }
+
+    /// PLT-22 / CLU-21 (issue #694): a refused background change is retried
+    /// on every pass until the platform accepts it, then not called again.
+    #[test]
+    fn a_refused_background_change_is_retried_until_accepted() {
+        let (service, keep_alive, runtime) = runtime_over_fake_with_keep_alive();
+        service.set_session(Some(running_session()));
+        keep_alive.set_accept(false);
+        runtime.inner.pass();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [true, true]);
+        assert!(!keep_alive.is_active());
+        keep_alive.set_accept(true);
+        runtime.inner.pass();
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [true, true, true]);
+        assert!(keep_alive.is_active());
+    }
+
+    /// PLT-22 / CLU-21 (issue #694): a shell without a cluster service never
+    /// holds the background lifetime (only the release is sent).
+    #[test]
+    fn an_unavailable_runtime_never_holds_the_background_service() {
+        let keep_alive = FakeClusterKeepAlive::new();
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000));
+        let runtime = ClusterRuntime::unavailable("no port", clock, Arc::new(keep_alive.clone()));
+        runtime.inner.pass();
+        assert_eq!(keep_alive.calls(), [false]);
+        assert!(!keep_alive.is_active());
+        runtime.shutdown();
+        assert_eq!(keep_alive.calls(), [false, false]);
     }
 }

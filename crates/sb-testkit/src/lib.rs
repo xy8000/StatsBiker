@@ -10,6 +10,7 @@
 
 pub mod app_exit;
 pub mod athlete_value_client;
+pub mod background;
 pub mod budget;
 pub mod capabilities;
 pub mod cluster;
@@ -62,6 +63,7 @@ use sb_ports::{
 
 pub use app_exit::FakeAppExit;
 pub use athlete_value_client::{AthleteValueCall, FakeAthleteValueClient};
+pub use background::FakeClusterKeepAlive;
 pub use budget::{TIME_SCALE_ENV, test_budget};
 pub use capabilities::FakeProbe;
 pub use cluster::{

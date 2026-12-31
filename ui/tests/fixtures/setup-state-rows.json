@@ -14,7 +14,7 @@
     {
       "row": "notifications",
       "state": "notAsked",
-      "purpose": "say that a ride is running and that the trainer dropped, with the screen off"
+      "purpose": "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised"
     }
   ],
   "athlete": {

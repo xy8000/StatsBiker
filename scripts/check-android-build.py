@@ -138,14 +138,19 @@ fails when:
      `aapt2 dump xmltree --file AndroidManifest.xml` assertions: exactly one
      `<service>`, `.RideRecordingService`, `foregroundServiceType` =
      connectedDevice (the flags bitmask 0x00000010), `android:exported` = false;
- 16. BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12): `gen/android` loses
-     `RideRecordingService.kt` (the recording foreground service class) or its
-     contract tokens — `ServiceCompat.startForeground`,
+ 16. BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12; issue #694, CLU-21):
+     `gen/android` loses `RideRecordingService.kt` (the app's one background
+     foreground service, carrying the ride and cluster roles) or its contract
+     tokens — `ServiceCompat.startForeground`,
      `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE`, `NotificationChannel`,
      `IMPORTANCE_LOW`, `PRIORITY_LOW`, `setOngoing(true)`, `PARTIAL_WAKE_LOCK`,
-     the `"StatsBiker::ride"` wake-lock tag, `START_NOT_STICKY`,
+     the `"StatsBiker::background"` wake-lock tag, `START_NOT_STICKY`,
      `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN` prerequisite, `canPromote`,
-     `stopForeground` — or `Probe.kt` loses the notifications probe
+     `stopForeground`, the one JNI role entry `applyState`, the
+     `cluster_sync` channel with `Cluster sync running` and
+     `Cluster sync is running while the app is minimised`,
+     `Probe.currentActivity` and `startForegroundService` — or `Probe.kt`
+     loses the notifications probe
      (`NotificationManagerCompat.areNotificationsEnabled()`,
      `notificationsEnabled`) or the running-activity accessor
      (`currentActivity`) the JNI bridge uses; or the `android (apk, aarch64)`

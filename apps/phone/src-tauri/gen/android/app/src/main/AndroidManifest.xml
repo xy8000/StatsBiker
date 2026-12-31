@@ -90,9 +90,11 @@
             </intent-filter>
         </activity>
 
-        <!-- BE-99 (PLT-22; D-APK-12 (1), (5)): the one recording foreground
-             service — one type, connectedDevice, not exported. BE-100 adds
-             RideRecordingService.kt; nothing starts the service before it. -->
+        <!-- BE-99 (PLT-22; D-APK-12 (1), (5)); issue #694 (CLU-21): the app's
+             one background foreground service with two roles — ride recording
+             and cluster sync — one type, connectedDevice, not exported. No
+             second service, no new permission. BE-100 adds
+             RideRecordingService.kt. -->
         <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />
 
         <provider

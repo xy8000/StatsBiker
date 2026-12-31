@@ -69,9 +69,11 @@ impl SetupPermissionRow {
                 "Android requires it for BLE discovery; the app does not record or use a position"
             }
             SetupPermissionRow::Notifications => {
-                "say that a ride is running and that the trainer dropped, with the screen off"
+                "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised"
             }
-            SetupPermissionRow::BackgroundActivity => "keep recording when the screen is locked",
+            SetupPermissionRow::BackgroundActivity => {
+                "keep recording with the screen locked and keep cluster sync running while the app is minimised"
+            }
             SetupPermissionRow::BatteryExemption => "keep the app awake while a ride records",
         }
     }

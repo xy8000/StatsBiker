@@ -27,11 +27,11 @@
 -keep class com.nonpolynomial.** { *; }
 -keep class io.github.gedgygedgy.** { *; }
 
-# Issue #434: the phone's own Kotlin probe and its recording service are called
+# Issue #434: the phone's own Kotlin probe and its background service are called
 # from Rust over JNI by class and method name (`crates/sb-adapter-android/src/
 # jni_bridge.rs`: apiLevel, permissionState, batteryExemption,
 # backgroundActivity, notificationsEnabled, requestPermissions, openSettings,
-# setScreenAwake, startRecording, setRecordingState, stopRecording). R8's
+# setScreenAwake, leaveApp, applyState). R8's
 # default rule keeps only `native <methods>`, so the release APK of v0.1.20 lost
 # every one of those names: the whole Android probe was dead (no permission
 # dialog, no settings screen, apiLevel 0). Names must survive verbatim; the

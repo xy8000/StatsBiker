@@ -263,12 +263,27 @@ RIDE_SERVICE_TOKENS = (
     ("PRIORITY_LOW", "the notification priority LOW (BE-100)"),
     ("setOngoing(true)", "the persistent notification (BE-100)"),
     ("PARTIAL_WAKE_LOCK", "the partial wake lock (BE-100, D-APK-12 (3))"),
-    ('"StatsBiker::ride"', "the wake-lock tag StatsBiker::ride (BE-100)"),
+    (
+        '"StatsBiker::background"',
+        "the wake-lock tag StatsBiker::background (BE-100, issue #694)",
+    ),
     ("START_NOT_STICKY", "START_NOT_STICKY (BE-100, D-APK-12 (6))"),
     ("BLUETOOTH_CONNECT", "the BLUETOOTH_CONNECT runtime prerequisite (BE-100)"),
     ("BLUETOOTH_SCAN", "the BLUETOOTH_SCAN runtime prerequisite (BE-100)"),
     ("canPromote", "the connectedDevice prerequisite refusal (BE-100, D-APK-12 (2))"),
     ("stopForeground", "the notification removal on stop (BE-100)"),
+    ("applyState", "the one JNI role entry applyState(ride, cluster) (BE-100, issue #694)"),
+    ("cluster_sync", "the cluster_sync notification channel (issue #694, CLU-21)"),
+    ("Cluster sync running", "the cluster notification title (issue #694, CLU-21)"),
+    (
+        "Cluster sync is running while the app is minimised",
+        "the cluster notification sentence (issue #694, CLU-21, §8.11)",
+    ),
+    ("Probe.currentActivity", "the running-activity accessor the promotion starts from (BE-100)"),
+    (
+        "startForegroundService",
+        "the foreground-service promotion from the running activity (BE-100, issue #694)",
+    ),
 )
 # The probe glue BE-100 extends: NotificationManagerCompat.areNotificationsEnabled
 # is the notifications state the probe reports, and the service bridge starts

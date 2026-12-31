@@ -63,7 +63,7 @@ fn rows_present_map_with_their_purpose_lines_and_state_words() {
             SetupPermissionRowView {
                 row: "notifications",
                 state: "notAsked",
-                purpose: "say that a ride is running and that the trainer dropped, with the screen off",
+                purpose: "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised",
             },
         ],
         athlete: SetupAthleteView {
@@ -91,7 +91,7 @@ fn rows_present_map_with_their_purpose_lines_and_state_words() {
             SetupPermissionRowDto {
                 row: "notifications",
                 state: "notAsked",
-                purpose: "say that a ride is running and that the trainer dropped, with the screen off",
+                purpose: "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised",
             },
         ]
     );
@@ -124,7 +124,7 @@ fn rows_present_map_with_their_purpose_lines_and_state_words() {
                 sb_ipc::setup_permission_row_dto(
                     "notifications",
                     "notAsked",
-                    "say that a ride is running and that the trainer dropped, with the screen off"
+                    "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised"
                 ),
             ],
             SetupAthleteDto {

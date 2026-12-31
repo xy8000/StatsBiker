@@ -1545,8 +1545,9 @@ def check_secret_store_wiring(app_sources: dict[str, str], errors: list[str]) ->
 
 
 def check_ride_recording_wiring(app_sources: dict[str, str], errors: list[str]) -> None:
-    """BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12): the recording
-    foreground service class and the probe glue it extends."""
+    """BE-100 (PLT-22, PLT-21, PLT-12, §8.11, D-APK-12; issue #694, CLU-21):
+    the one background foreground service class (ride and cluster roles) and
+    the probe glue it extends."""
     service = app_sources.get(RIDE_SERVICE_KT_REL)
     if service is None:
         errors.append(
