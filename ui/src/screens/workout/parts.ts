@@ -85,7 +85,7 @@ export interface WideParts {
   /** The topbar row: the contract RideTopbar plus the cluster role/state slot (CS-13). */
   top: HTMLDivElement;
   topbar: RideTopbar;
-  /** The screen-level fullscreen toggle beside the contract topbar (issue 658). */
+  /** The ride-header fullscreen toggle inside the contract `RideTopbar`'s trailing slot (issue 658, 691). */
   fullscreen: IconButton;
   /** The role/state slot word (`Main`, `Mirrored · <device> leads`, …); hidden without a session. */
   roleSlot: HTMLSpanElement;

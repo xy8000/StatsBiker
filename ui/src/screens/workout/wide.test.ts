@@ -973,13 +973,16 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
   });
 });
 
-describe("04 Workout screen — wide fullscreen toggle (issue 658)", () => {
+describe("04 Workout screen — wide fullscreen toggle (issues 658, 691)", () => {
+  const ENTER = "M9 4 H4 V9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15";
+  const EXIT = "M4 8 H8 V4 M20 8 H16 V4 M20 16 H16 V20 M4 16 H8 V20";
+
   afterEach(() => {
     setTransport(null);
     document.body.replaceChildren();
   });
 
-  it("toggles the fullscreen button over the fixture transport", async () => {
+  it("renders the toggle inside the ride header's trailing slot with the SVG icon pair", async () => {
     const fixture = createFixtureTransport("default");
     const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
     setTransport((command, args) => {
@@ -987,23 +990,45 @@ describe("04 Workout screen — wide fullscreen toggle (issue 658)", () => {
       return fixture(command, args);
     });
     const screen = await renderWideScreen(fixtureDto());
-    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen");
+    const top = screen.querySelector(".sb-screen-workout__wide-top");
+    const topbar = screen.querySelector("sb-ride-topbar");
+    expect(top).not.toBeNull();
+    expect(topbar).not.toBeNull();
+    // The top row holds the header and the absolute role slot only; the toggle
+    // is a descendant of the header, not a sibling on the canvas.
+    expect([...(top?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-ride-topbar",
+      "span"
+    ]);
+    expect(screen.querySelector(".sb-screen-workout__wide-top > .sb-screen-workout__fullscreen")).toBeNull();
+    const slot = topbar?.querySelector(".sb-ride-topbar__trailing");
+    expect(slot?.children.length).toBe(1);
+
+    const button =
+      topbar?.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen") ?? null;
     expect(button).not.toBeNull();
+    expect(button).toBe(slot?.children[0]);
     expect(button?.classList.contains("sb-icon-button")).toBe(true);
     expect(button?.type).toBe("button");
     expect(button?.getAttribute("aria-pressed")).toBe("false");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
-    expect(button?.textContent).toBe(t("screens.workout.fullscreen.glyph"));
     expect(
       button?.querySelector(".sb-icon-button__glyph")?.getAttribute("aria-hidden")
     ).toBe("true");
+    const svg = button?.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("class")).toBe("sb-screen-workout__fullscreen-icon");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    expect(svg?.querySelectorAll("path").length).toBe(1);
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
 
     click(button);
     await flush();
     expect(calls).toEqual([{ command: "set_fullscreen", args: { fullscreen: true } }]);
     expect(button?.getAttribute("aria-pressed")).toBe("true");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.exitLabel"));
-    expect(button?.textContent).toBe(t("screens.workout.fullscreen.exitGlyph"));
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(EXIT);
 
     click(button);
     await flush();
@@ -1013,10 +1038,11 @@ describe("04 Workout screen — wide fullscreen toggle (issue 658)", () => {
     ]);
     expect(button?.getAttribute("aria-pressed")).toBe("false");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
     expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
   });
 
-  it("swallows a refused set_fullscreen and leaves the screen and button unchanged", async () => {
+  it("swallows a refused set_fullscreen and leaves the screen, path and button unchanged", async () => {
     const calls: string[] = [];
     setTransport(async (command) => {
       calls.push(command);
@@ -1036,7 +1062,7 @@ describe("04 Workout screen — wide fullscreen toggle (issue 658)", () => {
     expect(calls).toEqual(["set_fullscreen"]);
     expect(button?.getAttribute("aria-pressed")).toBe("false");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
-    expect(button?.textContent).toBe(t("screens.workout.fullscreen.glyph"));
+    expect(button?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
     expect(screen.isConnected).toBe(true);
     expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
   });

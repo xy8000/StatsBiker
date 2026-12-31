@@ -716,15 +716,12 @@ export const strings = {
       freeRide: "Free ride",
       manualResistance: "Manual resistance",
       manualTarget: "Manual target",
-      // The laptop ride's screen-level fullscreen toggle (issue 658): the
-      // accessible name of the on/off state and the two text glyphs. No
-      // Penpot master draws the control, so the glyph pair follows the
-      // topbar's text-glyph convention (diagonal arrows: expand / restore).
+      // The laptop ride's header fullscreen toggle (issues 658, 691): the two
+      // accessible names of the on/off state. The glyph is one inline SVG pair
+      // drawn by the screen (four-corner brackets), not copy.
       fullscreen: {
         label: "Fullscreen",
-        exitLabel: "Exit fullscreen",
-        glyph: "⤢",
-        exitGlyph: "⤡"
+        exitLabel: "Exit fullscreen"
       },
       captions: {
         now: "NOW",

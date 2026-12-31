@@ -365,6 +365,30 @@ export type { NoticeSummary } from "./workout/notices";
 export type { ModeHint } from "./workout/readouts";
 export type { WorkoutClock } from "./workout/clock";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** Four-corner brackets on the 4/20 frame, arms toward the centre: expand. */
+const FULLSCREEN_ICON_ENTER = "M9 4 H4 V9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15";
+/** The same brackets pulled inward to the 8/16 frame, arms out: exit. */
+const FULLSCREEN_ICON_EXIT = "M4 8 H8 V4 M20 8 H16 V4 M20 16 H16 V20 M4 16 H8 V20";
+
+/** The toggle's inline four-corner-bracket icon, one <path> whose `d` swaps. */
+function fullscreenIcon(pressed: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "sb-screen-workout__fullscreen-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", pressed ? FULLSCREEN_ICON_EXIT : FULLSCREEN_ICON_ENTER);
+  svg.append(path);
+  return svg;
+}
+
 export class ScreenWorkout extends SbElement {
   static readonly observedAttributes = ["wide"];
   static override readonly booleanAttributes = ["wide"];
@@ -467,9 +491,8 @@ export class ScreenWorkout extends SbElement {
       "aria-label",
       t(on ? "screens.workout.fullscreen.exitLabel" : "screens.workout.fullscreen.label")
     );
-    fullscreen.glyph.textContent = t(
-      on ? "screens.workout.fullscreen.exitGlyph" : "screens.workout.fullscreen.glyph"
-    );
+    const path = fullscreen.glyph.querySelector("path");
+    path?.setAttribute("d", on ? FULLSCREEN_ICON_EXIT : FULLSCREEN_ICON_ENTER);
   }
 
   /** The cluster session block of the shell's 1 Hz `cluster_state` read (CS-13). */
@@ -1094,18 +1117,19 @@ export class ScreenWorkout extends SbElement {
     const topbar = document.createElement("sb-ride-topbar") as RideTopbar;
     topbar.classList.add("sb-screen-workout__topbar");
 
-    // The screen-level fullscreen toggle (#658): the contract RideTopbar has
-    // no fullscreen slot (its trailing slot is the nested ScaleStepper, hidden
-    // since v0.1.6), so the button lives beside the contract component in the
-    // screen's own top row — the contract and its baseline entry stay as they
-    // are (recorded in ui/README.md). Glyph-only, 44 px at analysis density.
+    // The fullscreen toggle (#658, #691): a ride-header control, so the contract
+    // RideTopbar owns the slot. The button is appended into the topbar's
+    // trailing slot — the header's `--color-bg-surface` is its backdrop at rest
+    // and the 1 px bottom hairline now runs the full width. Glyph-only, 44 px
+    // at analysis density, 24 px end inset from the topbar's own padding.
     const fullscreen = createIconButton(
       "sb-screen-workout__fullscreen",
       "sb-screen-workout__fullscreen-glyph",
       t("screens.workout.fullscreen.label"),
-      t("screens.workout.fullscreen.glyph")
+      fullscreenIcon(false)
     );
     fullscreen.button.addEventListener("click", () => this.toggleFullscreen());
+    topbar.trailingSlot.append(fullscreen.button);
 
     // The topbar role/state slot (CS-13): `Main`, `Mirrored · <device> leads`,
     // `Main · no write`, `Record only`, `reconnecting cluster` — absolutely
@@ -1114,7 +1138,7 @@ export class ScreenWorkout extends SbElement {
     const roleSlot = document.createElement("span");
     roleSlot.className = "sb-screen-workout__role";
     roleSlot.hidden = true;
-    top.append(topbar, fullscreen.button, roleSlot);
+    top.append(topbar, roleSlot);
 
     const body = document.createElement("div");
     body.className = "sb-screen-workout__wide-body";

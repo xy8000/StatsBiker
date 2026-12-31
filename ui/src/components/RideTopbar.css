@@ -76,3 +76,19 @@
   align-items: center;
   margin-inline-start: auto;
 }
+
+/* The consumer-owned trailing slot (issue 691): the screen fills it with the
+ * ride's OS fullscreen toggle. Pinned to the row's end by its own auto margin
+ * while the nested scale control is hidden (the ride, WKT-29); with the scale
+ * visible it follows the scale on the row's own gap. */
+.sb-ride-topbar__trailing {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+
+.sb-ride-topbar__scale:not([hidden]) + .sb-ride-topbar__trailing {
+  margin-inline-start: 0;
+}

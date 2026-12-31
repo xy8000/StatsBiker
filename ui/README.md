@@ -7082,25 +7082,23 @@ registered in the shell's handler list); this is the UI half.
   `set_fullscreen: null` in `ui/src/fixtures/transport.ts` and the command entry in
   `transport.test.ts`'s wrapped-command list. `ipc.generated.ts` is unchanged (the
   command answers no DTO).
-- **The control** — one screen-level glyph button `.sb-screen-workout__fullscreen`
-  in the wide ride's own top row (`.sb-screen-workout__wide-top`, beside the
-  contract `RideTopbar`, after it and before the absolute cluster role slot). It is
+- **The control** — one glyph button `.sb-screen-workout__fullscreen` in the
+  contract `RideTopbar`'s trailing slot (since issue 691; see the section below on
+  `## Laptop ride header: fullscreen toggle in the topbar (issue 691)`). It is
   built with the shared `createIconButton` (44 px target through
   `--density-target-min` at analysis density), has `type="button"`, `aria-pressed`
   (`false` → `true`), and its accessible name comes from the catalogue
-  `screens.workout.fullscreen` (`Fullscreen` / `Exit fullscreen`; glyphs `⤢` / `⤡`).
-  Pressed carries `--color-bg-raised`, the glyph `--color-text-primary` — tokens only.
+  `screens.workout.fullscreen` (`Fullscreen` / `Exit fullscreen`). Pressed carries
+  `--color-bg-subtle`, the glyph (an inline SVG four-corner-bracket pair) carries
+  `--color-text-primary` — tokens only.
 - **State** — the screen flips `#fullscreen` only after `set_fullscreen` resolves;
   a refusal (the Android phone's non-retryable `ErrorDto`, no desktop window) is
   swallowed like `set_screen_awake` and leaves the button and the screen unchanged.
   The compact phone composition does not render the button.
-- **Recorded conflict** — the contract `RideTopbar` has no fullscreen slot: its
-  trailing slot is the nested `ScaleStepper` (hidden on this screen since v0.1.6).
-  The contract component, its test and its baseline entry stay untouched; the
-  button is a screen-level sibling, and the cluster role/state slot moves left by
-  the button's width (`inset-inline-end: calc(var(--space-5) + var(--density-target-min) + var(--space-3))`)
-  so the word never overlaps the glyph. No Penpot master draws the control; the
-  glyph pair follows the topbar's text-glyph convention.
+- **Recorded conflict** — superseded by issue 691: the #658 workaround (a
+  screen-level sibling beside the topbar, pressed fill `--color-bg-raised`, text
+  glyphs `⤢` / `⤡`) is gone; the contract `RideTopbar` now carries the
+  `trailingSlot` the control lives in (see the next section).
 - **Tests** — `ui/src/ipc.test.ts` (wrapper payload both ways),
   `ui/src/fixtures/transport.test.ts` (wrapped command + stateless ack),
   `ui/src/screens/workout/wide.test.ts` (toggle over the fixture transport, refused
@@ -7109,6 +7107,56 @@ registered in the shell's handler list); this is the UI half.
   box, role inset) and `ui/e2e/wide.spec.ts` (the button on the L03 ride: label,
   `aria-pressed`, click toggles both ways). The six-width gate (`e2e/smoke.spec.ts`,
   `e2e/workout-paused.spec.ts`) measures the button at 1200/1440/1920.
+
+## Laptop ride header: fullscreen toggle in the topbar (issue 691)
+
+Operator finding on v0.1.29: the fullscreen button sat beside the header on the
+page canvas (black in the dark theme) and its `⤢` / `⤡` text glyphs were the wrong
+metaphor. The control moved into the ride header and the icon pair was replaced.
+
+- **Placement — `RideTopbar.trailingSlot`** — `ui/src/components/RideTopbar.ts`
+  gains a consumer-owned trailing slot (`trailingSlot` getter, built once by
+  `ensureParts()`, never cleared by `render()`, reachable before connect — the
+  `DialogForm.bodySlot` / `LaptopShell.contentSlot` pattern). Region order stays
+  fixed (NFR-30): exit → name → scale host → trailing slot. No new attribute or
+  prop; an empty slot renders nothing. `ui/src/screens/Workout.ts::ensureWideParts`
+  appends the existing `createIconButton` button into the slot, so the top row
+  holds only the `sb-ride-topbar` and the absolute cluster role slot. The
+  header's `--color-bg-surface` is the button's backdrop at rest and its 1 px
+  bottom hairline now runs the full window width. CSS in `RideTopbar.css`:
+  `.sb-ride-topbar__trailing` is a flex row pinned by `margin-inline-start: auto`,
+  reset to `0` by `.sb-ride-topbar__scale:not([hidden]) + .sb-ride-topbar__trailing`
+  when the nested scale control is visible (the ride always hides it, WKT-29).
+- **Surface and pressed state** — the `Workout.css` base rule declares no
+  background (the header shows through) and keeps `--radius-sm` (the exit
+  control's own corner); pressed is `[aria-pressed="true"]` with
+  `background-color: var(--color-bg-subtle)` — a step from `bg.surface` in both
+  themes (`bg.raised` equals `bg.surface` in light theme), never a rim or shadow.
+  No new transition: `base.css` zeroes transition durations under reduced motion.
+- **Icon** — one inline `<svg class="sb-screen-workout__fullscreen-icon">`
+  (`viewBox 0 0 24 24`, `fill: none`, `stroke: currentColor`, `stroke-width: 1.5`,
+  `aria-hidden`, `focusable="false"`) with one `<path>`; `fullscreenIcon()` and
+  the two `d` consts live in `Workout.ts`. Enter brackets on the 4/20 frame, exit
+  brackets on the 8/16 frame. The 24 × 24 box is `display: block` so the shared
+  glyph span adds no baseline slack. `createIconButton` widened to
+  `glyph: string | Node` (a string still sets `textContent`); `screens.workout.fullscreen.glyph`
+  / `exitGlyph` were deleted from `strings.ts` (a `d` string is not copy); `label`
+  / `exitLabel`, the 44 px button and `aria-pressed` are unchanged.
+- **Recorded conflicts** — (1) the frozen `docs/design-system/component-contract.*`
+  record is the Penpot master read (Penpot paused) and draws no trailing control:
+  the code-side extension is recorded here, neither file is edited, no baseline
+  entry moves (RideTopbar is a landed module). (2) style-guide §19's 56-high
+  header vs the contract's 64 px `cmp / ride-topbar` is the existing recorded
+  deviation, untouched; one sentence was added to §19 naming the trailing toggle.
+- **Tests** — `ui/src/screens/workout/wide.test.ts` (placement inside the
+  topbar, SVG/path `d` states, refused call, compact absence),
+  `ui/src/components/RideTopbar.test.ts` (trailing slot order, persistence across
+  renders, reachable before connect, stylesheet rules), `ui/src/lib/iconButton.test.ts`
+  (string and Node glyphs), `ui/tests/wide-ride-css.test.ts` (no base fill,
+  `bg.subtle` pressed, 24 px icon box, no `bg-raised`, role inset) and
+  `ui/e2e/wide.spec.ts` (containment on the header surface and RIDE_BOXES
+  stability at 1200/1440/1920); the six-width gate in `smoke.spec.ts` /
+  `workout-paused.spec.ts` measures the button at every width.
 
 ## One Sync page per connection (issue 657, 2026-12-30)
 

@@ -7,8 +7,10 @@
 // Light DOM, class `.sb-ride-topbar` on the host. Regions in fixed order
 // (NFR-30): the exit glyph button, the workout name (the ride's h1), the
 // nested contract `ScaleStepper` at the trailing edge (master 1226, 4 — the
-// in-ride scale control of WKT-29). No clock lives in the topbar (style-guide
-// §19, 2026-12-06): the header carries identity, the scale and the exit only.
+// in-ride scale control of WKT-29) and the consumer-owned trailing slot (issue
+// 691: the ride's OS fullscreen toggle, filled by the screen). No clock lives
+// in the topbar (style-guide §19, 2026-12-06): the header carries identity,
+// the scale, the exit and the trailing slot only.
 //
 // The ride is full screen and its navigation is locked (laptop-ride-brief R5):
 // the exit control is a native <button type="button"> with an accessible name
@@ -61,6 +63,7 @@ interface RideTopbarParts {
   readonly name: HTMLHeadingElement;
   readonly scaleHost: HTMLDivElement;
   readonly scale: ScaleStepper;
+  readonly trailing: HTMLDivElement;
 }
 
 export class RideTopbar extends SbElement {
@@ -143,6 +146,15 @@ export class RideTopbar extends SbElement {
     this.requestRender();
   }
 
+  /**
+   * The consumer-owned trailing slot (issue 691): the screen fills it with the
+   * ride's OS fullscreen toggle. Built once by `ensureParts()`, never cleared by
+   * `render()`, and reachable before the element is connected.
+   */
+  get trailingSlot(): HTMLDivElement {
+    return this.ensureParts().trailing;
+  }
+
   /** True when the nested scale stepper is hidden (WKT-29 free ride). */
   protected render(): void {
     this.classList.add("sb-ride-topbar");
@@ -186,8 +198,11 @@ export class RideTopbar extends SbElement {
     scale.classList.add("sb-ride-topbar__stepper");
     scaleHost.append(scale);
 
-    this.replaceChildren(exit, name, scaleHost);
-    this.#parts = { exit, exitGlyph, name, scaleHost, scale };
+    const trailing = document.createElement("div");
+    trailing.className = "sb-ride-topbar__trailing";
+
+    this.replaceChildren(exit, name, scaleHost, trailing);
+    this.#parts = { exit, exitGlyph, name, scaleHost, scale, trailing };
     return this.#parts;
   }
 }
