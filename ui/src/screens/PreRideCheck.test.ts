@@ -1579,6 +1579,9 @@ describe("pre-ride check cluster line (issue 696)", () => {
     expect(seps).toHaveLength(2);
     expect(seps.map((sep) => sep.textContent)).toEqual([join, join]);
     expect(seps.every((sep) => !sep.hidden)).toBe(true);
+    // issue 716: the join text stays in the accessibility tree, so the
+    // accessible text is `synced · Main · Quorum 1 of 2 · pair`.
+    expect(seps.every((sep) => !sep.hasAttribute("aria-hidden"))).toBe(true);
     expect(
       screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-caption")?.hidden
     ).toBe(true);

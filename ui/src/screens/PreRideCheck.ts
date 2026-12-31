@@ -720,7 +720,9 @@ export class ScreenPreRideCheck extends SbElement {
     body.className = "sb-screen-pre-ride-check__body";
 
     // issue 696: the one-line cluster state, one DOM block moved by applyLayout
-    // into the compact body / the wide layout (never duplicated).
+    // into the compact body / the wide layout (never duplicated). The separator
+    // spans stay in the accessibility tree (issue 716) so the accessible text
+    // reads `synced · Main · Quorum 1 of 2 · pair`, not `syncedMain ...`.
     const cluster = document.createElement("div");
     cluster.className = "sb-screen-pre-ride-check__cluster";
     cluster.hidden = true;
@@ -728,12 +730,10 @@ export class ScreenPreRideCheck extends SbElement {
     clusterWord.className = "sb-screen-pre-ride-check__cluster-word";
     const clusterSepA = document.createElement("span");
     clusterSepA.className = "sb-screen-pre-ride-check__cluster-sep";
-    clusterSepA.setAttribute("aria-hidden", "true");
     const clusterRole = document.createElement("span");
     clusterRole.className = "sb-screen-pre-ride-check__cluster-role";
     const clusterSepB = document.createElement("span");
     clusterSepB.className = "sb-screen-pre-ride-check__cluster-sep";
-    clusterSepB.setAttribute("aria-hidden", "true");
     const clusterChip = document.createElement("span");
     clusterChip.className = "sb-screen-pre-ride-check__cluster-chip";
     const clusterCaption = document.createElement("span");
