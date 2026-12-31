@@ -126,8 +126,8 @@ use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
     AckState, ActionWait, FinalisationOutcome as ShadowOutcome, GrantRefusal, LinkMeter,
     LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach, ReachMeter,
-    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, ShadowLog, WriteVerdict,
-    action_event_id, may_hold_permit, proxied_reading_stale, record_only,
+    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, ShadowLog, WindowStats,
+    WriteVerdict, action_event_id, may_hold_permit, proxied_reading_stale, record_only,
 };
 use sb_ports::cluster_session::{
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
@@ -135,7 +135,9 @@ use sb_ports::cluster_session::{
     PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral, SessionCommand,
     SessionCommandAck, SessionMemberRole, SessionNoticeKind,
 };
-use sb_ports::{ClusterLogKind, ClusterPlatform, ClusterTransportKind, ThisDevice};
+use sb_ports::{
+    ClusterLogKind, ClusterPlatform, ClusterTransportKind, PeerLinkMeasurement, ThisDevice,
+};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
@@ -391,10 +393,19 @@ pub struct SessionLaneStatus {
     /// The measurements behind the reach of the current window (round-trip
     /// p95 and loss share, CS-07): diagnostics only, never shown (NFR-55).
     pub reach_measurements: Option<sb_domain::cluster_session::ReachMeasurements>,
+    /// The raw window behind the own reach for the diagnostics export only
+    /// (issue 698, NFR-55 exception): counts, RTT p50/p95/max and loss of the
+    /// 10 s window.
+    pub reach_window: Option<WindowStats>,
     /// CLU-19 amendment (issue 633): the debounced three-bar link level
     /// (1–3) of every linked peer, keyed by device id. Level 0 comes from the
     /// service's lost rule, never from this map.
     pub link_levels: BTreeMap<String, u8>,
+    /// The per-peer cluster link measurements for the diagnostics export only
+    /// (issue 698, NFR-55 exception), keyed by peer device id: the same 2 s
+    /// recompute that fills `link_levels` records each peer's link class,
+    /// level and raw window (counts, RTT p50/p95/max, loss, reconnects).
+    pub link_measurements: BTreeMap<String, PeerLinkMeasurement>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
     /// CLU-16: the fresh readings proxied from other members' peripherals —
@@ -426,7 +437,9 @@ impl Default for SessionLaneStatus {
             write_gates: Vec::new(),
             reach: Reach::UNMEASURED,
             reach_measurements: None,
+            reach_window: None,
             link_levels: BTreeMap::new(),
+            link_measurements: BTreeMap::new(),
             error: None,
             proxied_readings: Vec::new(),
             command_acks: Vec::new(),
@@ -1492,10 +1505,12 @@ fn clear_derived(status: &mut SessionLaneStatus) {
     status.fence = 0;
     status.write_gates.clear();
     status.link_levels.clear();
+    status.link_measurements.clear();
     status.proxied_readings.clear();
     status.command_acks.clear();
     status.reach = Reach::UNMEASURED;
     status.reach_measurements = None;
+    status.reach_window = None;
 }
 
 /// The text of a panic payload caught at the lane boundary: the `&str` or
@@ -3794,19 +3809,41 @@ impl Lane {
 
     /// CLU-19 amendment (issue 633): the 2 s recompute of every linked peer's
     /// cluster link meter through the level hysteresis; answers the debounced
-    /// three-bar map the service publishes on the snapshot.
-    fn publish_link_levels(&mut self, now: i64) -> BTreeMap<String, u8> {
+    /// three-bar map the service publishes on the snapshot and the per-peer
+    /// measurements the diagnostics export carries (issue 698, NFR-55
+    /// exception).
+    fn publish_link_levels(
+        &mut self,
+        now: i64,
+    ) -> (BTreeMap<String, u8>, BTreeMap<String, PeerLinkMeasurement>) {
         let own = self.transport;
+        let names: BTreeMap<String, String> = self
+            .link_quality
+            .keys()
+            .map(|device_id| (device_id.clone(), self.display_name(device_id)))
+            .collect();
         let mut levels = BTreeMap::new();
+        let mut measurements = BTreeMap::new();
         for (device_id, quality) in self.link_quality.iter_mut() {
             let class = quality.link_transport(own);
             quality.meter.set_transport(class);
             if let Some(raw) = quality.meter.recompute_with(now, cluster_link_score) {
                 quality.hysteresis.observe(raw);
             }
-            levels.insert(device_id.clone(), quality.hysteresis.level());
+            let level = quality.hysteresis.level();
+            levels.insert(device_id.clone(), level);
+            measurements.insert(
+                device_id.clone(),
+                PeerLinkMeasurement {
+                    peer_name: names.get(device_id).cloned().unwrap_or_default(),
+                    peer_transport: quality.peer_transport,
+                    link_class: class,
+                    link_level: level,
+                    window: quality.meter.window_stats(now),
+                },
+            );
         }
-        levels
+        (levels, measurements)
     }
 
     /// Derive and publish the session state of the table (CLU-03, CLU-06,
@@ -3904,7 +3941,7 @@ impl Lane {
             .map(|entry| entry.reading.clone())
             .collect();
         let gates = self.update_write_gates(&table, &derived, epoch);
-        let link_levels = self.publish_link_levels(now);
+        let (link_levels, link_measurements) = self.publish_link_levels(now);
         let own_session_id = self
             .status
             .lock()
@@ -3950,7 +3987,9 @@ impl Lane {
         status.main_device_id = derived.main_device_id.clone();
         status.reach = self.reach.reach();
         status.reach_measurements = Some(self.reach.measurements(now, self.wired_mbps()));
+        status.reach_window = Some(self.reach.window_stats(now));
         status.link_levels = link_levels;
+        status.link_measurements = link_measurements;
         status.quorum = Some(ClusterSessionQuorum {
             members: derived.quorum.members,
             quorum: derived.quorum.quorum,
@@ -4992,6 +5031,17 @@ mod tests {
                 pair: true,
             }),
             link_levels: BTreeMap::from([("dev-b".to_string(), 3)]),
+            reach_window: Some(WindowStats::default()),
+            link_measurements: BTreeMap::from([(
+                "dev-b".to_string(),
+                PeerLinkMeasurement {
+                    peer_name: "Phone".to_string(),
+                    peer_transport: ClusterTransportKind::Wifi,
+                    link_class: LinkTransport::Wireless,
+                    link_level: 3,
+                    window: WindowStats::default(),
+                },
+            )]),
             ..SessionLaneStatus::default()
         };
         status.peers.insert("dev-b".to_string(), "abcd".to_string());
@@ -5009,6 +5059,14 @@ mod tests {
         assert!(status.main_device_id.is_none());
         assert_eq!(status.fence, 0);
         assert!(status.link_levels.is_empty());
+        assert!(
+            status.link_measurements.is_empty(),
+            "issue698: the link measurements clear with the derived state"
+        );
+        assert!(
+            status.reach_window.is_none(),
+            "issue698: the reach window clears with the derived state"
+        );
         assert_eq!(status.device_id, "dev-a");
         assert_eq!(status.node_id, 7);
         assert_eq!(status.session_id, "abcd");

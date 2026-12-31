@@ -36,6 +36,10 @@ use crate::error::PortError;
 /// a lease carries. The internal weight never leaves the domain.
 pub use sb_domain::cluster_session::LinkScore;
 
+/// The raw window counts and RTT percentiles of a link (diagnostics export
+/// only, NFR-55 exception).
+pub use sb_domain::cluster_session::WindowStats;
+
 /// The session sub-version of the `SessHello` handshake (plan §4.2, §4.7) —
 /// the same number the domain owns (`SESSION_PROTO`).
 pub use sb_domain::cluster_session::SESSION_PROTO;

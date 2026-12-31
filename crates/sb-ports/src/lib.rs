@@ -63,13 +63,13 @@ pub use cluster::{
     AdvertIgnoreReason, CLUSTER_IDENTITY_KEY_REF, CLUSTER_LOG_LIMIT, CLUSTER_LOG_VIEW_LIMIT,
     CLUSTER_MAX_FRAME_BYTES, CLUSTER_PREFERRED_PORT, CLUSTER_PROTOCOL_VERSION,
     CLUSTER_SERVICE_TYPE, ClusterDiscoveryPort, ClusterDiscoveryState, ClusterError,
-    ClusterIdentityPort, ClusterLinkPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
-    ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    ClusterIdentityPort, ClusterLinkDiagnostics, ClusterLinkPort, ClusterLogEntry, ClusterLogKind,
+    ClusterPeerLink, ClusterPlatform, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
     ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, DialIntent, IgnoredAdvert,
     LINK_LOST_SILENCE_MS, LinkOutcome, PAIRING_CODE_LEN, PAIRING_CODE_VALID_MS,
     PAIRING_MAX_ATTEMPTS, PAIRING_ROLL_MS, PAIRING_VALID_ROLLS, PairingCode, PairingFailure,
-    PairingOutcome, PeerAdvert, RefusalReason, RefusedPeer, ThisDevice, TrustedPeer,
-    is_pairing_code, pairing_view, short_id,
+    PairingOutcome, PeerAdvert, PeerLinkMeasurement, RefusalReason, RefusedPeer, ThisDevice,
+    TrustedPeer, is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
     ApplyOutcome, ChangeOp, ClusterApplySink, ClusterReplicationStorePort, EntityKind, Hlc,
@@ -83,7 +83,8 @@ pub use cluster_session::{
     ClusterSessionQuorum, ClusterSessionState, ClusterSessionStorePort, KnownDevice, LinkScore,
     NoticeSeverity, PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral,
     SESSION_CHUNK_RAW_BYTES, SESSION_MAX_MESSAGE_BYTES, SESSION_PROTO, SessionCommand,
-    SessionCommandAck, SessionMemberRole, SessionNoticeKind, SessionPhase, session_contract_words,
+    SessionCommandAck, SessionMemberRole, SessionNoticeKind, SessionPhase, WindowStats,
+    session_contract_words,
 };
 pub use document_write::DocumentWritePort;
 pub use duplicates::{

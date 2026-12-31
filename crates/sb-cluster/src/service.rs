@@ -3114,6 +3114,28 @@ impl ClusterServicePort for ClusterService {
         self.inner.cluster_log()
     }
 
+    /// The internal cluster link measurements for the diagnostics report
+    /// export only (issue 698, NFR-55 exception): this device's own reach and
+    /// its raw measurement window plus one measurement per linked peer. No
+    /// screen DTO maps these fields.
+    fn link_diagnostics(&self) -> sb_ports::ClusterLinkDiagnostics {
+        let device = self.inner.device();
+        let mut diagnostics = sb_ports::ClusterLinkDiagnostics {
+            device_id: device.id,
+            device_name: device.name,
+            transport: device.transport,
+            ..sb_ports::ClusterLinkDiagnostics::default()
+        };
+        #[cfg(feature = "session")]
+        {
+            let status = self.inner.session().status();
+            diagnostics.reach = status.reach.points();
+            diagnostics.reach_window = status.reach_window;
+            diagnostics.links = status.link_measurements;
+        }
+        diagnostics
+    }
+
     fn refresh_discovery(&self) {
         // The always-on look tick (issue 509): the list is refreshed on every
         // pass and the look is renewed once it is a refresh interval old.

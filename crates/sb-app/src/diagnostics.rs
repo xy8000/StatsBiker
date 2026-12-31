@@ -55,6 +55,10 @@
 //! dead parameter `schema_status` already dropped for the same reason
 //! (BE-70).
 
+use sb_domain::cluster_session::{
+    LinkTransport, REACH_GOOD_RTT_P95_MAX_MS, REACH_USABLE_RTT_P95_MAX_MS, SCORE_RECOMPUTE_MS,
+    SCORE_WINDOW_MS, WindowStats,
+};
 use sb_ports::{
     DiagnosticsReportEntry, ErrorReportPort, HostCapabilities, HostCapabilitiesPort, RideLogPort,
     SchemaPort, SecretPort, SyncCredentialsPort, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
@@ -144,6 +148,38 @@ pub struct DiagnosticsView {
     /// The cluster service's event log, newest first (issue 639, PLT-20,
     /// CLU-01): the named events with timestamps, local only.
     pub cluster_log: Vec<sb_ports::ClusterLogEntry>,
+    /// This device's own reach and the raw window behind it (issue 698):
+    /// diagnostics-export only (NFR-55 exception) — no DTO, screen, notice or
+    /// cluster-log line carries these fields.
+    pub cluster_reach: Option<ClusterReachView>,
+    /// One measurement per linked peer (issue 698): diagnostics-export only
+    /// (NFR-55 exception).
+    pub cluster_links: Vec<ClusterPeerLinkView>,
+}
+
+/// This device's own cluster reach for the diagnostics export only (issue 698,
+/// NFR-55 exception): the reach points and the raw 10 s window that produced
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterReachView {
+    pub device_id: String,
+    pub device_name: String,
+    pub transport: sb_ports::ClusterTransportKind,
+    pub reach_points: u8,
+    pub window: WindowStats,
+}
+
+/// One linked peer's cluster link measurement for the diagnostics export only
+/// (issue 698, NFR-55 exception): the peer identity, transport class, the
+/// three-bar level and the raw 10 s window behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterPeerLinkView {
+    pub peer_device_id: String,
+    pub peer_name: String,
+    pub peer_transport: sb_ports::ClusterTransportKind,
+    pub link_class: LinkTransport,
+    pub link_level: u8,
+    pub window: WindowStats,
 }
 
 /// The probe → state-word mapping of the capability matrix (BE-78, PLT-12):
@@ -224,6 +260,7 @@ pub fn diagnostics(
     errors: &dyn ErrorReportPort,
     ignored_adverts: &[sb_ports::IgnoredAdvert],
     cluster_log: &[sb_ports::ClusterLogEntry],
+    link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
@@ -242,6 +279,27 @@ pub fn diagnostics(
         Some(status)
     };
     let reports = error_reports(errors)?;
+    // Issue 698 (NFR-55 exception): the internal cluster link measurements
+    // travel into the diagnostics export only — no DTO maps these fields.
+    let cluster_reach = (!link_diagnostics.device_id.is_empty()).then(|| ClusterReachView {
+        device_id: link_diagnostics.device_id.clone(),
+        device_name: link_diagnostics.device_name.clone(),
+        transport: link_diagnostics.transport,
+        reach_points: link_diagnostics.reach,
+        window: link_diagnostics.reach_window.unwrap_or_default(),
+    });
+    let cluster_links = link_diagnostics
+        .links
+        .iter()
+        .map(|(peer_device_id, link)| ClusterPeerLinkView {
+            peer_device_id: peer_device_id.clone(),
+            peer_name: link.peer_name.clone(),
+            peer_transport: link.peer_transport,
+            link_class: link.link_class,
+            link_level: link.link_level,
+            window: link.window,
+        })
+        .collect();
     Ok(DiagnosticsView {
         version: version.to_owned(),
         schema_version,
@@ -252,6 +310,8 @@ pub fn diagnostics(
         sync_summary,
         cluster_ignored: ignored_adverts.to_vec(),
         cluster_log: cluster_log.to_vec(),
+        cluster_reach,
+        cluster_links,
     })
 }
 
@@ -332,6 +392,72 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
             ],
         ));
     }
+    // Issue 698 (NFR-55 exception): the internal cluster link measurements —
+    // the device's own reach, one entry per linked peer and the cluster-event
+    // timeline — appear in this export file only, never on a screen. Absent
+    // values are the canonical empty string (DEV-10).
+    if let Some(reach) = &view.cluster_reach {
+        entries.push(diagnostics_report_entry(
+            "cluster_reach",
+            vec![
+                ("device_id", reach.device_id.clone()),
+                ("device_name", reach.device_name.clone()),
+                ("transport", reach.transport.word().to_owned()),
+                ("reach_points", reach.reach_points.to_string()),
+                ("rtt_p50_ms", optional_u32(reach.window.rtt_p50_ms)),
+                ("rtt_p95_ms", optional_u32(reach.window.rtt_p95_ms)),
+                ("rtt_max_ms", optional_u32(reach.window.rtt_max_ms)),
+                ("loss_permille", optional_u32(reach.window.loss_permille)),
+                ("probe_count", reach.window.total.to_string()),
+                ("answered_count", reach.window.answered.to_string()),
+                ("lost_count", reach.window.lost.to_string()),
+                ("window_ms", SCORE_WINDOW_MS.to_string()),
+                ("recompute_ms", SCORE_RECOMPUTE_MS.to_string()),
+                (
+                    "usable_rtt_p95_max_ms",
+                    REACH_USABLE_RTT_P95_MAX_MS.to_string(),
+                ),
+                ("good_rtt_p95_max_ms", REACH_GOOD_RTT_P95_MAX_MS.to_string()),
+                ("reach_held_down_recomputes", "0".to_owned()),
+            ],
+        ));
+    }
+    for link in &view.cluster_links {
+        entries.push(diagnostics_report_entry(
+            "cluster_link",
+            vec![
+                ("peer_device_id", link.peer_device_id.clone()),
+                ("peer_name", link.peer_name.clone()),
+                ("peer_transport", link.peer_transport.word().to_owned()),
+                ("link_class", link.link_class.word().to_owned()),
+                ("link_level", link.link_level.to_string()),
+                ("probe_count", link.window.total.to_string()),
+                ("answered_count", link.window.answered.to_string()),
+                ("lost_count", link.window.lost.to_string()),
+                ("loss_permille", optional_u32(link.window.loss_permille)),
+                ("rtt_p50_ms", optional_u32(link.window.rtt_p50_ms)),
+                ("rtt_p95_ms", optional_u32(link.window.rtt_p95_ms)),
+                ("rtt_max_ms", optional_u32(link.window.rtt_max_ms)),
+                ("reconnects_5min", link.window.reconnects_5min.to_string()),
+                ("window_ms", SCORE_WINDOW_MS.to_string()),
+                ("recompute_ms", SCORE_RECOMPUTE_MS.to_string()),
+            ],
+        ));
+    }
+    // The cluster log is newest first; the export carries it oldest first so
+    // the timeline reads in event order.
+    for entry in view.cluster_log.iter().rev() {
+        entries.push(diagnostics_report_entry(
+            "cluster_event",
+            vec![
+                ("at_ms", entry.at_ms.to_string()),
+                ("kind", entry.kind.word().to_owned()),
+                ("device_name", entry.device_name.clone()),
+                ("state", entry.state.clone().unwrap_or_default()),
+                ("reason", entry.reason.clone().unwrap_or_default()),
+            ],
+        ));
+    }
     if let Some(sync) = &view.sync_summary {
         entries.push(diagnostics_report_entry(
             "sync",
@@ -400,6 +526,10 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
 
 fn optional_instant(instant: Option<i64>) -> String {
     instant.map(|value| value.to_string()).unwrap_or_default()
+}
+
+fn optional_u32(value: Option<u32>) -> String {
+    value.map(|value| value.to_string()).unwrap_or_default()
 }
 
 fn bool_word(value: bool) -> String {
@@ -512,6 +642,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -566,6 +697,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -623,6 +755,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.version, "0.1.17");
@@ -658,6 +791,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(empty.connection_log.ride_id, None);
@@ -694,6 +828,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -759,6 +894,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         let entries = report_entries(&view);
@@ -804,6 +940,206 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// Issue 698 (NFR-55 exception): the diagnostics export carries the
+    /// cluster link measurements — the device's own reach, one `cluster_link`
+    /// entry per linked peer and the cluster-event timeline (oldest first) —
+    /// in the fixed field order, with the empty string for an absent value.
+    /// Without a cluster service the report carries none of the three words.
+    #[test]
+    fn issue698_the_report_entries_carry_the_cluster_reach_link_and_events() {
+        use sb_domain::cluster_session::{LinkTransport, WindowStats};
+        use sb_ports::{
+            ClusterLinkDiagnostics, ClusterLogEntry, ClusterLogKind, PeerLinkMeasurement,
+        };
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+        let cluster_log = vec![
+            ClusterLogEntry {
+                at_ms: 2_000,
+                kind: ClusterLogKind::LeaderChanged,
+                device_name: "LP".to_owned(),
+                state: None,
+                reason: Some("weight_election".to_owned()),
+            },
+            ClusterLogEntry {
+                at_ms: 1_000,
+                kind: ClusterLogKind::SyncState,
+                device_name: "Phone".to_owned(),
+                state: Some("synced".to_owned()),
+                reason: None,
+            },
+        ];
+        let mut links = std::collections::BTreeMap::new();
+        links.insert(
+            "dev-b".to_owned(),
+            PeerLinkMeasurement {
+                peer_name: "Phone".to_owned(),
+                peer_transport: sb_ports::ClusterTransportKind::Wifi,
+                link_class: LinkTransport::Wireless,
+                link_level: 2,
+                window: WindowStats {
+                    total: 40,
+                    answered: 38,
+                    lost: 2,
+                    rtt_p50_ms: Some(22),
+                    rtt_p95_ms: Some(96),
+                    rtt_max_ms: Some(120),
+                    loss_permille: Some(50),
+                    reconnects_5min: 0,
+                },
+            },
+        );
+        let link_diagnostics = ClusterLinkDiagnostics {
+            device_id: "dev-a".to_owned(),
+            device_name: "LP".to_owned(),
+            transport: sb_ports::ClusterTransportKind::Wifi,
+            reach: 1,
+            reach_window: Some(WindowStats {
+                total: 39,
+                answered: 37,
+                lost: 2,
+                rtt_p50_ms: None,
+                rtt_p95_ms: Some(84),
+                rtt_max_ms: Some(130),
+                loss_permille: Some(51),
+                reconnects_5min: 0,
+            }),
+            links,
+        };
+        let view = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
+            },
+            &InMemoryErrorReports::default(),
+            &[],
+            &cluster_log,
+            &link_diagnostics,
+        )
+        .expect("the diagnostics read answers");
+        let entries = report_entries(&view);
+        let reach = entries
+            .iter()
+            .find(|entry| entry.entry == "cluster_reach")
+            .expect("one cluster_reach entry");
+        assert_eq!(
+            reach.fields,
+            vec![
+                ("device_id", "dev-a".to_owned()),
+                ("device_name", "LP".to_owned()),
+                ("transport", "wifi".to_owned()),
+                ("reach_points", "1".to_owned()),
+                ("rtt_p50_ms", String::new()),
+                ("rtt_p95_ms", "84".to_owned()),
+                ("rtt_max_ms", "130".to_owned()),
+                ("loss_permille", "51".to_owned()),
+                ("probe_count", "39".to_owned()),
+                ("answered_count", "37".to_owned()),
+                ("lost_count", "2".to_owned()),
+                ("window_ms", "10000".to_owned()),
+                ("recompute_ms", "2000".to_owned()),
+                ("usable_rtt_p95_max_ms", "80".to_owned()),
+                ("good_rtt_p95_max_ms", "30".to_owned()),
+                ("reach_held_down_recomputes", "0".to_owned()),
+            ]
+        );
+        let link = entries
+            .iter()
+            .find(|entry| entry.entry == "cluster_link")
+            .expect("one cluster_link entry");
+        assert_eq!(
+            link.fields,
+            vec![
+                ("peer_device_id", "dev-b".to_owned()),
+                ("peer_name", "Phone".to_owned()),
+                ("peer_transport", "wifi".to_owned()),
+                ("link_class", "wireless".to_owned()),
+                ("link_level", "2".to_owned()),
+                ("probe_count", "40".to_owned()),
+                ("answered_count", "38".to_owned()),
+                ("lost_count", "2".to_owned()),
+                ("loss_permille", "50".to_owned()),
+                ("rtt_p50_ms", "22".to_owned()),
+                ("rtt_p95_ms", "96".to_owned()),
+                ("rtt_max_ms", "120".to_owned()),
+                ("reconnects_5min", "0".to_owned()),
+                ("window_ms", "10000".to_owned()),
+                ("recompute_ms", "2000".to_owned()),
+            ]
+        );
+        let events: Vec<&DiagnosticsReportEntry> = entries
+            .iter()
+            .filter(|entry| entry.entry == "cluster_event")
+            .collect();
+        assert_eq!(events.len(), 2, "one cluster_event per log entry");
+        assert_eq!(
+            events[0].fields,
+            vec![
+                ("at_ms", "1000".to_owned()),
+                ("kind", "syncState".to_owned()),
+                ("device_name", "Phone".to_owned()),
+                ("state", "synced".to_owned()),
+                ("reason", String::new()),
+            ],
+            "oldest first, the newer state word kept"
+        );
+        assert_eq!(
+            events[1].fields,
+            vec![
+                ("at_ms", "2000".to_owned()),
+                ("kind", "leaderChanged".to_owned()),
+                ("device_name", "LP".to_owned()),
+                ("state", String::new()),
+                ("reason", "weight_election".to_owned()),
+            ]
+        );
+        // No cluster service, no cluster log: none of the three entry words.
+        let empty = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
+            },
+            &InMemoryErrorReports::default(),
+            &[],
+            &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
+        )
+        .expect("the diagnostics read answers");
+        let words: Vec<String> = report_entries(&empty)
+            .into_iter()
+            .map(|entry| entry.entry.to_owned())
+            .collect();
+        for word in ["cluster_reach", "cluster_link", "cluster_event"] {
+            assert!(
+                !words.iter().any(|entry| entry == word),
+                "no {word} without cluster measurements"
+            );
+        }
     }
 
     /// A queued ride and a finished upload are part of the sync summary and
@@ -881,6 +1217,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -964,6 +1301,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect_err("the refusing schema fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
@@ -1002,6 +1340,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert!(empty.errors.is_empty());
@@ -1053,6 +1392,7 @@ mod tests {
             &crash_port,
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.errors.len(), 2);
@@ -1121,6 +1461,7 @@ mod tests {
             &InMemoryErrorReports::default(),
             &ignored,
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.cluster_ignored, ignored);
@@ -1193,6 +1534,7 @@ mod tests {
             &RefusingReports,
             &[],
             &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
         )
         .expect_err("the refusing port fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
