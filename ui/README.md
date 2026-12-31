@@ -6761,8 +6761,8 @@ The Intervals.icu destination row of the Sync screen reads the replicated
 
 ## Ride surfaces: role slot, controls, notices, chips (Cluster-Session CS-13, CLU-10, CLU-12, CLU-19, PLT-03, 2026-12-30)
 
-The ride screen reads the `session` block of the shell's 1 Hz `cluster_state`
-read (no new command) and shows the cluster facts on the same workout layout
+The ride screen reads the `session` block of the shell's 100 ms `cluster_state`
+read (`CLUSTER_POLL_MS = 100`, issue 692; no new command) and shows the cluster facts on the same workout layout
 every member has — no read-only mirror, no `Take over` row or dialog (Q16 = c,
 Q18 = c, Q65 = a).
 
@@ -6781,7 +6781,7 @@ Q18 = c, Q65 = a).
   `pendingControl` / `pendingAcknowledged` (the acknowledgement rule), and the
   DOM writers `renderRoleSlot` / `renderClusterChips`. `isRecordOnly` reads the
   DTO's `recordOnly` flag (the core owns the CLU-15 rule).
-- **`ui/src/app.ts`** — a 1 Hz `cluster_state` read beside the 100 ms ride poll
+- **`ui/src/app.ts`** — a 100 ms `cluster_state` read beside the 100 ms ride poll
   while the workout route is mounted (`CLUSTER_POLL_MS`, one read in flight,
   best effort: a failed read keeps the last session and never touches the
   ride's poll or recording). On a non-Main session a ride command
@@ -7297,3 +7297,21 @@ beside it.
   `css-contract.ts`: no colour literals, every `var()` resolves, the surface pins radius / fill /
   rim / clip / border-box / full width, every screen imports the sheet, no screen keeps a copy);
   `ui/e2e/table-surface.spec.ts` (edges + computed radius per table family at 390 / 1200 / 1440).
+
+## Live Settings refresh (issue 692)
+
+- **Settings polls while mounted** (`ui/src/screens/Settings.ts`, `SETTINGS_POLL_MS = 100`):
+  `athlete_settings` and `cluster_state` every 100 ms; `retention_state` and `sync_status`
+  every tenth tick (1 s — the keystore read and retention preview are too costly at 10 Hz).
+  One refresh in flight, a hidden document skips the tick, `unmount()` clears the timer and
+  bumps the module tokens so a late answer is dropped. A failed poll keeps the last values and
+  never sets the screen error state. The UI keeps no store: it re-reads the existing commands
+  and renders the DTOs.
+- **Dialog guard** — `applyRefreshed(dto, retention)` deep-compares with the rendered DTOs:
+  unchanged is a no-op; a changed value while a dialog or save is open stays pending and is
+  applied when the dialog closes, so a poll never closes an open dialog or overwrites a draft.
+- **`CLUSTER_POLL_MS = 100`** in both `app.ts` (ride cluster block) and `Cluster.ts` (Cluster
+  screen) so cluster status/role meets the issue 692 p95 ≤ 200 ms control-path target.
+- **Tests**: `Settings.test.ts` (replicated FTP change visible within one poll, open dialog
+  guard, unchanged poll renders nothing, hidden document skip, unmount stops the poll, slow
+  retention/sync cadence); `Cluster.test.ts` advances by the constant.

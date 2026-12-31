@@ -22,7 +22,7 @@ import sessionFixture from "../tests/fixtures/session-state.json";
 import sessionFreeFixture from "../tests/fixtures/session-state-free.json";
 import noticeFixture from "../tests/fixtures/session-state-notice.json";
 import summaryFixture from "../tests/fixtures/summary.json";
-import { POLL_INTERVAL_MS, SbAppShell } from "./app";
+import { CLUSTER_POLL_MS, POLL_INTERVAL_MS, SbAppShell } from "./app";
 import { t } from "./copy/strings";
 import { WORKOUT_ACTIONS } from "./screens/Workout";
 import {
@@ -69,7 +69,7 @@ interface LiveBackend {
   hold: { command: string; ready?: () => void } | null;
   /** When true `set_control_mode` answers the snapshot unchanged (a silent no-op). */
   ignoreMode: boolean;
-  /** The `cluster_state` answer (CS-13): the ride's 1 Hz session read. */
+  /** The `cluster_state` answer (CS-13): the ride's 100 ms session read. */
   cluster: ClusterStateDto;
 }
 
@@ -1728,7 +1728,7 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     };
   }
 
-  it("reads the session at 1 Hz on the ride and holds a non-Main control until the Main acknowledges it", async () => {
+  it("reads the session at 100 ms on the ride and holds a non-Main control until the Main acknowledges it", async () => {
     vi.useFakeTimers();
     const backend = liveBackend();
     backend.cluster = mirroredCluster(backend.cluster);
@@ -1739,20 +1739,20 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     const screen = (): HTMLElement | null =>
       shell.querySelector<HTMLElement>("sb-screen-workout");
     expect(screen()).not.toBeNull();
-    // The 1 Hz session read answered: the screen knows it rides on a non-Main.
+    // The 100 ms session read answered: the screen knows it rides on a non-Main.
     const reads = (): number => commands(backend.calls).filter((c) => c === "cluster_state").length;
     expect(reads()).toBe(1);
     expect(screen()?.getAttribute("data-cluster-role")).toBe("mirrored");
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
     expect(reads()).toBe(2);
 
     // One read in flight: a tick landing meanwhile is skipped.
     const readHeld: { command: string; ready?: () => void } = { command: "cluster_state" };
     backend.hold = readHeld;
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
     expect(reads()).toBe(3);
     readHeld.ready?.();
