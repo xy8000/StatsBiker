@@ -25,9 +25,11 @@ use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
     AppExitPort, ClockPort, ClusterKeepAlivePort, DocumentWritePort, HostCapabilitiesPort,
-    LiveNotificationPort, NotificationRole, PortError, RideNotification, RideRecordingPort,
-    ScreenAwakePort, SecretPort, SyncDestination, TrainerPort, UploadPort,
+    LiveNotificationPort, PortError, RideRecordingPort, ScreenAwakePort, SecretPort,
+    SyncDestination, TrainerPort, UploadPort,
 };
+#[cfg(not(target_os = "android"))]
+use sb_ports::{NotificationRole, RideNotification};
 
 use crate::clock::SystemClock;
 use crate::cluster::ClusterRuntime;
