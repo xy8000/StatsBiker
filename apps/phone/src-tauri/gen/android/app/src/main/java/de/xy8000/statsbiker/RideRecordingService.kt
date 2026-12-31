@@ -436,7 +436,7 @@ class RideRecordingService : Service() {
         }
         ensureChannels()
         acquireWakeLock()
-        val notification = buildNotification(rideState, clusterActive)
+        val notification = buildNotification(rideState)
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         } else {
@@ -468,7 +468,7 @@ class RideRecordingService : Service() {
             shutdown()
             return
         }
-        val notification = buildNotification(ride, cluster)
+        val notification = buildNotification(ride)
         NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
     }
 
@@ -499,7 +499,7 @@ class RideRecordingService : Service() {
      * snapshot before it promotes the service), else the cluster state on
      * `cluster_sync`.
      */
-    private fun buildNotification(ride: Int, cluster: Boolean): Notification {
+    private fun buildNotification(ride: Int): Notification {
         if (ride != RIDE_NONE) {
             val content = ownerLive ?: fallbackContent()
             return buildLive(this, RIDE_CHANNEL_ID, content)

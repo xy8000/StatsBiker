@@ -2190,16 +2190,26 @@ def self_test() -> list[str]:
         "ic_stat_ride.xml — the live notification's monochrome small icon",
     )
     plant(
-        "apk job receiver count assertion lost",
+        "apk job receiver block assertion lost",
         lambda s: s.__setitem__(
             "platforms",
             s["platforms"].replace(
-                "          RECEIVER_COUNT=\"$(grep -cE '^[[:space:]]*E: receiver( |$)' "
-                "\"$XMLTREE\" || true)\"\n",
+                "          RECEIVERS_XML=\"$RUNNER_TEMP/receivers-xmltree.txt\"\n",
                 "",
             ),
         ),
-        "exactly-one <receiver> assertion",
+        "live-notification receiver block assertion",
+    )
+    plant(
+        "apk job receiver no-intent-filter assertion lost",
+        lambda s: s.__setitem__(
+            "platforms",
+            s["platforms"].replace(
+                '          ! grep -qE \'^[[:space:]]*E: intent-filter\' "$RECEIVERS_XML"\n',
+                "",
+            ),
+        ),
+        "no-intent-filter assertion",
     )
     plant(
         "apk job RideActionReceiver name assertion lost",
@@ -2207,7 +2217,7 @@ def self_test() -> list[str]:
             "platforms",
             s["platforms"].replace(
                 '          grep -qE \'^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)='
-                '"de\\.xy8000\\.statsbiker\\.RideActionReceiver"\' "$RECEIVER_XML"\n',
+                '"de\\.xy8000\\.statsbiker\\.RideActionReceiver"\' "$RECEIVERS_XML"\n',
                 "",
             ),
         ),

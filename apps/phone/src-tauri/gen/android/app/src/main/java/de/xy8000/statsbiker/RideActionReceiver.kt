@@ -24,6 +24,8 @@ class RideActionReceiver : BroadcastReceiver() {
         try {
             nativeAction(word)
         } catch (_: Throwable) {
+            // The native library is not loaded yet (fresh process): drop the
+            // press instead of crashing; the live shell holds it loaded.
         }
     }
 

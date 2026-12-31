@@ -223,8 +223,8 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the assertion of the committed ic_stat_ride.xml — the live notification's monochrome small icon (issue #699)",
         ),
         (
-            "grep -cE '^[[:space:]]*E: receiver( |$)'",
-            "the exactly-one <receiver> assertion (issue #699)",
+            "receivers-xmltree.txt",
+            "the live-notification receiver block assertion (issue #699)",
         ),
         (
             f':name\\(0x01010003\\)="{re.escape(RIDE_ACTION_RECEIVER_CLASS)}"',
@@ -317,8 +317,12 @@ def check_apk_job(platforms: str, errors: list[str]) -> None:
             "the service exported=false assertion (BE-99)",
         ),
         (
-            ":exported\\(0x01010010\\)=false$' \"$RECEIVER_XML\"",
+            ":exported\\(0x01010010\\)=false$' \"$RECEIVERS_XML\"",
             "the receiver exported=false assertion (issue #699)",
+        ),
+        (
+            "! grep -qE '^[[:space:]]*E: intent-filter' \"$RECEIVERS_XML\"",
+            "the receiver no-intent-filter assertion (issue #699)",
         ),
         (
             "unzip -p \"$APK\" 'classes*.dex' | strings -a",

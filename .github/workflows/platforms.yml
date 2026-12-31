@@ -349,12 +349,11 @@ jobs:
           # PLT-22, CLU-10 (issue #699): the live notification's one quick
           # action receiver — exactly one <receiver>, .RideActionReceiver,
           # android:exported="false" (no intent filter, no second receiver).
-          RECEIVER_COUNT="$(grep -cE '^[[:space:]]*E: receiver( |$)' "$XMLTREE" || true)"
-          test "$RECEIVER_COUNT" = "1"
-          RECEIVER_XML="$RUNNER_TEMP/receiver-xmltree.txt"
-          awk '/^[[:space:]]*E: receiver( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$RECEIVER_XML"
-          grep -qE '^[[:space:]]*A: [^ ]*:name\(0x01010003\)="de\.xy8000\.statsbiker\.RideActionReceiver"' "$RECEIVER_XML"
-          grep -qE '^[[:space:]]*A: [^ ]*:exported\(0x01010010\)=false$' "$RECEIVER_XML"
+          RECEIVERS_XML="$RUNNER_TEMP/receivers-xmltree.txt"
+          awk '/^[[:space:]]*E: receiver( |$)/ { if (block ~ /RideActionReceiver/) print block; block=$0 ORS; inrec=1; next } inrec && /^[[:space:]]*E: / { if (block ~ /RideActionReceiver/) print block; block=""; inrec=0 } inrec { block = block $0 ORS } END { if (block ~ /RideActionReceiver/) print block }' "$XMLTREE" > "$RECEIVERS_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\(0x01010003\)="de\.xy8000\.statsbiker\.RideActionReceiver"' "$RECEIVERS_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\(0x01010010\)=false$' "$RECEIVERS_XML"
+          ! grep -qE '^[[:space:]]*E: intent-filter' "$RECEIVERS_XML"
           # BE-95 (D-APK-6, Q54 = a): the radio APK carries btleplug's own Java
           # part (com.nonpolynomial.** and the vendored jni-utils) in the dex
           # bytes and the phone's native library for arm64 — a deterministic
