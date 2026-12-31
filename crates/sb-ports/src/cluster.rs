@@ -985,6 +985,41 @@ pub trait ClusterServicePort {
     fn command_acks(&self) -> Vec<SessionCommandAck> {
         Vec::new()
     }
+
+    /// Publish the session's one ride id (CLU-08, issue 695).
+    fn session_ride(&self, _ride_id: &str) {}
+
+    /// Publish the adjusted plan object being executed (CLU-09, issue 695):
+    /// `plan` is the PlanDto JSON.
+    fn session_plan(&self, _plan_id: &str, _plan: &str, _at_ms: i64) {}
+
+    /// Publish one plain desired value (CLU-08, issue 695).
+    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64) {}
+
+    /// Submit one one-shot action event (CLU-08, CLU-10, issue 695);
+    /// synchronous and fire-and-forget so the ride lane never blocks on the
+    /// session.
+    fn session_event(
+        &self,
+        _id: &str,
+        _action: sb_domain::cluster_session::SessionAction,
+        _requested_at_ms: i64,
+    ) {
+    }
+
+    /// Publish the host's ride position words of one tick (CLU-08, CLU-09,
+    /// issue 695).
+    fn session_position(&self, _position: &crate::ClusterRidePosition) {}
+
+    /// Publish one 1 Hz sample of an owner-published metric series (CLU-08,
+    /// issue 695).
+    fn session_metric(&self, _peripheral_id: &str, _metric: &str, _value: i64, _at_ms: i64) {}
+
+    /// The read of the replicated session document (CLU-08, CLU-09, issue
+    /// 695): `None` when no session/document exists.
+    fn session_document(&self) -> Option<crate::ClusterRideRead> {
+        None
+    }
 }
 
 /// A snapshot with the pairing window computed against `clock` (the use case

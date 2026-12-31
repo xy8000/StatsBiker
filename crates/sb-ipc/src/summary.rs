@@ -89,7 +89,7 @@ pub struct GraphPointDto {
 /// min/max alike): the screen draws the other trace only and never axes over
 /// a fabricated zero. `minPowerW` is the observed minimum, not a forced 0 —
 /// the power axis itself starts at 0 W (UI-16).
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Default)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct RideGraphDto {
@@ -169,7 +169,7 @@ pub struct SyncStateDto {
 /// five-band HR-zone time block `hrZoneTimes` (Q35 = b). All snapshot values
 /// come from the ride's immutable header — never from today's settings
 /// (DATA-13, ANA-10).
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Default)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct SummaryDto {

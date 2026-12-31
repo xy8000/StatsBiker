@@ -117,7 +117,7 @@ import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.jso
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
 import { errorFromDto } from "../ipc";
 import { mirrorSessionDto } from "../screens/workout/mirror";
-import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HistoryDto, HistoryQueryDto, HistoryRideDto, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
+import type { AthleteSettingsDto, AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HistoryDto, HistoryQueryDto, HistoryRideDto, HomeDto, LiveReadoutDto, RetentionPolicyDto, SaveSettingsAnswerDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
  * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
@@ -1156,6 +1156,11 @@ export function createFixtureTransport(name: string): Transport {
   // showing it. The validation refusals stay in the core's tests — the
   // harness never refuses a name, it stores what was asked for.
   let athleteName = "";
+  // Issue 692: the Settings screen now polls `athlete_settings`, so the
+  // harness remembers the last saved settings answer (FTP, max HR, name) the
+  // way the core's store does — the poll agrees with every save instead of
+  // reverting to the initial fixture.
+  let athleteSettings: unknown = table.athlete_settings;
   // The free-ride set (WKT-26, operator decision 2026-12-23): the harness
   // remembers the SIM ↔ ERG switch, the manual watt target and the SIM gear
   // (0..=9) so the `?route=workout&fixture=free` dev route and e2e drive
@@ -1309,6 +1314,7 @@ export function createFixtureTransport(name: string): Transport {
     snapshot.athleteName = athleteName;
     return snapshot;
   };
+  const athleteSettingsAnswer = (): unknown => withAthleteName(athleteSettings);
   // The cluster session snapshot (Cluster-Sync-MVP): the harness remembers
   // what the six mutating cluster commands did to the read, so the pair /
   // connect / disconnect / unpair / start-pairing / cancel-pairing buttons
@@ -1567,6 +1573,26 @@ export function createFixtureTransport(name: string): Transport {
     }
     return undefined;
   };
+  const handleAthleteSettingsCommand: FixtureCommandHandler = (command, args) => {
+    if (command === "athlete_settings") return Promise.resolve(athleteSettingsAnswer());
+    if (command === "save_max_hr" || command === "estimate_max_hr") {
+      athleteSettings = structuredClone(table[command]);
+      return Promise.resolve(athleteSettingsAnswer());
+    }
+    if (command === "save_settings") {
+      const answer = structuredClone(table.save_settings) as SaveSettingsAnswerDto;
+      answer.settings = withAthleteName(answer.settings) as AthleteSettingsDto;
+      athleteSettings = answer.settings;
+      return Promise.resolve(answer);
+    }
+    if (command === "save_athlete_name") {
+      const request = (args as { request?: { name?: unknown } } | undefined)?.request;
+      athleteName = typeof request?.name === "string" ? request.name.trim() : "";
+      athleteSettings = withAthleteName(athleteSettings);
+      return Promise.resolve(athleteSettingsAnswer());
+    }
+    return undefined;
+  };
   const handleSessionCommand: FixtureCommandHandler = (command, args) => {
     if (command === "step_scale") {
       const delta =
@@ -1575,18 +1601,6 @@ export function createFixtureTransport(name: string): Transport {
     }
     if (command === "session_state") {
       return Promise.resolve(scaleSnapshot(table.session_state));
-    }
-    if (
-      command === "athlete_settings" ||
-      command === "save_max_hr" ||
-      command === "estimate_max_hr"
-    ) {
-      return Promise.resolve(withAthleteName(table[command]));
-    }
-    if (command === "save_athlete_name") {
-      const request = (args as { request?: { name?: unknown } } | undefined)?.request;
-      athleteName = typeof request?.name === "string" ? request.name.trim() : "";
-      return Promise.resolve(withAthleteName(table.athlete_settings));
     }
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
@@ -2036,6 +2050,7 @@ export function createFixtureTransport(name: string): Transport {
     handlePairScanTimingCommand,
     handleFreeRideCommand,
     handleNoDeviceCommand,
+    handleAthleteSettingsCommand,
     handleSessionCommand,
     handleRetentionCommand,
     handleSyncCredentialCommand,

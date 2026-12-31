@@ -250,6 +250,10 @@ authority; the maintained implementations are named where the requirement leaves
   an event is applied exactly once and a re-sync never applies it twice; concurrent desired values converge;
   the metric stream ticks at 1 Hz and carries `via <device>` where proxied; the drop rule clears values
   that stop arriving and `reconnecting cluster` is shown; one ride id on every member.
+- Issue 695 (BE half): the member that starts a ride is its host and publishes the ride id, the adjusted
+  plan (`PlanDto` JSON), the desired values, the 1 Hz position words and the 1 Hz metric samples through
+  `SessionLaneHandle`; the Main's applied marks carry `phase`/`last_action`; the host executes each
+  applied event and changed desired value once (`ClusterRideRead` on `ClusterServicePort`).
 
 ### CLU-09 — the late joiner gets one atomic snapshot (§8.7.4)
 
@@ -261,13 +265,19 @@ authority; the maintained implementations are named where the requirement leaves
   again.
 - Acceptance: NFR-42 (join request → live rendering ≤ 2 s p95, ≤ 4 s max; 10 mid-interval joins against
   3 existing members); a corrupted or truncated snapshot is discarded and re-requested; the joiner's
-  first live number equals the Main's at the snapshot sequence.
+  first live number equals the Main's at the snapshot sequence. Issue 695: the snapshot's ride read is
+  `session.ride` — null until applied, then the plan, position, desired values and 120 s of 1 Hz metrics
+  with `seq`.
 
 ### CLU-10 — every member has every control, the acknowledgement rule, finalise once
 
 - Mirror every session action on every member within 1 s: start, pause, resume, `Next`, target change
   and finish begun on any device appear on all others with the same numbers, including the same
   displayed values when the source is proxied through another device.
+- Issue 695 (BE half): the ride starts on any member (the starting shell is its host); every member
+  switches to the workout screen automatically and renders the same workout from `session.ride`; the
+  host executes pressed controls; a mirrored member forwards its existing ride commands as session
+  events/desired values and never writes its own trainer; finish returns mirrored members to Home.
 - **Same controls on every member (Q18 = c, operator 2026-12-29):** every member renders the same
   workout screen with every control — pause, `Next`, scaling, stop, ride end. A control pressed on a
   non-Main is forwarded to the Main; it shows a spinning animation while pending and is **not** shown as
@@ -368,7 +378,8 @@ authority; the maintained implementations are named where the requirement leaves
 - Delivered here: the member kind `display only` in the membership table (no BLE, no trainer, owns
   nothing, holds no permit, counts toward quorum, reach-only weight, elected Main when its weight wins —
   §8.7.1 rule 4). Acceptance: a rig member with no peripherals counts toward quorum at N = 3 and its
-  reach-only weight behaves per the table; the permit table never names it as holder. The
+  reach-only weight behaves per the table; the permit table never names it as holder. Issue 695: a
+  display-only member renders `session.ride` like any member. The
   10-foot rendering and the TV behaviours are TV-03 / TV-05…TV-08 (CAP-09, v0.6).
 
 ### Maintained implementations named (§13, PLT-20) — and what stays hand-written
@@ -522,9 +533,31 @@ CREATE TABLE cluster_session_permits (         -- last known permit rows (owner 
                 "state": "permit",             // permit | lost | halted | stale
                 "viaDeviceId": null, "viaDeviceName": null, "receivedAgeMs": null }],
   "reconnecting": false,               // true -> the overview states `reconnecting cluster` (Q19/Q20)
-  "notice": { "kind": "role_change", "severity": "info", "atMs": 1798342697000 }   // newest only, or null
+  "notice": { "kind": "role_change", "severity": "info", "atMs": 1798342697000 },  // newest only, or null
+  "ride": {                            // issue 695: null while no ride exists or the document is not joined
+    "rideId": "8f3c2a1b", "phase": "running",      // running | paused | finished
+    "hostDeviceId": "9c1f2a3b…", "hostDeviceName": "LP-XPS 15",
+    "workoutId": "test-pre-ride", "name": "Golden pre-ride", "description": null,
+    "plan": { /* PlanDto, identical shape to session_state_dto.json */ }, "repeat": null,
+    "blockIndex": 1, "blockCount": 2, "repeatIndex": null,
+    "elapsedMs": 900000, "remainingMs": 480000, "freeRide": false,
+    "targetW": 200, "controlMode": "erg", "scalePercent": 100,
+    "ftpW": 200, "startScalePercent": 100, "effectiveFtpW": 200,
+    "canScaleUp": true, "canScaleDown": true,
+    "freeTargetMinW": 25, "freeTargetMaxW": 1500, "freeTargetStepW": 5,
+    "gearLevel": null,
+    "desired": { "watts": 200, "mode": "erg", "scale": "100", "gear": null },
+    "metrics": { "powerW": 210, "powerAgeMs": 900, "heartRateBpm": 142, "heartRateAgeMs": 1100,
+                 "cadenceRpm": 88, "cadenceAgeMs": 900, "powerVia": null, "heartRateVia": "Pixel 8" },
+    "graph": [ { "tMs": -119000, "powerW": 205, "heartRateBpm": 140 } ],   // 1 Hz doc series, ≤ 120 points
+    "seq": 412, "tick": 412, "nowMs": 1798342997000
+  }
 }
 ```
+
+- Issue 695 adds `ClusterRideDto`, `ClusterRideMetricsDto`, `ClusterRideSampleDto` and
+  `ClusterRideDesiredDto` in `crates/sb-ipc/src/cluster.rs`; **no new command** (§4.6 note stands).
+  A mirrored member forwards the existing ride commands as `session_event`/`session_desired`.
 
 - New DTO types in `crates/sb-ipc/src/cluster.rs`: `ClusterSessionDto`, `ClusterSessionMemberDto`,
   `ClusterSessionLeaseDto` (owner + `activePermit`), `ClusterSessionPermitDto`, `ClusterSessionQuorumDto`,
@@ -605,8 +638,11 @@ in process with no socket at all.
    controller LP-XPS 15 · control`. On the laptop the same row; no device rating anywhere.
 3. Connect HR strap B on the phone. On the laptop, within 1 s: `HR strap B · ●●● · owner Pixel 8 ·
    controller Pixel 8 · control`, and the strap's chip reads `via Pixel 8`.
-4. Start a ride on the Main. Within 1 s the other device shows the same interval, elapsed position and
-   controls — **not** a read-only mirror: every member has pause, `Next`, scaling, stop and ride end.
+4. Start a ride on the Main. Within 1 s the other device switches to the workout screen by itself (also
+   from another screen and from an idle workout screen) and shows the same interval, elapsed position
+   and controls — **not** a read-only mirror: every member has pause, `Next`, scaling, stop and ride end;
+   both widths render it, a late joiner renders it after the snapshot, finish returns mirrored members
+   to Home.
    Both power and heart rate show on both devices; the laptop's heart rate carries the owner's receipt
    age (`0.4 s`). A press on the non-Main spins until the Main acknowledges it; with the link cut it
    spins while the cluster reconnects and after ~5 s one quiet `not applied` notice appears with the

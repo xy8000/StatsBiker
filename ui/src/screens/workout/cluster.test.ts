@@ -68,6 +68,7 @@ function session(over: Partial<ClusterSessionDto> = {}): ClusterSessionDto {
   return {
     sessionId: "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e",
     rideId: "ride-2026-12-30-01",
+    ride: null,
     role: "main",
     fence: 7,
     quorum: { members: 2, quorum: 1, held: true, pair: true },
@@ -98,7 +99,6 @@ function session(over: Partial<ClusterSessionDto> = {}): ClusterSessionDto {
     recordOnly: false,
     known: [],
     notice: null,
-    ride: null,
     ...over
   };
 }

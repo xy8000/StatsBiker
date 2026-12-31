@@ -19,6 +19,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
+import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
 import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import diagnosticsFixture from "../../tests/fixtures/diagnostics.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
@@ -48,6 +49,7 @@ import {
   BACKUP_FLOW_TAG,
   RETENTION_POLICIES,
   SETTINGS_ACTIONS,
+  SETTINGS_POLL_MS,
   ScreenSettings,
   parseFtpW
 } from "./Settings";
@@ -3610,5 +3612,290 @@ describe("settings screen — edge paths", () => {
     Settings.update(null);
     await flush();
     expect(root.querySelector("sb-screen-settings")).not.toBeNull();
+  });
+});
+
+// ---- Issue 692: an open Settings screen reflects replicated changes ----------
+
+describe("Settings live refresh (issue 692)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  interface Live {
+    root: HTMLElement;
+    screen: ScreenSettings;
+    calls: Call[];
+    setDto(next: AthleteSettingsDto): void;
+    setRetention(next: RetentionStateDto): void;
+    setSync(next: SyncStatusDto): void;
+    setCluster(next: unknown): void;
+    setFail(next: boolean): void;
+  }
+
+  function liveMounted(): Live {
+    const calls: Call[] = [];
+    let dto = freshDto();
+    let retention: RetentionStateDto = {
+      policy: "keepForever",
+      preview: { policy: "keepForever", rideCount: 0 }
+    };
+    let sync = freshSyncStatus();
+    let cluster = structuredClone(clusterStateFixture) as unknown;
+    let fail = false;
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      if (fail) return Promise.reject({ message: "poll failed", retryable: true });
+      switch (command) {
+        case "athlete_settings":
+          return Promise.resolve(structuredClone(dto));
+        case "retention_state":
+          return Promise.resolve(structuredClone(retention));
+        case "sync_status":
+          return Promise.resolve(structuredClone(sync));
+        case "cluster_state":
+          return Promise.resolve(structuredClone(cluster));
+        default:
+          return inner(command, args);
+      }
+    });
+    const root = document.createElement("div");
+    document.body.append(root);
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    return {
+      root,
+      screen,
+      calls,
+      setDto: (next) => {
+        dto = next;
+      },
+      setRetention: (next) => {
+        retention = next;
+      },
+      setSync: (next) => {
+        sync = next;
+      },
+      setCluster: (next) => {
+        cluster = next;
+      },
+      setFail: (next) => {
+        fail = next;
+      }
+    };
+  }
+
+  const ftpNumber = (screen: ScreenSettings): string | null =>
+    text(screen, ".sb-screen-settings__ftp .sb-settings-card__number");
+
+  it("an open settings screen shows a replicated change within one poll", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    expect(ftpNumber(live.screen)).toBe("200");
+
+    const changed = freshDto();
+    changed.ftpW = 245;
+    changed.ftpIsDefault = false;
+    changed.effectiveFtpW = 245;
+    live.setDto(changed);
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+
+    expect(live.screen.dto?.ftpW).toBe(245);
+    expect(ftpNumber(live.screen)).toBe("245");
+    expect(live.root.querySelector("sb-screen-settings")).toBe(live.screen);
+  });
+
+  it("a poll never closes an open dialog or overwrites its draft", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    click(cardAction(card(live.screen, "ftp")));
+    await flush();
+    setInput(ftpInputOf(live.screen), "250");
+
+    const changed = freshDto();
+    changed.ftpW = 230;
+    changed.ftpIsDefault = false;
+    changed.effectiveFtpW = 230;
+    live.setDto(changed);
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+
+    expect(live.screen.openDialog).toBe("ftp");
+    expect(ftpInputOf(live.screen).value).toBe("250");
+    expect(live.screen.dto?.ftpW).toBe(200);
+
+    press(ftpInputOf(live.screen), "Escape");
+    await flush();
+    expect(live.screen.openDialog).toBeNull();
+    expect(live.screen.dto?.ftpW).toBe(230);
+    expect(ftpNumber(live.screen)).toBe("230");
+  });
+
+  it("keeps a pending retention refresh until the open dialog closes", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    click(cardAction(card(live.screen, "ftp")));
+    await flush();
+
+    live.setRetention({
+      policy: "months12",
+      preview: { policy: "months12", rideCount: 3 }
+    });
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 10);
+    await flush();
+    expect(live.screen.openDialog).toBe("ftp");
+    expect(live.screen.retention?.policy).toBe("keepForever");
+
+    press(ftpInputOf(live.screen), "Escape");
+    await flush();
+    expect(live.screen.retention?.policy).toBe("months12");
+  });
+
+  it("a poll with an unchanged answer renders nothing", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    const render = vi.spyOn(
+      ScreenSettings.prototype as unknown as { render: () => void },
+      "render"
+    );
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 10);
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+    render.mockRestore();
+    expect(live.screen.error).toBeNull();
+  });
+
+  it("a hidden document skips the poll tick and resumes when visible", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    const athleteReads = (): number =>
+      live.calls.filter((call) => call.command === "athlete_settings").length;
+    expect(athleteReads()).toBe(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 3);
+      await flush();
+      expect(athleteReads()).toBe(1);
+    } finally {
+      delete (document as unknown as { hidden?: unknown }).hidden;
+    }
+
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(athleteReads()).toBe(2);
+  });
+
+  it("unmount stops the poll and drops a late poll answer", async () => {
+    vi.useFakeTimers();
+    const inner = createFixtureTransport("default");
+    const calls: string[] = [];
+    let reads = 0;
+    let answer: ((dto: AthleteSettingsDto) => void) | null = null;
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "athlete_settings") {
+        reads += 1;
+        if (reads === 1) return Promise.resolve(freshDto());
+        return new Promise<AthleteSettingsDto>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return inner(command, args);
+    });
+    const root = document.createElement("div");
+    document.body.append(root);
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    await flush();
+
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(reads).toBe(2);
+    // A second tick while the first poll is in flight is skipped.
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(reads).toBe(2);
+
+    Settings.unmount();
+    await flush();
+    (answer as unknown as (dto: AthleteSettingsDto) => void)?.(measuredDto());
+    await flush();
+    expect(screen.dto?.ftpW).toBe(200);
+
+    const after = calls.length;
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 3);
+    await flush();
+    expect(calls).toHaveLength(after);
+  });
+
+  it("refreshes the cluster row every tick and retention/sync every tenth tick", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    const count = (command: string): number =>
+      live.calls.filter((call) => call.command === command).length;
+    expect(count("cluster_state")).toBe(1);
+    expect(count("retention_state")).toBe(1);
+    expect(count("sync_status")).toBe(1);
+
+    const changedCluster = structuredClone(clusterStateFixture) as {
+      thisDevice: { name: string };
+    };
+    changedCluster.thisDevice.name = "LP-NEW";
+    live.setCluster(changedCluster);
+    const changedSync = freshSyncStatus();
+    changedSync.lastSyncedAtEpochMs = 1797449999000;
+    live.setSync(changedSync);
+    live.setRetention({ policy: "months6", preview: { policy: "months6", rideCount: 2 } });
+
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(count("cluster_state")).toBe(2);
+    expect(count("retention_state")).toBe(1);
+    expect(count("sync_status")).toBe(1);
+    expect(live.screen.clusterInfo?.thisDevice.name).toBe("LP-NEW");
+    expect(live.screen.syncStatus?.lastSyncedAtEpochMs).not.toBe(1797449999000);
+    expect(live.screen.retention?.policy).toBe("keepForever");
+
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 8);
+    await flush();
+    expect(count("cluster_state")).toBe(10);
+    expect(count("retention_state")).toBe(1);
+    expect(count("sync_status")).toBe(1);
+    expect(live.screen.syncStatus?.lastSyncedAtEpochMs).not.toBe(1797449999000);
+    expect(live.screen.retention?.policy).toBe("keepForever");
+
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(count("cluster_state")).toBe(11);
+    expect(count("retention_state")).toBe(2);
+    expect(count("sync_status")).toBe(2);
+    expect(live.screen.clusterInfo?.thisDevice.name).toBe("LP-NEW");
+    expect(live.screen.syncStatus?.lastSyncedAtEpochMs).toBe(1797449999000);
+    expect(live.screen.retention?.policy).toBe("months6");
+  });
+
+  it("keeps the last values and no error state when a poll read fails", async () => {
+    vi.useFakeTimers();
+    const live = liveMounted();
+    await flush();
+    const clusterBefore = live.screen.clusterInfo;
+    live.setFail(true);
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 10);
+    await flush();
+
+    expect(live.screen.error).toBeNull();
+    expect(live.screen.dto?.ftpW).toBe(200);
+    expect(live.screen.retention?.policy).toBe("keepForever");
+    expect(live.screen.syncStatus).not.toBeNull();
+    expect(live.screen.clusterInfo).toBe(clusterBefore);
   });
 });

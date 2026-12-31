@@ -31,15 +31,16 @@
 #![deny(unsafe_code)]
 
 mod app_exit;
+mod background;
 mod bridge;
 mod cluster;
 mod document_write;
 mod probe;
 mod radio;
-mod recording;
 mod screen_awake;
 
 pub use app_exit::AndroidAppExit;
+pub use background::AndroidBackground;
 pub use cluster::AndroidClusterDiscovery;
 #[cfg(target_os = "android")]
 pub use cluster::cluster_identity_seed;
@@ -48,7 +49,6 @@ pub use probe::AndroidProbe;
 #[cfg(target_os = "android")]
 pub use radio::bind_jni;
 pub use radio::{deliver_word, install_sink};
-pub use recording::AndroidRecording;
 pub use screen_awake::AndroidScreenAwake;
 
 // The crate denies unsafe code; the one JNI entry point (`jni_bridge`, Android

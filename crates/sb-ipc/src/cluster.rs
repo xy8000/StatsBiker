@@ -30,7 +30,12 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-use sb_app::{ClusterSessionView, ClusterStateView};
+use sb_app::{ClusterRideView, ClusterSessionView, ClusterStateView};
+use sb_domain::{
+    FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W, MAX_REPEATS, MIN_REPEATS,
+};
+
+use crate::{PlanDto, RepeatControlDto};
 
 /// This device (`THIS DEVICE` block of the Cluster screen).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -171,7 +176,7 @@ pub struct ClusterPairingOutcomeDto {
 
 /// The full cluster state: every command answers with this document, never a
 /// delta (plan §5.5).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct ClusterStateDto {
@@ -317,11 +322,171 @@ pub struct ClusterSessionNoticeDto {
     pub at_ms: i64,
 }
 
+/// The live metrics of a mirrored ride (issue 695): the newest 1 Hz sample of
+/// each owner-published series with its age and the member that published it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterRideMetricsDto {
+    pub power_w: Option<u16>,
+    pub power_age_ms: Option<u64>,
+    pub heart_rate_bpm: Option<u8>,
+    pub heart_rate_age_ms: Option<u64>,
+    pub cadence_rpm: Option<u8>,
+    pub cadence_age_ms: Option<u64>,
+    pub power_via: Option<String>,
+    pub heart_rate_via: Option<String>,
+}
+
+/// One point of the mirrored 1 Hz graph series (issue 695): `t_ms` is relative
+/// to the read's `now_ms` (≤ 0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterRideSampleDto {
+    pub t_ms: i64,
+    pub power_w: Option<u16>,
+    pub heart_rate_bpm: Option<u8>,
+}
+
+/// The desired values the document carries (issue 695): the plain requests
+/// (watts, mode, scale, gear) as last written — the ack is the resolved field
+/// changing, never an optimistic apply.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterRideDesiredDto {
+    pub watts: Option<u32>,
+    pub mode: Option<String>,
+    pub scale: Option<String>,
+    pub gear: Option<u8>,
+}
+
+/// The mirrored workout read of the replicated session document (issue 695,
+/// CLU-08/09/10/13): the plan, position and resolved values the host
+/// published, the 1 Hz metrics and the document sequence the read was built
+/// at. `null` while no ride exists or the document is not joined.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ClusterRideDto {
+    pub ride_id: String,
+    /// `running` | `paused` | `finished`.
+    pub phase: String,
+    pub host_device_id: String,
+    pub host_device_name: Option<String>,
+    pub workout_id: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub plan: Option<PlanDto>,
+    pub repeat: Option<RepeatControlDto>,
+    pub block_index: Option<u32>,
+    pub block_count: usize,
+    pub repeat_index: Option<u32>,
+    pub elapsed_ms: i64,
+    pub remaining_ms: i64,
+    pub free_ride: bool,
+    pub target_w: Option<u16>,
+    /// `erg` | `sim`.
+    pub control_mode: String,
+    pub scale_percent: u16,
+    pub ftp_w: u16,
+    pub start_scale_percent: u16,
+    pub effective_ftp_w: u16,
+    pub can_scale_up: bool,
+    pub can_scale_down: bool,
+    pub free_target_min_w: u16,
+    pub free_target_max_w: u16,
+    pub free_target_step_w: u16,
+    pub gear_level: Option<u8>,
+    pub desired: ClusterRideDesiredDto,
+    pub metrics: ClusterRideMetricsDto,
+    pub graph: Vec<ClusterRideSampleDto>,
+    pub seq: u64,
+    pub tick: u64,
+    pub now_ms: Option<i64>,
+}
+
+/// Map the ride view to its DTO block (issue 695): the plan JSON is parsed
+/// into a [`PlanDto`]; a bad or absent plan answers `null`.
+pub fn cluster_ride_dto(view: &ClusterRideView) -> ClusterRideDto {
+    let plan: Option<PlanDto> = view
+        .plan_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<PlanDto>(json).ok());
+    let desired_word = |key: &str| view.desired.get(key).cloned();
+    let plan_blocks = plan.as_ref().map(|plan| plan.blocks.len()).unwrap_or(0);
+    ClusterRideDto {
+        ride_id: view.ride_id.clone(),
+        phase: view.phase.clone(),
+        host_device_id: view.host_device_id.clone(),
+        host_device_name: view.host_device_name.clone(),
+        workout_id: plan.as_ref().map(|plan| plan.workout_id.clone()),
+        name: plan.as_ref().map(|plan| plan.name.clone()),
+        description: None,
+        repeat: plan
+            .as_ref()
+            .and_then(|plan| plan.repeat_count)
+            .map(|count| RepeatControlDto {
+                count,
+                min: MIN_REPEATS,
+                max: MAX_REPEATS,
+            }),
+        plan,
+        block_index: view.block_index,
+        block_count: plan_blocks,
+        repeat_index: view.repeat_index,
+        elapsed_ms: view.elapsed_ms,
+        remaining_ms: view.remaining_ms,
+        free_ride: view.free_ride,
+        target_w: view.target_w,
+        control_mode: view.control_mode.clone(),
+        scale_percent: view.scale_percent,
+        ftp_w: view.ftp_w,
+        start_scale_percent: view.start_scale_percent,
+        effective_ftp_w: view.effective_ftp_w,
+        can_scale_up: view.can_scale_up,
+        can_scale_down: view.can_scale_down,
+        free_target_min_w: FREE_TARGET_MIN_W,
+        free_target_max_w: FREE_TARGET_MAX_W,
+        free_target_step_w: FREE_TARGET_STEP_W,
+        gear_level: view.gear_level,
+        desired: ClusterRideDesiredDto {
+            watts: desired_word("watts").and_then(|value| value.parse().ok()),
+            mode: desired_word("mode"),
+            scale: desired_word("scale"),
+            gear: desired_word("gear").and_then(|value| value.parse().ok()),
+        },
+        metrics: ClusterRideMetricsDto {
+            power_w: view.metrics.power_w,
+            power_age_ms: view.metrics.power_age_ms,
+            heart_rate_bpm: view.metrics.heart_rate_bpm,
+            heart_rate_age_ms: view.metrics.heart_rate_age_ms,
+            cadence_rpm: view.metrics.cadence_rpm,
+            cadence_age_ms: view.metrics.cadence_age_ms,
+            power_via: view.metrics.power_via.clone(),
+            heart_rate_via: view.metrics.heart_rate_via.clone(),
+        },
+        graph: view
+            .graph
+            .iter()
+            .map(|sample| ClusterRideSampleDto {
+                t_ms: sample.t_ms,
+                power_w: sample.power_w,
+                heart_rate_bpm: sample.heart_rate_bpm,
+            })
+            .collect(),
+        seq: view.seq,
+        tick: view.tick,
+        now_ms: view.now_ms,
+    }
+}
+
 /// The session block of `ClusterStateDto` (Cluster-Session plan §4.6):
 /// session identity, this device's role and fence, quorum, membership,
 /// peripheral inventory with owner and active permit, the drop-rule flag and
 /// the newest notice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct ClusterSessionDto {
@@ -346,6 +511,9 @@ pub struct ClusterSessionDto {
     pub known: Vec<ClusterSessionKnownDto>,
     /// The newest notice, or `null`.
     pub notice: Option<ClusterSessionNoticeDto>,
+    /// The mirrored workout read (issue 695): `null` while no ride exists or
+    /// the document is not joined.
+    pub ride: Option<ClusterRideDto>,
 }
 
 /// Map the session view to its DTO block.
@@ -422,6 +590,105 @@ pub fn cluster_session_dto(view: &ClusterSessionView) -> ClusterSessionDto {
             severity: notice.severity.word().to_string(),
             at_ms: notice.at_ms,
         }),
+        ride: None,
+    }
+}
+
+/// The mirrored `SessionStateDto` a control press answers on a non-host
+/// member (issue 695): the replicated ride read mapped onto the same DTO the
+/// host's commands answer, so the UI's command await and pending rule behave
+/// identically. Device-local facts (`devices`, `writtenTargetW`, `setpoint`,
+/// `enforcing`, `samples`, `live.notices`) stay empty — a mirror owns no
+/// trainer.
+pub fn mirror_session_dto(ride: &ClusterRideDto) -> crate::SessionStateDto {
+    let live = crate::LiveReadoutDto {
+        power_w: ride.metrics.power_w,
+        power_source: ride.metrics.power_via.clone(),
+        power_age_ms: ride.metrics.power_age_ms.map(|age| age as i64),
+        power_stale: false,
+        cadence_rpm: ride.metrics.cadence_rpm,
+        cadence_source: ride
+            .metrics
+            .cadence_rpm
+            .map(|_| "mirror:cadence".to_string()),
+        cadence_age_ms: ride.metrics.cadence_age_ms.map(|age| age as i64),
+        cadence_stale: false,
+        heart_rate_bpm: ride.metrics.heart_rate_bpm,
+        heart_rate_source: ride.metrics.heart_rate_via.clone(),
+        heart_rate_age_ms: ride.metrics.heart_rate_age_ms.map(|age| age as i64),
+        heart_rate_stale: false,
+        interval_avg: crate::IntervalAvgDto {
+            power_w: None,
+            heart_rate_bpm: None,
+            cadence_rpm: None,
+        },
+        block_remaining_ms: ride.remaining_ms,
+        workout_remaining_ms: ride.remaining_ms,
+        plan_elapsed_ms: if ride.free_ride {
+            None
+        } else {
+            Some(ride.elapsed_ms)
+        },
+        target_zone: None,
+        tolerance_w: None,
+        overview: Vec::new(),
+        graph: crate::LiveGraphDto {
+            samples: ride
+                .graph
+                .iter()
+                .map(|sample| crate::LiveSampleDto {
+                    t_ms: sample.t_ms,
+                    plan_t_ms: if ride.free_ride {
+                        None
+                    } else {
+                        Some(sample.t_ms)
+                    },
+                    power_w: sample.power_w,
+                    heart_rate_bpm: sample.heart_rate_bpm,
+                })
+                .collect(),
+        },
+        progress_permille: 0,
+        free_ride: ride.free_ride,
+        gear_level: ride.gear_level,
+        lead_in_remaining_ms: 0,
+        erg_regulates_on: None,
+        notices: Vec::new(),
+        signals: Vec::new(),
+    };
+    crate::SessionStateDto {
+        state: "running",
+        workout_id: ride.workout_id.clone(),
+        name: ride.name.clone(),
+        description: ride.description.clone(),
+        plan: ride.plan.clone(),
+        repeat: ride.repeat.clone(),
+        ride_id: Some(ride.ride_id.clone()),
+        elapsed_ms: ride.elapsed_ms,
+        paused: ride.phase == "paused",
+        in_lead_in: false,
+        block_index: ride.block_index.map(|index| index as usize),
+        block_count: ride.block_count,
+        target_w: ride.target_w,
+        written_target_w: None,
+        setpoint: "idle",
+        enforcing: false,
+        control_mode: match ride.control_mode.as_str() {
+            "sim" => "sim",
+            _ => "erg",
+        },
+        samples: 0,
+        ftp_w: ride.ftp_w,
+        start_scale_percent: ride.start_scale_percent,
+        scale_percent: ride.scale_percent,
+        effective_ftp_w: ride.effective_ftp_w,
+        can_scale_up: ride.can_scale_up,
+        can_scale_down: ride.can_scale_down,
+        free_target_min_w: ride.free_target_min_w,
+        free_target_max_w: ride.free_target_max_w,
+        free_target_step_w: ride.free_target_step_w,
+        live: Some(live),
+        devices: Vec::new(),
     }
 }
 
@@ -510,6 +777,10 @@ pub fn cluster_state_dto(view: &ClusterStateView) -> ClusterStateDto {
         discovery: view.discovery.word().to_string(),
         cluster_state: view.cluster_state.map(|state| state.word().to_string()),
         cluster_status: view.cluster_status.word().to_string(),
-        session: view.session.as_ref().map(cluster_session_dto),
+        session: view.session.as_ref().map(|session| {
+            let mut dto = cluster_session_dto(session);
+            dto.ride = view.session_ride.as_ref().map(cluster_ride_dto);
+            dto
+        }),
     }
 }

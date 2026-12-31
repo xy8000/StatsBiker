@@ -116,7 +116,7 @@ fn rows_present() -> Vec<SetupPermissionRowDto> {
         setup_permission_row_dto(
             "notifications",
             "notAsked",
-            "say that a ride is running and that the trainer dropped, with the screen off",
+            "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised",
         ),
     ]
 }

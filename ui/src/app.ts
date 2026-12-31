@@ -176,7 +176,8 @@ export const POLL_INTERVAL_MS = 100;
 /**
  * The app-level cluster read cadence while no session exists (CS-13, issue
  * 695): a session forms before a ride starts, so the watch tightens to
- * [`POLL_INTERVAL_MS`] (100 ms) as soon as a session block exists.
+ * [`POLL_INTERVAL_MS`] (100 ms, the issue 692 control-path cadence) as soon
+ * as a session block exists.
  */
 export const CLUSTER_POLL_MS = 1000;
 

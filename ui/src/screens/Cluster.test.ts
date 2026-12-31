@@ -1140,7 +1140,7 @@ describe("Cluster mounting and states", () => {
 });
 
 describe("Cluster polling", () => {
-  it("polls cluster_state at 1 Hz, one request at a time", async () => {
+  it("polls cluster_state at 100 ms (CLUSTER_POLL_MS), one request at a time", async () => {
     const { calls, transport } = recordingTransport((command) =>
       isClusterRead(command) ? Promise.resolve(defaultState()) : undefined
     );
@@ -1159,7 +1159,7 @@ describe("Cluster polling", () => {
     expect(screen.pollInFlight).toBe(false);
   });
 
-  it("mounts with cluster_scan and polls cluster_state at 1 Hz (issue 499)", async () => {
+  it("mounts with cluster_scan and polls cluster_state at 100 ms (issue 499, issue 692)", async () => {
     const { calls, transport } = recordingTransport((command) =>
       isClusterRead(command) ? Promise.resolve(defaultState()) : undefined
     );

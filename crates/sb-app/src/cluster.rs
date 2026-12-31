@@ -31,7 +31,7 @@ use sb_ports::{
 };
 
 use crate::cluster_replication::{ClusterReplicationView, peer_replication_view};
-use crate::cluster_session::{ClusterSessionView, session_view};
+use crate::cluster_session::{ClusterRideView, ClusterSessionView, session_view};
 use crate::error::AppError;
 
 /// One discovered device as the use case aggregates it: the advert plus the
@@ -119,6 +119,9 @@ pub struct ClusterStateView {
     /// The session block (Cluster-Session plan §4.6): `Some` whenever the
     /// snapshot carries a session.
     pub session: Option<ClusterSessionView>,
+    /// The mirrored ride read of the replicated session document (issue
+    /// 695): `None` until the member is joined and a ride id exists.
+    pub session_ride: Option<ClusterRideView>,
 }
 
 /// Load this device's identity, or create and persist it on first start (plan
@@ -136,7 +139,7 @@ pub fn cluster_state(
     clock: &dyn ClockPort,
 ) -> Result<ClusterStateView, AppError> {
     let snapshot = service.snapshot();
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Refresh discovery and answer the full state.
@@ -167,7 +170,7 @@ pub fn start_pairing(
     clock: &dyn ClockPort,
 ) -> Result<ClusterStateView, AppError> {
     let snapshot = service.start_pairing();
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Cancel the running pairing session (`code cancelled`).
@@ -176,7 +179,7 @@ pub fn cancel_pairing(
     clock: &dyn ClockPort,
 ) -> Result<ClusterStateView, AppError> {
     let snapshot = service.cancel_pairing();
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Redeem the code shown on `device_id`. The code must be six ASCII digits and
@@ -202,7 +205,7 @@ pub fn pair_with_code(
         return Err(AppError::ClusterPeerNotFound(target.to_string()));
     }
     let snapshot = service.pair_with_code(target, trimmed_code);
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Connect to a paired device without a code (certificate pin only).
@@ -216,7 +219,7 @@ pub fn connect(
         return Err(AppError::ClusterPeerNotFound(device_id.to_string()));
     }
     let snapshot = service.connect(device_id);
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Close the connection to a paired device and hold it closed until `connect`
@@ -231,7 +234,7 @@ pub fn disconnect(
         return Err(AppError::ClusterPeerNotFound(device_id.to_string()));
     }
     let snapshot = service.disconnect(device_id);
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Remove a device from the trust list, refuse it on the open connection and
@@ -251,7 +254,7 @@ pub fn unpair(
         return Err(AppError::ClusterPeerNotFound(device_id.to_string()));
     }
     let snapshot = service.unpair(device_id);
-    Ok(build_view(&snapshot, clock))
+    Ok(build_state_view(service, &snapshot, clock))
 }
 
 /// Build the view from a snapshot and the clock.
@@ -326,7 +329,35 @@ pub fn build_view(snapshot: &ClusterSnapshot, clock: &dyn ClockPort) -> ClusterS
             .session
             .as_ref()
             .map(|state| session_view(state, now_ms)),
+        session_ride: None,
     }
+}
+
+/// Build the view from a snapshot, the clock and the replicated session
+/// document read (issue 695): the ride block is attached while the member is
+/// joined and the session carries a ride id; member names resolve the host and
+/// the metric publishers.
+pub fn build_state_view(
+    service: &dyn ClusterServicePort,
+    snapshot: &ClusterSnapshot,
+    clock: &dyn ClockPort,
+) -> ClusterStateView {
+    let mut view = build_view(snapshot, clock);
+    let members: Vec<(String, String)> = snapshot
+        .session
+        .as_ref()
+        .map(|session| {
+            session
+                .members
+                .iter()
+                .map(|member| (member.device_id.clone(), member.name.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    view.session_ride = service
+        .session_document()
+        .and_then(|read| crate::cluster_session::cluster_ride_view(&read, &members));
+    view
 }
 
 /// Best-effort link class word for this device, never a guess: the snapshot's

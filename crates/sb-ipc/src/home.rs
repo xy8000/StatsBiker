@@ -195,7 +195,7 @@ pub struct HomeDto {
 }
 
 /// A target value: absolute watts or a percentage of FTP (WKT-02).
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub enum TargetValueDto {
@@ -204,7 +204,7 @@ pub enum TargetValueDto {
 }
 
 /// A block target: steady power or a ramp between two values.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub enum TargetDto {
@@ -218,13 +218,13 @@ pub enum TargetDto {
 }
 
 /// One block in the session plan's queue (WKT-10).
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct BlockDto {
     pub index: usize,
     pub label: String,
-    pub kind: &'static str,
+    pub kind: String,
     pub duration_s: u32,
     pub target: TargetDto,
     pub cadence_rpm: Option<u8>,
@@ -235,7 +235,7 @@ pub struct BlockDto {
 /// `checksum` is the deterministic digest of the adjusted plan (WKT-10,
 /// BE-25): the value the pre-ride check shows is the one Start compares the
 /// executed plan against and the one the ride header records.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct PlanDto {
@@ -408,14 +408,21 @@ fn block_dto(block: &Block) -> BlockDto {
     BlockDto {
         index: block.index,
         label: block.label.clone(),
-        kind: block.kind.as_str(),
+        kind: block.kind.as_str().to_string(),
         duration_s: block.duration_s,
         target: target_dto(&block.target),
         cadence_rpm: block.cadence_rpm,
     }
 }
 
-pub(crate) fn plan_dto(plan: &Plan, total_work_kj: u32) -> PlanDto {
+/// The adjusted plan as the JSON string the replicated session document
+/// carries (issue 695): the [`PlanDto`] shape, parsed back by the contract on
+/// every member.
+pub fn plan_to_json(plan: &Plan, total_work_kj: u32) -> String {
+    serde_json::to_string(&plan_dto(plan, total_work_kj)).unwrap_or_default()
+}
+
+pub fn plan_dto(plan: &Plan, total_work_kj: u32) -> PlanDto {
     PlanDto {
         workout_id: plan.workout_id.as_str().to_owned(),
         name: plan.name.clone(),

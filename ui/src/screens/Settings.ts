@@ -179,12 +179,27 @@ export {
 export type { BackupFlowMode, MaxHrMode, SettingsDialog } from "./settings/actions";
 
 
+/**
+ * Poll cadence for the Settings screen while mounted (issue 692): the core
+ * owns the values, the screen re-reads the existing reads and renders the
+ * DTOs; the slow reads (`retention_state`, `sync_status`) run every 10th tick.
+ */
+export const SETTINGS_POLL_MS = 100;
+const SETTINGS_SLOW_POLL_TICKS = 10;
+
+/** Structural equality for DTOs read from the same command serialiser. */
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 export class ScreenSettings extends SbElement {
   #dto: AthleteSettingsDto | null = null;
   #error: ErrorDto | null = null;
   #parts: SettingsParts | null = null;
   #appliedWide: boolean | null = null;
   #openDialog: SettingsDialog | null = null;
+  #pendingDto: AthleteSettingsDto | null = null;
+  #pendingRetention: RetentionStateDto | null = null;
 
   // Athlete-name dialog state
   #athleteDraft = "";
@@ -268,6 +283,7 @@ export class ScreenSettings extends SbElement {
 
   set dto(value: AthleteSettingsDto | null) {
     this.#dto = value;
+    this.#pendingDto = null;
     if (value !== null) this.#error = null;
     // A fresh read supersedes every open dialog and its in-flight save.
     this.#openDialog = null;
@@ -286,6 +302,52 @@ export class ScreenSettings extends SbElement {
     this.#starterToken += 1;
     this.#starterBusy = false;
     this.requestRender();
+  }
+
+  /**
+   * Apply a polled read (issue 692) without disturbing an open dialog or an
+   * in-flight save: unchanged values are a no-op; a changed value while the
+   * screen is busy is kept pending and applied when the dialog closes.
+   */
+  applyRefreshed(dto: AthleteSettingsDto | null, retention: RetentionStateDto | null): void {
+    const nextDto = dto !== null && !sameJson(this.#dto, dto) ? dto : null;
+    const nextRetention =
+      retention !== null && !sameJson(this.#retention, retention) ? retention : null;
+    if (nextDto === null && nextRetention === null) return;
+    if (!this.isIdle()) {
+      if (nextDto !== null) this.#pendingDto = nextDto;
+      if (nextRetention !== null) this.#pendingRetention = nextRetention;
+      return;
+    }
+    this.#pendingDto = null;
+    this.#pendingRetention = null;
+    if (nextDto !== null) this.dto = nextDto;
+    if (nextRetention !== null) this.retention = nextRetention;
+  }
+
+  /** True when no dialog, confirmation or save is in flight. */
+  private isIdle(): boolean {
+    return (
+      this.#openDialog === null &&
+      !this.#deleteOpen &&
+      !this.#athleteBusy &&
+      !this.#ftpBusy &&
+      !this.#maxHrBusy &&
+      !this.#applyBusy &&
+      !this.#deleteBusy &&
+      !this.#starterBusy
+    );
+  }
+
+  /** Apply a pending polled value once every dialog and save has finished. */
+  private flushPendingRefresh(): void {
+    if (!this.isIdle()) return;
+    const dto = this.#pendingDto;
+    const retention = this.#pendingRetention;
+    this.#pendingDto = null;
+    this.#pendingRetention = null;
+    if (dto !== null) this.dto = dto;
+    if (retention !== null) this.retention = retention;
   }
 
   /** The devices read (`devices_state()`) the Devices card renders, or null. */
@@ -374,6 +436,7 @@ export class ScreenSettings extends SbElement {
 
   set retention(value: RetentionStateDto | null) {
     this.#retention = value;
+    this.#pendingRetention = null;
     if (value !== null) {
       this.#storedPolicy = value.policy;
       this.#storedPreview = value.preview;
@@ -1207,6 +1270,7 @@ export class ScreenSettings extends SbElement {
     }
     this.requestRender();
     this.restoreFocus(kind);
+    this.flushPendingRefresh();
   }
 
   /** Esc closes the topmost dialog without saving. */
@@ -1316,6 +1380,7 @@ export class ScreenSettings extends SbElement {
         this.#openDialog = null;
         this.requestRender();
         this.restoreFocus("athleteName");
+        this.flushPendingRefresh();
         // Tell the shell so the wide navigation rail shows (or drops) the
         // athlete line at once — the name is not re-read from the store.
         this.emit("sb-action", {
@@ -1368,6 +1433,7 @@ export class ScreenSettings extends SbElement {
         this.#openDialog = null;
         this.requestRender();
         this.restoreFocus("ftp");
+        this.flushPendingRefresh();
       },
       (error: unknown) => {
         if (token !== this.#ftpToken || !this.isConnected) return;
@@ -1432,6 +1498,7 @@ export class ScreenSettings extends SbElement {
         this.#openDialog = null;
         this.requestRender();
         this.restoreFocus("maxHr");
+        this.flushPendingRefresh();
       },
       (error: unknown) => {
         if (token !== this.#maxHrToken || !this.isConnected) return;
@@ -1458,7 +1525,10 @@ export class ScreenSettings extends SbElement {
         this.#bpmDraft = bpm === null ? "" : String(bpm);
         if (close) this.#openDialog = null;
         this.requestRender();
-        if (close) this.restoreFocus("maxHr");
+        if (close) {
+          this.restoreFocus("maxHr");
+          this.flushPendingRefresh();
+        }
       },
       (error: unknown) => {
         if (token !== this.#maxHrToken || !this.isConnected) return;
@@ -1523,6 +1593,7 @@ export class ScreenSettings extends SbElement {
         this.#openDialog = null;
         this.requestRender();
         this.restoreFocus("retention");
+        this.flushPendingRefresh();
       },
       (error: unknown) => {
         if (token !== this.#applyToken || !this.isConnected) return;
@@ -1549,6 +1620,7 @@ export class ScreenSettings extends SbElement {
     this.#deleteError = null;
     this.requestRender();
     this.ensureParts().deleteButton.focus();
+    this.flushPendingRefresh();
   }
 
   /**
@@ -1780,6 +1852,63 @@ let active: ScreenSettings | null = null;
 let loadToken = 0;
 let syncToken = 0;
 let clusterToken = 0;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollToken = 0;
+let pollInFlight = false;
+let pollTicks = 0;
+
+/**
+ * One Settings refresh tick (issue 692): re-reads the existing reads while the
+ * screen is mounted — `athlete_settings` and `cluster_state` every tick,
+ * `retention_state` and `sync_status` every tenth tick (the keystore read and
+ * the retention preview are too costly at 10 Hz). One refresh is in flight at
+ * a time; a hidden window skips the tick. A failed poll is best effort: the
+ * last values stay and the screen error state is untouched.
+ */
+function pollTick(screen: ScreenSettings): void {
+  if (pollInFlight || document.hidden) return;
+  pollTicks += 1;
+  const slow = pollTicks % SETTINGS_SLOW_POLL_TICKS === 0;
+  const token = pollToken;
+  pollInFlight = true;
+  const dto = athleteSettings().catch(() => null);
+  const cluster = clusterState().then(
+    (info) => ({ ok: true as const, info }),
+    () => ({ ok: false as const })
+  );
+  const retention = slow ? retentionState().catch(() => null) : Promise.resolve(null);
+  const sync = slow ? syncStatus().catch(() => null) : Promise.resolve(null);
+  void Promise.all([dto, cluster, retention, sync]).then(
+    ([dtoNext, clusterNext, retentionNext, syncNext]) => {
+      if (token !== pollToken) return;
+      pollInFlight = false;
+      if (clusterNext.ok && !sameJson(screen.clusterInfo, clusterNext.info)) {
+        screen.clusterInfo = clusterNext.info;
+      }
+      if (syncNext !== null && !sameJson(screen.syncStatus, syncNext)) {
+        screen.syncStatus = syncNext;
+      }
+      screen.applyRefreshed(dtoNext, retentionNext);
+    }
+  );
+}
+
+/** Start the mounted poll (the first read is `load()`; the first tick waits one interval). */
+function startPolling(screen: ScreenSettings): void {
+  stopPolling();
+  pollTimer = setInterval(() => pollTick(screen), SETTINGS_POLL_MS);
+}
+
+/** Stop the mounted poll and drop any answer still on its way. */
+function stopPolling(): void {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  pollToken += 1;
+  pollInFlight = false;
+  pollTicks = 0;
+}
 
 /**
  * Read `sync_status()` for the Sync card (issue 344): its own request and its own
@@ -1860,6 +1989,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   active = screen;
   root.replaceChildren(screen);
   load(screen);
+  startPolling(screen);
 }
 
 /** Accept an AthleteSettingsDto the shell or a test delivers. */
@@ -1871,6 +2001,7 @@ export function update(dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  stopPolling();
   loadToken += 1;
   syncToken += 1;
   clusterToken += 1;

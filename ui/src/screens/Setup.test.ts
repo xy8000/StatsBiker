@@ -129,7 +129,7 @@ function rowsDto(): SetupDto {
         "denied",
         "Android requires it for BLE discovery; the app does not record or use a position"
       ),
-      row("notifications", "notAsked", "say that a ride is running and that the trainer dropped, with the screen off")
+      row("notifications", "notAsked", "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised")
     ],
     athlete: athlete({ ftpW: 225, ftpIsDefault: false, maxHrBpm: 185, maxHrSource: "estimated" })
   });
@@ -584,7 +584,7 @@ describe("setup screen — rows and athlete block", () => {
       "find and control the trainer, the pedals and the straps",
       // The denied row prints what stops working in place of the purpose line.
       "Off — nearby devices cannot be found",
-      "say that a ride is running and that the trainer dropped, with the screen off"
+      "say that a ride is running and that the trainer dropped, with the screen off; and that cluster sync is running while the app is minimised"
     ]);
     expect(
       texts(screen as unknown as ParentNode, ".sb-screen-setup__permission .sb-list-tile__status")

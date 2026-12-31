@@ -73,7 +73,7 @@ interface LiveBackend {
   hold: { command: string; ready?: () => void } | null;
   /** When true `set_control_mode` answers the snapshot unchanged (a silent no-op). */
   ignoreMode: boolean;
-  /** The `cluster_state` answer (CS-13): the ride's 1 Hz session read. */
+  /** The `cluster_state` answer (CS-13): the ride's 100 ms session read. */
   cluster: ClusterStateDto;
 }
 
@@ -1750,7 +1750,7 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     expect(screen()).not.toBeNull();
     // The first session read answered: the screen knows it rides on a non-Main.
     // A session block exists, so the app-level watch runs at the ride's 100 ms
-    // cadence (issue 695, D6).
+    // cadence (issue 695, D6; the issue 692 control-path target).
     const reads = (): number => commands(backend.calls).filter((c) => c === "cluster_state").length;
     expect(reads()).toBe(1);
     expect(screen()?.getAttribute("data-cluster-role")).toBe("mirrored");

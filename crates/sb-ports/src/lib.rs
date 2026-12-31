@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app_exit;
+pub mod background;
 pub mod backup_files;
 pub mod capabilities;
 pub mod clock;
@@ -54,6 +55,7 @@ pub mod trainer;
 pub mod workout_import;
 
 pub use app_exit::AppExitPort;
+pub use background::ClusterKeepAlivePort;
 pub use backup_files::{BackupFilesPort, WrittenBackup};
 pub use capabilities::{HostCapabilities, HostCapabilitiesPort, LocalNetworkAccess};
 pub use clock::ClockPort;
@@ -75,6 +77,7 @@ pub use cluster_replication::{
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use cluster_session::{
+    ClusterRideEvent, ClusterRidePosition, ClusterRideRead, ClusterRideSample,
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionMemberRow,
     ClusterSessionMeta, ClusterSessionNotice, ClusterSessionPermit, ClusterSessionPermitRow,
     ClusterSessionQuorum, ClusterSessionState, ClusterSessionStorePort, KnownDevice, LinkScore,

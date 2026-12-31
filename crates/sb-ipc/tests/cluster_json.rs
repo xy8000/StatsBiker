@@ -4,12 +4,13 @@
 
 use sb_app::{
     ClusterDiscoveryState, ClusterHlcView, ClusterPairedPeerView, ClusterPairingView,
-    ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterSessionLeaseView,
-    ClusterSessionMemberView, ClusterSessionNoticeView, ClusterSessionPermitView,
-    ClusterSessionQuorumView, ClusterSessionView, ClusterStateView, ClusterStateWord,
-    ClusterStatus, ClusterTransportKind, NoticeSeverity, PairingFailure, PairingOutcome,
-    PeerAdvert, PeripheralCapability, PeripheralState, RefusalReason, RefusedPeer,
-    ReplicationState, SessionMemberRole, SessionNoticeKind, ThisDevice, TrustedPeer,
+    ClusterPeerView, ClusterPlatform, ClusterReplicationView, ClusterRideMetricsView,
+    ClusterRideSampleView, ClusterRideView, ClusterSessionLeaseView, ClusterSessionMemberView,
+    ClusterSessionNoticeView, ClusterSessionPermitView, ClusterSessionQuorumView,
+    ClusterSessionView, ClusterStateView, ClusterStateWord, ClusterStatus, ClusterTransportKind,
+    NoticeSeverity, PairingFailure, PairingOutcome, PeerAdvert, PeripheralCapability,
+    PeripheralState, RefusalReason, RefusedPeer, ReplicationState, SessionMemberRole,
+    SessionNoticeKind, ThisDevice, TrustedPeer,
 };
 use sb_ipc::cluster_state_dto;
 
@@ -58,6 +59,7 @@ fn view_with_pairing() -> ClusterStateView {
         cluster_state: None,
         cluster_status: ClusterStatus::NoSession,
         session: None,
+        session_ride: None,
     }
 }
 
@@ -477,7 +479,8 @@ fn the_golden_session_block_uses_the_exact_camel_case_fields_and_words() {
             "kind": "role_change",
             "severity": "info",
             "atMs": 1_798_342_697_000i64
-        }
+        },
+        "ride": null
     });
     assert_eq!(json["session"], expected);
     // NFR-55: the internal weight and the reach never reach the contract.
@@ -694,4 +697,108 @@ fn nfr53_the_cluster_status_head_words_round_trip_the_json_contract() {
     let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
     assert_eq!(json["clusterState"], serde_json::json!("degraded"));
     assert_eq!(json["clusterStatus"], serde_json::json!("synced"));
+}
+
+#[test]
+fn the_golden_ride_block_carries_the_mirrored_workout_read() {
+    let plan_json = serde_json::json!({
+        "workoutId": "golden-ride",
+        "name": "Golden ride",
+        "repeatCount": 2,
+        "blocks": [
+            {"index": 0, "label": "Warm-up", "kind": "warmup", "durationS": 300,
+             "target": {"kind": "power", "value": {"kind": "percentFtp", "percent": 50}},
+             "cadenceRpm": null},
+            {"index": 1, "label": "Work", "kind": "work", "durationS": 60,
+             "target": {"kind": "power", "value": {"kind": "percentFtp", "percent": 100}},
+             "cadenceRpm": 90}
+        ],
+        "totalDurationS": 360,
+        "totalWorkKj": 50,
+        "checksum": "fnv1a64:8b8e988d64ed365f"
+    })
+    .to_string();
+    let mut desired = std::collections::BTreeMap::new();
+    desired.insert("watts".to_string(), "200".to_string());
+    desired.insert("mode".to_string(), "erg".to_string());
+    desired.insert("scale".to_string(), "100".to_string());
+    desired.insert("gear".to_string(), "null".to_string());
+    let mut view = view_with_pairing();
+    view.session = Some(session_view_with_everything());
+    view.session_ride = Some(ClusterRideView {
+        ride_id: "8f3c2a1b4d5e6f708192a3b4c5d6e7f8".to_string(),
+        phase: "running".to_string(),
+        host_device_id: "9c1f4a2b7d8e3f6051a2b3c4d5e6f708".to_string(),
+        host_device_name: Some("LP-XPS 15".to_string()),
+        plan_json: Some(plan_json),
+        block_index: Some(1),
+        repeat_index: None,
+        elapsed_ms: 900_000,
+        remaining_ms: 480_000,
+        free_ride: false,
+        target_w: Some(200),
+        control_mode: "erg".to_string(),
+        scale_percent: 100,
+        ftp_w: 200,
+        start_scale_percent: 100,
+        effective_ftp_w: 200,
+        can_scale_up: true,
+        can_scale_down: true,
+        gear_level: None,
+        desired,
+        metrics: ClusterRideMetricsView {
+            power_w: Some(210),
+            power_age_ms: Some(900),
+            heart_rate_bpm: Some(142),
+            heart_rate_age_ms: Some(1_100),
+            cadence_rpm: Some(88),
+            cadence_age_ms: Some(900),
+            power_via: None,
+            heart_rate_via: Some("Pixel 8".to_string()),
+        },
+        graph: vec![ClusterRideSampleView {
+            t_ms: -119_000,
+            power_w: Some(205),
+            heart_rate_bpm: Some(140),
+        }],
+        seq: 412,
+        tick: 412,
+        now_ms: Some(1_798_342_997_000),
+    });
+    let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+    let ride = &json["session"]["ride"];
+    assert_eq!(ride["rideId"], "8f3c2a1b4d5e6f708192a3b4c5d6e7f8");
+    assert_eq!(ride["phase"], "running");
+    assert_eq!(ride["hostDeviceId"], "9c1f4a2b7d8e3f6051a2b3c4d5e6f708");
+    assert_eq!(ride["hostDeviceName"], "LP-XPS 15");
+    assert_eq!(ride["workoutId"], "golden-ride");
+    assert_eq!(ride["name"], "Golden ride");
+    assert_eq!(ride["plan"]["workoutId"], "golden-ride");
+    assert_eq!(
+        ride["repeat"],
+        serde_json::json!({"count": 2, "min": 1, "max": 99})
+    );
+    assert_eq!(ride["blockIndex"], 1);
+    assert_eq!(ride["blockCount"], 2);
+    assert_eq!(ride["elapsedMs"], 900_000);
+    assert_eq!(ride["remainingMs"], 480_000);
+    assert_eq!(ride["targetW"], 200);
+    assert_eq!(ride["controlMode"], "erg");
+    assert_eq!(ride["freeTargetMinW"], 25);
+    assert_eq!(ride["desired"]["watts"], 200);
+    assert_eq!(ride["desired"]["mode"], "erg");
+    assert_eq!(ride["desired"]["scale"], "100");
+    assert_eq!(ride["desired"]["gear"], serde_json::Value::Null);
+    assert_eq!(ride["metrics"]["powerW"], 210);
+    assert_eq!(ride["metrics"]["powerAgeMs"], 900);
+    assert_eq!(ride["metrics"]["heartRateBpm"], 142);
+    assert_eq!(ride["metrics"]["heartRateVia"], "Pixel 8");
+    assert_eq!(ride["graph"][0]["tMs"], -119_000);
+    assert_eq!(ride["graph"][0]["powerW"], 205);
+    assert_eq!(ride["seq"], 412);
+    assert_eq!(ride["nowMs"], 1_798_342_997_000i64);
+    // No ride read: the block is `null`, never an empty object.
+    view.session_ride = None;
+    let json = serde_json::to_value(cluster_state_dto(&view)).unwrap();
+    assert_eq!(json["session"]["ride"], serde_json::Value::Null);
 }
