@@ -356,6 +356,16 @@ impl LinkRecord {
     }
 }
 
+/// The shell's receiver of the changes the cluster applied to the store
+/// (issue 692): the service calls it on every committed remote record, so the
+/// shell can reload its in-memory settings and rebuild its host without a
+/// local write or a restart. The call must never block the link thread (the
+/// shell implementation posts a plain job to its session lane).
+pub trait ClusterApplySink: Send + Sync {
+    /// The entity kinds one committed remote apply touched (never empty).
+    fn applied(&self, kinds: &[EntityKind]);
+}
+
 /// The store side of the replication (plan §4.2, implementation in
 /// `crates/sb-adapter-store/src/cluster_replication.rs`).
 ///

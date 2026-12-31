@@ -170,6 +170,28 @@ impl Drop for Lane {
     }
 }
 
+/// The shell's receiver of committed remote cluster applies (issue 692): the
+/// cluster link thread calls it after the store transaction; the sink posts a
+/// plain job to the session lane so the link thread never waits on the shell.
+pub(super) struct LaneClusterApplySink {
+    pub(super) lane: std::sync::Weak<Lane>,
+}
+
+impl sb_ports::ClusterApplySink for LaneClusterApplySink {
+    fn applied(&self, kinds: &[sb_ports::EntityKind]) {
+        let Some(lane) = self.lane.upgrade() else {
+            return;
+        };
+        let kinds = kinds.to_vec();
+        let _ = lane.tx.send(Msg::Job {
+            name: "cluster apply",
+            job: Box::new(move |inner: &mut ShellInner| {
+                inner.apply_cluster_change(&kinds);
+            }),
+        });
+    }
+}
+
 /// The shell's receiver of the Android radio signals (BE-104, PLT-22): the
 /// Kotlin `Radio` object reports the Bluetooth state changes and the
 /// activity's stop/resume over JNI, the adapter bridge calls this sink, and

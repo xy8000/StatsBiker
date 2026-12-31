@@ -53,6 +53,10 @@ pub struct EngineOutput {
     /// a `link` record naming another device was applied (plan §10.6 point 2).
     /// The service deletes the key before it sends anything else of this step.
     pub key_releases: Vec<String>,
+    /// The entity kinds of the remote records this step applied to the store
+    /// (issue 692). Filled only when the store answered `Applied` — a kept
+    /// local conflict or a rejected record is not a change.
+    pub applied: Vec<EntityKind>,
 }
 
 /// The header fields of one `RepRecord` frame of the peer.
@@ -294,6 +298,9 @@ impl ReplicationEngine {
                             header.entity_id,
                             outcome.word()
                         ));
+                        if outcome == sb_ports::ApplyOutcome::Applied {
+                            out.applied.push(kind);
+                        }
                         self.advance_applied(header.seq, store, &mut out);
                     }
                     Err(_) => return self.fail(store, out),
@@ -382,6 +389,9 @@ impl ReplicationEngine {
         match store.apply_remote(&replicated, &self.own_device_id, now_ms) {
             Ok(outcome) => {
                 self.note_applied(kind, &entity_id, &replicated.payload, outcome);
+                if outcome == sb_ports::ApplyOutcome::Applied {
+                    out.applied.push(kind);
+                }
                 // A link record that stopped naming this device releases this
                 // device's keystore key — the service deletes it before it
                 // sends or applies anything else (plan §10.6 point 2).
@@ -959,6 +969,90 @@ mod tests {
         // A failed lane sends nothing more.
         let tick = engine.tick(&mut store, 200);
         assert!(tick.frames.is_empty());
+    }
+
+    /// The entity kinds of the remote record being driven into the engine's
+    /// applied list (issue 692): an applied setting reports `Setting`, a
+    /// kept local conflict reports nothing.
+    #[test]
+    fn an_applied_remote_setting_is_reported_in_the_engine_output() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(3_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 3,
+            },
+            &mut store,
+            2_000,
+        );
+        assert!(out.applied.is_empty(), "a header applies nothing yet");
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 1,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"280"),
+            },
+            &mut store,
+            2_000,
+        );
+        assert_eq!(out.applied, vec![EntityKind::Setting]);
+    }
+
+    #[test]
+    fn a_kept_local_conflict_is_not_reported_as_applied() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Ride, "r-1", b"local", &hlc(1_000, 0, "aa"));
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 1,
+                kind: "ride".to_string(),
+                entity_id: "r-1".to_string(),
+                hlc: hlc_to_wire(&hlc(9_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 5,
+            },
+            &mut store,
+            2_000,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 1,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"other"),
+            },
+            &mut store,
+            2_000,
+        );
+        assert!(
+            out.applied.is_empty(),
+            "a kept local conflict is not an applied change"
+        );
     }
 
     #[test]

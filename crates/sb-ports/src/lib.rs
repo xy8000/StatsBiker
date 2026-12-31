@@ -72,9 +72,9 @@ pub use cluster::{
     is_pairing_code, pairing_view, short_id,
 };
 pub use cluster_replication::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION, RepChange,
-    ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
+    ApplyOutcome, ChangeOp, ClusterApplySink, ClusterReplicationStorePort, EntityKind, Hlc,
+    KindDigest, LinkRecord, PeerCursor, PeerReplicationState, REP_CHUNK_RAW_BYTES, REP_VERSION,
+    RepChange, ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use cluster_session::{
     ClusterRideEvent, ClusterRidePosition, ClusterRideRead, ClusterRideSample,
