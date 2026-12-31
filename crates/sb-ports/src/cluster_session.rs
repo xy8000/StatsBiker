@@ -684,6 +684,10 @@ pub struct ClusterRideRead {
     pub plan_id: Option<String>,
     /// The adjusted plan object JSON being executed.
     pub plan: Option<String>,
+    /// The executing block's label (issue 699): parsed by `sb-cluster` from
+    /// the plan JSON at the session's `interval_index`; `None` on a free ride
+    /// or before a plan exists. No DTO change — the notification read only.
+    pub block_label: Option<String>,
     /// The plain desired values (watts, mode, scale, gear).
     pub desired: std::collections::BTreeMap<String, String>,
     /// The event list in the Main's order.

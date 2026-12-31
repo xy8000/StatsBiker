@@ -79,6 +79,25 @@ class RideRecordingService : Service() {
         private const val RIDE_CHANNEL_NAME = "Ride recording"
         private const val RIDE_CHANNEL_DESCRIPTION =
             "A ride is running with the screen off; a trainer drop is reported"
+        // PLACEHOLDER (issue #699, BE card t_93185f79): the pinned live
+        // notification JNI contract (Architect spec section 2.2). The Rust
+        // bridge calls these three companion statics and the CI APK test T9
+        // requires their symbols in the dex; the implementations (channel
+        // configure, owner 4201 / mirror 4202 notification builder, payload
+        // parsing, RideActionReceiver) belong to the Android card t_0eb4c660,
+        // which replaces these stubs right after this BE PR.
+        @JvmStatic
+        @Suppress("UNUSED_PARAMETER")
+        fun configureChannel(name: String, description: String): Boolean = false
+
+        @JvmStatic
+        @Suppress("UNUSED_PARAMETER")
+        fun showLive(payload: String): Boolean = false
+
+        @JvmStatic
+        @Suppress("UNUSED_PARAMETER")
+        fun clearLive(role: String): Boolean = false
+
         private const val CLUSTER_CHANNEL_NAME = "Cluster sync"
         private const val CLUSTER_CHANNEL_DESCRIPTION =
             "Cluster sync runs while the app is minimised; a paired device stays in sync"

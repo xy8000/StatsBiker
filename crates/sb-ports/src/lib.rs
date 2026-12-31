@@ -35,6 +35,7 @@ pub mod gear_watts;
 pub mod history;
 pub mod import;
 pub mod library;
+pub mod notifications;
 pub mod planned;
 pub mod radio_signals;
 pub mod recording;
@@ -109,6 +110,10 @@ pub use import::{
     ImportListRequest, ImportSourcePort, RemoteImportActivity, import_enabled,
 };
 pub use library::{ImportedTemplatePort, LibraryLoad, LibrarySourcePort, StarterRestore};
+pub use notifications::{
+    LiveNotificationPort, NotificationAction, NotificationActionSink, NotificationRole,
+    RideNotification,
+};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use radio_signals::{OsRadioSignal, RadioSignalSink};
 pub use recording::RideRecordingPort;

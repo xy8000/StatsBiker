@@ -25,9 +25,11 @@ use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
     AppExitPort, ClockPort, ClusterKeepAlivePort, DocumentWritePort, HostCapabilitiesPort,
-    PortError, RideRecordingPort, ScreenAwakePort, SecretPort, SyncDestination, TrainerPort,
-    UploadPort,
+    LiveNotificationPort, PortError, RideRecordingPort, ScreenAwakePort, SecretPort,
+    SyncDestination, TrainerPort, UploadPort,
 };
+#[cfg(not(target_os = "android"))]
+use sb_ports::{NotificationRole, RideNotification};
 
 use crate::clock::SystemClock;
 use crate::cluster::ClusterRuntime;
@@ -257,22 +259,49 @@ fn library_error(error: AppError) -> PortError {
 #[cfg(target_os = "android")]
 pub(crate) fn select_background() -> (
     Arc<dyn RideRecordingPort + Send + Sync>,
+    Arc<dyn LiveNotificationPort + Send + Sync>,
     Arc<dyn ClusterKeepAlivePort + Send + Sync>,
 ) {
-    let background = Arc::new(sb_adapter_android::AndroidBackground::new());
+    // The channel copy is the Rust-rendered Design copy of `sb-app`; the
+    // Kotlin layer holds none (issue #699).
+    let background = Arc::new(sb_adapter_android::AndroidBackground::new(
+        sb_app::notifications::CHANNEL_NAME,
+        sb_app::notifications::CHANNEL_DESCRIPTION,
+    ));
     let recording: Arc<dyn RideRecordingPort + Send + Sync> = background.clone();
+    let live_notification: Arc<dyn LiveNotificationPort + Send + Sync> = background.clone();
     let keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync> = background;
-    (recording, keep_alive)
+    (recording, live_notification, keep_alive)
 }
 
-/// No foreground service on this platform (the laptop and the host tests):
-/// every ride and cluster state change is refused and nothing happens.
+/// No foreground service and no notification surface on this platform (the
+/// laptop and the host tests): every ride, cluster and notification call is
+/// refused and nothing happens.
 #[cfg(not(target_os = "android"))]
 pub(crate) fn select_background() -> (
     Arc<dyn RideRecordingPort + Send + Sync>,
+    Arc<dyn LiveNotificationPort + Send + Sync>,
     Arc<dyn ClusterKeepAlivePort + Send + Sync>,
 ) {
-    (Arc::new(NoRideRecording), Arc::new(NoClusterKeepAlive))
+    (
+        Arc::new(NoRideRecording),
+        Arc::new(NoLiveNotification),
+        Arc::new(NoClusterKeepAlive),
+    )
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoLiveNotification;
+
+#[cfg(not(target_os = "android"))]
+impl LiveNotificationPort for NoLiveNotification {
+    fn set_live_notification(
+        &self,
+        _role: NotificationRole,
+        _notification: Option<&RideNotification>,
+    ) -> bool {
+        false
+    }
 }
 
 #[cfg(not(target_os = "android"))]

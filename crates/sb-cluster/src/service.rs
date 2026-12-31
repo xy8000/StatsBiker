@@ -3357,6 +3357,7 @@ impl ClusterServicePort for ClusterService {
             session: view.session.clone(),
             plan_id: view.plan_id.clone(),
             plan: view.plan.clone(),
+            block_label: block_label_of(view.plan.as_deref(), &view.session),
             desired: view.desired.clone(),
             events: view
                 .events
@@ -3394,6 +3395,30 @@ impl ClusterServicePort for ClusterService {
 impl ClusterIdentityPort for ClusterService {
     fn ensure_identity(&mut self) -> Result<ThisDevice, PortError> {
         Ok(self.inner.device())
+    }
+}
+
+/// The executing block's label of the replicated ride (issue 699): the plan
+/// JSON's `blocks[interval_index].label`, never on a free ride and `None`
+/// when the plan or the block carries no label. Read-only for the live
+/// notification title — no DTO change.
+#[cfg(feature = "session")]
+fn block_label_of(
+    plan: Option<&str>,
+    session: &std::collections::BTreeMap<String, String>,
+) -> Option<String> {
+    if session.get("free_ride").is_some_and(|word| word == "true") {
+        return None;
+    }
+    let plan = plan?;
+    let value: serde_json::Value = serde_json::from_str(plan).ok()?;
+    let index: usize = session.get("interval_index")?.parse().ok()?;
+    let label = value.get("blocks")?.get(index)?.get("label")?.as_str()?;
+    let label = label.trim();
+    if label.is_empty() {
+        None
+    } else {
+        Some(label.to_owned())
     }
 }
 

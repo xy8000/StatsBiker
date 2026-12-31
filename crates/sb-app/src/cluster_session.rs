@@ -158,6 +158,10 @@ pub struct ClusterRideView {
     pub host_device_name: Option<String>,
     pub plan_json: Option<String>,
     pub block_index: Option<u32>,
+    /// The executing block's label (issue 699): the notification title shows
+    /// it as `{state} · {block}`; `None` on a free ride or when the plan
+    /// carries no label.
+    pub block_label: Option<String>,
     pub repeat_index: Option<u32>,
     pub elapsed_ms: i64,
     pub remaining_ms: i64,
@@ -304,6 +308,7 @@ pub fn cluster_ride_view(
         host_device_id,
         plan_json: read.plan.clone(),
         block_index: parse_u32(&read.session, "interval_index"),
+        block_label: read.block_label.clone(),
         repeat_index: parse_u32(&read.session, "repeat_index"),
         elapsed_ms,
         remaining_ms,

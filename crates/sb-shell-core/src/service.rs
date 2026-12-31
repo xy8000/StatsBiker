@@ -78,11 +78,11 @@ use sb_ipc::{
 use sb_ports::{
     AppExitPort, AthleteSettings, AthleteValueDirection, ClusterServicePort, DocumentWritePort,
     ErrorReportPort, FullscreenPort, HistoryRange, HistorySort, HostCapabilities,
-    ImportedTemplatePort, KnownDevice, OsRadioSignal, PortError, ProxiedReading,
-    PublishedPeripheral, RememberedDevice, RememberedDevicesPort, RideLogPort, RideRecordingPort,
-    ScanCancel, ScreenAwakePort, Secret, SessionCommand, SetupPermissionRow, SyncDestination,
-    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort, TrainerGearWattsPort, UploadPort,
-    UploadReport,
+    ImportedTemplatePort, KnownDevice, LiveNotificationPort, NotificationAction, NotificationRole,
+    OsRadioSignal, PortError, ProxiedReading, PublishedPeripheral, RememberedDevice,
+    RememberedDevicesPort, RideLogPort, RideRecordingPort, ScanCancel, ScreenAwakePort, Secret,
+    SessionCommand, SetupPermissionRow, SyncDestination, SyncQueuePort, SyncSwitchKind,
+    SyncSwitchesPort, TrainerGearWattsPort, UploadPort, UploadReport,
 };
 
 use crate::clock::{local_backup_stamp, local_date, local_stamp};
@@ -244,6 +244,14 @@ pub(super) struct ShellInner {
     /// Issue 695: a remote finish is being applied; guards the publish
     /// recursion while the host finalises.
     finishing_remotely: bool,
+    /// The recording foreground service control, for the notification action
+    /// job (issue #699): the in-app pause/resume commands and the
+    /// notification's action share the one lane core, which posts the paused
+    /// state through this clone.
+    recording: Arc<dyn RideRecordingPort + Send + Sync>,
+    /// The live ride notification port (PLT-22, issue #699): `publish` pushes
+    /// the owner's snapshot on every tick and command; `None` clears it.
+    live_notification: Arc<dyn LiveNotificationPort + Send + Sync>,
 }
 
 /// One target write routed to the owner of the trainer (CLU-16): the ticket
@@ -2929,7 +2937,25 @@ impl ShellInner {
         self.publish_cluster_ride();
         self.reconcile_cluster_ride();
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
+        self.publish_owner_notification();
         snapshot
+    }
+
+    /// PLT-22 (issue #699): push the owner's live notification from the ride
+    /// read model — one push point, on every 1 Hz tick and every command
+    /// (the adapter drops an unchanged snapshot without a JNI call). No ride
+    /// clears it.
+    fn publish_owner_notification(&mut self) {
+        let clock = Arc::clone(&self.runtime.clock);
+        let snapshot = self.host.snapshot_for(clock.as_ref());
+        let notification = if self.ride_active {
+            sb_app::owner_view(&snapshot).map(|view| sb_app::render(&view, None))
+        } else {
+            None
+        };
+        let _ = self
+            .live_notification
+            .set_live_notification(NotificationRole::Owner, notification.as_ref());
     }
 
     /// Issue 695: the ride host publishes its ride id, adjusted plan, desired
@@ -3182,6 +3208,65 @@ impl ShellInner {
                 self.io.submit_target(ticket);
             }
         }
+    }
+
+    /// PLT-22 (issue #699): the lane core of `pause` — the in-app command and
+    /// the notification's action share it, so the action reaches the same
+    /// shell path the WebView uses (a mirror submits the replicated session
+    /// event and writes no trainer).
+    pub(super) fn pause_ride(&mut self) -> Result<SessionStateDto, ErrorDto> {
+        if let Some(dto) = self.mirror_command(MirrorCommand::Event(SessionAction::Pause))? {
+            self.note_mirror_notification_action(sb_app::LiveAction::Pause);
+            return Ok(dto);
+        }
+        let (_, dto) = self.ride_intent(Some(SessionAction::Pause), |host, ports| {
+            let (_snapshot, ticket) = host.pause_intent(ports)?;
+            Ok(((), ticket))
+        })?;
+        // BE-100 (PLT-22): a paused ride keeps the service; the notification says paused.
+        let _ = self.recording.set_recording_paused(true);
+        Ok(dto)
+    }
+
+    /// PLT-22 (issue #699): the lane core of `resume`, shared by the in-app
+    /// command and the notification's action.
+    pub(super) fn resume_ride(&mut self) -> Result<SessionStateDto, ErrorDto> {
+        if let Some(dto) = self.mirror_command(MirrorCommand::Event(SessionAction::Resume))? {
+            self.note_mirror_notification_action(sb_app::LiveAction::Resume);
+            return Ok(dto);
+        }
+        let (_, dto) = self.ride_intent(Some(SessionAction::Resume), |host, ports| {
+            let (_snapshot, ticket) = host.resume_intent(ports)?;
+            Ok(((), ticket))
+        })?;
+        // BE-100 (PLT-22): recording again — the notification leaves the paused state.
+        let _ = self.recording.set_recording_paused(false);
+        Ok(dto)
+    }
+
+    /// The session-lane job of a notification action
+    /// press (`RideActionReceiver` → sink → lane).
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(super) fn notification_action(
+        &mut self,
+        action: NotificationAction,
+    ) -> Result<(), ErrorDto> {
+        match action {
+            NotificationAction::Pause => {
+                self.pause_ride()?;
+            }
+            NotificationAction::Resume => {
+                self.resume_ride()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// CLU-10 (issue #699): a mirror's press enters the pending rule of the
+    /// mirror notification (the next cluster lane pass renders `Pause…`).
+    fn note_mirror_notification_action(&mut self, action: sb_app::LiveAction) {
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        self.cluster.note_notification_action(action, now_ms);
     }
 
     /// Issue 695 (D5): this member is a mirror of a ride another member hosts
@@ -3786,6 +3871,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Wired,
         )
     }
@@ -3803,6 +3889,7 @@ impl Shell {
             tick_period,
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -3839,6 +3926,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Unavailable,
         )
     }
@@ -3865,6 +3953,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Unavailable,
         )
     }
@@ -3885,6 +3974,7 @@ impl Shell {
             tick_period,
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -3913,6 +4003,7 @@ impl Shell {
             false,
             None,
             None,
+            None,
             Some(screen_awake),
             None,
             None,
@@ -3936,6 +4027,7 @@ impl Shell {
             tick_period,
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -3967,6 +4059,7 @@ impl Shell {
             None,
             None,
             None,
+            None,
             Some(document_write),
             ClusterSource::Unavailable,
         )
@@ -3993,7 +4086,38 @@ impl Shell {
             None,
             None,
             None,
+            None,
             ClusterSource::Service(cluster),
+        )
+    }
+
+    /// Build the shell with the live-notification double (PLT-22, CLU-10;
+    /// issue #699): the notification tests drive rides and mirrored sessions
+    /// over `sb_testkit::FakeRideRecording` / `FakeLiveNotification` and read
+    /// back the exact snapshots pushed. Production uses `open`/`from_runtime`,
+    /// which select the Android notification bridge on the phone and the
+    /// no-notification double elsewhere.
+    #[cfg(test)]
+    pub(crate) fn from_runtime_with_notifications(
+        runtime: Runtime,
+        tick_period: Duration,
+        recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
+        live_notification: Arc<dyn LiveNotificationPort + Send + Sync>,
+        cluster: Option<Arc<dyn ClusterServicePort + Send + Sync>>,
+    ) -> Result<Self, ErrorDto> {
+        Self::build(
+            runtime,
+            tick_period,
+            false,
+            false,
+            None,
+            recording,
+            Some(live_notification),
+            None,
+            None,
+            None,
+            None,
+            cluster.map_or(ClusterSource::Unavailable, ClusterSource::Service),
         )
     }
 
@@ -4021,6 +4145,7 @@ impl Shell {
         start_sync_runner: bool,
         upload: Option<Box<dyn UploadPort + Send>>,
         recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
+        live_notification: Option<Arc<dyn LiveNotificationPort + Send + Sync>>,
         screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
         error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
         app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
@@ -4033,7 +4158,10 @@ impl Shell {
         // runner, so no network call of the cluster can ever block a ride
         // (PLT-05). A production start that cannot open the service still
         // starts the shell: the cluster commands answer the reason.
-        let (background_recording, keep_alive) = crate::wire::select_background();
+        let (background_recording, background_live_notification, keep_alive) =
+            crate::wire::select_background();
+        let live_notification: Arc<dyn LiveNotificationPort + Send + Sync> =
+            live_notification.unwrap_or(background_live_notification);
         let cluster = Arc::new(match cluster {
             ClusterSource::Wired => crate::wire::open_cluster(
                 &runtime.log,
@@ -4053,6 +4181,11 @@ impl Shell {
                 ClusterRuntime::retryable(opener, Arc::clone(&runtime.clock), keep_alive)
             }
         });
+        // PLT-22, CLU-10 (issue #699): the cluster lane pushes the mirrored
+        // ride's live notification through the same port.
+        cluster.set_live_notification(Arc::clone(&live_notification));
+        let recording: Arc<dyn RideRecordingPort + Send + Sync> =
+            recording.unwrap_or(background_recording);
         let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
             error_reports.unwrap_or_else(|| match runtime.log.data_dir() {
                 Some(dir) => Arc::new(ErrorReports::new(
@@ -4197,6 +4330,8 @@ impl Shell {
             ride_action_seq: 0,
             phase_mismatch_ticks: 0,
             finishing_remotely: false,
+            recording: Arc::clone(&recording),
+            live_notification: Arc::clone(&live_notification),
         };
         // CLU-15 / Q66 = b: the first inventory and KNOWN publication at start,
         // before the lane takes the shell (a remembered device list exists
@@ -4227,6 +4362,14 @@ impl Shell {
             sb_adapter_android::install_sink(Arc::new(LaneRadioSink {
                 lane: Arc::downgrade(&lane),
             }));
+            // PLT-22 (issue #699): the notification action receiver reaches
+            // the session lane through the one lane core as the in-app
+            // pause/resume commands.
+            sb_adapter_android::install_action_sink(Arc::new(
+                crate::lane_runtime::LaneNotificationActionSink {
+                    lane: Arc::downgrade(&lane),
+                },
+            ));
         }
         let sync_runner = Arc::new(SyncRunner::new(Arc::clone(&sync_engine), sync_signal));
         if start_sync_runner {
@@ -4246,7 +4389,7 @@ impl Shell {
             start_remembered: Arc::new(Mutex::new(reconnect_plan)),
             scan_cancel: ScanCancel::new(),
             scan_slot: Arc::new(ScanSlot::new()),
-            recording: recording.unwrap_or(background_recording),
+            recording,
             screen_awake: screen_awake.unwrap_or_else(crate::wire::select_screen_awake),
             app_exit: app_exit.unwrap_or_else(crate::wire::select_app_exit),
             cluster,
@@ -5676,33 +5819,13 @@ impl Shell {
     }
 
     pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call("pause", |inner| {
-            if let Some(dto) = inner.mirror_command(MirrorCommand::Event(SessionAction::Pause))? {
-                return Ok(((), dto));
-            }
-            inner.ride_intent(Some(SessionAction::Pause), |host, ports| {
-                let (_snapshot, ticket) = host.pause_intent(ports)?;
-                Ok(((), ticket))
-            })
-        })??;
-        // BE-100 (PLT-22): a paused ride keeps the service; the notification says paused.
-        let _ = self.recording.set_recording_paused(true);
+        let dto = self.lane.call("pause", ShellInner::pause_ride)??;
         Ok(dto)
     }
 
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
-        let (_, dto) = self.lane.call("resume", |inner| {
-            if let Some(dto) = inner.mirror_command(MirrorCommand::Event(SessionAction::Resume))? {
-                return Ok(((), dto));
-            }
-            inner.ride_intent(Some(SessionAction::Resume), |host, ports| {
-                let (_snapshot, ticket) = host.resume_intent(ports)?;
-                Ok(((), ticket))
-            })
-        })??;
+        let dto = self.lane.call("resume", ShellInner::resume_ride)??;
         self.tick.signal_wake();
-        // BE-100 (PLT-22): recording again — the notification leaves the paused state.
-        let _ = self.recording.set_recording_paused(false);
         Ok(dto)
     }
 
@@ -6001,8 +6124,8 @@ mod tests {
         SessionMemberRole, TrainerPort,
     };
     use sb_testkit::{
-        FakeAppExit, FakeClusterService, FakeDocumentWrite, FakeFullscreen, FakeProbe,
-        FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock,
+        FakeAppExit, FakeClusterService, FakeDocumentWrite, FakeFullscreen, FakeLiveNotification,
+        FakeProbe, FakeRideRecording, FakeScreenAwake, FakeTrainer, InMemorySecrets, ManualClock,
         RecordingCall, fake_this_device,
     };
 
@@ -6325,6 +6448,7 @@ mod tests {
             Duration::from_secs(600),
             false,
             false,
+            None,
             None,
             None,
             None,
@@ -8220,6 +8344,7 @@ mod tests {
                 })
                 .to_string(),
             ),
+            block_label: None,
             desired,
             events: events
                 .into_iter()
@@ -8737,6 +8862,349 @@ mod tests {
             !shell.sync_runner.signal_is_woken(),
             "an unchanged setting apply wakes nothing"
         );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue #699: a shell clock whose epoch can be stepped (the notification
+    /// pending timeout is asserted against the epoch milliseconds).
+    struct SteppingClock {
+        epoch: AtomicU64,
+    }
+
+    impl SteppingClock {
+        fn new(epoch_ms: u64) -> Arc<Self> {
+            Arc::new(Self {
+                epoch: AtomicU64::new(epoch_ms),
+            })
+        }
+
+        fn advance_ms(&self, ms: u64) {
+            self.epoch.fetch_add(ms, Ordering::SeqCst);
+        }
+    }
+
+    impl ClockPort for SteppingClock {
+        fn epoch_millis(&self) -> u64 {
+            self.epoch.load(Ordering::SeqCst)
+        }
+
+        fn monotonic_millis(&self) -> u64 {
+            0
+        }
+    }
+
+    fn stepping_runtime(
+        dir: &std::path::Path,
+        clock: Arc<SteppingClock>,
+    ) -> (crate::wire::Runtime, Arc<Mutex<FakeTrainer>>) {
+        let shared = Arc::new(Mutex::new(
+            FakeTrainer::new(Capabilities {
+                control: true,
+                simulation: true,
+                resistance: true,
+                power: true,
+                cadence: true,
+                ..Capabilities::default()
+            })
+            .with_samples(200),
+        ));
+        let runtime = crate::wire::Runtime {
+            clock,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        (runtime, shared)
+    }
+
+    fn wait_for(mut condition: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if condition() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("condition not met within 5 s");
+    }
+
+    /// PLT-22 (#699): the owner's live notification carries the live values
+    /// while a ride runs and none when idle — one push point on `publish`,
+    /// the collapsed text has the watts of the target, the paused snapshot
+    /// drops the watts and offers Continue, the ride end clears it.
+    #[test]
+    fn issue699_the_owner_notification_carries_live_values_and_clears_when_idle() {
+        let dir = std::env::temp_dir().join(format!("sb-notify-owner-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_500_000_000));
+        let (runtime, shared) = cluster_ride_runtime(&dir, Arc::clone(&clock));
+        let recording = FakeRideRecording::new();
+        let live = FakeLiveNotification::new();
+        let shell = Shell::from_runtime_with_notifications(
+            runtime,
+            Duration::from_secs(600),
+            Some(Arc::new(recording.clone())),
+            Arc::new(live.clone()),
+            None,
+        )
+        .expect("the shell opens");
+
+        // Idle: the standing tick pushes the clear; no notification is shown.
+        shell.standing_tick().expect("a standing tick");
+        assert!(
+            live.current(sb_ports::NotificationRole::Owner).is_none(),
+            "no live notification while idle"
+        );
+
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        let at_go = live
+            .current(sb_ports::NotificationRole::Owner)
+            .expect("the owner notification is pushed at GO");
+        assert!(
+            at_go.title.starts_with("Riding · "),
+            "title: {}",
+            at_go.title
+        );
+        assert_eq!(at_go.summary.as_deref(), Some("Recording on this phone"));
+        assert_eq!(at_go.action, Some(sb_ports::NotificationAction::Pause));
+        assert_eq!(at_go.action_label.as_deref(), Some("Pause"));
+
+        // One pumped sample reaches the collapsed text and the power line.
+        clock.advance_ms(1_000);
+        {
+            let mut trainer = shared.lock().unwrap();
+            trainer.samples.clear();
+            trainer.samples.push_back(fake_kickr_power_tick(245));
+        }
+        shell.pump(1).expect("a sample commits");
+        let running = live
+            .current(sb_ports::NotificationRole::Owner)
+            .expect("the live notification");
+        assert!(
+            running.text.contains("245 W of "),
+            "text carries the live watts of the target: {}",
+            running.text
+        );
+        assert!(
+            running
+                .lines
+                .iter()
+                .any(|line| line.starts_with("Power 245 W")),
+            "lines: {:?}",
+            running.lines
+        );
+
+        // Pause: the collapsed text drops the watts, the label flips.
+        shell.pause().expect("pause");
+        let paused = live
+            .current(sb_ports::NotificationRole::Owner)
+            .expect("the paused notification");
+        assert!(
+            paused.title.starts_with("Paused · "),
+            "title: {}",
+            paused.title
+        );
+        assert!(
+            !paused.text.contains("245 W") && !paused.text.contains(" W of "),
+            "no watts while paused: {}",
+            paused.text
+        );
+        assert_eq!(paused.action, Some(sb_ports::NotificationAction::Resume));
+        assert_eq!(paused.action_label.as_deref(), Some("Continue"));
+
+        // The ride end clears the notification.
+        shell.finish_ride().expect("the ride finishes");
+        assert!(
+            live.current(sb_ports::NotificationRole::Owner).is_none(),
+            "no notification after the ride ends"
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PLT-22 (#699): an action from the notification reaches the shell over
+    /// the same lane core the in-app control uses and flips the ride state —
+    /// pause → paused (with the recording service posted paused), resume →
+    /// running again.
+    #[test]
+    fn issue699_a_notification_action_reaches_the_shell_and_flips_the_ride_state() {
+        let dir = std::env::temp_dir().join(format!("sb-notify-action-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_510_000_000));
+        let (runtime, _shared) = recording_runtime(&dir, Arc::clone(&clock));
+        let recording = FakeRideRecording::new();
+        let live = FakeLiveNotification::new();
+        let shell = Shell::from_runtime_with_notifications(
+            runtime,
+            Duration::from_secs(600),
+            Some(Arc::new(recording.clone())),
+            Arc::new(live.clone()),
+            None,
+        )
+        .expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+
+        // The sink the Android bridge installs: receiver word → lane job.
+        let sink = crate::lane_runtime::LaneNotificationActionSink {
+            lane: Arc::downgrade(&shell.lane),
+        };
+        use sb_ports::NotificationActionSink;
+        sink.forward(sb_ports::NotificationAction::Pause);
+        wait_for(|| shell.session_state().paused);
+        assert!(recording.is_paused(), "the recording service says paused");
+        let paused = live
+            .current(sb_ports::NotificationRole::Owner)
+            .expect("the paused snapshot");
+        assert_eq!(paused.action_label.as_deref(), Some("Continue"));
+
+        sink.forward(sb_ports::NotificationAction::Resume);
+        wait_for(|| !shell.session_state().paused);
+        assert!(
+            !recording.is_paused(),
+            "the recording service is recording again"
+        );
+        let resumed = live
+            .current(sb_ports::NotificationRole::Owner)
+            .expect("the running snapshot");
+        assert_eq!(resumed.action_label.as_deref(), Some("Pause"));
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// CLU-10 (#699): a mirrored cluster ride exposes the same snapshot — the
+    /// mirror notification shows the Main's values, the controlling device
+    /// and Pause; pressing Pause submits one session event with zero trainer
+    /// writes, renders the inert pending label, applies on the Main's phase
+    /// change, and an unacknowledged press reverts to `Not applied` for 5 s.
+    #[test]
+    fn issue699_a_mirrored_cluster_ride_posts_the_mirror_notification_and_its_action_pends_then_applies()
+     {
+        let dir = std::env::temp_dir().join(format!("sb-notify-mirror-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = SteppingClock::new(1_766_520_000_000);
+        let (runtime, shared) = stepping_runtime(&dir, Arc::clone(&clock));
+        let host_id = "a41f0b2c3d4e5f60718293a4b5c6d7e8";
+        let own = fake_cluster_device();
+        let fake = FakeClusterService::new(own.clone(), 1_766_520_000_000);
+        fake.set_session(Some(mirror_snapshot(&own, host_id)));
+        let mut read = mirror_ride_read(host_id, Vec::new());
+        read.block_label = Some("Sweet Spot".to_string());
+        fake.set_ride_read(Some(read.clone()));
+        let live = FakeLiveNotification::new();
+        let shell = Shell::from_runtime_with_notifications(
+            runtime,
+            Duration::from_secs(600),
+            None,
+            Arc::new(live.clone()),
+            Some(Arc::new(fake.clone())),
+        )
+        .expect("the shell opens");
+
+        shell.cluster.pass_once();
+        let notification = live
+            .current(sb_ports::NotificationRole::Mirror)
+            .expect("the mirror notification is posted");
+        assert_eq!(notification.title, "Mirrored · Sweet Spot");
+        assert_eq!(
+            notification.summary.as_deref(),
+            Some("Controlled by Pixel 8 · phone")
+        );
+        assert_eq!(notification.text, "210 W of 200 W · 0:08 left");
+        assert_eq!(
+            notification.action,
+            Some(sb_ports::NotificationAction::Pause)
+        );
+        assert_eq!(notification.action_label.as_deref(), Some("Pause"));
+
+        // A press on the action submits one Pause event, writes no trainer.
+        let writes_before = shared.lock().unwrap().writes.len();
+        shell
+            .lane
+            .call("notification_action", |inner| {
+                inner.notification_action(sb_ports::NotificationAction::Pause)
+            })
+            .expect("the lane answers")
+            .expect("the action runs");
+        use sb_domain::cluster_session::SessionAction as A;
+        let events = fake.session_events();
+        assert_eq!(
+            events.last().map(|(_, action, _)| *action),
+            Some(A::Pause),
+            "one Pause event was submitted"
+        );
+        assert_eq!(
+            shared.lock().unwrap().writes.len(),
+            writes_before,
+            "a mirror action writes no trainer"
+        );
+
+        // The next pass renders the inert pending button.
+        shell.cluster.pass_once();
+        let pending = live
+            .current(sb_ports::NotificationRole::Mirror)
+            .expect("the pending snapshot");
+        assert_eq!(pending.action, None, "the pending button is inert");
+        assert_eq!(pending.action_label.as_deref(), Some("Pause…"));
+
+        // The Main acknowledges (phase paused): applied, label Continue.
+        let mut paused = read.clone();
+        paused
+            .session
+            .insert("phase".to_string(), "paused".to_string());
+        fake.set_ride_read(Some(paused.clone()));
+        shell.cluster.pass_once();
+        let applied = live
+            .current(sb_ports::NotificationRole::Mirror)
+            .expect("the applied snapshot");
+        assert_eq!(applied.title, "Paused · Sweet Spot");
+        assert_eq!(applied.action_label.as_deref(), Some("Continue"));
+
+        // A resume press that the Main never answers: pending for 5 s, then
+        // the quiet `Not applied` summary for 5 s, then the role summary.
+        shell
+            .lane
+            .call("notification_action", |inner| {
+                inner.notification_action(sb_ports::NotificationAction::Resume)
+            })
+            .expect("the lane answers")
+            .expect("the action runs");
+        shell.cluster.pass_once();
+        assert_eq!(
+            live.current(sb_ports::NotificationRole::Mirror)
+                .and_then(|n| n.action_label),
+            Some("Continue…".to_string())
+        );
+        clock.advance_ms(5_000);
+        shell.cluster.pass_once();
+        let not_applied = live
+            .current(sb_ports::NotificationRole::Mirror)
+            .expect("the not-applied snapshot");
+        assert_eq!(not_applied.summary.as_deref(), Some("Not applied"));
+        assert_eq!(not_applied.action_label.as_deref(), Some("Continue"));
+        clock.advance_ms(5_000);
+        shell.cluster.pass_once();
+        assert_eq!(
+            live.current(sb_ports::NotificationRole::Mirror)
+                .and_then(|n| n.summary),
+            Some("Controlled by Pixel 8 · phone".to_string())
+        );
+
+        // The ride ends: the mirror notification is cleared.
+        fake.set_ride_read(None);
+        shell.cluster.pass_once();
+        assert!(live.current(sb_ports::NotificationRole::Mirror).is_none());
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

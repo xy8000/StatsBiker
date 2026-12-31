@@ -166,6 +166,82 @@ impl BackgroundBridge for JniBackground {
     }
 }
 
+/// The production live-notification bridge (PLT-22, CLU-10; issue #699):
+/// calls the static companion methods of `RideRecordingService.kt` over JNI —
+/// `configureChannel(name, description)`, `showLive(payload)` and
+/// `clearLive(role)`. A failed call answers `false` — never a panic and never
+/// a phantom notification.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JniNotifications;
+
+impl crate::notifications::NotificationBridge for JniNotifications {
+    fn configure_channel(&self, name: &str, description: &str) -> bool {
+        with_background_service(|env, class| -> jni::errors::Result<bool> {
+            let name = JString::from_str(env, name)?;
+            let description = JString::from_str(env, description)?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("configureChannel"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Z"),
+                &[JValue::Object(&name), JValue::Object(&description)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+
+    fn show(
+        &self,
+        role: sb_ports::NotificationRole,
+        notification: &sb_ports::RideNotification,
+    ) -> bool {
+        let payload = crate::notifications::payload(role, notification);
+        with_background_service(|env, class| -> jni::errors::Result<bool> {
+            let text = JString::from_str(env, payload.as_str())?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("showLive"),
+                jni_sig!("(Ljava/lang/String;)Z"),
+                &[JValue::Object(&text)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+
+    fn clear(&self, role: sb_ports::NotificationRole) -> bool {
+        with_background_service(|env, class| -> jni::errors::Result<bool> {
+            let word = JString::from_str(env, role.word())?;
+            let answer = env.call_static_method(
+                class,
+                jni_str!("clearLive"),
+                jni_sig!("(Ljava/lang/String;)Z"),
+                &[JValue::Object(&word)],
+            )?;
+            answer.z()
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// `RideActionReceiver.nativeAction(action)` — the non-exported receiver
+/// reports a pressed notification action over JNI (issue #699): 0 = pause,
+/// 1 = resume. The word is mapped and forwarded to the shell's sink; an
+/// unknown word or no registered sink is a no-op, and the answer is `true`
+/// only for a known word — the Kotlin thread never sees a crash.
+// The one place this crate touches `unsafe` for the receiver: an exported
+// JNI symbol needs `no_mangle` (the JVM resolves the name), and the crate
+// denies unsafe code everywhere else.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_de_xy8000_statsbiker_RideActionReceiver_nativeAction<'caller>(
+    _unowned_env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    action: jni::sys::jint,
+) -> jni::sys::jboolean {
+    crate::notifications::deliver_word(action)
+}
+
 /// The production screen-awake control (BE-101, PLT-22): calls
 /// `Probe.setScreenAwake(awake)`, which sets or clears
 /// `FLAG_KEEP_SCREEN_ON` on the running activity's window over JNI. A failed

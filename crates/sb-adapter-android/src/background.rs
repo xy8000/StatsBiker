@@ -22,9 +22,16 @@
 //! crate tests the combined role mapping and that a refused call is answered
 //! `false`, never a panic.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use sb_ports::{ClusterKeepAlivePort, RideRecordingPort};
+use sb_ports::{
+    ClusterKeepAlivePort, LiveNotificationPort, NotificationRole, RideNotification,
+    RideRecordingPort,
+};
+
+use crate::notifications::NotificationBridge;
 
 /// What the background control asks of the Android runtime: private to the
 /// crate, so the JNI bridge (Android target) and the fake bridge (host tests)
@@ -79,23 +86,46 @@ struct RoleState {
 /// the shell has no service and the laptop path is untouched.
 pub struct AndroidBackground {
     bridge: Box<dyn BackgroundBridge + Send + Sync>,
+    notifications: Box<dyn NotificationBridge + Send + Sync>,
+    channel_name: String,
+    channel_description: String,
+    channel_configured: AtomicBool,
     state: Mutex<RoleState>,
+    /// The last live notification the platform accepted per role (issue
+    /// #699): an identical snapshot is answered `true` without a JNI call, a
+    /// refused call leaves the last accepted entry unchanged for the retry.
+    last_notifications: Mutex<HashMap<NotificationRole, RideNotification>>,
 }
 
 impl AndroidBackground {
-    /// The production control: the JNI bridge into the Kotlin
+    /// The production control: the JNI bridges into the Kotlin
     /// `RideRecordingService` companion object of the phone's `gen/android`.
+    /// The channel copy is the Rust-rendered Design copy from `sb-app`.
     #[cfg(target_os = "android")]
-    pub fn new() -> Self {
-        Self::over_bridge(Box::new(crate::jni_bridge::JniBackground))
+    pub fn new(channel_name: &str, channel_description: &str) -> Self {
+        Self::over_bridges(
+            Box::new(crate::jni_bridge::JniBackground),
+            Box::new(crate::jni_bridge::JniNotifications),
+            channel_name,
+            channel_description,
+        )
     }
 
-    /// A control over a bridge double: the tests run on the host with no
+    /// A control over bridge doubles: the tests run on the host with no
     /// device and no JNI. Never wired by the shell.
     #[cfg(any(target_os = "android", test))]
-    fn over_bridge(bridge: Box<dyn BackgroundBridge + Send + Sync>) -> Self {
+    fn over_bridges(
+        bridge: Box<dyn BackgroundBridge + Send + Sync>,
+        notifications: Box<dyn NotificationBridge + Send + Sync>,
+        channel_name: &str,
+        channel_description: &str,
+    ) -> Self {
         Self {
             bridge,
+            notifications,
+            channel_name: channel_name.to_owned(),
+            channel_description: channel_description.to_owned(),
+            channel_configured: AtomicBool::new(false),
             state: Mutex::new(RoleState {
                 roles: Roles {
                     ride: RideRole::None,
@@ -103,12 +133,47 @@ impl AndroidBackground {
                 },
                 last_accepted: Some((0, false)),
             }),
+            last_notifications: Mutex::new(HashMap::new()),
         }
     }
 
     #[cfg(test)]
     fn with_bridge(bridge: impl BackgroundBridge + Send + Sync + 'static) -> Self {
-        Self::over_bridge(Box::new(bridge))
+        Self::over_bridges(
+            Box::new(bridge),
+            Box::new(silent_notifications()),
+            "Live ride",
+            "Live values and pause while a ride runs — on this phone or in the cluster",
+        )
+    }
+
+    #[cfg(test)]
+    fn with_notification_bridge(
+        bridge: impl BackgroundBridge + Send + Sync + 'static,
+        notifications: impl NotificationBridge + Send + Sync + 'static,
+    ) -> Self {
+        Self::over_bridges(
+            Box::new(bridge),
+            Box::new(notifications),
+            "Live ride",
+            "Live values and pause while a ride runs — on this phone or in the cluster",
+        )
+    }
+
+    /// Create or rename the one channel before the first post: once per
+    /// adapter instance, retried while the platform refuses.
+    fn ensure_channel(&self) -> bool {
+        if self.channel_configured.load(Ordering::SeqCst) {
+            return true;
+        }
+        if self
+            .notifications
+            .configure_channel(&self.channel_name, &self.channel_description)
+        {
+            self.channel_configured.store(true, Ordering::SeqCst);
+            return true;
+        }
+        false
     }
 
     /// Change one role and push the combined state to the platform: a state
@@ -135,7 +200,10 @@ impl AndroidBackground {
 #[cfg(target_os = "android")]
 impl Default for AndroidBackground {
     fn default() -> Self {
-        Self::new()
+        Self::new(
+            "Live ride",
+            "Live values and pause while a ride runs — on this phone or in the cluster",
+        )
     }
 }
 
@@ -163,6 +231,59 @@ impl ClusterKeepAlivePort for AndroidBackground {
     fn set_cluster_active(&self, active: bool) -> bool {
         self.update(|roles| roles.cluster = active)
     }
+}
+
+impl LiveNotificationPort for AndroidBackground {
+    fn set_live_notification(
+        &self,
+        role: NotificationRole,
+        notification: Option<&RideNotification>,
+    ) -> bool {
+        let desired = notification.cloned();
+        let mut last = self
+            .last_notifications
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.get(&role).cloned() == desired {
+            return true;
+        }
+        let accepted = match &desired {
+            Some(notification) => {
+                self.ensure_channel() && self.notifications.show(role, notification)
+            }
+            None => self.notifications.clear(role),
+        };
+        if accepted {
+            match desired {
+                Some(notification) => {
+                    last.insert(role, notification);
+                }
+                None => {
+                    last.remove(&role);
+                }
+            }
+        }
+        accepted
+    }
+}
+
+/// A notification bridge that accepts everything and posts nothing (the
+/// background-only tests of the combined roles, issue #694).
+#[cfg(test)]
+fn silent_notifications() -> impl NotificationBridge + Send + Sync + 'static {
+    struct Silent;
+    impl NotificationBridge for Silent {
+        fn configure_channel(&self, _name: &str, _description: &str) -> bool {
+            true
+        }
+        fn show(&self, _role: NotificationRole, _notification: &RideNotification) -> bool {
+            true
+        }
+        fn clear(&self, _role: NotificationRole) -> bool {
+            true
+        }
+    }
+    Silent
 }
 
 #[cfg(test)]
@@ -294,5 +415,159 @@ mod tests {
         );
         assert!(background.set_cluster_active(true));
         assert_eq!(bridge.calls().len(), 3, "the state is already accepted");
+    }
+
+    /// A notification bridge double recording every call and whether the
+    /// platform accepts (issue #699).
+    struct FakeNotifications {
+        calls: Arc<Mutex<Vec<String>>>,
+        accept: bool,
+    }
+
+    impl FakeNotifications {
+        fn accepting() -> Self {
+            Self {
+                calls: Arc::new(Mutex::new(Vec::new())),
+                accept: true,
+            }
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        }
+    }
+
+    impl NotificationBridge for FakeNotifications {
+        fn configure_channel(&self, name: &str, description: &str) -> bool {
+            self.calls
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(format!("configure({name}|{description})"));
+            self.accept
+        }
+
+        fn show(&self, role: NotificationRole, notification: &RideNotification) -> bool {
+            self.calls
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(format!("show({}, {})", role.word(), notification.title));
+            self.accept
+        }
+
+        fn clear(&self, role: NotificationRole) -> bool {
+            self.calls
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(format!("clear({})", role.word()));
+            self.accept
+        }
+    }
+
+    fn sample_notification(title: &str) -> RideNotification {
+        RideNotification {
+            title: title.to_owned(),
+            text: "245 W of 258 W · 2:31 left".to_owned(),
+            ..Default::default()
+        }
+    }
+
+    /// PLT-22 (#699): the channel is configured once before the first post,
+    /// an identical snapshot twice makes one JNI call, a changed snapshot a
+    /// second, the roles are tracked separately, and a clear after none makes
+    /// no call.
+    #[test]
+    fn identical_snapshots_make_one_bridge_call_and_roles_are_separate() {
+        let notifications = FakeNotifications::accepting();
+        let calls = Arc::clone(&notifications.calls);
+        let background = AndroidBackground::with_notification_bridge(
+            FakeBridge::accepting(),
+            FakeNotifications {
+                calls,
+                accept: true,
+            },
+        );
+        assert!(
+            background.set_live_notification(NotificationRole::Owner, None),
+            "a clear with nothing posted answers true without a call"
+        );
+        assert!(notifications_calls(&notifications).is_empty());
+
+        let running = sample_notification("Riding · Sweet Spot");
+        assert!(background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        assert!(background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        let paused = sample_notification("Paused · Sweet Spot");
+        assert!(background.set_live_notification(NotificationRole::Owner, Some(&paused)));
+        assert!(background.set_live_notification(NotificationRole::Mirror, Some(&running)));
+        assert!(background.set_live_notification(NotificationRole::Owner, None));
+        assert!(background.set_live_notification(NotificationRole::Owner, None));
+        assert!(background.set_live_notification(NotificationRole::Mirror, None));
+        assert_eq!(
+            notifications_calls(&notifications),
+            [
+                "configure(Live ride|Live values and pause while a ride runs — on this phone or in the cluster)",
+                "show(owner, Riding · Sweet Spot)",
+                "show(owner, Paused · Sweet Spot)",
+                "show(mirror, Riding · Sweet Spot)",
+                "clear(owner)",
+                "clear(mirror)",
+            ]
+        );
+    }
+
+    fn notifications_calls(notifications: &FakeNotifications) -> Vec<String> {
+        notifications.calls()
+    }
+
+    /// PLT-22 (#699): a refused bridge answers `false`, leaves the last
+    /// accepted snapshot unchanged, and is retried on the next call.
+    #[test]
+    fn a_refused_notification_call_is_retried_without_caching() {
+        let notifications = FakeNotifications {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            accept: false,
+        };
+        // The channel refusal comes first and is retried with the post.
+        let calls = Arc::clone(&notifications.calls);
+        let background = AndroidBackground::with_notification_bridge(
+            FakeBridge::accepting(),
+            FakeNotifications {
+                calls,
+                accept: false,
+            },
+        );
+        let running = sample_notification("Riding · Sweet Spot");
+        assert!(!background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        assert!(!background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        assert_eq!(
+            notifications_calls(&notifications),
+            [
+                "configure(Live ride|Live values and pause while a ride runs — on this phone or in the cluster)",
+                "configure(Live ride|Live values and pause while a ride runs — on this phone or in the cluster)",
+            ],
+            "the channel is retried while it refuses"
+        );
+
+        // An accepting bridge: the refused state is posted on the next call.
+        let accepting = FakeNotifications::accepting();
+        let calls = Arc::clone(&accepting.calls);
+        let background = AndroidBackground::with_notification_bridge(
+            FakeBridge::accepting(),
+            FakeNotifications {
+                calls,
+                accept: true,
+            },
+        );
+        assert!(background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        assert!(background.set_live_notification(NotificationRole::Owner, Some(&running)));
+        assert_eq!(
+            notifications_calls(&accepting),
+            [
+                "configure(Live ride|Live values and pause while a ride runs — on this phone or in the cluster)",
+                "show(owner, Riding · Sweet Spot)",
+            ]
+        );
     }
 }
