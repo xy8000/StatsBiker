@@ -52,6 +52,13 @@ describe("wide L03 Ride — Workout.css", () => {
 
   it("places the next | pause bar, the scale stepper and the one mode switch in the wide bottom bar", () => {
     expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__actions");
+    // Issue 715 (NFR-63): the actions keep their content width and the chips
+    // block shrinks and wraps, so Next/Pause stay 44 px tall at 1200 px.
+    const actions =
+      /\.sb-screen-workout__wide-bar \.sb-screen-workout__actions\s*\{([^}]*)\}/.exec(css)?.[1] ??
+      "";
+    expect(actions).toContain("flex: 0 0 auto");
+    expect(css).toMatch(/\.sb-screen-workout__chips\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__mode");
     expect(css).toMatch(
       /\.sb-screen-workout\[data-layout="wide"\] \.sb-screen-workout__mode[\s\S]*?min-block-size:\s*var\(--density-target-min\)/
