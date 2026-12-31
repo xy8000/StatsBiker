@@ -457,6 +457,10 @@ test("the pre-ride check carries the one-line cluster state on phone and laptop 
     const line = page.locator(".sb-screen-pre-ride-check__cluster");
     await expect(line).toBeVisible();
     await expect(line).toHaveText("synced · Main · Quorum 1 of 2 · pair");
+    // issue 716: the accessible text carries the same joins (the separator
+    // spans must stay in the accessibility tree).
+    const snapshot = await line.ariaSnapshot();
+    expect(snapshot).toContain("synced · Main · Quorum 1 of 2 · pair");
 
     await page.goto("/?route=preRide&fixture=cluster-empty");
     await expect(line).toBeVisible();

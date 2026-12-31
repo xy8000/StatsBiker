@@ -763,3 +763,32 @@ An unknown word prints as-is with the neutral dot (`--color-text-disabled`); an 
 `no session` word while a session exists leaves both rows hidden (`band[data-state="empty"]`).
 Without a session the band stays out of the DOM (unchanged). No frame is redrawn — Penpot is
 paused since 2026-12-20; this record is the source.
+
+## 2026-12-31 (issue 696) — the pre-ride check's one-line cluster state
+
+The `03 Pre-ride check` and `L02 Ready to ride` compositions now carry one quiet line of the
+session's cluster state above the plan (compact) / above the two columns (wide). It is one DOM
+block, `.sb-screen-pre-ride-check__cluster`, moved by `applyLayout` — never duplicated — and
+rendered from `clusterHeadWords()` (the Cluster screen head's own helper, so the wording cannot
+drift): `word · role · quorum chip`, e.g. `synced · Main · Quorum 1 of 2 · pair`, the chip a
+bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) like the head's
+`.sb-screen-cluster__quorum-chip`.
+
+- **No session:** the word `No session yet` plus its `noSessionLine` caption, role, chip and the
+  two separators hidden — the line grows to the two-line caption; the plan/device blocks sit
+  lower by the line's height only.
+- **No status dot and no spinner** on this line; the word carries the state (same as the head's
+  word, without the head's mark). No `role`/`aria-live` on the block (same as the head).
+- **Poll:** the shell's best-effort 1 Hz `cluster_state` read on the `preRide` route (the same
+  read as the Cluster screen); each answer repaints only this line, the plan and device nodes
+  keep their identity.
+- **Accessibility:** the two ` · ` separator spans are ordinary visible nodes (not
+  `aria-hidden`), so `ariaSnapshot()` of the block reads `synced · Main · Quorum 1 of 2 · pair`
+  at 390 and 1440 (issue 716; before the fix the tree read `syncedMain Quorum 1 of 2 · pair`).
+- **Tokens:** word `--color-text-primary` 13/600, role/separators/caption
+  `--color-text-secondary`, chip `--color-border-subtle` border and `--color-text-primary`,
+  8 px gap to the plan (compact) / 24 px to the grid (wide); no `@media`, no colour literal.
+- **Boxes (measured 390 × 844 / 1440 × 900):** the line is 358 × 26 at (16, 88) compact and
+  1152 × 26 at (264, 104) wide with a session (`358 × 58` / `1152 × 40` in `no session`); the
+  rest of the check and the footer bars are unchanged (details in `ui/README.md`).
+- No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
