@@ -93,6 +93,26 @@ pub(super) struct SyncRunner {
 /// How long shutdown waits for the `sb-sync` thread before detaching it.
 const SYNC_SHUTDOWN_GRACE: Duration = Duration::from_millis(1_000);
 
+/// The `sb-sync` runner thread's wake flag, readable by tests (issue 692).
+#[cfg(test)]
+impl SyncRunner {
+    pub(super) fn signal_is_woken(&self) -> bool {
+        *self
+            .signal
+            .signalled
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(super) fn clear_signal(&self) {
+        *self
+            .signal
+            .signalled
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = false;
+    }
+}
+
 impl SyncRunner {
     pub(super) fn new(engine: Arc<SyncEngine>, signal: Arc<SyncSignal>) -> Self {
         Self {

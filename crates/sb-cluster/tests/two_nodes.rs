@@ -2499,6 +2499,49 @@ fn replication_a_link_record_naming_the_peer_deletes_this_devices_key() {
     );
 }
 
+/// CLU-20/CLU-21 (issue 692): only a committed remote apply reaches the
+/// shell's sink, exactly once per applied record — a kept local conflict or
+/// a rejected record is not a change.
+#[test]
+fn an_applied_remote_setting_reaches_the_apply_sink_once() {
+    struct RecordingApplySink {
+        kinds: std::sync::Mutex<Vec<EntityKind>>,
+    }
+    impl sb_ports::ClusterApplySink for RecordingApplySink {
+        fn applied(&self, kinds: &[EntityKind]) {
+            self.kinds
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .extend_from_slice(kinds);
+        }
+    }
+    let clock = clock_at(72_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 38);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 38);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let sink = Arc::new(RecordingApplySink {
+        kinds: std::sync::Mutex::new(Vec::new()),
+    });
+    host.service.set_apply_sink(sink.clone());
+    rep_write(&joiner, EntityKind::Setting, "ftp_w", b"280", 72_000_001);
+    assert!(
+        wait_until(6_000, || !sink
+            .kinds
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty()),
+        "the applied setting reached the sink"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    let kinds = sink
+        .kinds
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
+    assert_eq!(kinds, vec![EntityKind::Setting], "exactly one apply report");
+}
+
 /// CLU-20/CLU-21 (plan §10.6 point 2): a keystore that refuses the delete is
 /// loud — the replication lane of that peer stops and sends nothing further.
 #[test]
