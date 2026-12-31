@@ -59,7 +59,12 @@ pub const SECTION_SETTINGS: &str = "settings";
 pub const SECTION_ATHLETE: &str = "athlete";
 pub const SECTION_DESIRED: &str = "desired";
 
-/// The session-state words the Main writes (the shared state of §8.7.4).
+/// The session-state words: `phase`, `ride_id`, `seq`, `tick`, `now_ms`,
+/// `last_action` and `applied_events` come from the Main, while the ride
+/// position words (`elapsed_ms`, `remaining_ms`, `interval_index`,
+/// `repeat_index`, `target_w`, `control_mode`, `scale_percent`, `ftp_w`,
+/// `effective_ftp_w`, `gear_level`, `free_ride`, `host`) come from the ride
+/// host's position publisher — one writer per key.
 pub const KEY_PHASE: &str = "phase";
 pub const KEY_RIDE_ID: &str = "ride_id";
 pub const KEY_SESSION_ID: &str = "session_id";
@@ -67,6 +72,23 @@ pub const KEY_ELAPSED_MS: &str = "elapsed_ms";
 pub const KEY_REMAINING_MS: &str = "remaining_ms";
 pub const KEY_INTERVAL_INDEX: &str = "interval_index";
 pub const KEY_REPEAT_INDEX: &str = "repeat_index";
+/// The host-resolved effective target in watts (issue 695).
+pub const KEY_TARGET_W: &str = "target_w";
+/// The host-resolved control mode word (`erg` | `sim`, issue 695).
+pub const KEY_CONTROL_MODE: &str = "control_mode";
+/// The host-resolved scale in per cent of FTP (issue 695).
+pub const KEY_SCALE_PERCENT: &str = "scale_percent";
+/// The base FTP in watts (issue 695).
+pub const KEY_FTP_W: &str = "ftp_w";
+/// The effective FTP in watts (issue 695).
+pub const KEY_EFFECTIVE_FTP_W: &str = "effective_ftp_w";
+/// The SIM gear 0..9, absent in ERG (issue 695).
+pub const KEY_GEAR_LEVEL: &str = "gear_level";
+/// `true` on a free ride, `false`/absent on a planned ride (issue 695).
+pub const KEY_FREE_RIDE: &str = "free_ride";
+/// The device id of the member whose shell runs the ride (the ride host,
+/// issue 695).
+pub const KEY_HOST: &str = "host";
 pub const KEY_SEQ: &str = "seq";
 pub const KEY_TICK: &str = "tick";
 pub const KEY_NOW_MS: &str = "now_ms";
@@ -385,6 +407,44 @@ impl SessionDocument {
     /// Write one session-state word.
     pub fn put_session(&self, key: &str, value: &str) {
         let _ = self.map("session").insert(key, value.to_string());
+        self.commit();
+    }
+
+    /// Write the ride position words of one host tick in one document commit
+    /// (issue 695): every joined member may publish them (no Main gate).
+    pub fn write_position(&self, position: &sb_ports::ClusterRidePosition) {
+        let map = self.map("session");
+        let put = |key: &str, value: &str| {
+            let _ = map.insert(key, value.to_string());
+        };
+        put(KEY_PHASE, &position.phase);
+        put(KEY_HOST, &position.host_device_id);
+        put(KEY_ELAPSED_MS, &position.elapsed_ms.to_string());
+        put(KEY_REMAINING_MS, &position.remaining_ms.to_string());
+        if let Some(index) = position.interval_index {
+            put(KEY_INTERVAL_INDEX, &index.to_string());
+        }
+        if let Some(index) = position.repeat_index {
+            put(KEY_REPEAT_INDEX, &index.to_string());
+        }
+        if let Some(watts) = position.target_w {
+            put(KEY_TARGET_W, &watts.to_string());
+        } else if map.get(KEY_TARGET_W).is_some() {
+            let _ = map.delete(KEY_TARGET_W);
+        }
+        put(KEY_CONTROL_MODE, &position.control_mode);
+        put(KEY_SCALE_PERCENT, &position.scale_percent.to_string());
+        put(KEY_FTP_W, &position.ftp_w.to_string());
+        put(KEY_EFFECTIVE_FTP_W, &position.effective_ftp_w.to_string());
+        if let Some(gear) = position.gear_level {
+            put(KEY_GEAR_LEVEL, &gear.to_string());
+        } else if map.get(KEY_GEAR_LEVEL).is_some() {
+            let _ = map.delete(KEY_GEAR_LEVEL);
+        }
+        put(
+            KEY_FREE_RIDE,
+            if position.free_ride { "true" } else { "false" },
+        );
         self.commit();
     }
 

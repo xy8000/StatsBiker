@@ -645,6 +645,9 @@ enum LaneEvent {
         value: i64,
         at_ms: i64,
     },
+    /// The host's ride position words of one tick (issue 695): every joined
+    /// member may write them (no Main gate).
+    Position(sb_ports::ClusterRidePosition),
     /// CLU-10: one control pressed on this member — a one-shot action
     /// submitted as an event with a fresh unique id; the answer is the Main's
     /// acknowledgement or the ≈ 5 s `not applied` fallback.
@@ -923,6 +926,13 @@ impl SessionLaneHandle {
             value,
             at_ms,
         });
+    }
+
+    /// Publish the host's ride position words into the replicated document
+    /// (CLU-08, CLU-09, issue 695): any joined member may write them; the
+    /// lane drops the event while the document is not live.
+    pub fn position(&self, position: &sb_ports::ClusterRidePosition) {
+        let _ = self.events.send(LaneEvent::Position(position.clone()));
     }
 
     /// The read view of the replicated session document after the drop rule
@@ -2029,6 +2039,13 @@ impl Lane {
                     && let Some(doc) = self.doc.as_ref()
                 {
                     doc.publish_metric(&self.own.device_id, &peripheral_id, &metric, value, at_ms);
+                }
+            }
+            LaneEvent::Position(position) => {
+                if self.joined
+                    && let Some(doc) = self.doc.as_ref()
+                {
+                    doc.write_position(&position);
                 }
             }
             LaneEvent::Action { action, reply } => {

@@ -23,7 +23,7 @@ use sb_cluster::test_support::StepClock;
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_domain::cluster_session::SessionAction;
 use sb_ports::cluster_session::{
-    ClusterSessionState, LinkScore, PeripheralCapability, PublishedPeripheral,
+    ClusterRidePosition, ClusterSessionState, LinkScore, PeripheralCapability, PublishedPeripheral,
 };
 use sb_ports::{
     ClusterPlatform, ClusterServicePort, ClusterTransportKind, ClusterTrustStorePort, PeerAdvert,
@@ -576,5 +576,113 @@ fn clu08_q19_the_drop_rule_clears_values_and_skip_stays_usable_while_reconnectin
         wait_until(6_000, || !hub.document().inventory.contains_key("hr-1")),
         "the Main drops the stale secondary value: {:?}",
         hub.document().inventory
+    );
+}
+
+#[test]
+fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_phase_wins() {
+    let hub = node_with(HUB, "LP-XPS 15", ClusterPlatform::Laptop, 9_000_000);
+    let left = node_with(LEFT, "Pixel 8", ClusterPlatform::Phone, 9_000_000);
+    pair(&hub, &left);
+    assert!(wait_members(&[&hub, &left], 2, 15_000), "the pair forms");
+    assert!(
+        wait_main(&[&hub, &left], HUB, 8_000),
+        "the creator holds the fence"
+    );
+    assert!(
+        wait_joined(&[&hub, &left], 6_000),
+        "both members are live: hub={:?} left={:?}",
+        hub.document(),
+        left.document()
+    );
+    let now = wait_now(&hub);
+    // The session's one ride id comes from the Main (the Raft Ride entry).
+    hub.handle().set_ride("ride-695");
+    assert!(
+        wait_until(4_000, || {
+            hub.document().session.get("ride_id").map(String::as_str) == Some("ride-695")
+                && left.document().session.get("ride_id").map(String::as_str) == Some("ride-695")
+        }),
+        "the Main writes the ride id: hub={:?} left={:?}",
+        hub.document(),
+        left.document()
+    );
+    // The non-Main ride host publishes the position words (any joined member,
+    // no Main gate): every member's document view converges on them.
+    left.handle().position(&ClusterRidePosition {
+        phase: "running".to_string(),
+        host_device_id: LEFT.to_string(),
+        elapsed_ms: 9_000,
+        remaining_ms: 480_000,
+        interval_index: Some(1),
+        repeat_index: None,
+        target_w: Some(210),
+        control_mode: "erg".to_string(),
+        scale_percent: 100,
+        ftp_w: 200,
+        effective_ftp_w: 200,
+        gear_level: None,
+        free_ride: false,
+    });
+    left.handle()
+        .publish_metric("left-trainer", "power", 210, now);
+    left.handle()
+        .publish_metric("left-strap", "heart_rate", 142, now);
+    assert!(
+        wait_until(5_000, || {
+            let (h, l) = (hub.document(), left.document());
+            let ok = |view: &SessionDocView| {
+                view.session.get("host").map(String::as_str) == Some(LEFT)
+                    && view.session.get("elapsed_ms").map(String::as_str) == Some("9000")
+                    && view.session.get("remaining_ms").map(String::as_str) == Some("480000")
+                    && view.session.get("target_w").map(String::as_str) == Some("210")
+                    && view.session.get("control_mode").map(String::as_str) == Some("erg")
+                    && view.session.get("interval_index").map(String::as_str) == Some("1")
+                    && view.metrics.values().any(|series| {
+                        series.metric == "power"
+                            && series.samples.last().map(|(_, v)| *v) == Some(210)
+                    })
+                    && view
+                        .metrics
+                        .values()
+                        .any(|series| series.metric == "heart_rate")
+            };
+            ok(&h) && ok(&l)
+        }),
+        "the position words converge on both members: hub={:?} left={:?}",
+        hub.document(),
+        left.document()
+    );
+    // A one-shot action submitted from the non-Main is applied by the Main,
+    // and the Main's applied-event phase stays the phase word of the doc.
+    left.handle()
+        .submit_event("e-pause-695", SessionAction::Pause, now + 10);
+    assert!(
+        wait_until(5_000, || {
+            let (h, l) = (hub.document(), left.document());
+            h.applied_event_ids() == vec!["e-pause-695"]
+                && l.applied_event_ids() == vec!["e-pause-695"]
+                && h.phase() == Some(PHASE_PAUSED)
+                && l.phase() == Some(PHASE_PAUSED)
+        }),
+        "the Main applies the pause event and writes the phase: hub={:?} left={:?}",
+        hub.document(),
+        left.document()
+    );
+    // A late joiner receives the same ride read in its atomic snapshot (CLU-09).
+    let right = node_with(RIGHT, "Pixel 9", ClusterPlatform::Phone, 9_500_000);
+    pair(&hub, &right);
+    assert!(
+        wait_until(3_000, || {
+            let view = right.document();
+            view.joined
+                && view.session.get("host").map(String::as_str) == Some(LEFT)
+                && view.session.get("elapsed_ms").map(String::as_str) == Some("9000")
+                && view.session.get("target_w").map(String::as_str) == Some("210")
+                && view.plan.is_none()
+                && view.phase() == Some(PHASE_PAUSED)
+        }),
+        "the late joiner's snapshot carries the ride read: {:?}",
+        right.document()
     );
 }

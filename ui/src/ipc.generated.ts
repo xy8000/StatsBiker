@@ -2669,6 +2669,22 @@ kind: string,
  */
 severity: string, atMs: number, };
 
+export type ClusterRideDesiredDto = { watts: number | null, mode: string | null, scale: string | null, gear: number | null, };
+
+export type ClusterRideMetricsDto = { powerW: number | null, powerAgeMs: number | null, heartRateBpm: number | null, heartRateAgeMs: number | null, cadenceRpm: number | null, cadenceAgeMs: number | null, powerVia: string | null, heartRateVia: string | null, };
+
+export type ClusterRideSampleDto = { tMs: number, powerW: number | null, heartRateBpm: number | null, };
+
+export type ClusterRideDto = { rideId: string, 
+/**
+ * `running` | `paused` | `finished`.
+ */
+phase: string, hostDeviceId: string, hostDeviceName: string | null, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, blockIndex: number | null, blockCount: number, repeatIndex: number | null, elapsedMs: number, remainingMs: number, freeRide: boolean, targetW: number | null, 
+/**
+ * `erg` | `sim`.
+ */
+controlMode: string, scalePercent: number, ftpW: number, startScalePercent: number, effectiveFtpW: number, canScaleUp: boolean, canScaleDown: boolean, freeTargetMinW: number, freeTargetMaxW: number, freeTargetStepW: number, gearLevel: number | null, desired: ClusterRideDesiredDto, metrics: ClusterRideMetricsDto, graph: Array<ClusterRideSampleDto>, seq: number, tick: number, nowMs: number | null, };
+
 export type ClusterSessionDto = { 
 /**
  * 32 hex; equals `rideId` only once the ride started.
@@ -2700,7 +2716,12 @@ known: Array<ClusterSessionKnownDto>,
 /**
  * The newest notice, or `null`.
  */
-notice: ClusterSessionNoticeDto | null, };
+notice: ClusterSessionNoticeDto | null, 
+/**
+ * The mirrored workout read (issue 695): `null` while no ride exists or
+ * the document is not joined.
+ */
+ride: ClusterRideDto | null, };
 
 export type ClusterStateDto = { thisDevice: ClusterThisDeviceDto, nearby: Array<ClusterPeerDto>, paired: Array<ClusterPairedPeerDto>, refused: Array<ClusterRefusedPeerDto>, pairing: ClusterPairingDto | null, 
 /**

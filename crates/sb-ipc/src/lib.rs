@@ -37,10 +37,12 @@ pub use athlete_settings::*;
 pub use backup::*;
 pub use cluster::{
     ClusterHlcDto, ClusterPairedPeerDto, ClusterPairingDto, ClusterPairingOutcomeDto,
-    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterSessionDto,
+    ClusterPeerDto, ClusterRefusedPeerDto, ClusterReplicationDto, ClusterRideDesiredDto,
+    ClusterRideDto, ClusterRideMetricsDto, ClusterRideSampleDto, ClusterSessionDto,
     ClusterSessionKnownDto, ClusterSessionLeaseDto, ClusterSessionMemberDto,
     ClusterSessionNoticeDto, ClusterSessionPermitDto, ClusterSessionQuorumDto, ClusterStateDto,
-    ClusterThisDeviceDto, cluster_session_dto, cluster_state_dto,
+    ClusterThisDeviceDto, cluster_ride_dto, cluster_session_dto, cluster_state_dto,
+    mirror_session_dto,
 };
 pub use common::*;
 pub use connection_log_export::*;

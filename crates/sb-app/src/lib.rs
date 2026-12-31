@@ -96,9 +96,10 @@ pub use cluster_replication::{
     replication_state_line,
 };
 pub use cluster_session::{
-    ClusterSessionKnownView, ClusterSessionLeaseView, ClusterSessionMemberView,
-    ClusterSessionNoticeView, ClusterSessionPermitView, ClusterSessionQuorumView,
-    ClusterSessionView, notice_copy_key, permit_expires_in_ms, permit_view, session_view,
+    ClusterRideMetricsView, ClusterRideSampleView, ClusterRideView, ClusterSessionKnownView,
+    ClusterSessionLeaseView, ClusterSessionMemberView, ClusterSessionNoticeView,
+    ClusterSessionPermitView, ClusterSessionQuorumView, ClusterSessionView, cluster_ride_view,
+    notice_copy_key, permit_expires_in_ms, permit_view, session_view,
 };
 pub use connection_log_export::{
     ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,

@@ -79,7 +79,7 @@ TABLE: dict[str, dict] = {
     "sb-ipc": {
         "layer": 3,
         "internal": {"sb-domain", "sb-app"},
-        "external": {"serde", "ts-rs"},
+        "external": {"serde", "serde_json", "ts-rs"},
         "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::net", "TcpStream", "ureq", "keyring"],
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },

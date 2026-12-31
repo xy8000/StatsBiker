@@ -75,6 +75,7 @@ pub use cluster_replication::{
     ReplicatedRecord, ReplicationState, decide_apply, decide_delete,
 };
 pub use cluster_session::{
+    ClusterRideEvent, ClusterRidePosition, ClusterRideRead, ClusterRideSample,
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionMemberRow,
     ClusterSessionMeta, ClusterSessionNotice, ClusterSessionPermit, ClusterSessionPermitRow,
     ClusterSessionQuorum, ClusterSessionState, ClusterSessionStorePort, KnownDevice, LinkScore,
