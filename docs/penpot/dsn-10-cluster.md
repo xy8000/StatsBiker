@@ -270,6 +270,9 @@ counts.
 
 ## The 56 px notice band — `CLU-12` (2026-12-12)
 
+*Amended 2026-12-31 (issue 697): with no notice open the band shows a resting status line —
+see the 2026-12-31 block at the end of this file.*
+
 The cluster screen had no reserved band. The role-change notice sat at `264,80` — a floating
 `cmp / notice-row` at the head of the content column — and quorum loss was the same shape. Each
 frame now carries `notice-band` at `264,64` · 1152 × 56 (`#161B22`, 1 px `#2A3340` at `y 55`, the
@@ -731,3 +734,32 @@ undrawn (Penpot is paused) and this record is the source.
   `ui/tests/cluster-css.test.ts` (head tokens, hidden dots, list grid vars, no `@keyframes`),
   `ui/src/fixtures/transport.test.ts` (the two new sets), `ui/e2e/cluster.spec.ts` (six-width gate
   on the two new sets, head, both lists, caption alignment per list, no state word on any row).
+
+## 2026-12-31 — the notice band's resting status line (issue 697)
+
+Operator report: under `syncing` the band was sometimes just a gray box — there should always be
+a status, maybe a positive one. The reserved 56 px band (`CLU-12`) is never empty while a session
+runs: with no notice open it holds a **resting status line** derived from `dto.clusterStatus` in
+the notice row's own anatomy (8 px tone dot + `type.label` 12/600 label in `text.primary`, gap 8),
+no severity icon, no action slot, no ring (the head already runs the shared ring for `joining` /
+`syncing`, style-guide §11 rule 6).
+
+**One row — notice or resting line, never a stack.** A second persistent row
+`.sb-screen-cluster__resting` sits beside `.sb-screen-cluster__notice` in fixed order; the band
+toggles `hidden` on the two siblings, so a notice arriving or clearing swaps words only — 56 px
+band, 0 px shift (NFR-53 node identity). `band[data-state]` = `notice` | `resting` | `empty`.
+
+| `clusterStatus` | key | string | dot token | tone |
+| --- | --- | --- | --- | --- |
+| `synced` | `screens.cluster.session.resting.synced` | `Session healthy · all devices in sync` | `--color-status-success` | success |
+| `syncing` | `screens.cluster.session.resting.syncing` | `Catching up · changes are on their way` | `--color-status-info` | info |
+| `joining` | `screens.cluster.session.resting.joining` | `Joining · the session snapshot is on its way` | `--color-status-info` | info |
+| `no quorum` | `screens.cluster.session.resting.noQuorum` | `No quorum · recording continues, writes wait` | `--color-status-warning` | warning |
+| `reconnecting` | `screens.cluster.session.resting.reconnecting` | `Reconnecting · the session keeps running here` | `--color-status-warning` | warning |
+| `degraded` | `screens.cluster.session.resting.degraded` | `Degraded · a device is behind, data may lag` | `--color-status-warning` | warning |
+| `error` | `screens.cluster.session.resting.error` | `Sync error · an exchange with a device failed` | `--color-status-danger` | danger |
+
+An unknown word prints as-is with the neutral dot (`--color-text-disabled`); an empty or
+`no session` word while a session exists leaves both rows hidden (`band[data-state="empty"]`).
+Without a session the band stays out of the DOM (unchanged). No frame is redrawn — Penpot is
+paused since 2026-12-20; this record is the source.

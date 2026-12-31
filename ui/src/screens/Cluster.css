@@ -593,6 +593,55 @@
   overflow-wrap: anywhere;
 }
 
+/* Issue 697: the band's resting line — the band's empty state, not a notice;
+ * the notice row's anatomy so a notice arriving or clearing swaps words only. */
+.sb-screen-cluster__resting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* 8 px state dot (the notice row's own): the tint is the scan aid, the label
+ * beside it carries the sentence (style-guide §2 rule 3). */
+.sb-screen-cluster__resting-dot {
+  flex: 0 0 auto;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-disabled);
+}
+
+.sb-screen-cluster__resting[data-status="synced"] .sb-screen-cluster__resting-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-cluster__resting[data-status="syncing"] .sb-screen-cluster__resting-dot,
+.sb-screen-cluster__resting[data-status="joining"] .sb-screen-cluster__resting-dot {
+  background-color: var(--color-status-info);
+}
+
+.sb-screen-cluster__resting[data-status="degraded"] .sb-screen-cluster__resting-dot,
+.sb-screen-cluster__resting[data-status="no quorum"] .sb-screen-cluster__resting-dot,
+.sb-screen-cluster__resting[data-status="reconnecting"] .sb-screen-cluster__resting-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-cluster__resting[data-status="error"] .sb-screen-cluster__resting-dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-cluster__resting-label {
+  margin: 0;
+  min-inline-size: 0;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
 /* The screen's honest notes: no session yet, no peripheral in the inventory
  * (the NEARBY empty-note slot, issue 512). */
 .sb-screen-cluster__session-empty {

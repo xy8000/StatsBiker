@@ -169,4 +169,32 @@ describe("Cluster CSS contract", () => {
     expect(css).not.toContain("@keyframes");
     expect(css).not.toMatch(/animation\s*:/);
   });
+
+  it("styles the resting status line in the notice row's anatomy (issue 697)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    // The five dot tones of the head map plus the neutral default, tokens only.
+    expect(css).toContain("--color-status-success");
+    expect(css).toContain("--color-status-info");
+    expect(css).toContain("--color-status-warning");
+    expect(css).toContain("--color-status-danger");
+    expect(css).toContain("--color-text-disabled");
+    expect(css).toMatch(
+      /\.sb-screen-cluster__resting-dot\s*\{[^}]*background-color:\s*var\(--color-text-disabled\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__resting\s*\{[^}]*gap:\s*var\(--space-2\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__resting-label\s*\{[^}]*font-size:\s*var\(--type-label\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__resting-label\s*\{[^}]*color:\s*var\(--color-text-primary\);/
+    );
+    // The band keeps its 56 px reservation and stays animation-free.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__band\s*\{[^}]*min-block-size:\s*56px;/
+    );
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toMatch(/animation\s*:/);
+  });
 });

@@ -55,6 +55,7 @@ import {
   refusalNoteText,
   refusalReasonText,
   refusedOnlyPeers,
+  restingText,
   roleWord,
   rowShortIdText,
   shortIdText
@@ -3074,6 +3075,17 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     "screens.cluster.session.notice.record_only"
   ];
 
+  // Issue 697: the band's resting line — one copy key per settled head word.
+  const RESTING_WORDS: readonly (readonly [string, StringKey])[] = [
+    ["synced", "screens.cluster.session.resting.synced"],
+    ["syncing", "screens.cluster.session.resting.syncing"],
+    ["joining", "screens.cluster.session.resting.joining"],
+    ["no quorum", "screens.cluster.session.resting.noQuorum"],
+    ["reconnecting", "screens.cluster.session.resting.reconnecting"],
+    ["degraded", "screens.cluster.session.resting.degraded"],
+    ["error", "screens.cluster.session.resting.error"]
+  ];
+
   const sessionOf = (state: ClusterStateDto): NonNullable<ClusterStateDto["session"]> => {
     const session = state.session;
     if (session === null || session === undefined) throw new Error("fixture has no session");
@@ -3114,6 +3126,10 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
       expect(noticeText(kind)).toBe(t(key));
     }
     expect(noticeText("odd")).toBe("odd");
+    for (const [word, key] of RESTING_WORDS) {
+      expect(restingText(word), word).toBe(t(key));
+    }
+    expect(restingText("weird")).toBe("weird");
   });
 
   it("renders the pre-ride session: the status head carries the role and quorum chip, LEASES without an active permit", async () => {
@@ -3172,11 +3188,19 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(known?.querySelector("sb-button-secondary")).toBeNull();
     expect(known?.querySelector(".sb-link-bars")).toBeNull();
 
-    // No notice: the reserved band stays (56 px) and holds nothing.
+    // Issue 697: with no notice the reserved band (56 px) holds the resting
+    // status line for the settled head word (the fixture is `synced`).
     const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
     expect(band).not.toBeNull();
     expect(band?.getAttribute("data-notice")).toBe("");
+    expect(band?.dataset.state).toBe("resting");
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.hidden).toBe(true);
+    const resting = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    expect(resting?.hidden).toBe(false);
+    expect(resting?.dataset.status).toBe("synced");
+    expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe(
+      "Session healthy · all devices in sync"
+    );
   });
 
   it("renders the running session with the active permit and the notice band", async () => {
@@ -3188,7 +3212,12 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
       t("screens.cluster.session.notice.role_change")
     );
-    expect(screen.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
+    // Issue 697: a notice hides the resting row; the band holds one row only.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__band")?.dataset.state).toBe(
+      "notice"
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
       "Quorum 2 of 3"
     );
     // CLU-07: the owner + active permit with fence and TTL state.
@@ -3233,6 +3262,16 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     await flush();
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.hidden).toBe(true);
     expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe("");
+    // Issue 697: the resting row returns with the settled word (`degraded`).
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__band")?.dataset.state).toBe(
+      "resting"
+    );
+    const resting = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    expect(resting?.hidden).toBe(false);
+    expect(resting?.dataset.status).toBe("degraded");
+    expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe(
+      "Degraded · a device is behind, data may lag"
+    );
   });
 
   it("words every notice kind in the band", async () => {
@@ -3436,5 +3475,123 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
         .querySelector('.sb-screen-cluster__lease[data-kind="lease"] .sb-screen-cluster__lease-state')
         ?.textContent
     ).toBe("stale");
+  });
+
+  it("words the resting band line for every settled word (issue 697)", async () => {
+    for (const [word, key] of RESTING_WORDS) {
+      Cluster.unmount();
+      document.body.replaceChildren();
+      const state = defaultState();
+      sessionOf(state).notice = null;
+      state.clusterStatus = word;
+      const { screen } = await mountReady(state);
+      const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
+      const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+      const notice = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+      const resting = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+      const label = screen.querySelector(".sb-screen-cluster__resting-label");
+      expect(notice?.hidden, word).toBe(true);
+      expect(resting?.hidden, word).toBe(false);
+      expect(resting?.dataset.status, word).toBe(word);
+      expect(label?.textContent, word).toBe(t(key));
+      expect(band?.dataset.state, word).toBe("resting");
+      // Head/band agreement: the band prints the same settled word as the head.
+      expect(resting?.dataset.status, word).toBe(status?.dataset.status);
+    }
+  });
+
+  it("swaps the notice and resting rows keeping node identity and one visible row (issue 697)", async () => {
+    const { screen } = await mountReady(connectedState());
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    const noticeRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    const restingRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    const restingLabel = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting-label");
+    const noticeLabel = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice-label");
+    const visibleRows = (): HTMLElement[] =>
+      [
+        ...screen.querySelectorAll<HTMLElement>(
+          ".sb-screen-cluster__notice, .sb-screen-cluster__resting"
+        )
+      ].filter((el) => !el.hidden);
+    expect(visibleRows()).toHaveLength(1);
+
+    // The notice clears: the resting row takes over with the settled word.
+    const cleared = connectedState();
+    sessionOf(cleared).notice = null;
+    screen.applyState(cleared);
+    await flush();
+    expect(band?.dataset.state).toBe("resting");
+    expect(noticeRow?.hidden).toBe(true);
+    expect(restingRow?.hidden).toBe(false);
+    expect(restingRow?.dataset.status).toBe("degraded");
+    expect(restingLabel?.textContent).toBe(t("screens.cluster.session.resting.degraded"));
+    expect(visibleRows()).toHaveLength(1);
+
+    // A notice arrives again: the resting row hides, the notice row is the one row.
+    const withNotice = connectedState();
+    sessionOf(withNotice).notice = { kind: "record_only", severity: "info", atMs: 1798342700000 };
+    screen.applyState(withNotice);
+    await flush();
+    expect(band?.dataset.state).toBe("notice");
+    expect(restingRow?.hidden).toBe(true);
+    expect(restingRow?.dataset.status).toBeUndefined();
+    expect(restingLabel?.textContent).toBe("");
+    expect(noticeRow?.hidden).toBe(false);
+    expect(noticeLabel?.textContent).toBe(t("screens.cluster.session.notice.record_only"));
+    expect(visibleRows()).toHaveLength(1);
+
+    // Four 1 Hz repaints with an unchanged settled word keep every node (NFR-53).
+    for (let tick = 0; tick < 4; tick += 1) {
+      const answer = connectedState();
+      sessionOf(answer).notice = null;
+      answer.clusterState = tick % 2 === 0 ? "degraded" : "syncing";
+      screen.applyState(answer);
+      await flush();
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__band")).toBe(band);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")).toBe(noticeRow);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")).toBe(restingRow);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting-label")).toBe(
+        restingLabel
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice-label")).toBe(
+        noticeLabel
+      );
+      expect(restingRow?.dataset.status).toBe("degraded");
+      expect(visibleRows()).toHaveLength(1);
+    }
+  });
+
+  it("leaves the band empty for an empty or no-session word and passes an unknown word through (issue 697)", async () => {
+    for (const word of ["", CLUSTER_STATUS_NO_SESSION]) {
+      Cluster.unmount();
+      document.body.replaceChildren();
+      const state = defaultState();
+      sessionOf(state).notice = null;
+      state.clusterStatus = word;
+      const { screen } = await mountReady(state);
+      const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")?.hidden, word).toBe(
+        true
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")?.hidden, word).toBe(
+        true
+      );
+      expect(band?.dataset.state, word).toBe("empty");
+      expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent, word).toBe("");
+      expect(
+        screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")?.dataset.status,
+        word
+      ).toBeUndefined();
+    }
+    Cluster.unmount();
+    document.body.replaceChildren();
+    const weird = defaultState();
+    sessionOf(weird).notice = null;
+    weird.clusterStatus = "weird";
+    const { screen } = await mountReady(weird);
+    const resting = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    expect(resting?.hidden).toBe(false);
+    expect(resting?.dataset.status).toBe("weird");
+    expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe("weird");
   });
 });

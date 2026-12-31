@@ -270,6 +270,23 @@ export function noticeText(kind: string): string {
   return key === undefined ? kind : t(key);
 }
 
+/** Issue 697: the band's resting line — clusterStatus word -> copy, unknown as-is. */
+const RESTING_KEYS: Readonly<Record<string, StringKey>> = {
+  synced: "screens.cluster.session.resting.synced",
+  syncing: "screens.cluster.session.resting.syncing",
+  joining: "screens.cluster.session.resting.joining",
+  "no quorum": "screens.cluster.session.resting.noQuorum",
+  reconnecting: "screens.cluster.session.resting.reconnecting",
+  degraded: "screens.cluster.session.resting.degraded",
+  error: "screens.cluster.session.resting.error"
+};
+
+/** The band's resting status sentence for a settled clusterStatus word. */
+export function restingText(status: string): string {
+  const key = RESTING_KEYS[status];
+  return key === undefined ? status : t(key);
+}
+
 const DEVICE_KIND_KEYS: Readonly<Record<string, StringKey>> = {
   trainer: "screens.preRideCheck.deviceRole.control",
   control: "screens.preRideCheck.deviceRole.control",
@@ -801,6 +818,8 @@ interface ClusterParts {
   bandNotice: HTMLDivElement;
   bandDot: HTMLSpanElement;
   bandLabel: HTMLParagraphElement;
+  bandResting: HTMLDivElement;
+  restingLabel: HTMLParagraphElement;
   membersSection: HTMLElement;
   membersTable: HTMLDivElement;
   membersColumns: HTMLDivElement;
@@ -1086,6 +1105,7 @@ export class ScreenCluster extends SbElement {
     });
 
     const session = dto.session ?? null;
+    const statusRaw = String(dto.clusterStatus ?? "").trim();
     this.renderStatus(parts, dto);
     const memberRows = clusterMemberRows(dto);
     const nonmemberRows = clusterNotInClusterRows(dto);
@@ -1109,7 +1129,7 @@ export class ScreenCluster extends SbElement {
       if (clusterRememberedRows(dto).length > 0) blocks.push(parts.rememberedSection);
     }
     parts.sections.replaceChildren(...blocks);
-    if (session !== null) this.renderSession(parts, session);
+    if (session !== null) this.renderSession(parts, session, statusRaw);
   }
 
   // ---- the big cluster status head (issue 668, design comment §3) ----------
@@ -1397,23 +1417,41 @@ export class ScreenCluster extends SbElement {
   /** The session parts of the screen: the notice band and the LEASES table;
    * the quorum chip, the drop rule's `reconnecting cluster` word and the
    * aggregate word live in the big status head (issue 668). */
-  private renderSession(parts: ClusterParts, session: ClusterSessionDto): void {
-    this.renderBand(parts, session);
+  private renderSession(parts: ClusterParts, session: ClusterSessionDto, statusRaw: string): void {
+    this.renderBand(parts, session, statusRaw);
     this.renderLeases(parts, session);
   }
 
-  /** CLU-12: the reserved 56 px band holds one notice (or none) — never a stack. */
-  private renderBand(parts: ClusterParts, session: ClusterSessionDto): void {
+  /** CLU-12 / issue 697: the reserved 56 px band holds exactly one visible
+   * row — a notice while one is open, the resting status line otherwise,
+   * never a stack. Both rows are persistent siblings toggled by `hidden`, so
+   * a notice arriving or clearing moves no box (NFR-53 node identity, 0 px). */
+  private renderBand(parts: ClusterParts, session: ClusterSessionDto, statusRaw: string): void {
     const notice = session.notice ?? null;
     parts.band.dataset.notice = notice === null ? "" : notice.kind;
     parts.bandNotice.hidden = notice === null;
-    if (notice === null) {
-      parts.bandLabel.textContent = "";
+    if (notice !== null) {
+      parts.bandNotice.dataset.kind = notice.kind;
+      parts.bandNotice.dataset.severity = notice.severity;
+      parts.bandLabel.textContent = noticeText(notice.kind);
+      parts.bandResting.hidden = true;
+      parts.restingLabel.textContent = "";
+      delete parts.bandResting.dataset.status;
+      parts.band.dataset.state = "notice";
       return;
     }
-    parts.bandNotice.dataset.kind = notice.kind;
-    parts.bandNotice.dataset.severity = notice.severity;
-    parts.bandLabel.textContent = noticeText(notice.kind);
+    parts.bandLabel.textContent = "";
+    if (statusRaw !== "" && statusRaw !== CLUSTER_STATUS_NO_SESSION) {
+      parts.bandResting.hidden = false;
+      parts.bandResting.dataset.status = statusRaw;
+      parts.restingLabel.textContent = restingText(statusRaw);
+      parts.band.dataset.state = "resting";
+      return;
+    }
+    parts.bandResting.hidden = true;
+    parts.restingLabel.textContent = "";
+    delete parts.bandResting.dataset.status;
+    parts.band.dataset.state = "empty";
   }
 
   /** CLU-15 / CLU-19: the peripheral inventory with score bars, owner +
@@ -2140,7 +2178,19 @@ export class ScreenCluster extends SbElement {
     const bandLabel = document.createElement("p");
     bandLabel.className = "sb-screen-cluster__notice-label";
     bandNotice.append(bandDot, bandLabel);
-    band.append(bandNotice);
+    // Issue 697: the band's resting status row — a second persistent sibling,
+    // appended after the notice row in fixed order, so the band swaps words by
+    // toggling `hidden` and never rebuilds its children.
+    const bandResting = document.createElement("div");
+    bandResting.className = "sb-screen-cluster__resting";
+    bandResting.hidden = true;
+    const restingDot = document.createElement("span");
+    restingDot.className = "sb-screen-cluster__resting-dot";
+    restingDot.setAttribute("aria-hidden", "true");
+    const restingLabel = document.createElement("p");
+    restingLabel.className = "sb-screen-cluster__resting-label";
+    bandResting.append(restingDot, restingLabel);
+    band.append(bandNotice, bandResting);
 
     // ---- the two device lists (issue 668, design comment §4) --------------
     const buildList = (
@@ -2368,6 +2418,8 @@ export class ScreenCluster extends SbElement {
       bandNotice,
       bandDot,
       bandLabel,
+      bandResting,
+      restingLabel,
       membersSection: members.section,
       membersTable: members.table,
       membersColumns: members.columns,
