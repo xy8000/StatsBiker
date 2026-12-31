@@ -588,12 +588,14 @@ wanted, `WHAT TRUST MEANS` was "compleatly over the top", `Wired`/`Wi-Fi` is kno
 technical ids are noise. The screen now follows the one-table layout of issue 632:
 
 - **One device table, one row per device.** Section order: notice band (when a session runs) →
-  `Devices` → `Leases`; the session's quiet lines (`reconnecting cluster`, `STORE —`) sit under
+  `Devices` → `Leases`; the session's quiet line (`reconnecting cluster`) sits under
   LEASES. The `Devices` section line carries the label on the left and the quorum chip (with its
   `held` / `no quorum` word) and the cluster state word on the right. Rows: this device → paired
   (DTO order) → nearby-only → refused-only → remembered-only (KNOWN); a device appears exactly
   once (a paired peer that is also discovered is one paired row, a refused-only peer that is also
   discovered is one refused row, a remembered entry already listed is skipped).
+
+2026-12-31 (issue 693): the STORE — line is removed from the built screen (operator decision).
 - **Columns (wide).** Caption row `DEVICE · ROLE · CONNECTION · STATE · PAIRED` (11/600 uppercase
   `color.text.secondary`, one 16 px line, 8 px above the first row); the caption cells and the row
   slots share one grid definition, the `--cluster-row-columns` layout custom property of
