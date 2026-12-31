@@ -32,7 +32,7 @@ use std::time::Duration;
 use sb_ipc::{ClusterStateDto, ErrorDto, cluster_state_dto};
 use sb_ports::{
     ClockPort, ClusterApplySink, ClusterKeepAlivePort, ClusterServicePort, KnownDevice,
-    PublishedPeripheral,
+    LiveNotificationPort, NotificationRole, PublishedPeripheral, RideNotification,
 };
 
 /// How often the `sb-cluster` lane refreshes discovery and looks at the link
@@ -98,6 +98,27 @@ struct ClusterInner {
     /// The last background state the platform accepted: `None` until the
     /// first pass is accepted, so the lane edge-triggers the port.
     background: Mutex<Option<bool>>,
+    /// The live ride notification port for the mirror role (PLT-22, CLU-10;
+    /// issue #699): the shell sets the shared background port at build; a
+    /// runtime constructed directly keeps the silent default.
+    live_notification: Mutex<Arc<dyn LiveNotificationPort + Send + Sync>>,
+    /// The mirror's pending / not-applied rule (issue #699), observed once
+    /// per lane pass.
+    notification: Mutex<sb_app::MirrorNotificationTracker>,
+}
+
+/// The silent notification port of a cluster runtime built without the shell
+/// (the tests that do not exercise notifications): every call is refused.
+struct NoLiveNotification;
+
+impl LiveNotificationPort for NoLiveNotification {
+    fn set_live_notification(
+        &self,
+        _role: NotificationRole,
+        _notification: Option<&RideNotification>,
+    ) -> bool {
+        false
+    }
 }
 
 impl ClusterInner {
@@ -279,7 +300,7 @@ impl ClusterInner {
                 }
             }
         };
-        let held = match service {
+        let held = match &service {
             Some(service) => {
                 service.refresh_discovery();
                 // CLU-15: the inventory is refreshed at least every pass (≥ 1 Hz);
@@ -299,6 +320,58 @@ impl ClusterInner {
             None => false,
         };
         self.apply_background(held);
+        self.publish_live_notification(service.as_ref());
+    }
+
+    /// PLT-22, CLU-10 (issue #699): the mirror's live notification — the
+    /// replicated session ride hosted by another member, rendered by the one
+    /// Rust renderer through the mirror tracker. No ride, a finished ride or
+    /// this member being the host clears the mirror notification.
+    fn publish_live_notification(
+        &self,
+        service: Option<&Arc<dyn ClusterServicePort + Send + Sync>>,
+    ) {
+        let now_ms = self.clock.epoch_millis() as i64;
+        let view = service.and_then(|service| {
+            let snapshot = service.snapshot();
+            let session_state = snapshot.session.as_ref()?;
+            let session = sb_app::session_view(session_state, now_ms);
+            let read = service.session_document()?;
+            let members: Vec<(String, String)> = session
+                .members
+                .iter()
+                .map(|member| (member.device_id.clone(), member.name.clone()))
+                .collect();
+            let ride = sb_app::cluster_ride_view(&read, &members)?;
+            if ride.host_device_id == snapshot.this_device.id {
+                return None;
+            }
+            sb_app::mirror_view(&ride, &session)
+        });
+        let notification = {
+            let mut tracker = self
+                .notification
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            tracker.observe(view.as_ref(), now_ms)
+        };
+        let port = Arc::clone(
+            &self
+                .live_notification
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let _ = port.set_live_notification(NotificationRole::Mirror, notification.as_ref());
+    }
+
+    /// CLU-10 (issue #699): a mirror's notification action press enters the
+    /// pending rule; the next pass renders the inert `Pause…` / `Continue…`.
+    fn note_notification_action(&self, action: sb_app::LiveAction, now_ms: i64) {
+        let mut tracker = self
+            .notification
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tracker.press(action, now_ms);
     }
 
     /// Edge-trigger the cluster keep-alive port: a state equal to the last
@@ -336,14 +409,22 @@ impl RunnerWake {
     }
 
     fn wait(&self, timeout: Duration) {
-        let signalled = self
+        let mut signalled = self
             .signalled
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *signalled {
+            *signalled = false;
             return;
         }
-        let _ = self.signal.wait_timeout(signalled, timeout);
+        let mut signalled = self
+            .signal
+            .wait_timeout(signalled, timeout)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0;
+        // Issue #699: a wake is consumed by the pass it wakes (shutdown keeps
+        // the stop flag, so a consumed wake never loses the shutdown).
+        *signalled = false;
     }
 }
 
@@ -432,6 +513,8 @@ impl ClusterRuntime {
                 poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
+                live_notification: Mutex::new(Arc::new(NoLiveNotification)),
+                notification: Mutex::new(sb_app::MirrorNotificationTracker::new()),
             }),
             runner: Mutex::new(None),
             lane_starts: AtomicU64::new(0),
@@ -465,10 +548,43 @@ impl ClusterRuntime {
                 poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
+                live_notification: Mutex::new(Arc::new(NoLiveNotification)),
+                notification: Mutex::new(sb_app::MirrorNotificationTracker::new()),
             }),
             runner: Mutex::new(None),
             lane_starts: AtomicU64::new(0),
         }
+    }
+
+    /// Set the live-notification port the mirror role pushes through
+    /// (PLT-22, CLU-10; issue #699): called once from `Shell::build` with the
+    /// shared background port.
+    pub fn set_live_notification(&self, port: Arc<dyn LiveNotificationPort + Send + Sync>) {
+        *self
+            .inner
+            .live_notification
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = port;
+    }
+
+    /// CLU-10 (issue #699): a mirror's notification action press enters the
+    /// pending rule and wakes the cluster lane so `Pause…` posts at once.
+    pub fn note_notification_action(&self, action: sb_app::LiveAction, now_ms: i64) {
+        self.inner.note_notification_action(action, now_ms);
+        let runner = self
+            .runner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(runner) = runner.as_ref() {
+            runner.wake.wake();
+        }
+    }
+
+    /// One pass of the background lane driven by a test (issue #699): the
+    /// same `pass` the lane thread runs every second.
+    #[cfg(test)]
+    pub(crate) fn pass_once(&self) {
+        self.inner.pass();
     }
 
     /// Install the shell's receiver of committed remote applies (issue 692):
@@ -564,6 +680,16 @@ impl ClusterRuntime {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let _ = self.inner.keep_alive.set_cluster_active(false);
+        // PLT-22, CLU-10 (issue #699): the mirrored ride's notification goes
+        // with the lane; the owner's notification is the ride's own lifecycle.
+        let port = Arc::clone(
+            &self
+                .inner
+                .live_notification
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let _ = port.set_live_notification(NotificationRole::Mirror, None);
     }
 
     fn stop(&self) {

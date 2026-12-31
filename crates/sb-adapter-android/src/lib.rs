@@ -35,6 +35,7 @@ mod background;
 mod bridge;
 mod cluster;
 mod document_write;
+mod notifications;
 mod probe;
 mod radio;
 mod screen_awake;
@@ -47,8 +48,14 @@ pub use cluster::cluster_identity_seed;
 pub use document_write::AndroidDocumentWrite;
 pub use probe::AndroidProbe;
 #[cfg(target_os = "android")]
-pub use radio::bind_jni;
+pub fn bind_jni() {
+    radio::bind_jni();
+    notifications::bind_jni();
+}
 pub use radio::{deliver_word, install_sink};
+#[cfg(target_os = "android")]
+pub use notifications::install_sink as install_action_sink;
+pub use notifications::{deliver_word as deliver_action_word, payload as notification_payload};
 pub use screen_awake::AndroidScreenAwake;
 
 // The crate denies unsafe code; the one JNI entry point (`jni_bridge`, Android

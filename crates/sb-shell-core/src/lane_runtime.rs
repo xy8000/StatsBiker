@@ -218,6 +218,30 @@ impl sb_ports::RadioSignalSink for LaneRadioSink {
     }
 }
 
+/// The sink of the notification action receiver (PLT-22, issue #699): the
+/// Kotlin `RideActionReceiver` reports a pressed action over JNI, the bridge
+/// maps the word and forwards it here, and this posts the job to the session
+/// lane — the Android thread never waits for a ride.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub(super) struct LaneNotificationActionSink {
+    pub(super) lane: std::sync::Weak<Lane>,
+}
+
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+impl sb_ports::NotificationActionSink for LaneNotificationActionSink {
+    fn forward(&self, action: sb_ports::NotificationAction) {
+        let Some(lane) = self.lane.upgrade() else {
+            return;
+        };
+        let _ = lane.tx.send(Msg::Job {
+            name: "notification action",
+            job: Box::new(move |inner: &mut ShellInner| {
+                let _ = inner.notification_action(action);
+            }),
+        });
+    }
+}
+
 /// Wait at most `grace` for a thread's `done` signal; join it when it
 /// finished, drop the handle (detach) when the grace ran out (#281).
 pub(super) fn finish_thread(

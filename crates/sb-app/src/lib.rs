@@ -49,6 +49,7 @@ pub mod link_state;
 pub mod live;
 pub mod memory;
 pub mod notices;
+pub mod notifications;
 pub mod pairing;
 pub mod planned;
 pub mod readings;
@@ -153,6 +154,10 @@ pub use live::{
 };
 pub use memory::{DeviceMemory, reconnect_order, remembered_identity};
 pub use notices::{NoticeView, notice_body, notice_title};
+pub use notifications::{
+    LiveAction, LiveRideView, LiveRole, Metric, MirrorNotificationTracker, NOT_APPLIED_TIMEOUT_MS,
+    NOT_APPLIED_WINDOW_MS, format_duration, mirror_view, owner_view, render,
+};
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use readings::{
