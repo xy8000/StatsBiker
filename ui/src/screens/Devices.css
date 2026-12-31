@@ -485,7 +485,6 @@
   font-weight: 600;
   line-height: 1.4667;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-screen-devices__device-meta,
@@ -614,7 +613,6 @@
   /* 24 px line box over the 18 px section-title step. */
   line-height: 1.3334;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-screen-devices__panel-meta {

@@ -33,6 +33,7 @@ import "./DeviceRow.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
 import { SbElement, type BoolProps, type TextProps } from "../lib/element";
+import { writeNameCell } from "../lib/nameCell";
 
 export type DeviceTone = "brand" | "success" | "warning" | "danger";
 
@@ -105,6 +106,7 @@ export class DeviceRow extends SbElement {
     const parts = this.ensureParts();
 
     this.writeSlots(parts, { name: this.name, meta: this.meta });
+    writeNameCell(parts.name, this.name);
 
     const stateHidden = this.state === "";
     parts.state.hidden = stateHidden;

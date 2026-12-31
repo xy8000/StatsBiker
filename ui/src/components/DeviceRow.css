@@ -5,8 +5,8 @@
  * 16/600 in color.text.primary at x 32, the meta line 13/400 in
  * color.text.secondary at x 32 under it, the state word 12/600 right-aligned
  * at the row end and the full-width 1 px color.border.subtle rule at the
- * bottom. Fluid width (NFR-63); nothing truncates — a long name or meta wraps
- * and grows the row.
+ * bottom. Fluid width (NFR-63): the name is one line with an ellipsis
+ * (`.sb-name-cell`, issue 732); the meta wraps and grows the row.
  *
  * Tone: the master draws the dot in color.status.success and the state word in
  * color.accent.brand; the tone overrides (component-inventory 2026-12-14) move
@@ -57,7 +57,6 @@
   font-weight: 600;
   line-height: 1.3334;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-device-row__meta {

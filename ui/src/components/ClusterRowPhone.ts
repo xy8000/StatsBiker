@@ -34,6 +34,7 @@
 import "./ClusterRowPhone.css";
 import { t } from "../copy/strings";
 import { SbElement, type TextProps } from "../lib/element";
+import { writeNameCell } from "../lib/nameCell";
 
 interface ClusterRowPhoneParts {
   dot: HTMLSpanElement;
@@ -97,6 +98,7 @@ export class ClusterRowPhone extends SbElement {
     const parts = this.ensureParts();
 
     this.writeSlots(parts, { name: this.name, meta: this.meta, state: this.state });
+    writeNameCell(parts.name, this.name);
   }
 
   private ensureParts(): ClusterRowPhoneParts {

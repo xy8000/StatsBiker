@@ -818,6 +818,9 @@ describe("Devices wide table and regulation line (UI-34)", () => {
     expect(kickr.getAttribute("tabindex")).toBe("0");
     expect(kickr.querySelector('[data-column="category"]')?.textContent).toBe("Trainer");
     expect(kickr.querySelector(".sb-screen-devices__device-name")?.textContent).toBe("Wahoo Kickr");
+    const kickrName = kickr.querySelector<HTMLElement>(".sb-screen-devices__device-name");
+    expect(kickrName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(kickrName?.getAttribute("title")).toBe("Wahoo Kickr");
     expect(kickr.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe("Control");
     const connector = kickr.querySelector('.sb-screen-devices__connection-cell');
     expect(connector?.getAttribute("data-tone")).toBe("success");
@@ -975,6 +978,13 @@ describe("Devices wide table and regulation line (UI-34)", () => {
       "true"
     );
     expect(panel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe("Wahoo Kickr");
+    const panelTitle = panel?.querySelector<HTMLElement>(".sb-screen-devices__panel-title");
+    expect(panelTitle?.classList.contains("sb-name-cell")).toBe(true);
+    expect(panelTitle?.getAttribute("title")).toBe("Wahoo Kickr");
+    const priorityName = panel?.querySelector<HTMLElement>(".sb-screen-devices__priority-name");
+    expect(priorityName).not.toBeNull();
+    expect(priorityName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(priorityName?.getAttribute("title")).toBe(priorityName?.textContent);
     expect(panel?.querySelector(".sb-screen-devices__panel-meta")?.textContent).toBe(
       "Trainer · Control"
     );

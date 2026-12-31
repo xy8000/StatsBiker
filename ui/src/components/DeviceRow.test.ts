@@ -38,7 +38,7 @@ describe("DeviceRow rendering", () => {
     expect(el.classList.contains("sb-device-row")).toBe(true);
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-device-row__dot",
-      "sb-device-row__name",
+      "sb-device-row__name sb-name-cell",
       "sb-device-row__meta",
       "sb-device-row__state"
     ]);
@@ -139,6 +139,21 @@ describe("DeviceRow rendering", () => {
     await flush();
     expect(el.busy).toBe(true);
     expect(el.querySelector(".sb-device-row__state .sb-spinner")).not.toBeNull();
+  });
+  it("marks the name as a one-line name cell with the full name in title (issue 732)", async () => {
+    const long = "Garmin HRM-Pro Plus Heart Rate Monitor:1234567890";
+    const el = create({ ...deviceRowFixture, name: long });
+    await flush();
+    const name = el.querySelector<HTMLElement>(".sb-device-row__name");
+    expect(name?.classList.contains("sb-name-cell")).toBe(true);
+    expect(name?.textContent).toBe(long);
+    expect(name?.getAttribute("title")).toBe(long);
+
+    const sample = create();
+    await flush();
+    const sampleName = sample.querySelector<HTMLElement>(".sb-device-row__name");
+    expect(sampleName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(sampleName?.getAttribute("title")).toBe(t("components.deviceRow.name"));
   });
 });
 
