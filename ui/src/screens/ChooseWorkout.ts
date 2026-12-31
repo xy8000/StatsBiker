@@ -91,6 +91,7 @@ import {
   type WorkoutSummaryDto
 } from "../ipc";
 import { SbElement, type TextProps } from "../lib/element";
+import { createMountedRefresh, type MountedRefresh } from "../lib/mountedRefresh";
 import { formatDuration, formatKj } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
 import {
@@ -376,6 +377,34 @@ export class ScreenChooseWorkout extends SbElement {
     if (value !== null) this.#error = null;
     this.#libraryError = value === null ? null : libraryErrorOf(value);
     this.requestRender();
+  }
+
+  /**
+   * Apply a changed polled `workout_library` (issue 714) without a remount:
+   * the rows repaint on the same screen; an open detail, an in-flight repeat
+   * edit and the import dialog stay. A focused row (rebuilt from the DTO) or
+   * a control inside the screen keeps focus.
+   */
+  applyRefreshed(value: WorkoutLibraryDto): void {
+    const focused = document.activeElement as Element;
+    const inDetail = focused.closest(".sb-screen-choose-workout__detail") !== null;
+    const row = inDetail ? null : focused.closest<HTMLElement>(".sb-screen-choose-workout__row");
+    const rowId = row === null ? null : (row.dataset.workoutId as string);
+    this.dto = value;
+    if (rowId !== null) {
+      queueMicrotask(() => {
+        const next = this.findRow(rowId);
+        if (next === null) return;
+        const target = next.querySelector<HTMLElement>(
+          "button.sb-screen-choose-workout__wide-row, sb-list-tile"
+        ) as HTMLElement;
+        target.focus();
+      });
+      return;
+    }
+    if (this.contains(focused)) {
+      queueMicrotask(() => (focused as HTMLElement).focus());
+    }
   }
 
   /** The failed library read, or null. */
@@ -1331,6 +1360,7 @@ if (!customElements.get("sb-screen-choose-workout")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenChooseWorkout | null = null;
+let refresh: MountedRefresh | null = null;
 
 function load(screen: ScreenChooseWorkout): void {
   workoutLibrary().then(
@@ -1360,6 +1390,13 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   active = screen;
   root.replaceChildren(screen);
   load(screen);
+  refresh?.stop();
+  refresh = createMountedRefresh(
+    workoutLibrary,
+    () => screen.dto,
+    (dto) => screen.applyRefreshed(dto)
+  );
+  refresh.start();
 }
 
 /** Accept a WorkoutLibraryDto the shell or a test delivers. */
@@ -1371,6 +1408,8 @@ export function update(dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  refresh?.stop();
+  refresh = null;
   active.retry = null;
   active.setFooterAction?.("", "", false);
   active.setFooterAction = null;

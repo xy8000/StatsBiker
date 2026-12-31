@@ -9,13 +9,14 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type HomeDto, type Transport } from "../ipc";
 import { ScreenHome, HOME_ACTIONS } from "./Home";
 import { deviceRoleLabel, deviceStateLabel } from "../lib/deviceStatus";
+import { MOUNTED_REFRESH_MS } from "../lib/mountedRefresh";
 import * as Home from "./Home";
 import type { ScreenContext } from "./screen";
 
@@ -775,5 +776,175 @@ describe("home screen — edge paths", () => {
     rejectRead({ message: "late home failure", retryable: false });
     await flush();
     expect(second.screen.isConnected).toBe(false);
+  });
+});
+
+describe("home screen mounted refresh (issue 714)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (document as unknown as { hidden?: unknown }).hidden;
+  });
+
+  function liveMounted(): {
+    root: HTMLElement;
+    screen: ScreenHome;
+    calls: string[];
+    setDto: (next: HomeDto) => void;
+    setFail: (next: boolean) => void;
+  } {
+    let current = fixtureDto();
+    let fail = false;
+    const calls: string[] = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "home_state") {
+        if (fail) return Promise.reject(new Error("home_state failed"));
+        return Promise.resolve(structuredClone(current));
+      }
+      return fixture(command, args);
+    });
+    const { root, screen } = mountHome();
+    return {
+      root,
+      screen,
+      calls,
+      setDto: (next) => {
+        current = next;
+      },
+      setFail: (next) => {
+        fail = next;
+      }
+    };
+  }
+
+  it("shows a replicated change on the open screen within one poll without a remount", async () => {
+    const live = liveMounted();
+    await flush();
+    expect(
+      live.screen.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent
+    ).toBe("Sweet Spot 3 × 10");
+
+    const changed = fixtureDto();
+    const entry = changed.plannedToday[0]!;
+    entry.name = "Replicated Sweet Spot";
+    const device = changed.devices[0]!;
+    device.name = "Kickr v6";
+    device.state = "connecting";
+    live.setDto(changed);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+
+    expect(live.root.querySelector("sb-screen-home")).toBe(live.screen);
+    expect(
+      live.screen.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent
+    ).toBe("Replicated Sweet Spot");
+    const firstDevice = live.screen.querySelector(".sb-screen-home__device");
+    expect(firstDevice?.querySelector(".sb-list-tile__title")?.textContent).toBe("Kickr v6");
+    expect(firstDevice?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.preRideCheck.deviceState.connecting")
+    );
+  });
+
+  it("a poll with an unchanged answer renders nothing", async () => {
+    const live = liveMounted();
+    await flush();
+    const render = vi.spyOn(
+      ScreenHome.prototype as unknown as { render: () => void },
+      "render"
+    );
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 10);
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+    render.mockRestore();
+    expect(live.screen.error).toBeNull();
+  });
+
+  it("a hidden document skips the poll tick and resumes when visible", async () => {
+    const live = liveMounted();
+    await flush();
+    const reads = (): number => live.calls.filter((command) => command === "home_state").length;
+    expect(reads()).toBe(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(reads()).toBe(1);
+
+    delete (document as unknown as { hidden?: unknown }).hidden;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it("unmount stops the poll and drops a late poll answer", async () => {
+    let reads = 0;
+    const deferred: { answer: ((dto: HomeDto) => void) | null } = { answer: null };
+    const calls: string[] = [];
+    setTransport((command) => {
+      calls.push(command);
+      if (command !== "home_state") return Promise.reject(new Error("unexpected command"));
+      reads += 1;
+      if (reads === 1) return Promise.resolve(fixtureDto());
+      return new Promise<HomeDto>((resolve) => {
+        deferred.answer = resolve;
+      });
+    });
+    const { screen } = mountHome();
+    await flush();
+    expect(reads).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+
+    Home.unmount();
+    await flush();
+    const changed = fixtureDto();
+    changed.plannedToday[0]!.name = "Late replicated";
+    deferred.answer?.(changed);
+    await flush();
+    expect(screen.dto?.plannedToday[0]?.name).not.toBe("Late replicated");
+
+    const after = calls.length;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(calls).toHaveLength(after);
+  });
+
+  it("keeps the last values and no error state when a poll read fails", async () => {
+    const live = liveMounted();
+    await flush();
+    live.setFail(true);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 2);
+    await flush();
+    expect(live.screen.error).toBeNull();
+    expect(live.screen.dto?.plannedToday[0]?.name).toBe("Sweet Spot 3 × 10");
+    expect(
+      live.screen.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent
+    ).toBe("Sweet Spot 3 × 10");
+  });
+
+  it("keeps focus on a control across a changed poll", async () => {
+    const live = liveMounted();
+    await flush();
+    const gear = live.screen.querySelector<HTMLButtonElement>(".sb-screen-header-phone__action");
+    gear?.focus();
+    expect(document.activeElement).toBe(gear);
+
+    const changed = fixtureDto();
+    changed.plannedToday[0]!.name = "Replicated Sweet Spot";
+    live.setDto(changed);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(document.activeElement).toBe(gear);
   });
 });

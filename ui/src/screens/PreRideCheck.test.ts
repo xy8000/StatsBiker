@@ -29,6 +29,7 @@ import {
   summaryCells
 } from "./PreRideCheck";
 import { deviceRoleLabel, deviceStateLabel, deviceTone } from "../lib/deviceStatus";
+import { MOUNTED_REFRESH_MS } from "../lib/mountedRefresh";
 import * as PreRideCheck from "./PreRideCheck";
 import type { ScreenContext } from "./screen";
 
@@ -1861,5 +1862,270 @@ describe("pre-ride check cluster poll (issue 696)", () => {
     await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
     await flush();
     expect(calls.filter((command) => command === "cluster_state")).toHaveLength(3);
+  });
+});
+
+describe("pre-ride check mounted refresh (issue 714)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (document as unknown as { hidden?: unknown }).hidden;
+  });
+
+  function liveMounted(wide = false): {
+    root: HTMLElement;
+    screen: ScreenPreRideCheck;
+    calls: string[];
+    setDto: (next: PreRideDto) => void;
+    setFail: (next: boolean) => void;
+  } {
+    let current = fixtureDto();
+    let fail = false;
+    const calls: string[] = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "pre_ride_check") {
+        if (fail) return Promise.reject(new Error("pre_ride_check failed"));
+        return Promise.resolve(structuredClone(current));
+      }
+      if (command === "save_settings") {
+        return new Promise<SaveSettingsAnswerDto>(() => undefined);
+      }
+      return fixture(command, args);
+    });
+    const root = document.createElement("div");
+    document.body.append(root);
+    PreRideCheck.mount(root, {
+      route: "preRide",
+      navigate: vi.fn(),
+      wide,
+      setHeader: vi.fn(),
+      setFooterAction: vi.fn()
+    });
+    const screen = root.querySelector("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    return {
+      root,
+      screen,
+      calls,
+      setDto: (next) => {
+        current = next;
+      },
+      setFail: (next) => {
+        fail = next;
+      }
+    };
+  }
+
+  it("shows a replicated FTP and control mode on the open screen within one poll without a remount", async () => {
+    const live = liveMounted();
+    await flush();
+    expect(
+      live.screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__value")?.textContent
+    ).toBe("225 W");
+    expect(live.screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe(
+      "erg"
+    );
+
+    const changed = withDto({
+      ftpW: 200,
+      effectiveFtpW: 200,
+      ftpIsDefault: true,
+      controlMode: "sim"
+    });
+    live.setDto(changed);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+
+    expect(live.root.querySelector("sb-screen-pre-ride-check")).toBe(live.screen);
+    expect(
+      live.screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__label")?.textContent
+    ).toBe(ftpRowLabel(changed));
+    expect(
+      live.screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__value")?.textContent
+    ).toBe("200 W");
+    const control = live.screen.querySelector("sb-segmented-control");
+    expect(control?.getAttribute("data-mode")).toBe("sim");
+    expect(
+      control?.querySelector(".sb-segmented-control__option-sim")?.getAttribute("aria-pressed")
+    ).toBe("true");
+  });
+
+  it("a poll with an unchanged answer renders nothing", async () => {
+    const live = liveMounted();
+    await flush();
+    const render = vi.spyOn(
+      ScreenPreRideCheck.prototype as unknown as { render: () => void },
+      "render"
+    );
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 10);
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+    render.mockRestore();
+    expect(live.screen.error).toBeNull();
+  });
+
+  it("a hidden document skips the poll tick and resumes when visible", async () => {
+    const live = liveMounted();
+    await flush();
+    const reads = (): number =>
+      live.calls.filter((command) => command === "pre_ride_check").length;
+    expect(reads()).toBe(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(reads()).toBe(1);
+
+    delete (document as unknown as { hidden?: unknown }).hidden;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it("unmount stops the poll and drops a late poll answer", async () => {
+    let reads = 0;
+    const deferred: { answer: ((dto: PreRideDto) => void) | null } = { answer: null };
+    const calls: string[] = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command !== "pre_ride_check") return fixture(command, args);
+      reads += 1;
+      if (reads === 1) return Promise.resolve(fixtureDto());
+      return new Promise<PreRideDto>((resolve) => {
+        deferred.answer = resolve;
+      });
+    });
+    const { screen } = mountScreen();
+    await flush();
+    expect(reads).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+
+    PreRideCheck.unmount();
+    await flush();
+    deferred.answer?.(withDto({ ftpW: 245 }));
+    await flush();
+    expect(screen.dto?.ftpW).toBe(225);
+
+    const after = calls.length;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(calls).toHaveLength(after);
+  });
+
+  it("keeps the last values and no error state when a poll read fails", async () => {
+    const live = liveMounted();
+    await flush();
+    live.setFail(true);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 2);
+    await flush();
+    expect(live.screen.error).toBeNull();
+    expect(live.screen.dto?.ftpW).toBe(225);
+    expect(
+      live.screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__value")?.textContent
+    ).toBe("225 W");
+  });
+
+  it("keeps a local control-mode override while a replicated FTP change lands", async () => {
+    const live = liveMounted();
+    await flush();
+    click(live.screen.querySelector(".sb-segmented-control__option-sim"));
+    await flush();
+    expect(live.screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe(
+      "sim"
+    );
+
+    live.setDto(withDto({ ftpW: 245, effectiveFtpW: 245, controlMode: "erg" }));
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+
+    expect(
+      live.screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__value")?.textContent
+    ).toBe("245 W");
+    expect(live.screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe(
+      "sim"
+    );
+  });
+
+  it("keeps a pending wide FTP edit and applies the polled DTO once the edit is cancelled", async () => {
+    const live = liveMounted(true);
+    await flush();
+    expect(ftpValue(live.screen)).toBe("225");
+
+    click(ftpStep(live.screen, 1));
+    await flush();
+    expect(live.screen.pendingFtp).toBe(226);
+    expect(ftpValue(live.screen)).toBe("226");
+
+    live.setDto(withDto({ ftpW: 245, effectiveFtpW: 245, controlMode: "sim" }));
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(live.screen.dto?.ftpW).toBe(225);
+    expect(live.screen.pendingFtp).toBe(226);
+    expect(ftpValue(live.screen)).toBe("226");
+    expect(live.screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe(
+      "erg"
+    );
+
+    live.screen.cancelEdits();
+    await flush();
+    expect(live.screen.pendingFtp).toBeNull();
+    expect(live.screen.dto?.ftpW).toBe(245);
+    expect(ftpValue(live.screen)).toBe("245");
+    expect(live.screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe(
+      "sim"
+    );
+  });
+
+  it("keeps focus on a control across a changed poll", async () => {
+    const live = liveMounted();
+    await flush();
+    const go = live.screen.querySelector<HTMLElement>("sb-button-primary");
+    go?.focus();
+    expect(document.activeElement).toBe(go);
+
+    live.setDto(withDto({ ftpW: 245 }));
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(document.activeElement).toBe(go);
+  });
+
+  it("recovers from the read error state when a poll answers", async () => {
+    const fixture = createFixtureTransport("default");
+    let first = true;
+    const changed = withDto({ ftpW: 245, effectiveFtpW: 245 });
+    setTransport((command, args) => {
+      if (command !== "pre_ride_check") return fixture(command, args);
+      if (first) {
+        first = false;
+        return Promise.reject(new Error("pre_ride_check failed"));
+      }
+      return Promise.resolve(structuredClone(changed));
+    });
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.error).not.toBeNull();
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__error")?.hidden
+    ).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(screen.error).toBeNull();
+    expect(screen.dto?.ftpW).toBe(245);
+    expect(
+      screen.querySelector(".sb-screen-pre-ride-check__ftp .sb-pref-row__value")?.textContent
+    ).toBe("245 W");
   });
 });

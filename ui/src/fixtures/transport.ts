@@ -1161,6 +1161,11 @@ export function createFixtureTransport(name: string): Transport {
   // way the core's store does — the poll agrees with every save instead of
   // reverting to the initial fixture.
   let athleteSettings: unknown = table.athlete_settings;
+  // Issue 714: the Home / ChooseWorkout / PreRideCheck screens poll their own
+  // reads now, so the harness remembers the rebuilt pre-ride check of the last
+  // `save_settings` answer the way the core's store does — the poll agrees with
+  // the save instead of reverting to the initial fixture FTP.
+  let preRideAfterSave: unknown = table.pre_ride_check;
   // The free-ride set (WKT-26, operator decision 2026-12-23): the harness
   // remembers the SIM ↔ ERG switch, the manual watt target and the SIM gear
   // (0..=9) so the `?route=workout&fixture=free` dev route and e2e drive
@@ -1583,6 +1588,7 @@ export function createFixtureTransport(name: string): Transport {
       const answer = structuredClone(table.save_settings) as SaveSettingsAnswerDto;
       answer.settings = withAthleteName(answer.settings) as AthleteSettingsDto;
       athleteSettings = answer.settings;
+      if (answer.preRide !== null) preRideAfterSave = structuredClone(answer.preRide);
       return Promise.resolve(answer);
     }
     if (command === "save_athlete_name") {
@@ -1972,6 +1978,9 @@ export function createFixtureTransport(name: string): Transport {
         retryable: false
       };
       return Promise.reject(errorFromDto(error));
+    }
+    if (command === "pre_ride_check") {
+      return Promise.resolve(withSyncRecords(structuredClone(preRideAfterSave)));
     }
     const answer = structuredClone(table[command]);
     return Promise.resolve(withSyncRecords(answer));

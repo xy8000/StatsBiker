@@ -70,7 +70,7 @@
 //     as a button (recorded in the PR body and ui/README.md).
 //
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
-// from `preRideCheck()` and keeps the one read per mount; `update(dto)`
+// from `preRideCheck()` and re-reads it while mounted (issue 714); `update(dto)`
 // accepts a PreRideDto the shell or a test delivers; `unmount()` drops the
 // element and ignores a late answer. The screen never computes a domain figure
 // (ADR-0006) — it formats the DTO and composes contract components only.
@@ -98,6 +98,7 @@ import {
   type SaveSettingsDto
 } from "../ipc";
 import { SbElement, type BoolProps, type TextProps } from "../lib/element";
+import { createMountedRefresh, type MountedRefresh } from "../lib/mountedRefresh";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import {
   deviceRoleLabel,
@@ -290,6 +291,7 @@ export class ScreenPreRideCheck extends SbElement {
   #appliedBlocked: boolean | null = null;
   #wideParts: WideParts | null = null;
   #pendingFtp: number | null = null;
+  #pendingDto: PreRideDto | null = null;
   #saveToken = 0;
   #saveError: ErrorDto | null = null;
   #cluster: ClusterStateDto | null = null;
@@ -332,8 +334,43 @@ export class ScreenPreRideCheck extends SbElement {
     // A fresh read supersedes any pending edit and its in-flight save.
     this.#saveToken += 1;
     this.#pendingFtp = null;
+    this.#pendingDto = null;
     this.#saveError = null;
     this.requestRender();
+  }
+
+  /**
+   * Apply a changed polled `pre_ride_check` (issue 714) without a remount: the
+   * FTP label/value, the plan and the carried control mode repaint on the same
+   * screen. A local control-mode override and a pending FTP edit stay; the
+   * polled DTO waits until the pending edit is settled (WKT-16).
+   */
+  applyRefreshed(value: PreRideDto): void {
+    if (this.#pendingFtp !== null) {
+      this.#pendingDto = value;
+      return;
+    }
+    this.#pendingDto = null;
+    this.#dto = value;
+    this.#error = null;
+    this.renderKeepingFocus();
+  }
+
+  /** Apply a polled DTO that waited for a pending FTP edit to settle. */
+  private flushPendingRefresh(): void {
+    const pending = this.#pendingDto;
+    if (pending === null) return;
+    this.#pendingDto = null;
+    this.#dto = pending;
+    this.#error = null;
+    this.renderKeepingFocus();
+  }
+
+  /** Queue one render and keep the focused control across the repaint. */
+  private renderKeepingFocus(): void {
+    const focused = document.activeElement as Element;
+    this.requestRender();
+    if (this.contains(focused)) queueMicrotask(() => (focused as HTMLElement).focus());
   }
 
   /** The latest `cluster_state` answer, or null (issue 696). */
@@ -390,6 +427,7 @@ export class ScreenPreRideCheck extends SbElement {
     this.#pendingFtp = null;
     this.#saveError = null;
     if (changed) this.requestRender();
+    this.flushPendingRefresh();
   }
 
   protected render(): void {
@@ -863,6 +901,7 @@ export class ScreenPreRideCheck extends SbElement {
         if (answer.preRide !== null) this.#dto = answer.preRide;
         this.#error = null;
         this.#pendingFtp = null;
+        this.#pendingDto = null;
         this.#saveError = null;
         this.requestRender();
       },
@@ -871,6 +910,7 @@ export class ScreenPreRideCheck extends SbElement {
         // The edit did not persist: fall back to the stored value on screen.
         this.#pendingFtp = null;
         this.#saveError = toErrorDto(error);
+        this.flushPendingRefresh();
         this.requestRender();
       }
     );
@@ -986,6 +1026,7 @@ if (!customElements.get("sb-screen-pre-ride-check")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenPreRideCheck | null = null;
+let refresh: MountedRefresh | null = null;
 let clusterTimer: ReturnType<typeof setInterval> | null = null;
 let clusterToken = 0;
 let clusterInFlight = false;
@@ -1055,6 +1096,13 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   root.replaceChildren(screen);
   load(screen);
   startClusterPoll(screen);
+  refresh?.stop();
+  refresh = createMountedRefresh(
+    preRideCheck,
+    () => screen.dto,
+    (dto) => screen.applyRefreshed(dto)
+  );
+  refresh.start();
 }
 
 /** Accept a PreRideDto the shell or a test delivers (the read is the screen's own). */
@@ -1066,6 +1114,8 @@ export function update(dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  refresh?.stop();
+  refresh = null;
   stopClusterPoll();
   active.retry = null;
   active.setHeader = null;

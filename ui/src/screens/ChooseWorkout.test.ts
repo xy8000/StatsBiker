@@ -12,10 +12,11 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
 import {
   setTransport,
   type ErrorDto,
@@ -25,6 +26,7 @@ import {
   type WorkoutLibraryDto
 } from "../ipc";
 import { formatDuration, formatKj } from "../lib/format";
+import { MOUNTED_REFRESH_MS } from "../lib/mountedRefresh";
 import {
   CHOOSE_WORKOUT_ACTIONS,
   ScreenChooseWorkout,
@@ -1923,5 +1925,245 @@ describe("choose screen unfinished-ride gate (issue 462 finding 11)", () => {
     expect(screen.querySelector(".sb-screen-choose-workout__wide-layout")).toBeNull();
     expect(footer[footer.length - 1]?.label).toBe("");
     expect(screen.querySelector("sb-tab-bar")).toBeNull();
+  });
+});
+
+describe("choose screen mounted refresh (issue 714)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (document as unknown as { hidden?: unknown }).hidden;
+  });
+
+  function liveMounted(initial: WorkoutLibraryDto = libraryFixture()): {
+    root: HTMLElement;
+    screen: ScreenChooseWorkout;
+    calls: string[];
+    setLibrary: (next: WorkoutLibraryDto) => void;
+    setFail: (next: boolean) => void;
+    setImportRun: (next: WorkoutImportRunDto) => void;
+  } {
+    let current = initial;
+    let fail = false;
+    let importRun: WorkoutImportRunDto | null = null;
+    const calls: string[] = [];
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "workout_library") {
+        if (fail) return Promise.reject(new Error("workout_library failed"));
+        return Promise.resolve(structuredClone(current));
+      }
+      if (command === "import_workouts_now" && importRun !== null) {
+        return Promise.resolve(importRun);
+      }
+      return createFixtureTransport("default")(command, args);
+    });
+    const { root, screen } = mountScreen();
+    return {
+      root,
+      screen,
+      calls,
+      setLibrary: (next) => {
+        current = next;
+      },
+      setFail: (next) => {
+        fail = next;
+      },
+      setImportRun: (next) => {
+        importRun = next;
+      }
+    };
+  }
+
+  it("shows a replicated library change on the open screen within one poll without a remount", async () => {
+    const live = liveMounted();
+    await flush();
+    expect(
+      rowOf(live.screen, "own-over-under").querySelector(".sb-list-tile__title")?.textContent
+    ).toBe("My Over-Under");
+
+    const changed = libraryFixture();
+    changed.yourWorkouts[0]!.name = "Replicated Over-Under";
+    changed.preselectedId = "own-over-under";
+    live.setLibrary(changed);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+
+    expect(live.root.querySelector("sb-screen-choose-workout")).toBe(live.screen);
+    const row = rowOf(live.screen, "own-over-under");
+    expect(row.querySelector(".sb-list-tile__title")?.textContent).toBe("Replicated Over-Under");
+    expect(row.getAttribute("data-preselected")).toBe("true");
+    expect(row.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.chooseWorkout.preselected")
+    );
+  });
+
+  it("keeps the open detail and its focused control across a library refresh", async () => {
+    const live = liveMounted();
+    await flush();
+    click(rowOf(live.screen, "own-over-under").querySelector("sb-list-tile"));
+    await flush();
+    expect(live.screen.activeWorkoutId).toBe("own-over-under");
+    const choose = live.screen.querySelector<HTMLElement>(
+      ".sb-screen-choose-workout__detail sb-button-primary"
+    );
+    choose?.focus();
+    expect(document.activeElement).toBe(choose);
+
+    const changed = libraryFixture();
+    changed.yourWorkouts[0]!.name = "Replicated Over-Under";
+    live.setLibrary(changed);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+
+    expect(live.screen.activeWorkoutId).toBe("own-over-under");
+    expect(
+      rowOf(live.screen, "own-over-under").querySelector(".sb-screen-choose-workout__detail")
+    ).not.toBeNull();
+    expect(live.screen.preRide).not.toBeNull();
+    expect(document.activeElement).toBe(choose);
+  });
+
+  it("keeps the import refusal dialog open across a library refresh", async () => {
+    const importable = libraryFixture();
+    importable.importEnabled = true;
+    const live = liveMounted(importable);
+    await flush();
+    live.setImportRun({ ...cleanImportRun(), total: 9, added: 5, refused: 2 });
+    click(live.screen.querySelector(".sb-screen-choose-workout__import sb-button-secondary"));
+    await flush();
+    expect(live.screen.importRefusal).toEqual({ refusedCount: 2, totalCount: 9 });
+    const scrim = live.screen.querySelector<HTMLElement>(
+      ".sb-screen-choose-workout__import-scrim"
+    );
+    expect(scrim?.hidden).toBe(false);
+
+    const changed = libraryFixture();
+    changed.importEnabled = true;
+    changed.yourWorkouts[0]!.name = "Replicated Over-Under";
+    live.setLibrary(changed);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(live.screen.importRefusal).toEqual({ refusedCount: 2, totalCount: 9 });
+    expect(scrim?.hidden).toBe(false);
+    expect(rows(live.screen)).toHaveLength(5);
+    expect(
+      rowOf(live.screen, "own-over-under").querySelector(".sb-list-tile__title")?.textContent
+    ).toBe("Replicated Over-Under");
+  });
+
+  it("a poll with an unchanged answer renders nothing", async () => {
+    const live = liveMounted();
+    await flush();
+    const render = vi.spyOn(
+      ScreenChooseWorkout.prototype as unknown as { render: () => void },
+      "render"
+    );
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 10);
+    await flush();
+    expect(render).not.toHaveBeenCalled();
+    render.mockRestore();
+    expect(live.screen.error).toBeNull();
+  });
+
+  it("a hidden document skips the poll tick and resumes when visible", async () => {
+    const live = liveMounted();
+    await flush();
+    const reads = (): number =>
+      live.calls.filter((command) => command === "workout_library").length;
+    expect(reads()).toBe(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(reads()).toBe(1);
+
+    delete (document as unknown as { hidden?: unknown }).hidden;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads()).toBe(2);
+  });
+
+  it("unmount stops the poll and drops a late poll answer", async () => {
+    let reads = 0;
+    const deferred: { answer: ((dto: WorkoutLibraryDto) => void) | null } = { answer: null };
+    const calls: string[] = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command !== "workout_library") return fixture(command, args);
+      reads += 1;
+      if (reads === 1) return Promise.resolve(libraryFixture());
+      return new Promise<WorkoutLibraryDto>((resolve) => {
+        deferred.answer = resolve;
+      });
+    });
+    const { screen } = mountScreen();
+    await flush();
+    expect(reads).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(reads).toBe(2);
+
+    ChooseWorkout.unmount();
+    await flush();
+    const changed = libraryFixture();
+    changed.yourWorkouts[0]!.name = "Late replicated";
+    deferred.answer?.(changed);
+    await flush();
+    expect(screen.dto?.yourWorkouts[0]?.name).toBe("My Over-Under");
+
+    const after = calls.length;
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 3);
+    await flush();
+    expect(calls).toHaveLength(after);
+  });
+
+  it("keeps the last values and no error state when a poll read fails", async () => {
+    const live = liveMounted();
+    await flush();
+    live.setFail(true);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS * 2);
+    await flush();
+    expect(live.screen.error).toBeNull();
+    expect(live.screen.dto?.yourWorkouts[0]?.name).toBe("My Over-Under");
+    expect(
+      rowOf(live.screen, "own-over-under").querySelector(".sb-list-tile__title")?.textContent
+    ).toBe("My Over-Under");
+  });
+
+  it("keeps focus on a rebuilt row and survives its removal", async () => {
+    const live = liveMounted();
+    await flush();
+    const tile = rowOf(live.screen, "own-over-under").querySelector<HTMLElement>("sb-list-tile");
+    tile?.focus();
+    expect(document.activeElement).toBe(tile);
+
+    const changed = libraryFixture();
+    changed.yourWorkouts[0]!.name = "Replicated Over-Under";
+    live.setLibrary(changed);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    const rebuilt = rowOf(live.screen, "own-over-under").querySelector<HTMLElement>(
+      "sb-list-tile"
+    );
+    expect(rebuilt).not.toBe(tile);
+    expect(document.activeElement).toBe(rebuilt);
+
+    const removed = libraryFixture();
+    removed.yourWorkouts = [];
+    live.setLibrary(removed);
+    await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
+    await flush();
+    expect(document.activeElement).not.toBe(rebuilt);
+    expect(rows(live.screen)).toHaveLength(4);
   });
 });
