@@ -326,6 +326,8 @@ export class ScreenChooseWorkout extends SbElement {
   #wideParts: WideParts | null = null;
   #detailParts: DetailParts | null = null;
   #renderedDto: WorkoutLibraryDto | null = null;
+  /** The focus an `applyRefreshed` pass asked to restore after the rebuild. */
+  #pendingFocus: { readonly rowId: string } | { readonly element: HTMLElement } | null = null;
   /** The compact rows' thumbnails by workout id (ISSUE-439, one graph per row). */
   #thumbs = new Map<string, WorkoutProfile>();
 
@@ -383,28 +385,48 @@ export class ScreenChooseWorkout extends SbElement {
    * Apply a changed polled `workout_library` (issue 714) without a remount:
    * the rows repaint on the same screen; an open detail, an in-flight repeat
    * edit and the import dialog stay. A focused row (rebuilt from the DTO) or
-   * a control inside the screen keeps focus.
+   * a control inside the screen keeps focus — restored from the render
+   * completion (`scheduleFocusRestore`), never before the rebuilt row's own
+   * render.
    */
   applyRefreshed(value: WorkoutLibraryDto): void {
     const focused = document.activeElement as Element;
     const inDetail = focused.closest(".sb-screen-choose-workout__detail") !== null;
     const row = inDetail ? null : focused.closest<HTMLElement>(".sb-screen-choose-workout__row");
     const rowId = row === null ? null : (row.dataset.workoutId as string);
-    this.dto = value;
     if (rowId !== null) {
-      queueMicrotask(() => {
-        const next = this.findRow(rowId);
+      this.#pendingFocus = { rowId };
+    } else if (this.contains(focused)) {
+      this.#pendingFocus = { element: focused as HTMLElement };
+    }
+    this.dto = value;
+  }
+
+  /**
+   * Run the focus restore an `applyRefreshed` pass asked for, one microtask
+   * after the render (issue 714). `buildLibrary` creates a fresh `sb-list-tile`
+   * per row and queues the tile's own render (which adds the class, the role
+   * and `tabindex="0"`) behind the screen render; focusing before that render
+   * is a no-op in Chromium and drops focus to the body. The microtask queued
+   * here runs after the tile renders queued during the render. A row that was
+   * removed has no match and drops focus with its detached element.
+   */
+  private scheduleFocusRestore(): void {
+    const request = this.#pendingFocus;
+    if (request === null) return;
+    this.#pendingFocus = null;
+    queueMicrotask(() => {
+      if ("rowId" in request) {
+        const next = this.findRow(request.rowId);
         if (next === null) return;
         const target = next.querySelector<HTMLElement>(
           "button.sb-screen-choose-workout__wide-row, sb-list-tile"
         ) as HTMLElement;
         target.focus();
-      });
-      return;
-    }
-    if (this.contains(focused)) {
-      queueMicrotask(() => (focused as HTMLElement).focus());
-    }
+        return;
+      }
+      request.element.focus();
+    });
   }
 
   /** The failed library read, or null. */
@@ -459,6 +481,16 @@ export class ScreenChooseWorkout extends SbElement {
   }
 
   protected render(): void {
+    try {
+      this.renderScreen();
+    } finally {
+      // Focus restore runs after the whole render pass (and after the rebuilt
+      // rows' own render microtasks queued by buildLibrary) — issue 714.
+      this.scheduleFocusRestore();
+    }
+  }
+
+  private renderScreen(): void {
     this.classList.add("sb-screen-choose-workout");
     this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
