@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -588,8 +589,11 @@ object ClusterDiscovery {
             if (port <= 0) {
                 return
             }
-            val host = info.host?.hostAddress ?: ""
-            val addresses = if (host.isNotEmpty()) listOf(host) else emptyList()
+            val addresses = resolvedAddresses(info)
+            Log.i(
+                LOG_TAG,
+                "resolved ${info.serviceName}: ${addresses.joinToString(",")}"
+            )
             peers[id] = Peer(
                 id = id,
                 name = name,
@@ -605,6 +609,29 @@ object ClusterDiscovery {
                 aliases[serviceName] = id
             }
         }
+    }
+
+    /**
+     * Every address Android resolved for the service (issue 729): the
+     * deprecated `getHost()` keeps only the first record, which can be a
+     * virtual interface or a scoped link-local IPv6 while the host listens on
+     * IPv4 `0.0.0.0`. `getHostAddresses()` (API 34+) returns the full list;
+     * scope suffixes are stripped (no `IpAddr` literal for the dialer) and
+     * IPv4 comes first.
+     */
+    @Suppress("DEPRECATION")
+    private fun resolvedAddresses(info: NsdServiceInfo): List<String> {
+        val raw: List<InetAddress> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                info.hostAddresses
+            } else {
+                listOfNotNull(info.host)
+            }
+        return raw.mapNotNull { it.hostAddress }
+            .map { it.substringBefore('%') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sortedBy { if (it.contains(':')) 1 else 0 }
     }
 
     /** The TXT name rule of plan §5.2: printable ASCII, at most 40 bytes. */
