@@ -401,6 +401,8 @@ struct ServiceData {
     session_events: Vec<(String, sb_domain::cluster_session::SessionAction, i64)>,
     session_positions: Vec<ClusterRidePosition>,
     session_metrics: Vec<(String, String, i64, i64)>,
+    /// How often the service was woken after a local store change (issue 692).
+    local_change_wakes: u64,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -448,6 +450,7 @@ impl FakeClusterService {
                 session_events: Vec::new(),
                 session_positions: Vec::new(),
                 session_metrics: Vec::new(),
+                local_change_wakes: 0,
             })),
         }
     }
@@ -503,6 +506,15 @@ impl FakeClusterService {
     /// How many times `refresh_discovery` was called (the shell lane pass).
     pub fn refresh_calls(&self) -> usize {
         self.data.lock().map(|data| data.refresh_calls).unwrap_or(0)
+    }
+
+    /// How often the shell woke the service's replication pump after a local
+    /// store change (issue 692).
+    pub fn local_change_wake_count(&self) -> u64 {
+        self.data
+            .lock()
+            .map(|data| data.local_change_wakes)
+            .unwrap_or(0)
     }
 
     /// Seed the replication state of one paired peer (the snapshot's
@@ -760,6 +772,12 @@ impl FakeClusterService {
 }
 
 impl ClusterServicePort for FakeClusterService {
+    fn notify_local_change(&self) {
+        if let Ok(mut data) = self.data.lock() {
+            data.local_change_wakes += 1;
+        }
+    }
+
     fn snapshot(&self) -> ClusterSnapshot {
         match self.data.lock() {
             Ok(mut data) => self.build(&mut data),

@@ -218,6 +218,9 @@ pub(super) struct ShellInner {
     published_peripherals: Vec<PublishedPeripheral>,
     /// The `KNOWN` device list published last (Q66 = b).
     published_known: Vec<KnownDevice>,
+    /// The own-chain head of the replication log seen after the last lane job
+    /// (issue 692): a job that grew it wakes the cluster service's pump.
+    cluster_head_seen: u64,
     /// CLU-16: the live readings of this device's own peripherals published
     /// last, keyed by (peripheral, metric), so only a change goes out.
     published_readings: BTreeMap<(String, String), ProxiedReading>,
@@ -2894,6 +2897,20 @@ pub(super) enum SyncRunKind<'a> {
 }
 
 impl ShellInner {
+    /// Wake the cluster service's replication pump when the lane job that just
+    /// ran grew this device's own replication chain (issue 692): a local save
+    /// then leaves the link at once instead of at the `LINK_POLL` tick. A
+    /// read-only job leaves the head unchanged and wakes nothing.
+    pub(super) fn wake_cluster_on_local_change(&mut self) {
+        let Ok(head) = self.runtime.log.replication_chain_head() else {
+            return;
+        };
+        if head > self.cluster_head_seen {
+            self.cluster_head_seen = head;
+            self.cluster.notify_local_change();
+        }
+    }
+
     fn publish(&mut self, snapshot: SessionStateDto) -> SessionStateDto {
         self.publish_cluster_inventory();
         self.publish_cluster_proxy();
@@ -4141,6 +4158,10 @@ impl Shell {
         };
         let sync_engine = Arc::new(SyncEngine::start(sync_state));
         let document_write = document_write.unwrap_or_else(crate::wire::select_document_write);
+        // Issue 692: the replication chain head at start is the baseline — a
+        // pre-existing chain is no local change; a lane job that grows it wakes
+        // the cluster service's pump.
+        let cluster_head_seen = runtime.log.replication_chain_head().unwrap_or(0);
         let mut inner = ShellInner {
             runtime,
             sync_store,
@@ -4160,6 +4181,7 @@ impl Shell {
             link_meters: LinkMeters::new(),
             published_peripherals: Vec::new(),
             published_known: Vec::new(),
+            cluster_head_seen,
             published_readings: BTreeMap::new(),
             routed_targets: BTreeMap::new(),
             routed_counter: 0,
@@ -8343,6 +8365,93 @@ mod tests {
                 inner.apply_cluster_change(&kinds)
             })
             .expect("the apply job runs on the session lane")
+    }
+
+    /// Issue 692: a lane job that writes a setting wakes the cluster service's
+    /// replication pump once; a read command leaves it alone.
+    #[test]
+    fn a_local_settings_write_wakes_the_cluster_service() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-cluster-wake-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let mut store =
+            sb_adapter_store::SqliteStore::open_in_data_dir(&dir).expect("the store opens");
+        // A cluster member stores its own chain: replication clock and this
+        // device's identity (the service writes both at open in the app).
+        store.set_replication_clock({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || clock.epoch_millis() as i64)
+        });
+        sb_ports::ClusterTrustStorePort::save_self_identity(&mut store, &fake_cluster_device())
+            .expect("the device identity is stored");
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: store,
+            trainer: Box::new(FakeTrainer::new(Capabilities {
+                control: true,
+                simulation: true,
+                resistance: true,
+                power: true,
+                cadence: true,
+                ..Capabilities::default()
+            })),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        let fake = FakeClusterService::new(fake_cluster_device(), 1_766_000_000_000);
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+        shell.athlete_settings().expect("the read runs");
+        let after_reads = fake.local_change_wake_count();
+        shell.athlete_settings().expect("a second read runs");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            fake.local_change_wake_count(),
+            after_reads,
+            "a read command is no local change and wakes nothing"
+        );
+        shell.set_ftp(280).expect("the local save writes");
+        // The wake runs on the lane right after the job answered the call.
+        let saved = wait_for_wake(&fake, after_reads + 1);
+        assert!(
+            saved,
+            "the local save woke the replication pump once: {}",
+            fake.local_change_wake_count()
+        );
+        shell.set_ftp(290).expect("the second local save writes");
+        assert!(
+            wait_for_wake(&fake, after_reads + 2),
+            "every committed local change wakes the pump: {}",
+            fake.local_change_wake_count()
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Wait until the fake counted `expected` local-change wakes (the wake is
+    /// the lane's step right after the job answered the call, issue 692).
+    fn wait_for_wake(fake: &FakeClusterService, expected: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while fake.local_change_wake_count() != expected {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        true
     }
 
     #[test]

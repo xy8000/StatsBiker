@@ -276,6 +276,11 @@ struct Inner {
     /// The shell's receiver of committed remote applies (issue 692): called
     /// from the link loop after the store transaction, never held across it.
     apply_sink: Mutex<Option<Arc<dyn sb_ports::ClusterApplySink>>>,
+    /// Generation of local store changes (issue 692): `notify_local_change`
+    /// bumps it after the commit; each link loop pumps its replication engine
+    /// when it sees a generation it has not pumped yet, so a local save does
+    /// not wait for `LINK_POLL` (200 ms) before the first frame leaves.
+    local_gen: AtomicU64,
 }
 
 impl Inner {
@@ -1164,6 +1169,8 @@ impl Inner {
         let mut last_ping = Instant::now();
         let mut last_rx = Instant::now();
         let mut last_pump = Instant::now();
+        // Issue 692: the local-change generation last pumped on this link.
+        let mut seen_gen = self.local_gen.load(Ordering::SeqCst);
         let mut reader = FrameReader::new();
         #[cfg(feature = "session")]
         let mut session_ready = false;
@@ -1225,12 +1232,18 @@ impl Inner {
                     }
                     // A frame received: the replication lane pumps at once.
                     last_pump = Instant::now();
+                    seen_gen = self.local_gen.load(Ordering::SeqCst);
                     self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
                 }
                 LinkStep::Idle => {
-                    // The idle tick keeps the keepalive and replication cadence
-                    // at `LINK_POLL`; the read itself polls at `LINK_READ_TICK`.
-                    if last_pump.elapsed() >= LINK_POLL {
+                    // Issue 692: a local store change pumps at once (the loop
+                    // already turns every `LINK_READ_TICK`), so a save does not
+                    // wait up to `LINK_POLL` before the first frame leaves. The
+                    // `LINK_POLL` tick stays the fallback for keepalive/digest
+                    // settle.
+                    let generation = self.local_gen.load(Ordering::SeqCst);
+                    if generation != seen_gen || last_pump.elapsed() >= LINK_POLL {
+                        seen_gen = generation;
                         last_pump = Instant::now();
                         self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
                     }
@@ -2795,6 +2808,7 @@ impl ClusterService {
             #[cfg(feature = "session")]
             session,
             apply_sink: Mutex::new(None),
+            local_gen: AtomicU64::new(0),
         });
         let advert = PeerAdvert {
             id: device.id.clone(),
@@ -3010,6 +3024,12 @@ impl ClusterServicePort for ClusterService {
         if let Ok(mut guard) = self.inner.apply_sink.lock() {
             *guard = Some(sink);
         }
+    }
+
+    /// Wake the replication pump of every link (issue 692): the shell's
+    /// session lane calls this after a job grew this device's own chain.
+    fn notify_local_change(&self) {
+        self.inner.local_gen.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Feed this member's remembered device list into the read-only `KNOWN`

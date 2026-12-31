@@ -618,6 +618,17 @@ impl ClusterRuntime {
         }
     }
 
+    /// Wake the replication pump of the standing cluster service (issue 692):
+    /// the session lane calls this after a job grew this device's own chain,
+    /// so a local save leaves the link at once. A runtime without a service
+    /// drops the wake.
+    pub fn notify_local_change(&self) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.notify_local_change();
+        }
+    }
+
     /// Feed this member's remembered device list into the read-only `KNOWN`
     /// section (Q66 = b, CLU-15). A runtime without a cluster service drops it.
     pub fn publish_known_devices(&self, devices: &[KnownDevice]) {

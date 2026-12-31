@@ -2499,6 +2499,53 @@ fn replication_a_link_record_naming_the_peer_deletes_this_devices_key() {
     );
 }
 
+/// Issue 692: a local store change wakes the replication pump — the record
+/// leaves inside the 3 ms read tick, not at the 200 ms `LINK_POLL` fallback.
+#[test]
+fn a_local_change_wake_pumps_the_link_before_the_poll_tick() {
+    let clock = clock_at(73_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 38);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 38);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+
+    let mut samples = Vec::new();
+    for i in 0..5u64 {
+        let entity_id = format!("wake-{i}");
+        // Let the periodic 200 ms poll tick pass, so the next pump would be
+        // the poll fallback without the wake.
+        std::thread::sleep(Duration::from_millis(250));
+        let started = Instant::now();
+        rep_write(
+            &joiner,
+            EntityKind::Setting,
+            &entity_id,
+            b"280",
+            73_000_001 + i,
+        );
+        joiner.service.notify_local_change();
+        let deadline = Instant::now() + sb_testkit::test_budget(Duration::from_secs(2));
+        while host
+            .replication
+            .payload(EntityKind::Setting, &entity_id)
+            .is_none()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "the woken record reached the peer: sample {i}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        samples.push(started.elapsed());
+    }
+    samples.sort();
+    let median = samples[samples.len() / 2];
+    assert!(
+        median < sb_testkit::test_budget(Duration::from_millis(50)),
+        "the wake pumps the link well inside LINK_POLL (200 ms): median {median:?}, samples {samples:?}"
+    );
+}
+
 /// CLU-20/CLU-21 (issue 692): only a committed remote apply reaches the
 /// shell's sink, exactly once per applied record — a kept local conflict or
 /// a rejected record is not a change.
