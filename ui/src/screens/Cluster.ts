@@ -251,6 +251,51 @@ export function quorumChipText(quorum: ClusterSessionQuorumDto): string {
   return quorum.pair ? `${base}${join}${t("screens.cluster.session.quorum.pair")}` : base;
 }
 
+/** The words of the cluster status head, shared by every surface that prints it (issue 696). */
+export interface ClusterHeadWords {
+  /** Trimmed raw `clusterStatus`; `""` = nothing to draw. */
+  readonly status: string;
+  /** `clusterStatusWord(status)`. */
+  readonly word: string;
+  /** The `noSessionLine` caption for `no session`, else `""`. */
+  readonly caption: string;
+  /** `roleWord(session.role)` when a session runs (not for `no session`), else `""`. */
+  readonly role: string;
+  /** `quorumChipText(session.quorum)` when a session runs (not for `no session`), else `""`. */
+  readonly chip: string;
+  /** `session.quorum.held` while a chip is shown, else `true`. */
+  readonly held: boolean;
+}
+
+/**
+ * The one status-head rule (issue 668, issue 696): the Cluster screen head and
+ * the pre-ride check line both read this so the wording cannot drift.
+ */
+export function clusterHeadWords(
+  dto: Pick<ClusterStateDto, "clusterStatus" | "session"> | null | undefined
+): ClusterHeadWords {
+  const status = String(dto?.clusterStatus ?? "").trim();
+  if (status === "") {
+    return { status: "", word: "", caption: "", role: "", chip: "", held: true };
+  }
+  const word = clusterStatusWord(status);
+  const noSession = status === CLUSTER_STATUS_NO_SESSION;
+  const session = dto?.session ?? null;
+  const caption = noSession ? t("screens.cluster.status.noSessionLine") : "";
+  if (noSession || session === null) {
+    return { status, word, caption, role: "", chip: "", held: true };
+  }
+  const chip = quorumChipText(session.quorum);
+  return {
+    status,
+    word,
+    caption,
+    role: roleWord(session.role),
+    chip,
+    held: session.quorum.held
+  };
+}
+
 const NOTICE_KEYS: Readonly<Record<string, StringKey>> = {
   role_change: "screens.cluster.session.notice.role_change",
   link_step: "screens.cluster.session.notice.link_step",
@@ -1123,10 +1168,10 @@ export class ScreenCluster extends SbElement {
    * the core's.
    */
   private renderStatus(parts: ClusterParts, dto: ClusterStateDto): void {
-    const raw = String(dto.clusterStatus ?? "").trim();
-    const word = clusterStatusWord(raw);
-    parts.status.hidden = word === "";
-    if (word === "") {
+    const words = clusterHeadWords(dto);
+    const raw = words.status;
+    parts.status.hidden = words.word === "";
+    if (words.word === "") {
       delete parts.status.dataset.status;
       delete parts.status.dataset.mark;
       parts.statusDot.hidden = true;
@@ -1146,25 +1191,19 @@ export class ScreenCluster extends SbElement {
     parts.status.dataset.mark = mark;
     parts.statusDot.hidden = mark !== "dot";
     parts.statusSpinner.hidden = mark === "dot";
-    parts.statusWord.textContent = word;
-    const session = dto.session ?? null;
-    const noSession = raw === CLUSTER_STATUS_NO_SESSION;
-    const caption = noSession ? t("screens.cluster.status.noSessionLine") : "";
+    parts.statusWord.textContent = words.word;
     const role =
-      !noSession && session !== null
-        ? `${roleWord(session.role)}${t("screens.cluster.words.join")}`
-        : "";
-    const chip = !noSession && session !== null ? quorumChipText(session.quorum) : "";
-    parts.statusCaption.hidden = caption === "";
-    parts.statusCaption.textContent = caption;
+      words.role === "" ? "" : `${words.role}${t("screens.cluster.words.join")}`;
+    parts.statusCaption.hidden = words.caption === "";
+    parts.statusCaption.textContent = words.caption;
     parts.statusRole.hidden = role === "";
     parts.statusRole.textContent = role;
-    parts.statusChip.hidden = chip === "";
-    parts.statusChip.textContent = chip;
-    if (chip !== "" && session !== null) {
-      parts.statusChip.dataset.held = session.quorum.held ? "true" : "false";
+    parts.statusChip.hidden = words.chip === "";
+    parts.statusChip.textContent = words.chip;
+    if (words.chip !== "") {
+      parts.statusChip.dataset.held = words.held ? "true" : "false";
     }
-    parts.statusSub.hidden = caption === "" && role === "" && chip === "";
+    parts.statusSub.hidden = words.caption === "" && role === "" && words.chip === "";
   }
 
   // ---- the two device lists (issue 668, design comment §4) -----------------

@@ -417,6 +417,14 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
   await expect(page.locator("sb-laptop-shell .sb-screen-header__subtitle")).toHaveText(
     "2 sensors ready · ERG"
   );
+  // issue 696: the one-line cluster state (the Cluster head's own words) sits
+  // above the two columns — the subtitle stays the sensors + mode line.
+  await expect(page.locator(".sb-screen-pre-ride-check__wide-layout > :first-child")).toHaveClass(
+    "sb-screen-pre-ride-check__cluster"
+  );
+  await expect(page.locator(".sb-screen-pre-ride-check__cluster")).toHaveText(
+    "synced · Main · Quorum 1 of 2 · pair"
+  );
   await expect(
     page.locator("sb-nav-rail .sb-nav-rail__button[data-item='ride']")
   ).toHaveAttribute("aria-current", "page");
