@@ -208,6 +208,48 @@ fn clu01_a_paired_peer_connects_without_a_button_and_redials_after_a_drop() {
     );
 }
 
+/// Issue 698 (NFR-55 exception): the internal link diagnostics carry this
+/// device's identity and one measurement per linked peer with the same
+/// three-bar level the snapshot shows and the raw window behind it.
+#[test]
+fn issue698_link_diagnostics_lists_the_linked_peer_measurements() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    assert!(
+        wait_until(5_000, || host
+            .service
+            .link_diagnostics()
+            .links
+            .contains_key(&joiner_id)),
+        "the host publishes a link measurement for the paired peer"
+    );
+    let diagnostics = host.service.link_diagnostics();
+    assert_eq!(diagnostics.device_id, host_id);
+    assert_eq!(diagnostics.device_name, "LP-XPS 15");
+    let link = &diagnostics.links[&joiner_id];
+    assert_eq!(link.peer_name, "Pixel 8");
+    assert_eq!(
+        link.link_level,
+        host.service.snapshot().link_level_of(&joiner_id),
+        "the measurement carries the same three-bar level as the snapshot"
+    );
+    assert!(
+        (1..=3).contains(&link.link_level),
+        "a live link shows a level: {}",
+        link.link_level
+    );
+    assert!(
+        link.window.answered <= link.window.total,
+        "answers never exceed the probes of the window"
+    );
+    if let Some(window) = diagnostics.reach_window {
+        assert!(window.answered <= window.total);
+    }
+}
+
 /// CLU-01 / CLU-19 amendment / NFR-53 (issue 633): a single missed keepalive
 /// window (3 s of silence, the old 3 s timeout) does not flip the presented
 /// presence, the link level or the row's state word; 5 s without an answered

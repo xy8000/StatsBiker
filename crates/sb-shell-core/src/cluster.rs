@@ -727,6 +727,18 @@ impl ClusterRuntime {
         }
     }
 
+    /// The internal cluster link measurements for the diagnostics report
+    /// export only (issue 698, NFR-55 exception): the own reach, its window
+    /// and one measurement per linked peer. No service wired answers the
+    /// default (no device, no links) — never an error.
+    pub fn link_diagnostics(&self) -> sb_ports::ClusterLinkDiagnostics {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.link_diagnostics(),
+            None => sb_ports::ClusterLinkDiagnostics::default(),
+        }
+    }
+
     /// `cluster_scan {}`: re-arm the always-on discovery look at once (the
     /// cluster page mounted or its Retry, issue 509) and answer the full state.
     pub fn scan_discovery(&self) -> Result<ClusterStateDto, ErrorDto> {
