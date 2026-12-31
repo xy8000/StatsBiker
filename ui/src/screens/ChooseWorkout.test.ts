@@ -2147,16 +2147,36 @@ describe("choose screen mounted refresh (issue 714)", () => {
     tile?.focus();
     expect(document.activeElement).toBe(tile);
 
+    // happy-dom's focus() ignores focusability, so record what the tile looked
+    // like at the moment the restore focused it: Chromium only focuses a tile
+    // that already carries its class and tabindex (its own render, queued
+    // behind the screen render).
+    const focusedStates: { tabindex: string | null; cls: boolean }[] = [];
+    const realFocus = HTMLElement.prototype.focus;
+    const focusSpy = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.matches("sb-list-tile")) {
+          focusedStates.push({
+            tabindex: this.getAttribute("tabindex"),
+            cls: this.classList.contains("sb-list-tile")
+          });
+        }
+        realFocus.call(this);
+      });
+
     const changed = libraryFixture();
     changed.yourWorkouts[0]!.name = "Replicated Over-Under";
     live.setLibrary(changed);
     await vi.advanceTimersByTimeAsync(MOUNTED_REFRESH_MS);
     await flush();
+    focusSpy.mockRestore();
     const rebuilt = rowOf(live.screen, "own-over-under").querySelector<HTMLElement>(
       "sb-list-tile"
     );
     expect(rebuilt).not.toBe(tile);
     expect(document.activeElement).toBe(rebuilt);
+    expect(focusedStates).toEqual([{ tabindex: "0", cls: true }]);
 
     const removed = libraryFixture();
     removed.yourWorkouts = [];
