@@ -8,6 +8,53 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.30 — 2026-12-31
+
+### Features
+
+- **android**: live ride notification — live data, quick actions and tap (#699) (`85b76526`)
+- **ui**: mounted refresh for Home, Pre-ride check and ChooseWorkout (issue 714) (`8d7c1168`)
+- **notifications**: live ride snapshot, action commands and Android bridge (#699) (`cc7e3621`)
+- **cluster**: wake the replication pump on local change, gossip at once, TCP_NODELAY (issue 692) (`7c20a93f`)
+- **cluster**: diagnostics export carries per-peer link measurements and cluster events (#698) (`f55d460f`)
+- **ui**: mirrored workout — auto-switch and render the cluster ride (#695) (`051d8693`)
+- **ui**: pre-ride check shows the one-line cluster state (#696) (`b292301b`)
+- **ui**: show a resting status line in the Cluster screen notice band (issue 697) (`a1e25b77`)
+- **cluster**: publish the ride into the session and expose the mirrored workout read (#695) (`4dbf121e`)
+- **android**: keep cluster sync running while the app is minimised (#694) (`d22733f4`)
+- **ui**: remove the STORE line from the Cluster screen (`d8ed4e13`)
+
+### Fixes
+
+- **notifications**: mirror planned ride shows the block clock in the interval slot (issue 699) (`8fc78a8e`)
+- **android**: scope receiver assertion to the merged app block; sonar cleanups (#699) (`ccb8f8b7`)
+- **android**: placeholder RideRecordingService statics for the pinned live-notification JNI contract (#699) (`702c9b11`)
+- **ui**: restore ChooseWorkout compact row focus after the rebuilt tile's render (`b9f704c0`)
+- **ui**: fixture transport keeps the saved pre-ride check for the poll (issue 714) (`d1a35599`)
+- **ui**: pre-ride cluster line accessible text joins and docs rows (#716) (`30da1f29`)
+- **shell**: gate the notification imports to the non-Android build (#699) (`05f54602`)
+- **scripts**: apk_launch_test T9 fixtures carry the notification JNI methods (#699) (`531415ed`)
+- **ui**: mirrored workout NFR-63 at 1200 px, cluster-ride topbar selector, mirror fixture at six widths (#715) (`765df709`)
+- **cluster**: reload shell settings after a remote apply and retry a failed cluster start (#692) (`a122d9ee`)
+- **cluster**: reload shell settings after a remote apply and retry a failed cluster start (#692) (`2bdca6b0`)
+- **ui**: move the ride fullscreen toggle into the topbar and redraw its icon (#691) (`7feaf30d`)
+
+### Documentation
+
+- **ui**: pre-ride cluster line poll cadence is 100 ms (CLUSTER_POLL_MS), not 1 Hz (`56beb079`)
+
+### Chores
+
+- **sonar**: exclude the app's Kotlin from coverage measurement (#724) (`7b8833b5`)
+
+### Other changes
+
+- Power curve: monotone envelope over the duration ladder (DATA-15, #700) (`d2936bd7`)
+- Fix reach rig: a stalled link thread slows both directions of that link (#698) (`154b029d`)
+- Cluster reach: link-level echo probe and reach down-hysteresis (#698) (`c452710d`)
+- Fix SonarCloud findings on the Settings poll (issue 692) (`6cac13c8`)
+- Settings polls its reads while mounted (issue 692) (`d9725425`)
+- rounded table surfaces aligned to the card edges via one shared component (`2c637922`)
 ## v0.1.29 — 2026-12-30
 
 ### Features
