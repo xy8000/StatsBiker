@@ -472,10 +472,11 @@ fn clu04_one_short_reply_stall_leaves_both_members_at_an_eligible_reach() {
     }
 }
 
-/// Three 120 ms reply stalls in one 10 s window put the phone's measured p95
-/// at 120 ms (3rd largest at n = 40): the held reach keeps its band through the
+/// Three 120 ms reply stalls in one 10 s window put the measured p95 at
+/// 120 ms (3rd largest at n = 40): the held reach keeps its band through the
 /// first lower recompute and lands reach 1 only on the second consecutive one
-/// (CLU-05 hysteresis, NFR-53).
+/// (CLU-05 hysteresis, NFR-53). The stall sleeps the hub's link thread, so
+/// both directions of that link see the slow echo samples.
 #[test]
 fn clu05_three_reply_stalls_drop_the_reach_only_on_the_second_lower_recompute() {
     let _serial = serial();
@@ -519,11 +520,6 @@ fn clu05_three_reply_stalls_drop_the_reach_only_on_the_second_lower_recompute() 
         }),
         "the second consecutive lower recompute lands reach 1: phone={:?} hub={:?}",
         phone.reach_points(),
-        hub.reach_points()
-    );
-    assert!(
-        is_measured_usable(hub.reach_points()),
-        "the hub's own link measured no slow echo: {:?}",
         hub.reach_points()
     );
 }
