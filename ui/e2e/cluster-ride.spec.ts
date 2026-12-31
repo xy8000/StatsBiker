@@ -15,7 +15,14 @@
 // carries no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
-import { captureBoxes, diffBoxes, formatMovements, type BoxSelectorMap } from "./layout";
+import {
+  assertRouteAtSixWidths,
+  captureBoxes,
+  collectLayoutViolations,
+  diffBoxes,
+  formatMovements,
+  type BoxSelectorMap
+} from "./layout";
 
 const PHONE_PORTRAIT = { width: 390, height: 844 } as const;
 const PHONE_LANDSCAPE = { width: 844, height: 390 } as const;
@@ -23,7 +30,7 @@ const LAPTOP = { width: 1440, height: 900 } as const;
 
 const SCREEN = "sb-app-shell .sb-app-shell__screen > sb-screen-workout";
 const WIDE_BOXES: BoxSelectorMap = {
-  topbar: ".sb-screen-workout__wide-topbar",
+  topbar: ".sb-screen-workout__wide-top",
   stats: ".sb-screen-workout__wide-stats",
   power: ".sb-screen-workout__wide-power",
   target: ".sb-screen-workout__wide-target",
@@ -169,11 +176,38 @@ test("the mirrored ride boxes do not shift across repeated cluster reads at eith
     await openMirror(page, viewport);
     const boxes = viewport.width >= 1200 ? WIDE_BOXES : COMPACT_BOXES;
     const before = await captureBoxes(page, boxes);
+    // A renamed selector stores null and the box diff would pass vacuously:
+    // every measured box must exist (issue 715).
+    for (const name of Object.keys(boxes)) {
+      expect(before[name], `selector for ${name} matched no element`).not.toBeNull();
+    }
+    if (viewport.width >= 1200) {
+      expect(before.topbar).toMatchObject({ x: 0, y: 0, width: 1440, height: 64 });
+    }
     await page.clock.runFor(2000);
     const after = await captureBoxes(page, boxes);
+    for (const name of Object.keys(boxes)) {
+      expect(after[name], `selector for ${name} matched no element`).not.toBeNull();
+    }
     const movements = diffBoxes(before, after);
     expect(movements, formatMovements(`mirrored ride at ${viewport.width} px`, movements)).toEqual(
       []
     );
   }
+});
+
+// ---- NFR-63: the mirror fixture at the six widths ---------------------------
+
+test("the mirrored ride holds the NFR-63 layout at all six widths", async ({ page }) => {
+  test.setTimeout(120_000);
+  await assertRouteAtSixWidths(page, "home", {
+    fixture: "cluster-mirror-ride",
+    // The home route auto-switches to the workout screen once the cluster
+    // read carries the mirrored ride; wait for that attribute so the gate
+    // measures the mirrored workout, not the transient home screen.
+    readySelector: 'sb-screen-workout[data-cluster-role="mirrored"]'
+  });
+  // The last width (1920 px) is the wide composition: no violation there
+  // either (the 1200 px small-control of issue 715 fails this gate).
+  expect(await collectLayoutViolations(page)).toEqual([]);
 });
