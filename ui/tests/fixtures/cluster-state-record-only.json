@@ -91,6 +91,7 @@
       "kind": "record_only",
       "severity": "warning",
       "atMs": 1798342697000
-    }
+    },
+    "ride": null
   }
 }

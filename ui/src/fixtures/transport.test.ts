@@ -23,7 +23,7 @@ import {
   resolvedNoticeAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, homeState, setTransport, startFresh, toErrorDto, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, homeState, setTransport, startFresh, toErrorDto, type AthleteSettingsDto, type BatchDeleteResultDto, type CapabilitiesDto, type ClusterStateDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DiagnosticsDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SaveSettingsAnswerDto, type ScanResultDto, type SessionStateDto, type SetupDto, type SummaryDto, type SyncAuditDto, type SyncConflictDto, type SyncProbeDto, type SyncRidesResultDto, type SyncStatusDto, type SyncSwitchesDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -94,6 +94,10 @@ describe("fixture transport", () => {
       "cluster-nonmember",
       "cluster-queued",
       "cluster-resolved",
+      "cluster-mirror-ride",
+      "cluster-mirror-ride-paused",
+      "cluster-mirror-ride-finished",
+      "cluster-main-ride",
       "unfinished"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
@@ -1627,5 +1631,48 @@ describe("contention fixture set (issue 553)", () => {
     expect(home.devices.map((line) => line.contention)).toEqual(["noAnswer", "noAnswer"]);
     const preRide = (await transport("pre_ride_check")) as PreRideDto;
     expect(preRide.devices.map((line) => line.contention)).toEqual(["noAnswer", "noAnswer"]);
+  });
+});
+
+describe("mirrored ride fixture set (issue 695)", () => {
+  it("applies a forwarded control to the session ride block and answers the mirrored DTO", async () => {
+    const transport = createFixtureTransport("cluster-mirror-ride");
+    const initial = (await transport("cluster_state")) as ClusterStateDto;
+    expect(initial.session?.ride?.phase).toBe("running");
+
+    const paused = (await transport("pause")) as SessionStateDto;
+    expect(paused.paused).toBe(true);
+    const afterPause = (await transport("cluster_state")) as ClusterStateDto;
+    expect(afterPause.session?.ride?.phase).toBe("paused");
+
+    const resumed = (await transport("resume")) as SessionStateDto;
+    expect(resumed.paused).toBe(false);
+    const next = (await transport("next_block")) as SessionStateDto;
+    expect(next.blockIndex).toBe(6);
+    const scaled = (await transport("step_scale", { delta: 1 })) as SessionStateDto;
+    expect(scaled.scalePercent).toBe(101);
+    const scaledMissing = (await transport("step_scale")) as SessionStateDto;
+    expect(scaledMissing.scalePercent).toBe(101);
+    const sim = (await transport("set_control_mode", { mode: "sim" })) as SessionStateDto;
+    expect(sim.controlMode).toBe("sim");
+    const erg = (await transport("set_control_mode")) as SessionStateDto;
+    expect(erg.controlMode).toBe("erg");
+
+    const summary = (await transport("finish_ride")) as SummaryDto;
+    expect(summary.durationMs).toBeGreaterThan(0);
+    const afterFinish = (await transport("cluster_state")) as ClusterStateDto;
+    expect(afterFinish.session?.ride?.phase).toBe("finished");
+  });
+
+  it("leaves the other fixture sets to the table (no ride block)", async () => {
+    const plain = createFixtureTransport("default");
+    const session = (await plain("session_state")) as SessionStateDto;
+    expect(session.state).toBe("running");
+    const cluster = (await plain("cluster_state")) as ClusterStateDto;
+    expect(cluster.session?.ride).toBeNull();
+    // A command that is not a ride control falls through the mirror handler.
+    const mirror = createFixtureTransport("cluster-mirror-ride");
+    const capabilities = (await mirror("capabilities")) as CapabilitiesDto;
+    expect(capabilities.platform).toBe("linux");
   });
 });

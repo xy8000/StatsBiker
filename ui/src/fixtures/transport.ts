@@ -104,11 +104,19 @@ import clusterStateReconnectingFixture from "../../tests/fixtures/cluster-state-
 import clusterStateRecordOnlyFixture from "../../tests/fixtures/cluster-state-record-only.json";
 import clusterStatePairedOnlyFixture from "../../tests/fixtures/cluster-state-paired-only.json";
 import clusterStateNonmemberFixture from "../../tests/fixtures/cluster-state-nonmember.json";
+// Issue 695: the mirrored workout read (`session.ride`) — a running, paused
+// and finished ride on LP-XPS 15 beside the Mirrored Pixel 8, and the same
+// ride hosted by this member (Main).
+import clusterStateMirrorRideFixture from "../../tests/fixtures/cluster-state-mirror-ride.json";
+import clusterStateMirrorRidePausedFixture from "../../tests/fixtures/cluster-state-mirror-ride-paused.json";
+import clusterStateMirrorRideFinishedFixture from "../../tests/fixtures/cluster-state-mirror-ride-finished.json";
+import clusterStateMainRideFixture from "../../tests/fixtures/cluster-state-main-ride.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import workoutLibraryImportedFixture from "../../tests/fixtures/workout-library-imported.json";
 import workoutImportRunFixture from "../../tests/fixtures/workout-import-run.json";
 import workoutImportRefusalFixture from "../../tests/fixtures/workout-import-refusal.json";
 import { errorFromDto } from "../ipc";
+import { mirrorSessionDto } from "../screens/workout/mirror";
 import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldMappingDto, GoControlMode, HistoryDto, HistoryQueryDto, HistoryRideDto, HomeDto, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, SetupAthleteDto, SetupDto, SetupPermissionRowDto, SyncProbeDto, SyncStatusDto, Transport } from "../ipc";
 
 /**
@@ -125,6 +133,31 @@ import type { AthleteValuesDto, ClusterStateDto, DeviceLineDto, ErrorDto, FieldM
  * `pair_device` (ISSUE-272), so the busy tile/sheet spinner and the
  * responsive window are reachable through the harness.
  */
+/**
+ * The idle local session read of a Mirrored member (issue 695): this device
+ * runs no ride of its own, its workout screen renders `cluster_state.session
+ * .ride` instead — the same idle snapshot the core answers on a device that
+ * did not start the cluster ride.
+ */
+const mirrorIdleSession: SessionStateDto = {
+  ...(structuredClone(sessionStateFixture) as unknown as SessionStateDto),
+  state: "idle",
+  paused: false,
+  inLeadIn: false,
+  rideId: null,
+  workoutId: null,
+  name: null,
+  description: null,
+  plan: null,
+  repeat: null,
+  targetW: null,
+  writtenTargetW: null,
+  setpoint: "idle",
+  enforcing: false,
+  samples: 0,
+  live: null
+};
+
 export const FIXTURE_SETS = [
   "default",
   "notice",
@@ -204,6 +237,13 @@ export const FIXTURE_SETS = [
   "cluster-nonmember",
   "cluster-queued",
   "cluster-resolved",
+  // Issue 695 (CLU-08/09/10/13): the mirrored workout read of the session
+  // document — a running, paused and finished ride hosted by LP-XPS 15 on the
+  // Mirrored Pixel 8, and the same ride hosted by the Main itself.
+  "cluster-mirror-ride",
+  "cluster-mirror-ride-paused",
+  "cluster-mirror-ride-finished",
+  "cluster-main-ride",
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting —
   // `home_state` carries `unfinishedRideId` and `canFreeRide: false`, and the
   // harness clears the marker once `resume_unfinished_ride` or `start_fresh`
@@ -883,6 +923,28 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     ...fixtureSet(resolvedNoticeAnswer(sessionStateStandingFixture)),
     cluster_state: clusterStateFixture
   },
+  // Issue 695 (CLU-08/09/10/13): the mirrored workout read. The Mirrored
+  // member's local `session_state` answers idle (it runs no ride of its own);
+  // the cluster read carries the host's ride block, so the shell switches to
+  // the workout route and renders it — running, paused and finished.
+  "cluster-mirror-ride": {
+    ...fixtureSet(mirrorIdleSession),
+    cluster_state: clusterStateMirrorRideFixture
+  },
+  "cluster-mirror-ride-paused": {
+    ...fixtureSet(mirrorIdleSession),
+    cluster_state: clusterStateMirrorRidePausedFixture
+  },
+  "cluster-mirror-ride-finished": {
+    ...fixtureSet(mirrorIdleSession),
+    cluster_state: clusterStateMirrorRideFinishedFixture
+  },
+  // The same ride hosted by this member (the Main): its own local ride is
+  // running and the cluster read names itself as the host.
+  "cluster-main-ride": {
+    ...fixtureSet(sessionStateFixture),
+    cluster_state: clusterStateMainRideFixture
+  },
   // issue 462 finding 11 (DATA-01): a ride a crash left unfinished is waiting — the
   // `home_state` carries the ride id and `canFreeRide: false`; the harness
   // (createFixtureTransport) clears the marker once `resume_unfinished_ride`
@@ -1403,6 +1465,43 @@ export function createFixtureTransport(name: string): Transport {
       return Promise.resolve(clusterAnswer());
     }
     return undefined;
+  };
+  // Issue 695 (CLU-10, D5): a control pressed on a Mirrored member forwards to
+  // the host; the harness applies the request to the session ride block and
+  // answers the mirrored SessionStateDto, so the next `cluster_state` read
+  // carries the acknowledgement (the resolved field changed).
+  const handleMirrorRideCommand: FixtureCommandHandler = (command, args) => {
+    const session = clusterSnapshot.session;
+    const ride = session?.ride ?? null;
+    if (session === null || ride === null) return undefined;
+    switch (command) {
+      case "pause":
+        ride.phase = "paused";
+        break;
+      case "resume":
+        ride.phase = "running";
+        break;
+      case "next_block":
+        ride.blockIndex = Math.min((ride.blockIndex ?? 0) + 1, Math.max(0, ride.blockCount - 1));
+        break;
+      case "step_scale": {
+        const delta =
+          typeof args?.delta === "number" && Number.isFinite(args.delta) ? args.delta : 0;
+        ride.scalePercent = Math.min(200, Math.max(50, ride.scalePercent + delta));
+        break;
+      }
+      case "set_control_mode":
+        ride.controlMode = args?.mode === "sim" ? "sim" : "erg";
+        break;
+      case "finish_ride":
+        // The host ends the ride: the next read carries phase `finished` and
+        // the mirror watch lands on Home.
+        ride.phase = "finished";
+        return Promise.resolve(structuredClone(summaryFixture));
+      default:
+        return undefined;
+    }
+    return Promise.resolve(mirrorSessionDto(ride, session));
   };
   const handleSetRejectionCommand: FixtureCommandHandler = (command) => {
     if (name === "error" && command === "capabilities") {
@@ -1932,6 +2031,7 @@ export function createFixtureTransport(name: string): Transport {
   };
   const commandHandlers: FixtureCommandHandler[] = [
     handleClusterCommand,
+    handleMirrorRideCommand,
     handleSetRejectionCommand,
     handlePairScanTimingCommand,
     handleFreeRideCommand,

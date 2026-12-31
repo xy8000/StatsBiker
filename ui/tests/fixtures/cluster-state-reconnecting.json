@@ -107,6 +107,7 @@
     "reconnecting": true,
     "recordOnly": false,
     "known": [],
-    "notice": null
+    "notice": null,
+    "ride": null
   }
 }

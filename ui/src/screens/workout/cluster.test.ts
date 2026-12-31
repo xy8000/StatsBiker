@@ -5,8 +5,10 @@
 // colour literal and no custom-property reference below.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import clusterMirrorRideFixture from "../../../tests/fixtures/cluster-state-mirror-ride.json";
 import { t } from "../../copy/strings";
 import type {
+  ClusterRideDto,
   ClusterSessionDto,
   ClusterSessionLeaseDto,
   SessionStateDto
@@ -96,6 +98,7 @@ function session(over: Partial<ClusterSessionDto> = {}): ClusterSessionDto {
     recordOnly: false,
     known: [],
     notice: null,
+    ride: null,
     ...over
   };
 }
@@ -188,6 +191,27 @@ describe("CS-13 — the topbar role/state slot words", () => {
         })
       )
     ).toBe("");
+  });
+
+  it("names the ride host as the leading member over the Raft Main (issue 695)", () => {
+    // The host (LP-XPS 15) drives the trainer; the Raft Main is the phone here.
+    const members = [
+      { ...session().members[1]!, role: "main" },
+      { ...session().members[0]!, role: "mirrored" }
+    ];
+    const ride = (
+      structuredClone(clusterMirrorRideFixture) as { session: { ride: ClusterRideDto | null } }
+    ).session.ride;
+    if (ride === null) throw new Error("mirror-ride fixture has no ride");
+    const hosted = mirroredSession({ members, ride: { ...ride, hostDeviceId: "dev-l" } });
+    expect(leadingMemberName(hosted)).toBe("LP-XPS 15");
+    expect(roleSlotText(hosted)).toBe("Mirrored · LP-XPS 15 leads");
+    // A host id the membership table does not name falls back to the Main.
+    const orphan = mirroredSession({
+      members,
+      ride: { ...ride, hostDeviceId: "dev-x" }
+    });
+    expect(leadingMemberName(orphan)).toBe("Pixel 8");
   });
 
   it("treats two deep-equal session blocks as unchanged (no re-render at 1 Hz)", () => {

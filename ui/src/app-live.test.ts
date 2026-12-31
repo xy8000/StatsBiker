@@ -15,6 +15,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import chooseFixture from "../tests/fixtures/choose-workout.json";
 import clusterStateFixture from "../tests/fixtures/cluster-state.json";
+import clusterStateEmptyFixture from "../tests/fixtures/cluster-state-empty.json";
+import clusterMirrorRideFixture from "../tests/fixtures/cluster-state-mirror-ride.json";
+import clusterMirrorRideFinishedFixture from "../tests/fixtures/cluster-state-mirror-ride-finished.json";
 import homeFixture from "../tests/fixtures/home-state.json";
 import libraryFixture from "../tests/fixtures/workout-library.json";
 import preRideFixture from "../tests/fixtures/pre-ride-check.json";
@@ -22,12 +25,13 @@ import sessionFixture from "../tests/fixtures/session-state.json";
 import sessionFreeFixture from "../tests/fixtures/session-state-free.json";
 import noticeFixture from "../tests/fixtures/session-state-notice.json";
 import summaryFixture from "../tests/fixtures/summary.json";
-import { POLL_INTERVAL_MS, SbAppShell } from "./app";
+import { CLUSTER_POLL_MS, POLL_INTERVAL_MS, SbAppShell } from "./app";
 import { t } from "./copy/strings";
 import { WORKOUT_ACTIONS } from "./screens/Workout";
 import {
   setTransport,
   type CapabilitiesDto,
+  type ClusterRideDto,
   type ClusterStateDto,
   type HomeDto,
   type PreRideDto,
@@ -563,6 +567,10 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).toEqual([
       "capabilities",
       "home_state",
+      // Issue 695: the app-level cluster watch starts with the first screen
+      // mount (one read in flight on every route, 1 s while no session
+      // exists).
+      "cluster_state",
       "athlete_settings",
       "setup_state"
     ]);
@@ -574,6 +582,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).toEqual([
       "capabilities",
       "home_state",
+      "cluster_state",
       "athlete_settings",
       "setup_state",
       "workout_library",
@@ -1728,7 +1737,7 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     };
   }
 
-  it("reads the session at 1 Hz on the ride and holds a non-Main control until the Main acknowledges it", async () => {
+  it("reads the session at 100 ms with a session on the ride and holds a non-Main control until the Main acknowledges it", async () => {
     vi.useFakeTimers();
     const backend = liveBackend();
     backend.cluster = mirroredCluster(backend.cluster);
@@ -1739,20 +1748,22 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     const screen = (): HTMLElement | null =>
       shell.querySelector<HTMLElement>("sb-screen-workout");
     expect(screen()).not.toBeNull();
-    // The 1 Hz session read answered: the screen knows it rides on a non-Main.
+    // The first session read answered: the screen knows it rides on a non-Main.
+    // A session block exists, so the app-level watch runs at the ride's 100 ms
+    // cadence (issue 695, D6).
     const reads = (): number => commands(backend.calls).filter((c) => c === "cluster_state").length;
     expect(reads()).toBe(1);
     expect(screen()?.getAttribute("data-cluster-role")).toBe("mirrored");
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flush();
     expect(reads()).toBe(2);
 
     // One read in flight: a tick landing meanwhile is skipped.
     const readHeld: { command: string; ready?: () => void } = { command: "cluster_state" };
     backend.hold = readHeld;
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flush();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flush();
     expect(reads()).toBe(3);
     readHeld.ready?.();
@@ -1828,6 +1839,230 @@ describe("live shell — the ride's cluster surfaces (CS-13, CLU-10, PLT-03)", (
     ).toBe("");
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+});
+
+describe("live shell — the mirrored workout (issue 695, CLU-09/10/13)", () => {
+  function clusterFrom(fixture: unknown): ClusterStateDto {
+    return structuredClone(fixture) as unknown as ClusterStateDto;
+  }
+
+  function mirrorRideCluster(overrides: Partial<ClusterRideDto> = {}): ClusterStateDto {
+    const state = clusterFrom(clusterMirrorRideFixture);
+    const session = state.session;
+    if (session === null || session.ride === null) throw new Error("mirror fixture has no ride");
+    session.ride = { ...session.ride, ...overrides };
+    return state;
+  }
+
+  it("switches every member onto the workout screen from any route when a ride starts on another member", async () => {
+    for (const route of ["home", "settings", "cluster"]) {
+      vi.useFakeTimers();
+      const backend = liveBackend();
+      backend.cluster = mirrorRideCluster();
+      setTransport(backend.transport);
+      const shell = createShell({ route });
+      await flush();
+      expect(shell.route, route).toBe("workout");
+      const screen = shell.querySelector("sb-screen-workout");
+      expect(screen, route).not.toBeNull();
+      expect(screen?.getAttribute("data-cluster-role"), route).toBe("mirrored");
+      expect(screen?.querySelector(".sb-ride-header h1")?.textContent, route).toBe(
+        "10 min at 90 %"
+      );
+      document.body.replaceChildren();
+      vi.useRealTimers();
+    }
+  });
+
+  it("swaps an idle workout screen to the mirrored ride in place and stops the local session poll", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.session = {
+      ...backend.session,
+      state: "idle",
+      paused: false,
+      inLeadIn: false,
+      rideId: null
+    };
+    backend.cluster = mirrorRideCluster();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    const screen = shell.querySelector("sb-screen-workout");
+    expect(screen?.getAttribute("data-cluster-role")).toBe("mirrored");
+    expect(screen?.querySelector(".sb-ride-header h1")?.textContent).toBe("10 min at 90 %");
+    const count = (name: string): number =>
+      commands(backend.calls).filter((command) => command === name).length;
+    const localReads = count("session_state");
+    const clusterReads = count("cluster_state");
+    await vi.advanceTimersByTimeAsync(3 * POLL_INTERVAL_MS);
+    await flush();
+    // The mirror route never polls the local idle session_state; the mirrored
+    // DTO comes from the same 100 ms cluster read.
+    expect(count("session_state")).toBe(localReads);
+    expect(count("cluster_state")).toBeGreaterThanOrEqual(clusterReads + 3);
+  });
+
+  it("returns a mirrored member to Home when the ride finishes", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = mirrorRideCluster();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    expect(shell.route).toBe("workout");
+    backend.cluster = clusterFrom(clusterMirrorRideFinishedFixture);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("reads cluster_state every second without a session and every 100 ms with one", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = clusterFrom(clusterStateEmptyFixture);
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    const count = (): number =>
+      commands(backend.calls).filter((command) => command === "cluster_state").length;
+    expect(count()).toBe(1);
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS - POLL_INTERVAL_MS);
+    await flush();
+    expect(count()).toBe(1);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(count()).toBe(2);
+    // A session appears: the next tick tightens to the ride's 100 ms cadence.
+    backend.cluster = mirrorRideCluster();
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(shell.route).toBe("workout");
+    const afterSwitch = count();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(count()).toBe(afterSwitch + 1);
+  });
+
+  it("does not yank a member who navigated away back to the same ride, but switches again on a new ride id", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = mirrorRideCluster();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    expect(shell.route).toBe("workout");
+    shell.navigate("home");
+    await flush();
+    await vi.advanceTimersByTimeAsync(3 * POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.route).toBe("home");
+    const next = mirrorRideCluster({ rideId: "ride-second-0001" });
+    if (next.session !== null) next.session.rideId = "ride-second-0001";
+    backend.cluster = next;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.route).toBe("workout");
+  });
+
+  it("skips the cluster read while the window is hidden and resumes when visible again", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = clusterFrom(clusterStateEmptyFixture);
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    const count = (): number =>
+      commands(backend.calls).filter((command) => command === "cluster_state").length;
+    expect(count()).toBe(1);
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, "hidden");
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(count()).toBe(1);
+    if (hiddenDescriptor !== undefined) {
+      Object.defineProperty(document, "hidden", hiddenDescriptor);
+    } else {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    }
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(count()).toBe(2);
+    expect(shell.route).toBe("home");
+  });
+
+  it("does not open the local summary when a mirrored member confirms End ride; the host's finish lands on Home", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = mirrorRideCluster();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    expect(shell.route).toBe("workout");
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" } }));
+    await flush();
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "leave" } }));
+    await flush();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+    backend.cluster = clusterFrom(clusterMirrorRideFinishedFixture);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    expect(shell.route).toBe("home");
+  });
+
+  it("drops a cluster read that answers after the shell disconnected", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.cluster = clusterFrom(clusterStateEmptyFixture);
+    const held: { command: string; ready?: () => void } = { command: "cluster_state" };
+    backend.hold = held;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "home" });
+    await flush();
+    const readCount = (): number =>
+      commands(backend.calls).filter((command) => command === "cluster_state").length;
+    expect(readCount()).toBe(1);
+    shell.remove();
+    held.ready?.();
+    await flush();
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(readCount()).toBe(1);
+  });
+
+  it("does not route an idle local workout to the summary once the mirrored ride has taken over", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.session = {
+      ...backend.session,
+      state: "idle",
+      paused: false,
+      inLeadIn: false,
+      rideId: null
+    };
+    const held: { command: string; ready?: () => void } = { command: "ride_summary" };
+    backend.hold = held;
+    backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    // The idle local session asked for the summary; the cluster read is still
+    // one second away (no session yet).
+    expect(commands(backend.calls)).toContain("ride_summary");
+    expect(shell.route).toBe("workout");
+    backend.cluster = mirrorRideCluster();
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(shell.route).toBe("workout");
+    held.ready?.();
+    await flush();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
   });
 });
