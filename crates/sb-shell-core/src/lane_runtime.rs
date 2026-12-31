@@ -257,6 +257,9 @@ pub(super) fn lane_loop(
             Msg::Job { name, job } => {
                 *current.lock().unwrap_or_else(poisoned) = name;
                 job(&mut inner);
+                // Issue 692: a job that grew this device's own replication
+                // chain wakes the cluster service's pump at once.
+                inner.wake_cluster_on_local_change();
                 *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
             }
             Msg::Tick => {

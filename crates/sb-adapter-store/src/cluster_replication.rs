@@ -1261,6 +1261,25 @@ impl ClusterReplicationStorePort for SqliteStore {
 }
 
 impl SqliteStore {
+    /// The own-chain head of the replication log (issue 692): the newest
+    /// `local_seq` over meta rows and tombstones (`0` on an empty store). The
+    /// shell's session lane compares it after every job and wakes the cluster
+    /// service's replication pump when it grew, so a local save leaves at once
+    /// instead of at the `LINK_POLL` tick.
+    pub fn replication_chain_head(&self) -> Result<u64, PortError> {
+        let seq: i64 = self
+            .conn()
+            .query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM \
+                 (SELECT local_seq AS seq FROM cluster_replication_meta \
+                  UNION ALL SELECT local_seq AS seq FROM cluster_replication_tombstones)",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        u64::try_from(seq).map_err(|_| corrupt("local_seq", seq))
+    }
+
     /// The stored record of a ride at the moment it is deleted (its content
     /// hash goes into the ride tombstone of `ride_deletions`).
     fn read_record_for_payload(

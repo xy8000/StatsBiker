@@ -1026,6 +1026,11 @@ pub trait ClusterServicePort {
     /// reloads its cached settings. The default is a no-op (test doubles).
     fn set_apply_sink(&self, _sink: std::sync::Arc<dyn crate::ClusterApplySink>) {}
 
+    /// Wake the replication pump of every link: this device committed a local
+    /// store change (issue 692), so the next engine step goes out now instead
+    /// of at the `LINK_POLL` tick. The default is a no-op (test doubles).
+    fn notify_local_change(&self) {}
+
     /// Publish this member's remembered device list into the read-only
     /// `KNOWN` section of the session state (Q66 = b, CLU-15): names, roles
     /// and priority only. The store's `remembered_devices` stays device-local.

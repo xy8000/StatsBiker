@@ -1832,7 +1832,20 @@ impl Lane {
                     ));
                 }
                 event = events.recv() => match event {
-                    Some(event) => self.on_event(event),
+                    Some(event) => {
+                        self.on_event(event);
+                        // Issue 692: the Main applies a submitted or merged
+                        // event now instead of at the 100 ms drive tick, and
+                        // answers the press that queued it.
+                        self.apply_events();
+                        self.resolve_actions();
+                        // A local session write/action goes out now, not at the
+                        // next 25 ms lane tick. `gossip` sends only what the
+                        // peer does not have yet, so an event that changed
+                        // nothing sends nothing (no busy spin).
+                        self.publish_doc_view_now();
+                        self.gossip();
+                    }
                     None => break,
                 },
                 _ = fast.tick() => {
@@ -1846,6 +1859,10 @@ impl Lane {
                         break;
                     }
                     self.drive().await;
+                    // Issue 692: the Main's applied events (the phase words)
+                    // leave at once, not at the next fast tick.
+                    self.publish_doc_view_now();
+                    self.gossip();
                 }
                 _ = beat.tick() => {
                     if self.stop.load(Ordering::SeqCst) {
@@ -1858,6 +1875,9 @@ impl Lane {
                         break;
                     }
                     self.second_tick();
+                    // Issue 692: the 1 Hz document tick goes out at once.
+                    self.publish_doc_view_now();
+                    self.gossip();
                 }
             }
         }
@@ -2528,6 +2548,45 @@ impl Lane {
             {
                 self.sent_vv.insert(peer, version.clone());
             }
+        }
+    }
+
+    /// Issue 692: refresh the published document view the moment the document
+    /// changed — after a local write/action or a merged remote update in the
+    /// lane loop — so the mirrored state reads at once instead of at the next
+    /// 25 ms fast tick. A view already on this version is left untouched.
+    fn publish_doc_view_now(&mut self) {
+        let now = self.uptime_ms();
+        let epoch = self.epoch_at(now);
+        let table = self.machine.membership();
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        let own_is_main =
+            !self.left && derived.main_device_id.as_deref() == Some(self.own.device_id.as_str());
+        if own_is_main {
+            self.joined = true;
+        }
+        let Some(version) = self.doc.as_ref().map(SessionDocument::version) else {
+            return;
+        };
+        if !self.joined || self.view_version.as_ref() == Some(&version) {
+            return;
+        }
+        let drop_rule = DropRule {
+            is_main: own_is_main,
+            now_ms: epoch,
+            main_relay_ms: self.main_relay_epoch,
+        };
+        let reconnecting = drop_rule.reconnecting();
+        self.cached_view = match self.doc.as_ref() {
+            Some(doc) => doc.view(&self.own.device_id, &drop_rule),
+            None => SessionDocView::default(),
+        };
+        self.view_version = Some(version);
+        self.view_at_ms = Some(now);
+        self.cached_view.joined = self.joined;
+        self.cached_view.reconnecting = reconnecting;
+        if let Ok(mut guard) = self.view.lock() {
+            *guard = self.cached_view.clone();
         }
     }
 

@@ -214,6 +214,37 @@ fn start_ride(hub: &Node, left: &Node) {
     );
 }
 
+/// Issue 692: a local document write is gossiped on the write itself, not at
+/// the next 25 ms session-lane tick. The median arrival on the peer document
+/// sits well below `SESSION_LANE_TICK_MS`, where the tick alone would leave
+/// it at the tick's phase (median ≈ 12.5 ms).
+#[test]
+fn gossip_goes_out_on_the_doc_write_not_the_next_tick() {
+    let (hub, left) = pair_joined(74_000_000);
+    let mut samples = Vec::new();
+    for i in 0..25u64 {
+        let key = format!("wake-{i}");
+        let started = Instant::now();
+        hub.handle().desired(&key, "1", 74_000_000 + i as i64);
+        let mut spins = 0u64;
+        while left.document().desired.get(&key).map(String::as_str) != Some("1") {
+            spins += 1;
+            assert!(
+                spins < 50_000_000,
+                "the write reached the peer document: {key}"
+            );
+            std::hint::spin_loop();
+        }
+        samples.push(started.elapsed());
+    }
+    samples.sort();
+    let median = samples[samples.len() / 2];
+    assert!(
+        median < sb_testkit::test_budget(Duration::from_millis(10)),
+        "median gossip delay {median:?} — the write goes out at once, not at the 25 ms tick: {samples:?}"
+    );
+}
+
 #[test]
 fn clu10_a_control_on_a_non_main_waits_for_the_ack_and_applies_once_with_the_same_numbers() {
     let (hub, left) = pair_joined(7_100_000);
@@ -296,10 +327,25 @@ fn clu10_a_control_on_a_non_main_waits_for_the_ack_and_applies_once_with_the_sam
         Some("1")
     );
     // Both shadow logs carry the one ride id and the same row: same digest.
+    // Wait for the metric row itself — two still-empty logs have equal
+    // digests too, so the equality alone passes before the drive tick
+    // recorded the sample.
     assert!(
         wait_until(2_000, || {
             let (h, l) = (hub.shadow(), left.shadow());
-            h.is_some() && l.is_some() && h.map(|log| log.digest()) == l.map(|log| log.digest())
+            h.is_some()
+                && l.is_some()
+                && h.as_ref().map(|log| log.digest()) == l.as_ref().map(|log| log.digest())
+                && h.as_ref().is_some_and(|log| {
+                    log.rows()
+                        .iter()
+                        .any(|row| matches!(row, ShadowRow::Metric { value: 220, .. }))
+                })
+                && l.as_ref().is_some_and(|log| {
+                    log.rows()
+                        .iter()
+                        .any(|row| matches!(row, ShadowRow::Metric { value: 220, .. }))
+                })
         }),
         "the shadow logs carry the same ride rows: hub={:?} left={:?}",
         hub.shadow(),

@@ -412,6 +412,9 @@ impl TlsConn {
         let socket = SocketAddr::new(ip, port);
         let tcp = TcpStream::connect_timeout(&socket, CONNECT_TIMEOUT)
             .map_err(|error| PortError::Cluster(format!("connect {socket}: {error}")))?;
+        // Issue 692: the frames are small control messages — Nagle plus the
+        // peer's delayed ACK would hold each one back ~40 ms.
+        tcp.set_nodelay(true).ok();
         tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
         tcp.set_write_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
         let (config, verifier) = client_config(
@@ -444,6 +447,9 @@ impl TlsConn {
         key_der: &[u8],
     ) -> Result<(Self, Vec<u8>), PortError> {
         tcp.set_nonblocking(false).ok();
+        // Issue 692: accepted sockets get the same no-delay setting as the
+        // dialled side; either end alone would keep Nagle on its own sends.
+        tcp.set_nodelay(true).ok();
         tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
         tcp.set_write_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
         let (config, verifier) = server_config(cert_der.to_vec(), key_der.to_vec())?;
@@ -669,6 +675,37 @@ mod tests {
             server_config(cert.cert_der.clone(), cert.key_der.clone()).unwrap();
         assert!(server_verifier.presented().is_none());
         let _ = detect_local_transport();
+    }
+
+    #[test]
+    fn a_cluster_socket_sets_tcp_nodelay_on_dial_and_accept() {
+        let server_cert = generate_device_certificate("server-device").unwrap();
+        let client_cert = generate_device_certificate("client-device").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_der = server_cert.cert_der.clone();
+        let server_key = server_cert.key_der.clone();
+        let server = std::thread::spawn(move || {
+            let (tcp, _) = listener.accept().unwrap();
+            let (conn, _) = TlsConn::accept(tcp, &server_der, &server_key).unwrap();
+            conn.sock().nodelay().unwrap()
+        });
+        let (client, _) = TlsConn::dial(
+            &addr.ip().to_string(),
+            addr.port(),
+            &client_cert.cert_der,
+            &client_cert.key_der,
+            None,
+        )
+        .unwrap();
+        assert!(
+            client.sock().nodelay().unwrap(),
+            "the dialled cluster socket has TCP_NODELAY (issue 692)"
+        );
+        assert!(
+            server.join().unwrap(),
+            "the accepted cluster socket has TCP_NODELAY (issue 692)"
+        );
     }
 
     #[test]
