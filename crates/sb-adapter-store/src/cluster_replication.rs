@@ -54,10 +54,11 @@ use crate::restore::write_ride_payload;
 use crate::retention::{DELETE_RIDE_STATEMENTS, INSERT_DELETION};
 use crate::templates::{TemplateFolder, is_template_file};
 
-/// The ten `settings` columns that replicate (plan §2 item 1, §6 point 4):
-/// `remembered_devices`, `source_priority`, `trainer_gear_watts`,
-/// `last_ridden` and `library_seed` describe this device's radios and stay
-/// local.
+/// The ten `settings` columns of the `settings` table that replicate (plan §2
+/// item 1, §6 point 4). The other replicated setting keys — including
+/// `retention_policy`, `source_priority` and `trainer_gear_watts` — are listed
+/// in `REPLICATED_SETTING_KEYS` (`link_state.rs`); only `remembered_devices`,
+/// `last_ridden` and `library_seed` stay local to this device.
 pub const SETTING_COLUMNS: [&str; 10] = [
     "ftp_w",
     "ftp_is_default",
@@ -118,12 +119,28 @@ pub(crate) fn read_setting_value(
 }
 
 /// Apply one JSON value to a settings column raw (never re-stamped).
+///
+/// The max-HR pair (`max_hr_bpm`, `max_hr_source`) replicates as two scalar
+/// keys written in the same local transaction (issue 692): the table CHECK
+/// forbids a half-set pair, so either key's record keeps the pair consistent
+/// with a placeholder counterpart that the other record overwrites — the
+/// apply is order-independent.
 pub(crate) fn write_setting_value(
     conn: &Connection,
     column: &'static str,
     value: &Value,
 ) -> Result<(), PortError> {
-    let sql = format!("UPDATE settings SET {column} = ?1 WHERE id = 1");
+    let sql = match column {
+        "max_hr_bpm" => "UPDATE settings SET max_hr_bpm = ?1, \
+             max_hr_source = CASE WHEN ?1 IS NULL THEN NULL \
+             ELSE COALESCE(max_hr_source, 'measured') END WHERE id = 1"
+            .to_string(),
+        "max_hr_source" => "UPDATE settings SET max_hr_source = ?1, \
+             max_hr_bpm = CASE WHEN ?1 IS NULL THEN NULL \
+             ELSE COALESCE(max_hr_bpm, 1) END WHERE id = 1"
+            .to_string(),
+        _ => format!("UPDATE settings SET {column} = ?1 WHERE id = 1"),
+    };
     let changed = match value {
         Value::Null => conn.execute(&sql, params![Option::<String>::None]),
         Value::Bool(flag) => conn.execute(&sql, params![i64::from(*flag)]),

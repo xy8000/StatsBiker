@@ -89,6 +89,7 @@ use crate::clock::{local_backup_stamp, local_date, local_stamp};
 use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneTrainer};
+use crate::lane_runtime::LaneClusterApplySink;
 #[cfg(target_os = "android")]
 use crate::lane_runtime::LaneRadioSink;
 pub(super) use crate::lane_runtime::finish_thread;
@@ -701,6 +702,74 @@ impl ShellInner {
                 .map_err(|error| to_error(&error))?
         };
         Ok(athlete_settings_dto(&view))
+    }
+
+    /// Apply the shell-side consequences of a remote change the cluster link
+    /// committed to the store (issue 692). The link thread never touches the
+    /// shell's in-memory state; it pushes the entity kinds here through the
+    /// session lane. The shell re-reads the stored settings and source
+    /// priority; if either changed it rebuilds the host at rest (and
+    /// republishes the snapshot) or, while a ride runs, applies only what a
+    /// local write applies live — max HR, a changed FTP through the intent
+    /// path and a changed source priority through the host's own priority
+    /// update — without dropping the ride. A `link`/`upload` apply wakes the
+    /// sync runner, which may still sit in its up to 60 s wait. Answers
+    /// whether the shell reloaded state (tests).
+    pub(crate) fn apply_cluster_change(&mut self, kinds: &[sb_ports::EntityKind]) -> bool {
+        let wake_sync = kinds.iter().any(|kind| {
+            matches!(
+                kind,
+                sb_ports::EntityKind::Link | sb_ports::EntityKind::Upload
+            )
+        });
+        let loaded = {
+            let usecase = Settings::new(&mut self.runtime.log);
+            match (usecase.load(), usecase.load_source_priority()) {
+                (Ok(settings), Ok(priority)) => Some((settings, priority)),
+                _ => None,
+            }
+        };
+        let Some((settings, priority)) = loaded else {
+            if wake_sync {
+                self.sync_signal.wake();
+            }
+            return false;
+        };
+        let settings_changed = settings != self.settings;
+        let priority_changed = priority != self.source_priority;
+        if settings_changed || priority_changed {
+            let ftp_changed = settings.ftp_w != self.settings.ftp_w;
+            self.settings = settings;
+            self.source_priority = priority;
+            self.load_gear_watts();
+            if self.host.state() == SessionState::Running {
+                self.host.set_max_hr(self.settings.max_hr);
+                if priority_changed {
+                    let next = self.source_priority.clone();
+                    let _ = self.ride_intent(move |host, ports| {
+                        let _ = host.set_source_priority(ports, next)?;
+                        Ok(((), None))
+                    });
+                }
+                if ftp_changed {
+                    let ftp = self.settings.ftp_w;
+                    let _ = self.ride_intent(move |host, ports| {
+                        let (_snapshot, ticket) = host.set_ftp_intent(ports, ftp)?;
+                        Ok(((), ticket))
+                    });
+                }
+            } else {
+                self.rebuild_host();
+                let clock = Arc::clone(&self.runtime.clock);
+                let snapshot = self.host.snapshot_for(clock.as_ref());
+                self.publish(session_state(&snapshot));
+            }
+        }
+        let reloaded = settings_changed || priority_changed;
+        if wake_sync {
+            self.sync_signal.wake();
+        }
+        reloaded
     }
 }
 
@@ -3736,6 +3805,11 @@ impl Shell {
             .spawn(move || lane_loop(rx, inner, done_tx, lane_loop_current))
             .expect("the shell spawns its session lane");
         let lane = Arc::new(Lane::new(tx, join, done_rx, lane_current));
+        // Issue 692: a remote apply on the cluster link reaches the session
+        // lane as a plain job, where the shell reloads its cached settings.
+        cluster.set_apply_sink(Arc::new(LaneClusterApplySink {
+            lane: Arc::downgrade(&lane),
+        }));
         // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): on the phone the Kotlin
         // `Radio` object reports the OS suspension signals over JNI
         // (`BluetoothAdapter.ACTION_STATE_CHANGED`, `onStop`/`onResume`); the
@@ -7462,6 +7536,216 @@ mod tests {
         assert_eq!(documents.calls().len(), 1);
         shell.shutdown();
         drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A shell over one temp directory for the cluster-reload tests (issue 692).
+    fn shell_for_cluster_reload(dir: &std::path::Path) -> Shell {
+        let clock = Arc::new(ManualClock::new(1_766_000_000_000));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer: Box::new(FakeTrainer::new(Capabilities {
+                control: true,
+                simulation: true,
+                resistance: true,
+                power: true,
+                cadence: true,
+                ..Capabilities::default()
+            })),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        Shell::from_runtime(runtime, Duration::from_secs(600)).expect("the shell opens")
+    }
+
+    /// Drive the shell's `apply_cluster_change` job on its session lane.
+    fn drive_cluster_apply(shell: &Shell, kinds: &[sb_ports::EntityKind]) -> bool {
+        let kinds = kinds.to_vec();
+        shell
+            .lane
+            .call("apply_cluster_change", move |inner| {
+                inner.apply_cluster_change(&kinds)
+            })
+            .expect("the apply job runs on the session lane")
+    }
+
+    #[test]
+    fn a_remote_setting_apply_reloads_shell_settings_and_dtos() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-cluster-reload-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shell = shell_for_cluster_reload(&dir);
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("a starter is selected");
+        assert_eq!(shell.pre_ride_check().unwrap().ftp_w, 200);
+        assert!(shell.home_state().unwrap().ftp_is_default);
+        assert_eq!(shell.session_state().ftp_w, 200);
+
+        // A second handle writes the settings a peer's remote apply would
+        // have written: the shell itself never writes.
+        let mut other = sb_adapter_store::SqliteStore::open_in_data_dir(&dir)
+            .expect("the second store handle opens");
+        sb_app::Settings::new(&mut other)
+            .apply(&sb_domain::SettingsPatch {
+                ftp_w: Some(Watt::new(280).unwrap()),
+                control_mode: Some(sb_domain::ControlMode::Sim),
+                max_hr: Some(sb_domain::MaxHr::measured(190).unwrap()),
+                audio_categories: Some(sb_domain::AudioCategories {
+                    countdown: false,
+                    workout_end: false,
+                    notice: false,
+                }),
+                athlete_name: Some("Ada".to_owned()),
+                retention_policy: Some(sb_domain::RetentionPolicy::Months6),
+                ..Default::default()
+            })
+            .expect("the remote setting change lands in the store");
+
+        assert!(drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+        let pre_ride = shell.pre_ride_check().expect("the pre-ride check reads");
+        assert_eq!(pre_ride.ftp_w, 280);
+        assert_eq!(pre_ride.effective_ftp_w, 280);
+        assert_eq!(pre_ride.control_mode, "sim");
+        assert!(!pre_ride.ftp_is_default);
+        let home = shell.home_state().expect("the home read answers");
+        assert!(!home.ftp_is_default);
+        let library = shell.workout_library().expect("the library read answers");
+        let library_ftp = library
+            .slots
+            .iter()
+            .flat_map(|slot| &slot.workouts)
+            .map(|row| row.profile.ftp_w)
+            .next()
+            .or_else(|| library.your_workouts.first().map(|row| row.profile.ftp_w));
+        assert_eq!(library_ftp, Some(280));
+        let session = shell.session_state();
+        assert_eq!(session.ftp_w, 280);
+        assert_eq!(session.effective_ftp_w, 280);
+        assert_eq!(session.control_mode, "sim");
+        let settings = shell.athlete_settings().expect("the settings read answers");
+        assert_eq!(settings.ftp_w, 280);
+        assert_eq!(settings.athlete_name, "Ada");
+        assert_eq!(settings.max_hr_bpm, Some(190));
+        assert_eq!(settings.control_mode, "sim");
+
+        // A second apply with nothing changed rebuilds and publishes nothing.
+        assert!(!drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+
+        // While a ride runs a remote max-HR change updates the host's max HR
+        // without dropping the ride.
+        shell.start_free_ride().expect("the free ride starts");
+        let ride_id = shell.session_state().ride_id.clone();
+        assert!(ride_id.is_some());
+        let mut other = sb_adapter_store::SqliteStore::open_in_data_dir(&dir)
+            .expect("the second store handle opens");
+        sb_app::Settings::new(&mut other)
+            .set_max_hr_measured(195)
+            .expect("the remote max HR change lands");
+        assert!(drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+        let (running, max_hr_bpm, ftp_w) = shell
+            .lane
+            .call("probe host", |inner| {
+                (
+                    inner.host.state() == sb_app::SessionState::Running,
+                    inner.host.settings().max_hr.map(|max| max.bpm()),
+                    inner.host.settings().ftp.value(),
+                )
+            })
+            .expect("the probe runs");
+        assert!(running, "the running ride survives the remote apply");
+        assert_eq!(max_hr_bpm, Some(195));
+        assert_eq!(ftp_w, 280);
+        assert_eq!(shell.session_state().ride_id, ride_id);
+        shell.finish_ride().expect("the ride finishes");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remote_source_priority_apply_reloads_the_host_priority() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-cluster-priority-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shell = shell_for_cluster_reload(&dir);
+        let trainer = DeviceId::new("ble:trainer");
+        let mut other = sb_adapter_store::SqliteStore::open_in_data_dir(&dir)
+            .expect("the second store handle opens");
+        sb_app::Settings::new(&mut other)
+            .set_metric_priority(Metric::Power, std::slice::from_ref(&trainer))
+            .expect("the remote source priority lands");
+        assert!(drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+        let order = shell
+            .lane
+            .call("probe priority", |inner| {
+                inner.host.source_priority().order(Metric::Power).to_vec()
+            })
+            .expect("the probe runs");
+        assert_eq!(order, vec![trainer]);
+        assert!(!drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_remote_link_apply_wakes_the_sync_runner() {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-cluster-wake-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let shell = shell_for_cluster_reload(&dir);
+        shell.sync_runner.clear_signal();
+        assert!(!shell.sync_runner.signal_is_woken());
+        assert!(!drive_cluster_apply(&shell, &[sb_ports::EntityKind::Link]));
+        assert!(
+            shell.sync_runner.signal_is_woken(),
+            "a remote link apply wakes the sync runner"
+        );
+        shell.sync_runner.clear_signal();
+        assert!(!drive_cluster_apply(
+            &shell,
+            &[sb_ports::EntityKind::Setting]
+        ));
+        assert!(
+            !shell.sync_runner.signal_is_woken(),
+            "an unchanged setting apply wakes nothing"
+        );
+        shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

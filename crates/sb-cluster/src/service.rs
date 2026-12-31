@@ -273,6 +273,9 @@ struct Inner {
     /// lane's outbox; the ride lane never touches it (PLT-05).
     #[cfg(feature = "session")]
     session: crate::session::SessionLane,
+    /// The shell's receiver of committed remote applies (issue 692): called
+    /// from the link loop after the store transaction, never held across it.
+    apply_sink: Mutex<Option<Arc<dyn sb_ports::ClusterApplySink>>>,
 }
 
 impl Inner {
@@ -657,6 +660,19 @@ impl Inner {
     ) -> Option<R> {
         let mut guard = self.replication.lock().ok()?;
         Some(step(guard.as_mut()))
+    }
+
+    /// Tell the shell's apply sink about the remote records this step
+    /// committed to the store (issue 692). The sink is cloned under the lock
+    /// and called outside it, so a shell job queue never blocks a link step.
+    fn notify_applied(&self, output: &EngineOutput) {
+        if output.applied.is_empty() {
+            return;
+        }
+        let sink = self.apply_sink.lock().ok().and_then(|guard| guard.clone());
+        if let Some(sink) = sink {
+            sink.applied(&output.applied);
+        }
     }
 
     /// Queue an engine step's frames on the link and log them. Answers
@@ -1373,6 +1389,7 @@ impl Inner {
                 // Plan §10.6 point 2: the key of a displaced link record goes
                 // before this step sends or applies anything else.
                 self.release_keys(&output, lane.engine);
+                self.notify_applied(&output);
                 if *lane.can_send && !self.queue_engine_output(lane.outbound, output, false) {
                     *lane.can_send = false;
                 }
@@ -1419,6 +1436,7 @@ impl Inner {
                 .with_replication(|store| engine.tick(store, self.now_ms()))
                 .unwrap_or_default();
             self.release_keys(&output, engine);
+            self.notify_applied(&output);
             if !self.queue_engine_output(outbound, output, false) {
                 *can_send = false;
             }
@@ -2776,6 +2794,7 @@ impl ClusterService {
             discovery_look_at_ms: AtomicI64::new(discovery_look_at_ms),
             #[cfg(feature = "session")]
             session,
+            apply_sink: Mutex::new(None),
         });
         let advert = PeerAdvert {
             id: device.id.clone(),
@@ -2984,6 +3003,13 @@ impl ClusterServicePort for ClusterService {
         self.inner.session().publish_peripherals(peripherals);
         #[cfg(not(feature = "session"))]
         let _ = peripherals;
+    }
+
+    /// Install the shell's receiver of applied remote changes (issue 692).
+    fn set_apply_sink(&self, sink: Arc<dyn sb_ports::ClusterApplySink>) {
+        if let Ok(mut guard) = self.inner.apply_sink.lock() {
+            *guard = Some(sink);
+        }
     }
 
     /// Feed this member's remembered device list into the read-only `KNOWN`

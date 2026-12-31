@@ -290,6 +290,74 @@ fn the_link_and_the_upload_record_have_no_delete() {
     }
 }
 
+/// CLU-20/CLU-21 (issue 692): the max-HR pair replicates as two scalar keys,
+/// while the settings table CHECK forbids a half-set pair — applying either
+/// record keeps the pair consistent and the second record completes it.
+#[test]
+fn a_remote_max_hr_pair_applies_in_either_order_without_a_half_set_violation() {
+    let dir = TempDir::new("max-hr-pair");
+    let mut store = store(&dir, "data");
+    seed_identity(&mut store, OWN, "Laptop");
+    install_clock(&store, &Arc::new(AtomicI64::new(8_000)));
+    store.seed_missing_meta(OWN).unwrap();
+
+    // Source first, then bpm.
+    assert_eq!(
+        store
+            .apply_remote(
+                &setting_record("max_hr_source", "\"estimated\"", 9_000, PEER),
+                OWN,
+                9_100
+            )
+            .unwrap(),
+        ApplyOutcome::Applied
+    );
+    assert_eq!(
+        store
+            .apply_remote(
+                &setting_record("max_hr_bpm", "185", 9_000, PEER),
+                OWN,
+                9_100
+            )
+            .unwrap(),
+        ApplyOutcome::Applied
+    );
+    let settings = store.load().expect("the settings read");
+    assert_eq!(settings.max_hr.map(|max| max.bpm()), Some(185));
+    assert_eq!(
+        settings.max_hr.map(|max| max.source().word()),
+        Some("estimated")
+    );
+
+    // bpm first, then source (the local write's order).
+    assert_eq!(
+        store
+            .apply_remote(
+                &setting_record("max_hr_bpm", "190", 10_000, PEER),
+                OWN,
+                10_100
+            )
+            .unwrap(),
+        ApplyOutcome::Applied
+    );
+    assert_eq!(
+        store
+            .apply_remote(
+                &setting_record("max_hr_source", "\"measured\"", 10_000, PEER),
+                OWN,
+                10_100
+            )
+            .unwrap(),
+        ApplyOutcome::Applied
+    );
+    let settings = store.load().expect("the settings read");
+    assert_eq!(settings.max_hr.map(|max| max.bpm()), Some(190));
+    assert_eq!(
+        settings.max_hr.map(|max| max.source().word()),
+        Some("measured")
+    );
+}
+
 #[test]
 fn the_replicated_configuration_keys_are_last_writer_wins_and_written_raw() {
     let dir = TempDir::new("config");

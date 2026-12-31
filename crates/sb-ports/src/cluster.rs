@@ -956,6 +956,11 @@ pub trait ClusterServicePort {
     /// is a no-op until the session lane is wired (CS-04 onward).
     fn publish_peripherals(&self, _peripherals: &[PublishedPeripheral]) {}
 
+    /// Install the shell's receiver of applied remote changes (issue 692):
+    /// the service calls it once per committed remote record so the shell
+    /// reloads its cached settings. The default is a no-op (test doubles).
+    fn set_apply_sink(&self, _sink: std::sync::Arc<dyn crate::ClusterApplySink>) {}
+
     /// Publish this member's remembered device list into the read-only
     /// `KNOWN` section of the session state (Q66 = b, CLU-15): names, roles
     /// and priority only. The store's `remembered_devices` stays device-local.

@@ -31,7 +31,8 @@ use std::time::Duration;
 
 use sb_ipc::{ClusterStateDto, ErrorDto, cluster_state_dto};
 use sb_ports::{
-    ClockPort, ClusterKeepAlivePort, ClusterServicePort, KnownDevice, PublishedPeripheral,
+    ClockPort, ClusterApplySink, ClusterKeepAlivePort, ClusterServicePort, KnownDevice,
+    PublishedPeripheral,
 };
 
 /// How often the `sb-cluster` lane refreshes discovery and looks at the link
@@ -87,6 +88,9 @@ struct ClusterInner {
     /// re-publishes it on every pass, so the inventory is refreshed at least
     /// every `CLUSTER_POLL_INTERVAL` (≥ 1 Hz, `INVENTORY_REFRESH_MS`).
     inventory: Mutex<Vec<PublishedPeripheral>>,
+    /// The shell's receiver of committed remote applies (issue 692), kept
+    /// until a service stands and forwarded after every successful open.
+    apply_sink: Mutex<Option<Arc<dyn ClusterApplySink>>>,
     poll_interval: Duration,
     /// The phone's background lifetime for the cluster (PLT-22, CLU-21,
     /// issue #694): held while the phone has something to replicate.
@@ -142,9 +146,21 @@ impl ClusterInner {
         // listener and the NSD start can take a moment.
         match opener_fn() {
             Ok(service) => {
-                let mut state = self.lock_state();
-                state.service = Some(Arc::clone(&service));
-                state.reason.clear();
+                {
+                    let mut state = self.lock_state();
+                    state.service = Some(Arc::clone(&service));
+                    state.reason.clear();
+                }
+                // The sink installed before the open reaches the reopened
+                // service too (issue 692: a failed start retried later).
+                let sink = self
+                    .apply_sink
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                if let Some(sink) = sink {
+                    service.set_apply_sink(sink);
+                }
                 Ok((service, true))
             }
             Err(reason) => {
@@ -251,7 +267,18 @@ impl ClusterInner {
     /// cluster session. No paired peer, no pairing window, no session → no
     /// service and no notification.
     fn pass(&self) {
-        let service = self.lock_state().service.clone();
+        let standing = { self.lock_state().service.clone() };
+        let service = match standing {
+            Some(service) => Some(service),
+            None => {
+                // Issue 692: a failed start is retried in the background, so
+                // the lane exists and brings the cluster up with no command.
+                match self.ensure_service() {
+                    Ok((service, _opened)) => Some(service),
+                    Err(_) => None,
+                }
+            }
+        };
         let held = match service {
             Some(service) => {
                 service.refresh_discovery();
@@ -381,6 +408,16 @@ impl ClusterRuntime {
         clock: Arc<dyn ClockPort + Send + Sync>,
         keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
     ) -> Self {
+        Self::retryable_with_interval(opener, clock, CLUSTER_POLL_INTERVAL, keep_alive)
+    }
+
+    /// The retryable runtime with an explicit lane poll interval (tests).
+    fn retryable_with_interval(
+        opener: ClusterOpener,
+        clock: Arc<dyn ClockPort + Send + Sync>,
+        poll_interval: Duration,
+        keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+    ) -> Self {
         let runtime = Self {
             inner: Arc::new(ClusterInner {
                 state: Mutex::new(ClusterState {
@@ -391,7 +428,8 @@ impl ClusterRuntime {
                 open: Mutex::new(()),
                 clock,
                 inventory: Mutex::new(Vec::new()),
-                poll_interval: CLUSTER_POLL_INTERVAL,
+                apply_sink: Mutex::new(None),
+                poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
             }),
@@ -399,8 +437,9 @@ impl ClusterRuntime {
             lane_starts: AtomicU64::new(0),
         };
         // The first open happens when the shell is built, as before: a failure
-        // is stored with its cause and retried on the next cluster command.
-        // The shell starts the lane (`start`), not this constructor.
+        // is stored with its cause and retried by the lane (issue 692) and by
+        // the next cluster command. The shell starts the lane (`start`), not
+        // this constructor.
         let _ = runtime.inner.ensure_service();
         runtime
     }
@@ -422,12 +461,28 @@ impl ClusterRuntime {
                 open: Mutex::new(()),
                 clock,
                 inventory: Mutex::new(Vec::new()),
+                apply_sink: Mutex::new(None),
                 poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
             }),
             runner: Mutex::new(None),
             lane_starts: AtomicU64::new(0),
+        }
+    }
+
+    /// Install the shell's receiver of committed remote applies (issue 692):
+    /// a standing service gets it at once; a later open (the background
+    /// retry) forwards it from the stored copy.
+    pub fn set_apply_sink(&self, sink: Arc<dyn ClusterApplySink>) {
+        *self
+            .inner
+            .apply_sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&sink));
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.set_apply_sink(sink);
         }
     }
 
@@ -442,12 +497,20 @@ impl ClusterRuntime {
         Ok(service)
     }
 
-    /// Start the `sb-cluster` lane (idempotent: a previous lane is stopped
-    /// first). A runtime with no cluster port starts no thread.
+    /// Start the `sb-cluster` lane (idempotent: a lane already running is
+    /// left alone). The lane starts when a service stands or an opener can
+    /// still bring one up (issue 692: the lane's `pass` retries a failed
+    /// start); a runtime with neither starts no thread.
     pub fn start(&self) {
-        self.stop();
-        if self.inner.lock_state().service.is_none() {
+        if self.is_running() {
             return;
+        }
+        self.stop();
+        {
+            let state = self.inner.lock_state();
+            if state.service.is_none() && state.opener.is_none() {
+                return;
+            }
         }
         let stop = Arc::new(AtomicBool::new(false));
         let wake = Arc::new(RunnerWake::default());
@@ -1383,7 +1446,7 @@ mod tests {
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let attempts = Arc::new(AtomicU64::new(0));
         let attempts_in_opener = Arc::clone(&attempts);
-        let runtime = ClusterRuntime::retryable(
+        let runtime = ClusterRuntime::retryable_with_interval(
             Box::new(move || {
                 let attempt = attempts_in_opener.fetch_add(1, Ordering::SeqCst) + 1;
                 if attempt <= 2 {
@@ -1394,33 +1457,98 @@ mod tests {
                 }
             }),
             clock,
+            Duration::from_millis(10),
             Arc::new(FakeClusterKeepAlive::new()),
         );
-        // The constructor tried once; still no service and no lane.
+        // The constructor tried once; the lane starts even without a service
+        // (issue 692) and retries the open in its own pass — no command.
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         assert!(!runtime.is_running());
-        // The next command retries and answers the same cause.
-        let error = runtime.state().unwrap_err();
-        assert!(error.retryable);
-        assert_eq!(
-            error.message,
-            format!("the cluster service could not start: {PERMISSION_REASON}")
-        );
-        assert_eq!(attempts.load(Ordering::SeqCst), 2);
-        assert!(!runtime.is_running());
-        // The following command reopens: ready state and exactly one lane.
-        let state = runtime
-            .state()
-            .expect("the third attempt opens the service");
-        assert_eq!(state.this_device.short_id, "8f3c");
+        runtime.start();
+        assert!(runtime.is_running(), "the lane starts without a service");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while runtime.inner.lock_state().service.is_none() {
+            assert!(Instant::now() < deadline, "the lane reopened the service");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(attempts.load(Ordering::SeqCst), 3);
-        assert!(runtime.is_running());
         assert_eq!(runtime.lane_starts(), 1);
-        // Further commands reuse the service: no open, no second lane.
-        runtime.state().unwrap();
+        // A command now reuses the open service: no open, no second lane.
+        let state = runtime.state().expect("the service is open");
+        assert_eq!(state.this_device.short_id, "8f3c");
         runtime.start_pairing().unwrap();
         assert_eq!(attempts.load(Ordering::SeqCst), 3);
         assert_eq!(runtime.lane_starts(), 1);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn a_lane_starts_without_a_service_and_opens_when_the_opener_succeeds() {
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let runtime = ClusterRuntime::retryable_with_interval(
+            Box::new(move || {
+                let attempt = attempts_in_opener.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    Err(PERMISSION_REASON.to_string())
+                } else {
+                    Ok(Arc::new(FakeClusterService::new(device(), 1_000_000))
+                        as Arc<dyn ClusterServicePort + Send + Sync>)
+                }
+            }),
+            clock,
+            Duration::from_millis(10),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        runtime.start();
+        assert!(runtime.is_running());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while runtime.inner.lock_state().service.is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "the opener's later success is taken"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(runtime.lane_starts(), 1);
+        // `start` is a no-op while the lane runs.
+        runtime.start();
+        assert_eq!(runtime.lane_starts(), 1);
+        assert_eq!(runtime.state().unwrap().this_device.short_id, "8f3c");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn a_failed_open_is_retried_by_the_lane_with_no_command() {
+        let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_in_opener = Arc::clone(&attempts);
+        let runtime = ClusterRuntime::retryable_with_interval(
+            Box::new(move || {
+                attempts_in_opener.fetch_add(1, Ordering::SeqCst);
+                Err(PERMISSION_REASON.to_string())
+            }),
+            clock,
+            Duration::from_millis(10),
+            Arc::new(FakeClusterKeepAlive::new()),
+        );
+        runtime.start();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while attempts.load(Ordering::SeqCst) < 4 {
+            assert!(
+                Instant::now() < deadline,
+                "the lane keeps retrying the failed open: {} attempts",
+                attempts.load(Ordering::SeqCst)
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(runtime.is_running(), "the lane lives through failed opens");
+        assert_eq!(runtime.lane_starts(), 1);
+        assert!(runtime.state().is_err(), "the stored cause stays the error");
         runtime.shutdown();
     }
 
@@ -1468,6 +1596,13 @@ mod tests {
         );
         assert!(runtime.is_running());
         assert_eq!(runtime.lane_starts(), 1, "one lane for both retries");
+        // A further `start` while the lane runs is a no-op (issue 692).
+        runtime.start();
+        assert_eq!(
+            runtime.lane_starts(),
+            1,
+            "start leaves a running lane alone"
+        );
         runtime.shutdown();
     }
 
