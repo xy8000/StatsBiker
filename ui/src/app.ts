@@ -58,6 +58,8 @@ import {
   nextBlock,
   noticeAction,
   onSystemBack,
+  onOpenRide,
+  readOpenRideRequest,
   pause,
   recordBootFailure,
   reopenNotice,
@@ -594,6 +596,8 @@ export class SbAppShell extends SbElement {
   // answers a back press.
   #stopSystemBack: (() => void) | null = null;
 
+  #stopOpenRide: (() => void) | null = null;
+
   #documentThemeTouched = false;
   #previousTheme: string | null = null;
   #previousDensity: string | null = null;
@@ -762,6 +766,7 @@ export class SbAppShell extends SbElement {
     window.addEventListener("resize", this.onViewportChange);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.#stopSystemBack = onSystemBack(this.handleSystemBack);
+    this.#stopOpenRide = onOpenRide(() => this.navigate("workout"));
     this.#applyDocumentTheme();
     void this.boot();
   }
@@ -771,6 +776,8 @@ export class SbAppShell extends SbElement {
     this.#endBootReads();
     this.#stopSystemBack?.();
     this.#stopSystemBack = null;
+    this.#stopOpenRide?.();
+    this.#stopOpenRide = null;
     window.removeEventListener("resize", this.onViewportChange);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.removeEventListener("sb-action", this.onAction);
@@ -964,6 +971,10 @@ export class SbAppShell extends SbElement {
       // A shell without `setup_state` keeps its requested route.
     }
     if (token !== this.#bootToken) return;
+    // The live notification's tap (issue 699): a cold start from the
+    // notification opens the Ride screen once the boot reads settled. The
+    // read is synchronous, so the boot stays microtask-tight.
+    if (readOpenRideRequest()) this.navigate("workout");
     // A start that finished leaves no error report (PLT-25): the phase trail
     // belongs to a failed start only, so drop it — a later command error's
     // Details block then carries no stale boot lines.

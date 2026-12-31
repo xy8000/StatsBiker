@@ -239,6 +239,12 @@ declare global {
         onBackButtonPress?: (handler: () => void) => Promise<BackButtonSubscription | void>;
       };
     };
+    /** The live notification tap bridge (issue 699): `RideOpen.kt` hands it to
+     * the WebView; `pending()` answers true once when the app was opened from
+     * the notification. */
+    __sbRideOpen?: {
+      pending?: () => boolean;
+    };
   }
 }
 
@@ -1433,6 +1439,52 @@ export function onSystemBack(handler: () => void): () => void {
     active = false;
     unregisterListener();
   };
+}
+
+// ---- Live notification tap (Android; issue 699) ---------------------------
+
+/** The synchronous read of the notification-tap flag: `RideOpen.Bridge.pending()`. */
+export type RideOpenBridge = () => boolean;
+
+/** The default bridge — the one read of `window.__sbRideOpen`. */
+const defaultRideOpenBridge: RideOpenBridge = () => {
+  const bridge = window.__sbRideOpen;
+  if (typeof bridge?.pending !== "function") return false;
+  return bridge.pending() === true;
+};
+
+let rideOpenBridge: RideOpenBridge | null = null;
+
+/** Install a tap bridge (tests); null restores the default — the WebView bridge. */
+export function setRideOpenBridge(next: RideOpenBridge | null): void {
+  rideOpenBridge = next;
+}
+
+/**
+ * Read the notification-tap flag synchronously once (issue 699): true when
+ * the app was opened from the live notification's content intent. The Kotlin
+ * side clears the flag on the first read, so the boot lands on the Ride
+ * screen once and a later boot stays where the shell paints it. Outside the
+ * Android shell (laptop, dev browser, tests without a bridge) it answers false.
+ */
+export function readOpenRideRequest(): boolean {
+  const bridge = rideOpenBridge ?? defaultRideOpenBridge;
+  try {
+    return bridge() === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Subscribe to a warm notification tap (issue 699): the Android activity's
+ * `onNewIntent` dispatches the DOM event `sb-open-ride` on the live page.
+ * Answers the unsubscribe.
+ */
+export function onOpenRide(handler: () => void): () => void {
+  const listener = (): void => handler();
+  window.addEventListener("sb-open-ride", listener);
+  return () => window.removeEventListener("sb-open-ride", listener);
 }
 
 /**

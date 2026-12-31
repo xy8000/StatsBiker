@@ -56,6 +56,9 @@ APK_JOB_FIXTURE = """  android-apk:
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/Radio.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/SafeArea.kt
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/ClusterDiscovery.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideActionReceiver.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/java/de/xy8000/statsbiker/RideOpen.kt
+          test -f apps/phone/src-tauri/gen/android/app/src/main/res/drawable/ic_stat_ride.xml
           test -f apps/phone/src-tauri/gen/android/app/src/main/java/com/nonpolynomial/btleplug/android/impl/Adapter.java
       - run: python3 scripts/android-version.py --write apps/phone/src-tauri/gen/android/app/tauri.properties
       - name: Configure release signing from GitHub Secrets (BE-97, D-APK-8)
@@ -119,12 +122,19 @@ APK_JOB_FIXTURE = """  android-apk:
           grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)="de\\.xy8000\\.statsbiker\\.RideRecordingService"' "$SERVICE_XML"
           grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' "$SERVICE_XML"
           grep -qE '^[[:space:]]*A: [^ ]*:foregroundServiceType\\(0x01010599\\)=0x00000010$' "$SERVICE_XML"
+          RECEIVER_COUNT="$(grep -cE '^[[:space:]]*E: receiver( |$)' "$XMLTREE" || true)"
+          test "$RECEIVER_COUNT" = "1"
+          RECEIVER_XML="$RUNNER_TEMP/receiver-xmltree.txt"
+          awk '/^[[:space:]]*E: receiver( |$)/ { capture = 1; next } capture && /^[[:space:]]*E: / { exit } capture { print }' "$XMLTREE" > "$RECEIVER_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:name\\(0x01010003\\)="de\\.xy8000\\.statsbiker\\.RideActionReceiver"' "$RECEIVER_XML"
+          grep -qE '^[[:space:]]*A: [^ ]*:exported\\(0x01010010\\)=false$' "$RECEIVER_XML"
           unzip -p "$APK" 'classes*.dex' | strings -a > "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Adapter;' "$DEX_STRINGS"
           grep -qF 'Lcom/nonpolynomial/btleplug/android/impl/Peripheral;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/ops/FnAdapter;' "$DEX_STRINGS"
           grep -qF 'Lio/github/gedgygedgy/rust/stream/Stream;' "$DEX_STRINGS"
           grep -qF 'Lde/xy8000/statsbiker/RideRecordingService;' "$DEX_STRINGS"
+          grep -qF 'Lde/xy8000/statsbiker/RideActionReceiver;' "$DEX_STRINGS"
           grep -qF 'Lde/xy8000/statsbiker/ClusterDiscovery;' "$DEX_STRINGS"
           unzip -l "$APK" > "$APK_LISTING"
           grep -qF 'lib/arm64-v8a/libsb_shell_phone_lib.so' "$APK_LISTING"
@@ -185,6 +195,7 @@ VALID_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
             </intent-filter>
         </activity>
         <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />
+        <receiver android:name=".RideActionReceiver" android:exported="false" />
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"
@@ -205,6 +216,10 @@ VALID_PROGUARD = """# btleplug's Android Java part (BE-93)
 -keep class de.xy8000.statsbiker.Probe { *; }
 -keep class de.xy8000.statsbiker.RideRecordingService { *; }
 -keep class de.xy8000.statsbiker.ClusterDiscovery { *; }
+-keep class de.xy8000.statsbiker.RideActionReceiver { *; }
+-keepclassmembers class de.xy8000.statsbiker.RideOpen$Bridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
 """
 
 VALID_GRADLE = """import java.util.Properties
@@ -517,6 +532,10 @@ def gen_tracked_files() -> list[str]:
         RADIO_KT_REL,
         SAFE_AREA_KT_REL,
         CLUSTER_KT_REL,
+        SB_APPLICATION_KT_REL,
+        RIDE_ACTION_RECEIVER_KT_REL,
+        RIDE_OPEN_KT_REL,
+        RIDE_STAT_ICON_REL,
         *(f"{JAVA_SOURCE_REL}/{rel}" for rel in BTLEPLUG_JAVA_FILES),
         f"{GEN_REL}/app/src/main/res/values/strings.xml",
         # Issue 684: the adaptive launcher icon files are part of the committed
@@ -624,10 +643,17 @@ def valid_sources() -> dict[str, Any]:
                 "    ClusterDiscovery.attach(applicationContext)\n"
                 "    Secrets.init(applicationContext)\n"
                 "    SafeArea.attach(this)\n"
+                "    RideOpen.onIntent(intent)\n"
+                "  }\n"
+                "  override fun onNewIntent(intent: Intent) {\n"
+                "    super.onNewIntent(intent)\n"
+                "    setIntent(intent)\n"
+                "    RideOpen.onNewIntent(intent)\n"
                 "  }\n"
                 "  override fun onWebViewCreate(webView: WebView) {\n"
                 "    super.onWebViewCreate(webView)\n"
                 "    SafeArea.onWebViewCreate(webView)\n"
+                "    RideOpen.onWebViewCreate(webView)\n"
                 "  }\n"
                 "  override fun onStop() {\n"
                 "    super.onStop()\n"
@@ -639,6 +665,7 @@ def valid_sources() -> dict[str, Any]:
                 "  }\n"
                 "  override fun onDestroy() {\n"
                 "    SafeArea.detach()\n"
+                "    RideOpen.detach()\n"
                 "    super.onDestroy()\n"
                 "  }\n"
                 "}\n"
@@ -724,7 +751,13 @@ def valid_sources() -> dict[str, Any]:
             RIDE_SERVICE_KT_REL: (
                 "class RideRecordingService : Service() {\n"
                 "  companion object {\n"
+                "    const val NOTIFICATION_ID_MIRROR = 4202\n"
+                "    const val ACTION_OPEN_RIDE = \"de.xy8000.statsbiker.action.OPEN_RIDE\"\n"
                 "    fun canPromote(context: Context): Boolean = true\n"
+                "    @JvmStatic fun attach(context: Context) {}\n"
+                "    @JvmStatic fun configureChannel(name: String, description: String): Boolean = true\n"
+                "    @JvmStatic fun showLive(payload: String): Boolean = true\n"
+                "    @JvmStatic fun clearLive(role: String): Boolean = true\n"
                 "    @JvmStatic fun applyState(ride: Int, cluster: Boolean): Boolean {\n"
                 "      val activity = Probe.currentActivity() ?: return false\n"
                 "      ContextCompat.startForegroundService(activity, Intent(activity, "
@@ -735,12 +768,54 @@ def valid_sources() -> dict[str, Any]:
                 "    }\n"
                 "  }\n"
                 "  // NotificationChannel NotificationManager.IMPORTANCE_LOW\n"
-                "  // NotificationCompat.PRIORITY_LOW setOngoing(true)\n"
+                "  // NotificationCompat.PRIORITY_LOW NotificationCompat.InboxStyle setOngoing(true)\n"
+                "  // setContentIntent setVisibility NotificationCompat.VISIBILITY_PUBLIC\n"
+                "  // R.drawable.ic_stat_ride RideActionReceiver.INTENT_PAUSE RideActionReceiver.INTENT_RESUME\n"
                 "  // PowerManager.PARTIAL_WAKE_LOCK \"StatsBiker::background\"\n"
                 "  // START_NOT_STICKY BLUETOOTH_CONNECT BLUETOOTH_SCAN\n"
                 "  // cluster_sync \"Cluster sync running\"\n"
                 "  // \"Cluster sync is running while the app is minimised\"\n"
                 "  // stopForeground(STOP_FOREGROUND_REMOVE)\n"
+                "}\n"
+            ),
+            SB_APPLICATION_KT_REL: (
+                "class SbApplication : Application() {\n"
+                "  override fun onCreate() {\n"
+                "    super.onCreate()\n"
+                "    RideRecordingService.attach(applicationContext)\n"
+                "  }\n"
+                "}\n"
+            ),
+            RIDE_ACTION_RECEIVER_KT_REL: (
+                "class RideActionReceiver : BroadcastReceiver() {\n"
+                "  override fun onReceive(context: Context?, intent: Intent?) {\n"
+                "    when (intent?.action) {\n"
+                "      INTENT_PAUSE -> nativeAction(WORD_PAUSE)\n"
+                "      INTENT_RESUME -> nativeAction(WORD_RESUME)\n"
+                "      else -> return\n"
+                "    }\n"
+                "  }\n"
+                "  private external fun nativeAction(action: Int): Boolean\n"
+                "  companion object {\n"
+                "    const val INTENT_PAUSE = \"de.xy8000.statsbiker.action.PAUSE\"\n"
+                "    const val INTENT_RESUME = \"de.xy8000.statsbiker.action.RESUME\"\n"
+                "  }\n"
+                "}\n"
+            ),
+            RIDE_OPEN_KT_REL: (
+                "object RideOpen {\n"
+                "  fun onIntent(intent: Intent?) {\n"
+                "    if (intent?.action == RideRecordingService.ACTION_OPEN_RIDE) pending.set(true)\n"
+                "  }\n"
+                "  fun onNewIntent(intent: Intent?) {\n"
+                "    view.evaluateJavascript(\"window.dispatchEvent(new Event('sb-open-ride'))\", null)\n"
+                "  }\n"
+                "  fun onWebViewCreate(webView: WebView) {\n"
+                "    webView.addJavascriptInterface(Bridge(), \"__sbRideOpen\")\n"
+                "  }\n"
+                "  class Bridge {\n"
+                "    @JavascriptInterface fun pending(): Boolean = true\n"
+                "  }\n"
                 "}\n"
             ),
         },

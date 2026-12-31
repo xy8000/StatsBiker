@@ -22,6 +22,9 @@ import {
   leaveApp,
   mergeRides,
   onSystemBack,
+  onOpenRide,
+  readOpenRideRequest,
+  setRideOpenBridge,
   pairDevice,
   pickBackupFile,
   pickExportDestination,
@@ -81,7 +84,9 @@ function installBridge(invoke: ReturnType<typeof vi.fn>): void {
 afterEach(() => {
   setTransport(null);
   setBackBridge(null);
+  setRideOpenBridge(null);
   delete window.__TAURI__;
+  delete window.__sbRideOpen;
 });
 
 describe("ipc transport seam", () => {
@@ -631,5 +636,45 @@ describe("system back seam (issue 437)", () => {
     // would close the app again.
     expect(capability.windows).toEqual(["main"]);
     expect(capability.permissions).toContain("core:app:default");
+  });
+});
+
+describe("live notification tap bridge (issue 699)", () => {
+  it("reads the pending flag once through window.__sbRideOpen", () => {
+    let calls = 0;
+    window.__sbRideOpen = {
+      pending: () => {
+        calls += 1;
+        return calls === 1;
+      }
+    };
+    expect(readOpenRideRequest()).toBe(true);
+    expect(readOpenRideRequest()).toBe(false);
+    expect(calls).toBe(2);
+  });
+
+  it("answers false without a bridge or when the bridge throws", () => {
+    expect(readOpenRideRequest()).toBe(false);
+    setRideOpenBridge(() => {
+      throw new Error("bridge failed");
+    });
+    expect(readOpenRideRequest()).toBe(false);
+    setRideOpenBridge(() => true);
+    expect(readOpenRideRequest()).toBe(true);
+  });
+
+  it("subscribes to a warm sb-open-ride event and unsubscribes", () => {
+    const seen: number[] = [];
+    const stop = onOpenRide(() => seen.push(1));
+    window.dispatchEvent(new Event("sb-open-ride"));
+    stop();
+    window.dispatchEvent(new Event("sb-open-ride"));
+    expect(seen).toHaveLength(1);
+  });
+
+  it("touches window.__sbRideOpen only in ipc.ts", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    expect(code.match(/window\.__sbRideOpen/g) ?? []).toHaveLength(1);
   });
 });

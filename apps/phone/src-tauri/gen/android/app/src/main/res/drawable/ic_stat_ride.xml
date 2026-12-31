@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The live ride notification's status-bar small icon (PLT-22, issue #699):
+     one monochrome 24 dp vector, white fill (the system tints it), a neutral
+     ring glyph — not a brand mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2A10,10 0 1,0 12,22A10,10 0 1,0 12,2ZM12,6A6,6 0 1,0 12,18A6,6 0 1,0 12,6Z" />
+</vector>

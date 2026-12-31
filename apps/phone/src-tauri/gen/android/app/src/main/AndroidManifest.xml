@@ -97,6 +97,12 @@
              RideRecordingService.kt. -->
         <service android:name=".RideRecordingService" android:foregroundServiceType="connectedDevice" android:exported="false" />
 
+        <!-- PLT-22, CLU-10 (issue #699): the live notification's one quick
+             action targets this non-exported receiver; it forwards the
+             pressed word (pause/resume) over JNI to the shell's session lane.
+             No intent filter, no second service, no new permission. -->
+        <receiver android:name=".RideActionReceiver" android:exported="false" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"
