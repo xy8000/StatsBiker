@@ -1,0 +1,456 @@
+//! Issue 730: cluster sync converges and stays converged — a stalled
+//! replication store must not age the link presence or flap the sync word
+//! between `syncing` and `degraded`, and a real link loss must still read
+//! `degraded` and recover to `synced`.
+//!
+//! Two `ClusterService` nodes on loopback with a real clock, injected
+//! discovery and a deterministic store-stall gate (a `digest`/`cursors` call
+//! blocks on a condvar — no sleep-timed assertion; real time only runs long
+//! enough to exceed the specified 5 s silence window).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use sb_cluster::{ClusterConfig, ClusterService};
+use sb_domain::cluster_status::ClusterStatus;
+use sb_ports::{
+    ApplyOutcome, ChangeOp, ClockPort, ClusterLogKind, ClusterPlatform,
+    ClusterReplicationStorePort, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    EntityKind, Hlc, KindDigest, LinkRecord, PeerCursor, PortError, RepChange, ReplicatedRecord,
+    ReplicationState,
+};
+use sb_testkit::{
+    InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
+};
+
+/// A real clock: `now_ms` follows wall time so the 5 s silence rule can age.
+struct RealClock {
+    base_epoch_ms: u64,
+    start: Instant,
+}
+
+impl RealClock {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            base_epoch_ms: 100_000_000,
+            start: Instant::now(),
+        })
+    }
+}
+
+impl ClockPort for RealClock {
+    fn epoch_millis(&self) -> u64 {
+        self.base_epoch_ms + self.start.elapsed().as_millis() as u64
+    }
+
+    fn monotonic_millis(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+}
+
+#[derive(Debug, Default)]
+struct GateState {
+    armed: bool,
+    entered: usize,
+    released: bool,
+}
+
+/// The store-stall gate: while armed, every `pass()` blocks until `release()`.
+#[derive(Clone, Default)]
+struct StallGate {
+    state: Arc<(Mutex<GateState>, Condvar)>,
+}
+
+impl StallGate {
+    fn arm(&self) {
+        let (lock, condvar) = &*self.state;
+        let mut state = lock.lock().expect("gate lock");
+        state.armed = true;
+        state.released = false;
+        state.entered = 0;
+        condvar.notify_all();
+    }
+
+    /// Block a store call while the gate is armed; answers once released.
+    fn pass(&self) {
+        let (lock, condvar) = &*self.state;
+        let mut state = lock.lock().expect("gate lock");
+        if !state.armed || state.released {
+            return;
+        }
+        state.entered += 1;
+        condvar.notify_all();
+        while !state.released {
+            state = condvar.wait(state).expect("gate wait");
+        }
+    }
+
+    /// Wait until a store call reached the armed gate.
+    fn wait_entered(&self, timeout: Duration) -> bool {
+        let (lock, condvar) = &*self.state;
+        let deadline = Instant::now() + timeout;
+        let mut state = lock.lock().expect("gate lock");
+        while state.entered == 0 {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let (guard, _) = condvar
+                .wait_timeout(state, deadline - now)
+                .expect("gate wait");
+            state = guard;
+        }
+        true
+    }
+
+    fn release(&self) {
+        let (lock, condvar) = &*self.state;
+        let mut state = lock.lock().expect("gate lock");
+        state.released = true;
+        state.armed = false;
+        condvar.notify_all();
+    }
+}
+
+/// The in-memory store with a stall gate on the two snapshot-path reads
+/// (`digest` and `cursors`), which the replication worker also calls on tick.
+struct StallStore {
+    inner: InMemoryClusterReplication,
+    gate: StallGate,
+}
+
+impl ClusterReplicationStorePort for StallStore {
+    fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
+        self.inner.seed_missing_meta(device_id)
+    }
+
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+        self.inner.changes_after(seq)
+    }
+
+    fn record_for(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplicatedRecord>, PortError> {
+        self.inner.record_for(kind, entity_id)
+    }
+
+    fn local_value_of(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<String>, PortError> {
+        self.inner.local_value_of(kind, entity_id)
+    }
+
+    fn apply_remote(
+        &mut self,
+        record: &ReplicatedRecord,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner.apply_remote(record, own_device_id, now_ms)
+    }
+
+    fn apply_remote_delete(
+        &mut self,
+        change: &RepChange,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner
+            .apply_remote_delete(change, own_device_id, now_ms)
+    }
+
+    fn record_local_change(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        op: ChangeOp,
+    ) -> Result<u64, PortError> {
+        self.inner.record_local_change(kind, entity_id, hlc, op)
+    }
+
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+        self.gate.pass();
+        self.inner.cursors()
+    }
+
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+        self.inner.save_cursor(cursor)
+    }
+
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+        self.inner.pending_count(peer_acked_local_seq)
+    }
+
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        self.gate.pass();
+        self.inner.digest(kind)
+    }
+
+    fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        self.inner.link_record(destination)
+    }
+
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        self.inner.link_records()
+    }
+
+    fn links_to_release(&self, own_device_id: &str) -> Result<Vec<String>, PortError> {
+        self.inner.links_to_release(own_device_id)
+    }
+
+    fn release_link_destination(&mut self, destination: &str) -> Result<(), PortError> {
+        self.inner.release_link_destination(destination)
+    }
+}
+
+struct Node {
+    service: ClusterService,
+    discovery: InMemoryClusterDiscovery,
+}
+
+fn node(
+    name: &str,
+    platform: ClusterPlatform,
+    clock: Arc<RealClock>,
+    replication: Box<dyn ClusterReplicationStorePort + Send>,
+) -> Node {
+    let config = ClusterConfig::new(name, platform, 40)
+        .with_bind("127.0.0.1", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let discovery = InMemoryClusterDiscovery::new();
+    let service = ClusterService::open(
+        config,
+        Box::new(InMemoryClusterTrust::new()),
+        Box::new(InMemorySecrets::new()),
+        Box::new(discovery.clone()),
+        replication,
+        clock,
+    )
+    .expect("cluster service opens on loopback");
+    Node { service, discovery }
+}
+
+impl Node {
+    fn device_id(&self) -> String {
+        self.service.snapshot().this_device.id
+    }
+
+    fn snapshot(&self) -> ClusterSnapshot {
+        self.service.snapshot()
+    }
+
+    fn discover(&self, other: &Node) {
+        self.discovery.inject(other.service.local_advert());
+        other.discovery.inject(self.service.local_advert());
+    }
+
+    fn log(&self) -> Vec<sb_ports::ClusterLogEntry> {
+        self.service.cluster_log()
+    }
+}
+
+fn wait_until(timeout_ms: u64, mut check: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
+        if check() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn pair(host: &Node, joiner: &Node) {
+    host.discover(joiner);
+    let host_id = host.device_id();
+    let code = host
+        .service
+        .start_pairing()
+        .pairing
+        .expect("host shows a code")
+        .code;
+    let state = joiner.service.pair_with_code(&host_id, &code);
+    assert_eq!(state.paired.len(), 1);
+    assert!(wait_until(3_000, || host
+        .snapshot()
+        .link_of(&joiner.device_id())
+        .0));
+}
+
+#[test]
+fn issue730_a_store_stall_keeps_presence_and_sync_green_and_a_link_loss_still_degrades() {
+    let clock = RealClock::new();
+    let gate = StallGate::default();
+    let host = node(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        Box::new(StallStore {
+            inner: InMemoryClusterReplication::new(),
+            gate: gate.clone(),
+        }),
+    );
+    let joiner = node(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        Box::new(InMemoryClusterReplication::new()),
+    );
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    let both_current = |a: &Node, b: &Node, a_id: &str, b_id: &str| {
+        a.snapshot().replication_of(b_id).map(|row| row.state) == Some(ReplicationState::Current)
+            && b.snapshot().replication_of(a_id).map(|row| row.state)
+                == Some(ReplicationState::Current)
+    };
+    assert!(
+        wait_until(5_000, || both_current(&host, &joiner, &host_id, &joiner_id)),
+        "both peers converge before the stall"
+    );
+    assert!(
+        wait_until(15_000, || host.snapshot().cluster_status
+            == ClusterStatus::Synced),
+        "the head reads synced before the stall: {:?}",
+        host.snapshot().cluster_status
+    );
+
+    // Hold the host's replication store for longer than the 5 s silence
+    // window while a snapshot keeps polling (the UI cadence) and both links
+    // keep pinging.
+    let stop_poll = Arc::new(AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        let stop = &stop_poll;
+        let host_ref = &host;
+        let handle = scope.spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let _ = host_ref.service.snapshot();
+            }
+        });
+        gate.arm();
+        assert!(
+            gate.wait_entered(Duration::from_secs(3)),
+            "a snapshot reached the stalled store"
+        );
+        std::thread::sleep(Duration::from_millis(5_600));
+        // The healthy peer (its store is not stalled) must still see the host
+        // connected with fresh frames and must log no link loss or degraded
+        // word: the host's reader keeps answering pings while its store stalls.
+        let peer = joiner.snapshot();
+        let row = peer
+            .replication_of(&host_id)
+            .expect("host replication row on the peer");
+        assert_eq!(
+            row.state,
+            ReplicationState::Current,
+            "the peer's row stays current during the host's store stall"
+        );
+        let link = peer.link_of(&host_id);
+        assert!(link.0, "the host link stays present on the peer");
+        assert!(
+            link.1.is_some_and(|age| age < 2_000),
+            "the host's frames keep the peer's presence fresh: {:?} ms",
+            link.1
+        );
+        let peer_log = joiner.log();
+        assert!(
+            !peer_log
+                .iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost
+                    || (entry.kind == ClusterLogKind::SyncState
+                        && entry.state.as_deref() == Some("degraded"))),
+            "no link loss or degraded word during the stall: {peer_log:?}"
+        );
+        gate.release();
+        stop.store(true, Ordering::SeqCst);
+        handle.join().expect("the polling thread joins");
+    });
+
+    // After the stall the host is still converged, the head never left
+    // `synced` and no degraded/link-lost entry was recorded.
+    let after = host.snapshot();
+    let row = after
+        .replication_of(&joiner_id)
+        .expect("joiner replication row on the host");
+    assert_eq!(row.state, ReplicationState::Current);
+    assert!(after.link_of(&joiner_id).0);
+    assert_eq!(
+        after.cluster_status,
+        ClusterStatus::Synced,
+        "the head stays synced after the stall"
+    );
+    let host_log = host.log();
+    assert!(
+        !host_log
+            .iter()
+            .any(|entry| entry.kind == ClusterLogKind::LinkLost
+                || (entry.kind == ClusterLogKind::SyncState
+                    && entry.state.as_deref() == Some("degraded"))),
+        "no link loss or degraded word on the stalled node: {host_log:?}"
+    );
+
+    // A real link loss still reads degraded: drop the link from the joiner's
+    // side (a deliberate disconnect) and watch the host's row turn stale.
+    let _ = joiner.service.disconnect(&host_id);
+    assert!(
+        wait_until(2_000, || {
+            host.snapshot()
+                .replication_of(&joiner_id)
+                .map(|row| row.state)
+                == Some(ReplicationState::Stale)
+        }),
+        "disconnect reads stale on the host"
+    );
+    let lost = host.log();
+    let degraded = lost
+        .iter()
+        .find(|entry| {
+            entry.kind == ClusterLogKind::SyncState
+                && entry.device_name == "Pixel 8"
+                && entry.state.as_deref() == Some("degraded")
+        })
+        .expect("a degraded syncState entry with its cause");
+    assert_eq!(
+        degraded.reason.as_deref(),
+        Some("no link"),
+        "issue 730: the degraded entry names its cause"
+    );
+    let link_lost = lost
+        .iter()
+        .find(|entry| entry.kind == ClusterLogKind::LinkLost && entry.device_name == "Pixel 8")
+        .expect("a linkLost entry with its cause");
+    assert!(
+        link_lost.reason.as_deref().is_some_and(|r| !r.is_empty()),
+        "the linkLost entry names a cause: {link_lost:?}"
+    );
+
+    // Reconnect: both peers converge again and the row word recovers to synced.
+    let _ = joiner.service.connect(&host_id);
+    assert!(
+        wait_until(5_000, || both_current(&host, &joiner, &host_id, &joiner_id)),
+        "both peers converge again after the reconnect"
+    );
+    assert!(
+        wait_until(15_000, || host.snapshot().cluster_status
+            == ClusterStatus::Synced),
+        "the head recovers to synced: {:?}",
+        host.snapshot().cluster_status
+    );
+    let recovered = host.log();
+    assert!(
+        recovered.iter().any(|entry| {
+            entry.kind == ClusterLogKind::SyncState
+                && entry.device_name == "Pixel 8"
+                && entry.state.as_deref() == Some("synced")
+        }),
+        "the recovery records syncState synced: {recovered:?}"
+    );
+}
