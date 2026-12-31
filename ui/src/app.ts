@@ -170,8 +170,8 @@ export const SCREENS: Record<RouteName, Screen> = {
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
 
-/** The cluster session read cadence beside the ride poll (CS-13, CLU-19: <= 1 s p95). */
-export const CLUSTER_POLL_MS = 1000;
+/** The cluster session read cadence beside the ride poll (CS-13, CLU-19: issue 692 p95 <= 200 ms). */
+export const CLUSTER_POLL_MS = 100;
 
 /**
  * The rail foot's device poll cadence while the wide layout is mounted (issue 334):

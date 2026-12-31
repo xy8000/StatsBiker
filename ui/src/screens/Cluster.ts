@@ -24,7 +24,7 @@
 // look is `scanning` — issue 499, issue 509: the look is always on, so the line
 // stays until a peer appears; the quiet note shows only when the core reports
 // `settled`), and the filled surface. The screen polls
-// `cluster_state()` at 1 Hz (`CLUSTER_POLL_MS = 1000`), one request at a time;
+// `cluster_state()` at 100 ms (`CLUSTER_POLL_MS = 100`), one request at a time;
 // its first read on mount and its `Retry` call `cluster_scan()`, which re-arms
 // the look at once (the poll renews it on the core's 5-s interval); a late
 // answer after unmount or a
@@ -103,8 +103,8 @@ import { createSpinner } from "../lib/spinner";
 import { formatHistoryWideDate } from "./History";
 import type { ScreenContext } from "./screen";
 
-/** Poll cadence of the cluster state (1 Hz, plan §4). */
-export const CLUSTER_POLL_MS = 1000;
+/** Poll cadence of the cluster state (100 ms, issue 692: p95 <= 200 ms control path). */
+export const CLUSTER_POLL_MS = 100;
 
 /**
  * The `discovery` word of the core while the always-on look runs (issue 499,
