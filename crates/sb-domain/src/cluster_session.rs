@@ -69,8 +69,11 @@ pub const TRAINER_KIND: &str = "trainer";
 pub const CAPABILITY_CONTROL: &str = "control";
 /// CLU-15: the capability word of a read-only peripheral.
 pub const CAPABILITY_READ: &str = "read";
-/// §4.2: `SESSION_VERSION`.
-pub const SESSION_PROTO: u16 = 1;
+/// §4.2: `SESSION_VERSION`. Version 2 adds the link-level probe frames
+/// (`Frame::LinkProbe` / `Frame::LinkProbeReply`, CLU-04 issue 698): a peer
+/// that speaks version 1 is refused with the contract word `protocol version`
+/// instead of dying on an unknown frame.
+pub const SESSION_PROTO: u16 = 2;
 /// §4.2: raw bytes per session chunk (hex on the wire).
 pub const SESSION_CHUNK_RAW_BYTES: usize = 1900;
 /// §4.2: the largest reassembled session message.
@@ -123,6 +126,10 @@ pub const REACH_GOOD_LOSS_PERMILLE_MAX: u32 = 5;
 pub const REACH_USABLE_RTT_P95_MAX_MS: u32 = 80;
 /// §8.7.1 rule 2: reach 2 and above is eligible for Main; 1 and 0 are not.
 pub const REACH_ELIGIBLE_MIN: u8 = 2;
+/// CLU-05 (issue 698): a reach band below the held reach lands only after
+/// this many consecutive 2 s recomputes below it (4 s); a band at or above
+/// the held reach lands on the first recompute.
+pub const REACH_DOWN_RECOMPUTES: u32 = 2;
 
 /// §8.7.1 rule 9: the warning word when every member's reach is marginal.
 pub const NO_ELIGIBLE_MAIN: &str = "no eligible Main";
@@ -245,6 +252,17 @@ pub fn presence_from_heartbeat(last_beat_ms: Option<i64>, at_ms: i64) -> Presenc
 pub enum LinkTransport {
     Cable,
     Wireless,
+}
+
+impl LinkTransport {
+    /// The diagnostics-export word (`cable` | `wireless`, NFR-55 exception:
+    /// the export file only, never a screen).
+    pub const fn word(self) -> &'static str {
+        match self {
+            LinkTransport::Cable => "cable",
+            LinkTransport::Wireless => "wireless",
+        }
+    }
 }
 
 /// The shown 1–3 peripheral link score (§8.7.1). `value()` is the DTO number.
@@ -1253,6 +1271,37 @@ pub fn p95_ms(samples: &[u32]) -> Option<u32> {
     sorted.get(rank - 1).copied()
 }
 
+/// The nearest-rank p50 (median) of `samples` in milliseconds: the smallest
+/// sample with at least 50 % of the samples at or below it. `None` without a
+/// sample — the same nearest-rank rule as [`p95_ms`].
+pub fn p50_ms(samples: &[u32]) -> Option<u32> {
+    if samples.is_empty() {
+        return None;
+    }
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let rank = (50 * sorted.len()).div_ceil(100).max(1);
+    sorted.get(rank - 1).copied()
+}
+
+/// The raw measurement window of one link (the device's own reach or one
+/// cluster link) for the diagnostics export only (NFR-55 exception): the
+/// counts of the 10 s window, the nearest-rank RTT p50/p95 and the maximum,
+/// the loss share and the reconnects of the last 5 minutes. Absent values are
+/// `None` — never a guessed zero; nothing here reaches a DTO, a screen, a
+/// notice or a cluster-log line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WindowStats {
+    pub total: u32,
+    pub answered: u32,
+    pub lost: u32,
+    pub rtt_p50_ms: Option<u32>,
+    pub rtt_p95_ms: Option<u32>,
+    pub rtt_max_ms: Option<u32>,
+    pub loss_permille: Option<u32>,
+    pub reconnects_5min: u32,
+}
+
 /// One attempt on a peripheral link: a control write or a read, with its
 /// outcome. `rtt_ms` is the control round trip the device acknowledged; a
 /// failed attempt carries no round trip.
@@ -1359,6 +1408,42 @@ impl LinkMeter {
         }
     }
 
+    /// The raw window counts, percentiles (p50/p95/max) and reconnects at
+    /// `now_ms` for the diagnostics export (NFR-55 exception): the same 10 s
+    /// and 5 min windows as [`LinkMeter::measurements`], with the median and
+    /// the maximum alongside the p95 and the answered/lost counts.
+    pub fn window_stats(&self, now_ms: i64) -> WindowStats {
+        let window = |at_ms: i64| now_ms - at_ms < SCORE_WINDOW_MS && at_ms <= now_ms;
+        let mut total: u32 = 0;
+        let mut lost: u32 = 0;
+        let mut rtts: Vec<u32> = Vec::new();
+        for attempt in self.attempts.iter().filter(|attempt| window(attempt.at_ms)) {
+            total += 1;
+            if attempt.ok {
+                if let Some(rtt) = attempt.rtt_ms {
+                    rtts.push(rtt);
+                }
+            } else {
+                lost += 1;
+            }
+        }
+        let reconnects_5min = self
+            .reconnects
+            .iter()
+            .filter(|at| now_ms - **at < RECONNECT_WINDOW_MS && **at <= now_ms)
+            .count() as u32;
+        WindowStats {
+            total,
+            answered: rtts.len() as u32,
+            lost,
+            rtt_p50_ms: p50_ms(&rtts),
+            rtt_p95_ms: p95_ms(&rtts),
+            rtt_max_ms: rtts.iter().copied().max(),
+            loss_permille: (total > 0).then(|| lost.saturating_mul(1_000) / total),
+            reconnects_5min,
+        }
+    }
+
     /// The 2 s recompute (§8.7.1 "every 2 s"): answers the new score when
     /// `SCORE_RECOMPUTE_MS` passed since the previous computation (or none
     /// happened yet) and `None` while the cadence is not due.
@@ -1425,10 +1510,64 @@ pub struct ReachProbe {
     pub rtt_ms: Option<u32>,
 }
 
+/// The held reach of the device's own link with the hysteresis of CLU-05
+/// (issue 698, NFR-53): a band **below** the held reach lands only after
+/// [`REACH_DOWN_RECOMPUTES`] consecutive recomputes below it; a band at or
+/// above the held reach lands on the first recompute; the first measurement
+/// of an unmeasured device always lands. One bad recompute never flips
+/// eligibility, the notice or the election trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachHysteresis {
+    reach: Reach,
+    lower_recomputes: u32,
+}
+
+impl Default for ReachHysteresis {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ReachHysteresis {
+    /// Before any measurement: reach 0 (not yet measured).
+    pub const fn new() -> Self {
+        Self {
+            reach: Reach::UNMEASURED,
+            lower_recomputes: 0,
+        }
+    }
+
+    /// The held reach.
+    pub const fn reach(&self) -> Reach {
+        self.reach
+    }
+
+    /// One 2 s recompute at the measured reach: answers the held reach.
+    pub fn observe(&mut self, measured: Reach) -> Reach {
+        if self.reach == Reach::UNMEASURED || measured >= self.reach {
+            self.reach = measured;
+            self.lower_recomputes = 0;
+        } else {
+            self.lower_recomputes += 1;
+            if self.lower_recomputes >= REACH_DOWN_RECOMPUTES {
+                self.reach = measured;
+                self.lower_recomputes = 0;
+            }
+        }
+        self.reach
+    }
+
+    /// The link class or the link changed: the next measurement starts a
+    /// fresh baseline.
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+}
+
 /// The measurement window of the device's own reach (CLU-04, CS-07): the
-/// round trips of the session RPC probes over the last `SCORE_WINDOW_MS`, the
-/// loss share over the same window and the 2 s recompute into the reach
-/// points of the §8.7.1 reach table.
+/// round trips of the link-level echo probes over the last `SCORE_WINDOW_MS`,
+/// the loss share over the same window and the 2 s recompute into the reach
+/// points of the §8.7.1 reach table, held by [`ReachHysteresis`].
 ///
 /// A device without a probe in the window has no measurement and stays at
 /// reach 0 (`Reach::UNMEASURED`) — it is never guessed eligible.
@@ -1436,7 +1575,7 @@ pub struct ReachProbe {
 pub struct ReachMeter {
     probes: VecDeque<ReachProbe>,
     last_recompute_ms: Option<i64>,
-    reach: Reach,
+    hysteresis: ReachHysteresis,
 }
 
 impl Default for ReachMeter {
@@ -1451,7 +1590,7 @@ impl ReachMeter {
         Self {
             probes: VecDeque::new(),
             last_recompute_ms: None,
-            reach: Reach::UNMEASURED,
+            hysteresis: ReachHysteresis::new(),
         }
     }
 
@@ -1485,6 +1624,35 @@ impl ReachMeter {
         }
     }
 
+    /// The raw window counts and percentiles (p50/p95/max) at `now_ms` for
+    /// the diagnostics export (NFR-55 exception). The reach meter counts no
+    /// reconnects, so `reconnects_5min` stays 0 here.
+    pub fn window_stats(&self, now_ms: i64) -> WindowStats {
+        let mut total: u32 = 0;
+        let mut lost: u32 = 0;
+        let mut rtts: Vec<u32> = Vec::new();
+        for probe in self.probes.iter() {
+            if now_ms - probe.at_ms >= SCORE_WINDOW_MS || probe.at_ms > now_ms {
+                continue;
+            }
+            total += 1;
+            match probe.rtt_ms {
+                Some(rtt) => rtts.push(rtt),
+                None => lost += 1,
+            }
+        }
+        WindowStats {
+            total,
+            answered: rtts.len() as u32,
+            lost,
+            rtt_p50_ms: p50_ms(&rtts),
+            rtt_p95_ms: p95_ms(&rtts),
+            rtt_max_ms: rtts.iter().copied().max(),
+            loss_permille: (total > 0).then(|| lost.saturating_mul(1_000) / total),
+            reconnects_5min: 0,
+        }
+    }
+
     /// The 2 s recompute: answers the new reach when `SCORE_RECOMPUTE_MS`
     /// passed since the previous computation (or none happened yet).
     pub fn recompute(&mut self, now_ms: i64, wired_mbps: Option<u32>) -> Option<Reach> {
@@ -1496,13 +1664,19 @@ impl ReachMeter {
         }
         self.last_recompute_ms = Some(now_ms);
         self.prune(now_ms);
-        self.reach = reach(&self.measurements(now_ms, wired_mbps));
-        Some(self.reach)
+        let measured = reach(&self.measurements(now_ms, wired_mbps));
+        Some(self.hysteresis.observe(measured))
     }
 
-    /// The reach of the last computation (0 before the first one).
+    /// The held reach of the last computation (0 before the first one).
     pub fn reach(&self) -> Reach {
-        self.reach
+        self.hysteresis.reach()
+    }
+
+    /// The link class or the link changed: a fresh baseline, the first
+    /// measurement lands again.
+    pub fn reset(&mut self) {
+        self.hysteresis.reset();
     }
 
     fn prune(&mut self, now_ms: i64) {
@@ -1996,7 +2170,8 @@ mod tests {
         assert_eq!(PROXY_STALE_MS, 2_000);
         assert_eq!(SNAPSHOT_METRICS_MS, 120_000);
         assert_eq!(INVENTORY_REFRESH_MS, 1_000);
-        assert_eq!(SESSION_PROTO, 1);
+        assert_eq!(SESSION_PROTO, 2);
+        assert_eq!(REACH_DOWN_RECOMPUTES, 2);
         assert_eq!(SESSION_CHUNK_RAW_BYTES, 1900);
         assert_eq!(SESSION_MAX_MESSAGE_BYTES, 1_048_576);
         assert_eq!(ACTION_ACK_TIMEOUT_MS, 5_000);
@@ -3616,6 +3791,81 @@ mod tests {
     }
 
     #[test]
+    fn nfr55_p50_ms_uses_the_nearest_rank_like_p95() {
+        assert_eq!(p50_ms(&[]), None);
+        assert_eq!(p50_ms(&[17]), Some(17));
+        // n = 40: rank ceil(50 % of 40) = 20 -> the 20th smallest (lower median).
+        let forty: Vec<u32> = (1..=40).collect();
+        assert_eq!(p50_ms(&forty), Some(20));
+        // n = 4: rank ceil(2) = 2 -> 2nd smallest.
+        assert_eq!(p50_ms(&[40, 3, 7, 1]), Some(3));
+        assert_eq!(p50_ms(&[9, 2]), Some(2));
+    }
+
+    #[test]
+    fn nfr55_link_meter_window_stats_answer_counts_percentiles_loss_and_reconnects() {
+        let mut meter = LinkMeter::new(LinkTransport::Wireless);
+        // Nothing measured: counts are zero and every derived value is absent.
+        assert_eq!(meter.window_stats(0), WindowStats::default());
+        // 10 attempts in the window: 8 answered (10..80 ms), 2 lost.
+        for (index, at) in [0i64, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000]
+            .iter()
+            .enumerate()
+        {
+            meter.record_attempt(*at, true, Some((index as u32 + 1) * 10));
+        }
+        meter.record_attempt(8_000, false, Some(99));
+        meter.record_attempt(9_000, false, None);
+        meter.record_reconnect(9_500);
+        let stats = meter.window_stats(9_999);
+        assert_eq!(stats.total, 10);
+        assert_eq!(stats.answered, 8);
+        assert_eq!(stats.lost, 2);
+        assert_eq!(stats.rtt_p50_ms, Some(40), "rank 4 of the 8 answered");
+        assert_eq!(stats.rtt_p95_ms, Some(80), "rank 8 of the 8 answered");
+        assert_eq!(stats.rtt_max_ms, Some(80));
+        assert_eq!(stats.loss_permille, Some(200), "2 of 10 = 200 ‰");
+        assert_eq!(stats.reconnects_5min, 1);
+        // Out of both windows the stats read empty again.
+        let later = meter.window_stats(9_500 + RECONNECT_WINDOW_MS);
+        assert_eq!(later, WindowStats::default());
+    }
+
+    #[test]
+    fn nfr55_reach_meter_window_stats_count_answers_losses_and_percentiles() {
+        let mut meter = ReachMeter::new();
+        assert_eq!(meter.window_stats(0), WindowStats::default());
+        meter.record_probe(1_000, Some(10));
+        meter.record_probe(1_500, Some(20));
+        meter.record_probe(2_000, Some(90));
+        meter.record_probe(2_500, None);
+        let stats = meter.window_stats(3_000);
+        assert_eq!(stats.total, 4);
+        assert_eq!(stats.answered, 3);
+        assert_eq!(stats.lost, 1);
+        assert_eq!(stats.rtt_p50_ms, Some(20), "rank 2 of the 3 answered");
+        assert_eq!(stats.rtt_p95_ms, Some(90));
+        assert_eq!(stats.rtt_max_ms, Some(90));
+        assert_eq!(stats.loss_permille, Some(250), "1 of 4 = 250 ‰");
+        assert_eq!(
+            stats.reconnects_5min, 0,
+            "the reach meter tracks no reconnects"
+        );
+        // A probe after `now_ms` and one outside the 10 s window stay out.
+        meter.record_probe(3_500, Some(5));
+        let earlier = meter.window_stats(2_000);
+        assert_eq!(
+            earlier.total, 3,
+            "only probes at or before now, inside 10 s"
+        );
+        assert_eq!(later_stats_total(&meter, 13_000), 1);
+    }
+
+    fn later_stats_total(meter: &ReachMeter, now_ms: i64) -> u32 {
+        meter.window_stats(now_ms).total
+    }
+
+    #[test]
     fn clu04_reach_meter_scores_the_scripted_delay_and_loss_profile() {
         let mut meter = ReachMeter::new();
         assert_eq!(meter.reach(), Reach::UNMEASURED, "nothing measured yet");
@@ -3659,13 +3909,71 @@ mod tests {
             wired.recompute(10_000, Some(REACH_WIRED_MIN_MBPS)),
             Some(Reach::WIRED)
         );
-        // … and a wired link with one lost probe leaves the wired row → 1.
+        // … and a wired link with one lost probe leaves the wired row → 1:
+        // the measured band is below the held reach, so it lands only after
+        // two consecutive 2 s recomputes below it (CLU-05 hysteresis).
         wired.record_probe(10_250, None);
         assert_eq!(
             wired.recompute(12_250, Some(REACH_WIRED_MIN_MBPS)),
-            Some(Reach::MARGINAL)
+            Some(Reach::WIRED),
+            "one lower recompute holds the reach"
+        );
+        assert_eq!(
+            wired.recompute(14_250, Some(REACH_WIRED_MIN_MBPS)),
+            Some(Reach::MARGINAL),
+            "the second consecutive lower recompute lands"
         );
         assert_eq!(meter.recompute(14_000, None), None);
+    }
+
+    #[test]
+    fn clu05_reach_hysteresis_holds_a_lower_band_for_two_recomputes_and_takes_a_higher_one_at_once()
+    {
+        // First measurement of an unmeasured device always lands, even at 1.
+        let mut hysteresis = ReachHysteresis::new();
+        assert_eq!(hysteresis.reach(), Reach::UNMEASURED);
+        assert_eq!(hysteresis.observe(Reach::MARGINAL), Reach::MARGINAL);
+        // Up on the first recompute.
+        assert_eq!(hysteresis.observe(Reach::GOOD), Reach::GOOD);
+        assert_eq!(hysteresis.observe(Reach::WIRED), Reach::WIRED);
+        // Down only after exactly two consecutive recomputes below the held.
+        assert_eq!(hysteresis.observe(Reach::GOOD), Reach::WIRED);
+        assert_eq!(hysteresis.observe(Reach::MARGINAL), Reach::MARGINAL);
+        // A recompute at or above the held reach resets the down count.
+        assert_eq!(hysteresis.observe(Reach::USABLE), Reach::USABLE);
+        assert_eq!(hysteresis.observe(Reach::USABLE), Reach::USABLE);
+        assert_eq!(hysteresis.observe(Reach::MARGINAL), Reach::USABLE);
+        assert_eq!(hysteresis.observe(Reach::UNMEASURED), Reach::UNMEASURED);
+        // Up again immediately.
+        assert_eq!(hysteresis.observe(Reach::USABLE), Reach::USABLE);
+        // Reset: fresh baseline, the next measurement lands on the first
+        // recompute.
+        hysteresis.reset();
+        assert_eq!(hysteresis.reach(), Reach::UNMEASURED);
+        assert_eq!(hysteresis.observe(Reach::USABLE), Reach::USABLE);
+        // The meter carries the same latch: one lower recompute holds the
+        // reach, the second lands; a reset makes the next one land at once.
+        let mut meter = ReachMeter::new();
+        for tick in 0..40 {
+            meter.record_probe(tick * 250, Some(12));
+        }
+        assert_eq!(meter.recompute(10_000, None), Some(Reach::GOOD));
+        for tick in 0..40 {
+            meter.record_probe(10_000 + tick * 250, Some(120));
+        }
+        assert_eq!(
+            meter.recompute(12_000, None),
+            Some(Reach::GOOD),
+            "held for one lower recompute"
+        );
+        assert_eq!(meter.recompute(14_000, None), Some(Reach::MARGINAL));
+        meter.reset();
+        assert_eq!(meter.reach(), Reach::UNMEASURED);
+        assert_eq!(
+            meter.recompute(16_000, None),
+            Some(Reach::MARGINAL),
+            "the first measurement after a reset lands at once"
+        );
     }
 
     #[test]
@@ -3675,8 +3983,10 @@ mod tests {
             meter.record_probe(tick * 250, Some(12));
         }
         assert_eq!(meter.recompute(10_000, None), Some(Reach::GOOD));
-        // 10 s later every probe is out of the window: no measurement → 0.
-        assert_eq!(meter.recompute(20_000, None), Some(Reach::UNMEASURED));
+        // 10 s later every probe is out of the window: no measurement → 0,
+        // landing after the two consecutive lower recomputes (CLU-05).
+        assert_eq!(meter.recompute(20_000, None), Some(Reach::GOOD));
+        assert_eq!(meter.recompute(22_000, None), Some(Reach::UNMEASURED));
         assert_eq!(meter.measurements(20_000, None).rtt_p95_ms, None);
         assert_eq!(meter.measurements(20_000, None).loss_permille, None);
     }

@@ -18,7 +18,12 @@
 //! is reassembled from `index 0…total-1` and capped at
 //! [`SESSION_MAX_MESSAGE_BYTES`]; each frame keeps the 4 KiB limit with
 //! [`SESSION_CHUNK_RAW_BYTES`] raw bytes per chunk (3800 hex characters), the
-//! same arithmetic as `RepChunk`. The trust handshake (`Hello` / `Accepted` /
+//! same arithmetic as `RepChunk`. Session sub-version 2 adds the two
+//! link-level reach probe frames `LinkProbe { id }` / `LinkProbeReply { id }`
+//! (CLU-04, issue 698), answered by the peer's link loop so the round trip
+//! measures the link and not the session lane; a peer of sub-version 1 is
+//! refused with `protocol version` on its `SessHello` before it can meet an
+//! unknown frame. The trust handshake (`Hello` / `Accepted` /
 //! `Refuse`), the SPAKE2 pairing exchange (`PairOffer` / `PairMsg` /
 //! `PairConfirm` / `WrongCode`) and the keepalive (`Ping`) are unchanged. A
 //! record larger than one frame travels as `RepChunk` pieces of at most
@@ -225,6 +230,13 @@ pub enum Frame {
         total: u32,
         hex: String,
     },
+    /// One link-level echo probe of the reach measurement (CLU-04, issue
+    /// 698): sent by the link loop of one end every 250 ms while the session
+    /// is open, answered at once by the peer's link loop — never through the
+    /// session lane or its outbox, so the round trip measures the link.
+    LinkProbe { id: u64 },
+    /// The answer to a [`Frame::LinkProbe`] of the same `id`.
+    LinkProbeReply { id: u64 },
 }
 
 impl Frame {
@@ -248,6 +260,8 @@ impl Frame {
             Frame::RepDigest { .. } => "RepDigest",
             Frame::SessHello { .. } => "SessHello",
             Frame::SessMsg { .. } => "SessMsg",
+            Frame::LinkProbe { .. } => "LinkProbe",
+            Frame::LinkProbeReply { .. } => "LinkProbeReply",
         }
     }
 }
@@ -861,6 +875,16 @@ mod tests {
             .kind(),
             "SessMsg"
         );
+        round_trip(Frame::LinkProbe { id: 7 });
+        round_trip(Frame::LinkProbeReply { id: 7 });
+        let probe = serde_json::to_value(Frame::LinkProbe { id: 42 }).unwrap();
+        assert_eq!(probe["frame"], "link_probe");
+        assert_eq!(probe["id"], 42);
+        let reply = serde_json::to_value(Frame::LinkProbeReply { id: 42 }).unwrap();
+        assert_eq!(reply["frame"], "link_probe_reply");
+        assert_eq!(reply["id"], 42);
+        assert_eq!(Frame::LinkProbe { id: 1 }.kind(), "LinkProbe");
+        assert_eq!(Frame::LinkProbeReply { id: 1 }.kind(), "LinkProbeReply");
         for kind in SessKind::ALL {
             assert_eq!(SessKind::parse(kind.word()), Some(kind));
             assert_eq!(serde_json::to_value(kind).unwrap(), kind.word());

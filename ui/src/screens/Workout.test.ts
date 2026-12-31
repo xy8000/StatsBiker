@@ -6,9 +6,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { t } from "../copy/strings";
 import type {
+  ClusterRideDto,
+  ClusterSessionDto,
   NoticeDto,
   SessionStateDto
 } from "../ipc";
+import clusterMirrorRideFixture from "../../tests/fixtures/cluster-state-mirror-ride.json";
+import { mirrorSessionDto } from "./workout/mirror";
 import { setTransport } from "../ipc";
 import {
   ScreenWorkout,
@@ -307,6 +311,69 @@ describe("04 Workout screen — the display awake flag (BE-102, PLT-22)", () => 
     expect(() => Workout.unmount()).not.toThrow();
     await flush();
     expect(calls.filter((command) => command === "set_screen_awake")).toHaveLength(2);
+  });
+});
+
+describe("04 Workout screen — the mirrored workout (issue 695)", () => {
+  function mirrored(): { session: ClusterSessionDto; ride: ClusterRideDto } {
+    const state = structuredClone(clusterMirrorRideFixture) as unknown as {
+      session: ClusterSessionDto | null;
+    };
+    const session = state.session;
+    const ride = session?.ride ?? null;
+    if (session === null || ride === null) throw new Error("mirror-ride fixture has no ride");
+    return { session, ride };
+  }
+
+  it("renders the mirrored ride through the same screen: block, elapsed/remaining, target, scale, mode and live values", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const ctx: ScreenContext = { route: "workout", navigate: vi.fn() };
+    Workout.mount(root, ctx);
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+
+    const { session, ride } = mirrored();
+    Workout.updateCluster(session);
+    Workout.update(mirrorSessionDto(ride, session, ride.nowMs ?? 0));
+    await flush();
+
+    expect(screen.getAttribute("data-cluster-role")).toBe("mirrored");
+    expect(screen.querySelector("h1")?.textContent).toBe("10 min at 90 %");
+    expect(currentValue(screen, "power")).toBe("218");
+    expect(currentValue(screen, "heartRate")).toBe("142");
+    expect(currentValue(screen, "cadence")).toBe("87");
+    expect(screen.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(screen.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe("erg");
+    const text = screen.textContent ?? "";
+    expect(text).toContain("INTERVAL 6 / 7");
+    expect(text).toContain("INTERVAL LEFT06:30");
+    expect(text).toContain("WORKOUT LEFT12:30");
+    expect(text).toContain("203");
+    expect(text).toContain("TARGET");
+  });
+
+  it("keeps the pending ring of a control pressed on the mirror until the ack changes the resolved field", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+
+    const { session, ride } = mirrored();
+    Workout.updateCluster(session);
+    Workout.update(mirrorSessionDto(ride, session, ride.nowMs ?? 0));
+    await flush();
+
+    expect(Workout.beginPending(WORKOUT_ACTIONS.next, {})).toBe(true);
+    await flush();
+    expect(screen.getAttribute("data-pending")).toBe("next");
+    expect(screen.querySelector(".sb-screen-workout__pending")).not.toBeNull();
+
+    // The next cluster read carries the advanced block: the ack clears the ring.
+    const acked = { ...ride, blockIndex: (ride.blockIndex ?? 0) + 1 };
+    Workout.update(mirrorSessionDto(acked, session, ride.nowMs ?? 0));
+    await flush();
+    expect(screen.getAttribute("data-pending")).toBe("");
+    expect(screen.querySelector(".sb-screen-workout__pending")).toBeNull();
   });
 });
 

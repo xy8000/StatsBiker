@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sb_cluster::test_support::StepClock;
-use sb_cluster::{ClusterConfig, ClusterService};
-use sb_domain::cluster_session::{NO_ELIGIBLE_MAIN, Reach};
+use sb_cluster::{ClusterConfig, ClusterService, ProbeStall};
+use sb_domain::cluster_session::{NO_ELIGIBLE_MAIN, REACH_USABLE_RTT_P95_MAX_MS, Reach};
 use sb_ports::cluster_session::{
     ClusterSessionState, LinkScore, NoticeSeverity, PeripheralCapability, PublishedPeripheral,
     SessionNoticeKind,
@@ -36,6 +36,7 @@ const TWO: &str = "00000000000000000000000000000012";
 struct Node {
     service: ClusterService,
     discovery: InMemoryClusterDiscovery,
+    stall: ProbeStall,
 }
 
 fn node_with(id: &str, name: &str, platform: ClusterPlatform) -> Node {
@@ -51,9 +52,11 @@ fn node_with(id: &str, name: &str, platform: ClusterPlatform) -> Node {
         })
         .expect("the fixed identity is stored");
     let discovery = InMemoryClusterDiscovery::new();
+    let stall = ProbeStall::new();
     let config = ClusterConfig::new(name, platform, DATA_VERSION)
         .with_bind("127.0.0.1", 0)
-        .with_transport(ClusterTransportKind::Unknown);
+        .with_transport(ClusterTransportKind::Unknown)
+        .with_probe_stall(stall.clone());
     let service = ClusterService::open(
         config,
         Box::new(trust.clone()),
@@ -63,7 +66,11 @@ fn node_with(id: &str, name: &str, platform: ClusterPlatform) -> Node {
         clock,
     )
     .expect("cluster service opens on loopback");
-    Node { service, discovery }
+    Node {
+        service,
+        discovery,
+        stall,
+    }
 }
 
 impl Node {
@@ -185,8 +192,8 @@ fn peripheral(id: &str, score: LinkScore) -> PublishedPeripheral {
 }
 
 /// Script a delay profile on a node's own reach measurement: the handle
-/// records `count` probes answered after `rtt_ms` (the same seam the lane's
-/// probe task records its answers on).
+/// records `count` echo answers of `rtt_ms` (the scripted seam the link loop
+/// otherwise fills with the real link-level echo round trips, issue 698).
 fn script_delay(node: &Node, rtt_ms: u32, count: usize) {
     let handle = node.service.session_handle();
     for _ in 0..count {
@@ -286,28 +293,30 @@ fn clu04_all_marginal_reach_raises_no_eligible_main_and_reach_two_resolves_it() 
 
     // Script a delayed link on BOTH members: 60 probes answered after 250 ms
     // against the ~40 real answers of the 10 s window push the round-trip p95
-    // to 250 ms → reach 1 (marginal): no member is a Main candidate any more
-    // and every member shows the `no eligible Main` warning of §8.7.1 rule 9.
+    // to 250 ms → measured reach 1 (marginal). The held reach lands the lower
+    // band after two consecutive 2 s recomputes (CLU-05, issue 698): no member
+    // is a Main candidate any more and every member shows the `no eligible
+    // Main` warning of §8.7.1 rule 9.
     script_delay(&hub, 250, 60);
     script_delay(&phone, 250, 60);
 
     let started = Instant::now();
     assert!(
-        wait_until(3_000, || {
+        wait_until(6_000, || {
             hub.reach_points() == Some(Reach::MARGINAL.points())
                 && phone.reach_points() == Some(Reach::MARGINAL.points())
                 && tables_equal(&hub, &phone)
                 && hub.notice() == Some(SessionNoticeKind::NoEligibleMain)
                 && phone.notice() == Some(SessionNoticeKind::NoEligibleMain)
         }),
-        "all-marginal reach reads `{}` on both members within 3 s: hub={:?}/{:?} phone={:?}/{:?}",
+        "all-marginal reach reads `{}` on both members within 6 s: hub={:?}/{:?} phone={:?}/{:?}",
         NO_ELIGIBLE_MAIN,
         hub.reach_points(),
         hub.notice(),
         phone.reach_points(),
         phone.notice()
     );
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(started.elapsed() < Duration::from_secs(6));
     let notice = hub
         .session()
         .and_then(|session| session.notice)
@@ -325,7 +334,7 @@ fn clu04_all_marginal_reach_raises_no_eligible_main_and_reach_two_resolves_it() 
     script_delay(&hub, 50, 1_200);
     let started = Instant::now();
     assert!(
-        wait_until(3_000, || {
+        wait_until(5_000, || {
             hub.reach_points() == Some(Reach::USABLE.points())
                 && tables_equal(&hub, &phone)
                 && phone.notice() != Some(SessionNoticeKind::NoEligibleMain)
@@ -337,7 +346,7 @@ fn clu04_all_marginal_reach_raises_no_eligible_main_and_reach_two_resolves_it() 
         phone.reach_points(),
         phone.notice()
     );
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(hub.reach_points(), Some(Reach::USABLE.points()));
     // Reach 2 is eligible for Main, reach 1 is not (rule 2).
     assert!(Reach::USABLE.is_eligible());
@@ -423,5 +432,134 @@ fn clu04_a_lost_probe_counts_as_loss_and_never_unmeasures_the_link() {
         is_measured_usable(hub.reach_points()),
         "a lost message drops the reach at most a step, never to unmeasured: {:?}",
         hub.reach_points()
+    );
+}
+
+/// The link-level echo probe of a healthy loopback link carries a round trip
+/// well inside the 30 ms row (issue 698): one 120 ms stall of one reply among
+/// ~40 samples of the window does not move the nearest-rank p95 (3rd largest at
+/// n = 40), so the reach stays eligible.
+#[test]
+fn clu04_one_short_reply_stall_leaves_both_members_at_an_eligible_reach() {
+    let _serial = serial();
+    let hub = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let phone = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    pair(&hub, &phone);
+    assert!(
+        wait_members(&[&hub, &phone], 2, 15_000),
+        "both members publish the two-row membership table"
+    );
+    assert!(
+        wait_until(3_000, || {
+            is_measured_usable(hub.reach_points()) && is_measured_usable(phone.reach_points())
+        }),
+        "baseline: an eligible reach on both members: hub={:?} phone={:?}",
+        hub.reach_points(),
+        phone.reach_points()
+    );
+    // One reply of the hub's link thread is 120 ms late: the phone measures
+    // one slow echo sample in a full window.
+    hub.stall.stall_next(120, 1);
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        assert!(
+            is_measured_usable(hub.reach_points()) && is_measured_usable(phone.reach_points()),
+            "one slow sample never leaves reach 2: hub={:?} phone={:?}",
+            hub.reach_points(),
+            phone.reach_points()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Three 120 ms reply stalls in one 10 s window put the measured p95 at
+/// 120 ms (3rd largest at n = 40): the held reach keeps its band through the
+/// first lower recompute and lands reach 1 only on the second consecutive one
+/// (CLU-05 hysteresis, NFR-53). The stall sleeps the hub's link thread, so
+/// both directions of that link see the slow echo samples.
+#[test]
+fn clu05_three_reply_stalls_drop_the_reach_only_on_the_second_lower_recompute() {
+    let _serial = serial();
+    let hub = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let phone = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    pair(&hub, &phone);
+    assert!(
+        wait_members(&[&hub, &phone], 2, 15_000),
+        "both members publish the two-row membership table"
+    );
+    assert!(
+        wait_until(3_000, || {
+            is_measured_usable(hub.reach_points()) && is_measured_usable(phone.reach_points())
+        }),
+        "baseline: an eligible reach on both members: hub={:?} phone={:?}",
+        hub.reach_points(),
+        phone.reach_points()
+    );
+    hub.stall.stall_next(120, 3);
+    assert!(
+        wait_until(4_000, || {
+            phone
+                .service
+                .session_handle()
+                .status()
+                .reach_measurements
+                .is_some_and(|measurements| {
+                    measurements
+                        .rtt_p95_ms
+                        .is_some_and(|p95| p95 > REACH_USABLE_RTT_P95_MAX_MS)
+                })
+                && is_measured_usable(phone.reach_points())
+        }),
+        "the measured p95 passes 80 ms while the held reach stays eligible: measurements={:?} reach={:?}",
+        phone.service.session_handle().status().reach_measurements,
+        phone.reach_points()
+    );
+    assert!(
+        wait_until(6_000, || {
+            phone.reach_points() == Some(Reach::MARGINAL.points()) && tables_equal(&hub, &phone)
+        }),
+        "the second consecutive lower recompute lands reach 1: phone={:?} hub={:?}",
+        phone.reach_points(),
+        hub.reach_points()
+    );
+}
+
+/// Sustained 120 ms reply stalls on both members put both measured p95 at
+/// 120 ms: after the two consecutive lower recomputes both hold reach 1 and
+/// §8.7.1 rule 9 raises `no eligible Main` on both members.
+#[test]
+fn clu04_sustained_reply_stalls_drop_both_members_to_marginal_with_no_eligible_main() {
+    let _serial = serial();
+    let hub = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let phone = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    pair(&hub, &phone);
+    assert!(
+        wait_members(&[&hub, &phone], 2, 15_000),
+        "both members publish the two-row membership table"
+    );
+    assert!(
+        wait_until(3_000, || {
+            is_measured_usable(hub.reach_points()) && is_measured_usable(phone.reach_points())
+        }),
+        "baseline: an eligible reach on both members: hub={:?} phone={:?}",
+        hub.reach_points(),
+        phone.reach_points()
+    );
+    hub.stall.stall_forever(120);
+    phone.stall.stall_forever(120);
+    assert!(
+        wait_until(12_000, || {
+            hub.reach_points() == Some(Reach::MARGINAL.points())
+                && phone.reach_points() == Some(Reach::MARGINAL.points())
+                && tables_equal(&hub, &phone)
+                && hub.notice() == Some(SessionNoticeKind::NoEligibleMain)
+                && phone.notice() == Some(SessionNoticeKind::NoEligibleMain)
+        }),
+        "sustained stalls land reach 1 and `{}` on both members: hub={:?}/{:?} phone={:?}/{:?}",
+        NO_ELIGIBLE_MAIN,
+        hub.reach_points(),
+        hub.notice(),
+        phone.reach_points(),
+        phone.notice()
     );
 }

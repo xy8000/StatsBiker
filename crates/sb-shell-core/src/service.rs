@@ -942,10 +942,13 @@ impl ShellInner {
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
+        link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
     ) -> Result<DiagnosticsDto, ErrorDto> {
-        Ok(diagnostics_dto(
-            &self.diagnostics_view(ignored_adverts, cluster_log)?,
-        ))
+        Ok(diagnostics_dto(&self.diagnostics_view(
+            ignored_adverts,
+            cluster_log,
+            link_diagnostics,
+        )?))
     }
 
     /// `error_reports {}` (PLT-10, DSN-09 diagnostics error-report surface): read
@@ -981,6 +984,7 @@ impl ShellInner {
         destination_path: &str,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
+        link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
             .ok_or_else(|| {
@@ -991,7 +995,7 @@ impl ShellInner {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let view = self.diagnostics_view(ignored_adverts, cluster_log)?;
+        let view = self.diagnostics_view(ignored_adverts, cluster_log, link_diagnostics)?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written = self
@@ -1013,6 +1017,7 @@ impl ShellInner {
         &mut self,
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
+        link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
     ) -> Result<sb_app::DiagnosticsView, ErrorDto> {
         let data_dir = self.store_data_dir()?;
         let storage = self.storage_health(&data_dir)?;
@@ -1043,6 +1048,7 @@ impl ShellInner {
             error_reports.as_ref(),
             ignored_adverts,
             cluster_log,
+            link_diagnostics,
         )
         .map_err(|error| to_error(&error))
     }
@@ -4446,8 +4452,9 @@ impl Shell {
         // report export (CLU-01, issue 514) — never silently swallowed.
         let ignored_adverts = self.cluster.ignored_adverts();
         let cluster_log = self.cluster.cluster_log();
+        let link_diagnostics = self.cluster.link_diagnostics();
         self.lane.call("diagnostics", move |inner| {
-            inner.diagnostics(&ignored_adverts, &cluster_log)
+            inner.diagnostics(&ignored_adverts, &cluster_log, &link_diagnostics)
         })?
     }
 
@@ -4481,8 +4488,15 @@ impl Shell {
         let destination_path = destination_path.to_owned();
         let ignored_adverts = self.cluster.ignored_adverts();
         let cluster_log = self.cluster.cluster_log();
+        let link_diagnostics = self.cluster.link_diagnostics();
         self.lane.call("export_diagnostics", move |inner| {
-            inner.export_diagnostics_to(&format, &destination_path, &ignored_adverts, &cluster_log)
+            inner.export_diagnostics_to(
+                &format,
+                &destination_path,
+                &ignored_adverts,
+                &cluster_log,
+                &link_diagnostics,
+            )
         })?
     }
 
@@ -7287,6 +7301,102 @@ mod tests {
                 .is_empty()
         );
 
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 698 (NFR-55 exception): the diagnostics export carries the
+    /// cluster link measurements the cluster service answers — the
+    /// `cluster_reach` entry and one `cluster_link` entry per linked peer — in
+    /// both formats, while the `diagnostics {}` screen DTO stays the unchanged
+    /// RC-12 shape (no reach or link measurement field).
+    #[test]
+    fn issue698_the_diagnostics_export_carries_the_cluster_link_measurements() {
+        use sb_domain::cluster_session::{LinkTransport, WindowStats};
+        use sb_ports::{ClusterLinkDiagnostics, ClusterTransportKind, PeerLinkMeasurement};
+
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-cluster-link-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the temp dir is created");
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let fake = FakeClusterService::new(fake_cluster_device(), 1_000);
+        let mut links = std::collections::BTreeMap::new();
+        links.insert(
+            "peer-phone".to_owned(),
+            PeerLinkMeasurement {
+                peer_name: "Phone".to_owned(),
+                peer_transport: ClusterTransportKind::Wifi,
+                link_class: LinkTransport::Wireless,
+                link_level: 2,
+                window: WindowStats {
+                    total: 12,
+                    answered: 12,
+                    lost: 0,
+                    rtt_p50_ms: Some(21),
+                    rtt_p95_ms: Some(88),
+                    rtt_max_ms: Some(95),
+                    loss_permille: Some(0),
+                    reconnects_5min: 0,
+                },
+            },
+        );
+        fake.set_link_diagnostics(ClusterLinkDiagnostics {
+            device_id: "self-device".to_owned(),
+            device_name: "Laptop".to_owned(),
+            transport: ClusterTransportKind::Wifi,
+            reach: 1,
+            reach_window: Some(WindowStats {
+                total: 12,
+                answered: 12,
+                lost: 0,
+                rtt_p50_ms: Some(22),
+                rtt_p95_ms: Some(90),
+                rtt_max_ms: Some(99),
+                loss_permille: Some(0),
+                reconnects_5min: 0,
+            }),
+            links,
+        });
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+
+        let json_path = dir.join("diagnostics.json");
+        shell
+            .export_diagnostics("json", json_path.to_str().expect("a path"))
+            .expect("the json export writes");
+        let json = std::fs::read_to_string(&json_path).expect("the json export is readable");
+        assert!(json.contains("\"entry\":\"cluster_reach\""), "{json}");
+        assert!(json.contains("\"entry\":\"cluster_link\""), "{json}");
+        assert!(json.contains("\"peer_device_id\":\"peer-phone\""), "{json}");
+        assert!(json.contains("\"rtt_p95_ms\":\"88\""), "{json}");
+        let text_path = dir.join("diagnostics.txt");
+        shell
+            .export_diagnostics("text", text_path.to_str().expect("a path"))
+            .expect("the text export writes");
+        let text = std::fs::read_to_string(&text_path).expect("the text export is readable");
+        assert!(
+            text.contains("cluster_link\tpeer_device_id=peer-phone"),
+            "{text}"
+        );
+
+        // The screen read (`diagnostics {}`) keeps the unchanged RC-12 DTO:
+        // no reach or link measurement field exists on it.
+        let screen = shell.diagnostics().expect("the screen read answers");
+        let screen_json = serde_json::to_string(&screen).expect("the DTO serializes");
+        assert!(!screen_json.contains("reach_points"), "{screen_json}");
+        assert!(!screen_json.contains("cluster_link"), "{screen_json}");
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -60,9 +60,17 @@ export function isNonMainSession(session: ClusterSessionDto | null | undefined):
   return isNonMainRole(session.role);
 }
 
-/** The member row that leads the session (role `main`), or null when the table names none. */
+/**
+ * The member that leads the session: the ride host (`session.ride.hostDeviceId`,
+ * issue 695 — the device that drives the trainer) resolved in the membership
+ * table, else the Raft Main (role `main`), else "". A mirrored ride shows the
+ * host, not the Main.
+ */
 export function leadingMemberName(session: ClusterSessionDto | null | undefined): string {
   const members = Array.isArray(session?.members) ? session.members : [];
+  const hostId = session?.ride?.hostDeviceId ?? "";
+  const host = hostId === "" ? undefined : members.find((member) => member.deviceId === hostId);
+  if (host !== undefined) return host.name;
   const lead = members.find((member) => member.role === "main");
   return lead === undefined ? "" : lead.name;
 }

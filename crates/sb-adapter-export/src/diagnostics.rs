@@ -365,6 +365,55 @@ mod tests {
         );
     }
 
+    /// Issue 698 (NFR-55 exception): one `cluster_link` entry with the
+    /// measurement fields renders the same ordered fields in JSON and in plain
+    /// text.
+    #[test]
+    fn a_cluster_link_entry_renders_the_same_fields_in_both_formats() {
+        let fields = vec![
+            ("peer_device_id", "dev-b".to_owned()),
+            ("peer_name", "Phone".to_owned()),
+            ("peer_transport", "wifi".to_owned()),
+            ("link_class", "wireless".to_owned()),
+            ("link_level", "2".to_owned()),
+            ("probe_count", "40".to_owned()),
+            ("answered_count", "38".to_owned()),
+            ("lost_count", "2".to_owned()),
+            ("loss_permille", "50".to_owned()),
+            ("rtt_p50_ms", "22".to_owned()),
+            ("rtt_p95_ms", "96".to_owned()),
+            ("rtt_max_ms", "120".to_owned()),
+            ("reconnects_5min", "0".to_owned()),
+            ("window_ms", "10000".to_owned()),
+            ("recompute_ms", "2000".to_owned()),
+        ];
+        let entries = vec![diagnostics_report_entry("cluster_link", fields.clone())];
+        let parsed = parse_text(&to_text(&entries)).expect("the text report parses");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].entry, "cluster_link");
+        let expected: Vec<(String, String)> = fields
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        assert_eq!(
+            parsed[0].fields, expected,
+            "the text keeps the fixed field order"
+        );
+        let json: serde_json::Value = serde_json::from_str(&to_json(&entries)).expect("valid JSON");
+        assert_eq!(json["entries"][0]["entry"], "cluster_link");
+        let object = json["entries"][0]["fields"]
+            .as_object()
+            .expect("a fields object");
+        assert_eq!(object.len(), fields.len());
+        for (key, value) in &fields {
+            assert_eq!(
+                object.get(*key).and_then(|field| field.as_str()),
+                Some(value.as_str()),
+                "{key}"
+            );
+        }
+    }
+
     #[test]
     fn an_empty_report_has_an_empty_header_in_both_formats() {
         assert_eq!(

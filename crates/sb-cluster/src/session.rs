@@ -126,8 +126,8 @@ use sb_domain::cluster_link::{LinkLevelHysteresis, cluster_link_score};
 use sb_domain::cluster_session::{
     AckState, ActionWait, FinalisationOutcome as ShadowOutcome, GrantRefusal, LinkMeter,
     LinkTransport, MemberKind, Presence, REACH_WIRED_MIN_MBPS, Reach, ReachMeter,
-    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, ShadowLog, WriteVerdict,
-    action_event_id, may_hold_permit, proxied_reading_stale, record_only,
+    SESSION_HEARTBEAT_MS, SESSION_PROTO, SessionAction, SessionRole, ShadowLog, WindowStats,
+    WriteVerdict, action_event_id, may_hold_permit, proxied_reading_stale, record_only,
 };
 use sb_ports::cluster_session::{
     ClusterSessionKnownDevice, ClusterSessionLease, ClusterSessionMember, ClusterSessionNotice,
@@ -135,7 +135,9 @@ use sb_ports::cluster_session::{
     PeripheralCapability, PeripheralState, ProxiedReading, PublishedPeripheral, SessionCommand,
     SessionCommandAck, SessionMemberRole, SessionNoticeKind,
 };
-use sb_ports::{ClusterLogKind, ClusterPlatform, ClusterTransportKind, ThisDevice};
+use sb_ports::{
+    ClusterLogKind, ClusterPlatform, ClusterTransportKind, PeerLinkMeasurement, ThisDevice,
+};
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::protocol::{Frame, SessKind, SessionAssembly};
@@ -167,10 +169,6 @@ pub const SESSION_LANE_BEAT_MS: u64 = 250;
 /// still hold the leader lease) bumps no term, so the ladder retries on this
 /// cadence until a leader is back.
 pub const ELECTION_TRIGGER_AGAIN_MS: i64 = 250;
-/// CS-07/CLU-04: how long one session-RPC reach probe waits for its reply. A
-/// probe still waiting at the next beat is not repeated; a probe without a
-/// reply inside this window is one lost message of the reach measurement.
-pub const REACH_PROBE_TTL_MS: u64 = 1_000;
 
 /// CLU-11: a leader whose heartbeat missed `SESSION_LOST_AFTER_BEATS` beats is
 /// lost — the election ladder starts there (§8.7.5: "heartbeat misses reach
@@ -395,10 +393,19 @@ pub struct SessionLaneStatus {
     /// The measurements behind the reach of the current window (round-trip
     /// p95 and loss share, CS-07): diagnostics only, never shown (NFR-55).
     pub reach_measurements: Option<sb_domain::cluster_session::ReachMeasurements>,
+    /// The raw window behind the own reach for the diagnostics export only
+    /// (issue 698, NFR-55 exception): counts, RTT p50/p95/max and loss of the
+    /// 10 s window.
+    pub reach_window: Option<WindowStats>,
     /// CLU-19 amendment (issue 633): the debounced three-bar link level
     /// (1–3) of every linked peer, keyed by device id. Level 0 comes from the
     /// service's lost rule, never from this map.
     pub link_levels: BTreeMap<String, u8>,
+    /// The per-peer cluster link measurements for the diagnostics export only
+    /// (issue 698, NFR-55 exception), keyed by peer device id: the same 2 s
+    /// recompute that fills `link_levels` records each peer's link class,
+    /// level and raw window (counts, RTT p50/p95/max, loss, reconnects).
+    pub link_measurements: BTreeMap<String, PeerLinkMeasurement>,
     /// The last error of the lane (a failed formation, a failed start).
     pub error: Option<String>,
     /// CLU-16: the fresh readings proxied from other members' peripherals —
@@ -430,7 +437,9 @@ impl Default for SessionLaneStatus {
             write_gates: Vec::new(),
             reach: Reach::UNMEASURED,
             reach_measurements: None,
+            reach_window: None,
             link_levels: BTreeMap::new(),
+            link_measurements: BTreeMap::new(),
             error: None,
             proxied_readings: Vec::new(),
             command_acks: Vec::new(),
@@ -601,13 +610,17 @@ enum LaneEvent {
     Known { devices: Vec<KnownDevice> },
     /// This member's own reach points (CLU-04).
     Reach { points: u8 },
-    /// One measured session-RPC probe of this member's own link (CS-07): the
-    /// round trip when the peer answered, `None` for a probe without a reply.
-    /// The lane's own probe task feeds it; a test scripts a delay/loss
-    /// profile through [`SessionLaneHandle::note_probe`].
+    /// One link-level probe sample of this member's own link (CS-07, CLU-04,
+    /// issue 698): the echo round trip the link loop measured when the peer
+    /// answered, `None` for a probe without a reply inside its TTL (one lost
+    /// message). The link loop posts it; a test scripts a delay/loss profile
+    /// through [`SessionLaneHandle::note_probe`].
     Probe { rtt_ms: Option<u32> },
-    /// A probe the lane sent to `peer` settled (answered or timed out).
-    ProbeSettled { peer: String, rtt_ms: Option<u32> },
+    /// One link-level echo probe of `peer` settled on the link loop (answered
+    /// or timed out): the sample feeds this member's reach window and the
+    /// peer's own cluster link meter (CLU-19: one measurement, no second
+    /// probe path).
+    LinkProbe { peer: String, rtt_ms: Option<u32> },
     /// This member's own link class (`wired` on Ethernet, else the radio).
     Transport { kind: ClusterTransportKind },
     /// The one ride id of the session (CLU-08).
@@ -849,13 +862,24 @@ impl SessionLaneHandle {
         let _ = self.events.send(LaneEvent::Reach { points });
     }
 
-    /// Record one measured session-RPC round trip of this member's own link
-    /// (CS-07, CLU-04): the round trip in milliseconds when a peer answered,
-    /// `None` for a probe that got no reply (one lost message). The lane's own
-    /// probe task records its answers here every beat; a test scripts a
+    /// Record one measured link-level echo round trip of this member's own
+    /// link (CS-07, CLU-04, issue 698): the round trip in milliseconds when
+    /// a peer answered, `None` for a probe that got no reply (one lost
+    /// message). The link loop records every probe here; a test scripts a
     /// delay/loss profile on the same seam.
     pub fn note_probe(&self, rtt_ms: Option<u32>) {
         let _ = self.events.send(LaneEvent::Probe { rtt_ms });
+    }
+
+    /// Record one settled link-level probe of the link to `peer` (issue 698):
+    /// the link loop posts the echo round trip (or the loss) here; the lane
+    /// feeds this member's reach window and the peer's cluster link meter
+    /// without answering anything itself.
+    pub fn note_link_probe(&self, peer: &str, rtt_ms: Option<u32>) {
+        let _ = self.events.send(LaneEvent::LinkProbe {
+            peer: peer.to_string(),
+            rtt_ms,
+        });
     }
 
     /// This member's own link class for the reach table (`wired` is the
@@ -1416,7 +1440,6 @@ fn run_session_lane(
             lapsed_permits: BTreeMap::new(),
             reach: ReachMeter::new(),
             transport: ClusterTransportKind::Unknown,
-            probes_in_flight: BTreeSet::new(),
             last_no_eligible: None,
             link_quality: BTreeMap::new(),
             last_record_only: None,
@@ -1482,10 +1505,12 @@ fn clear_derived(status: &mut SessionLaneStatus) {
     status.fence = 0;
     status.write_gates.clear();
     status.link_levels.clear();
+    status.link_measurements.clear();
     status.proxied_readings.clear();
     status.command_acks.clear();
     status.reach = Reach::UNMEASURED;
     status.reach_measurements = None;
+    status.reach_window = None;
 }
 
 /// The text of a panic payload caught at the lane boundary: the `&str` or
@@ -1724,8 +1749,6 @@ struct Lane {
     reach: ReachMeter,
     /// This member's own link class for the reach table.
     transport: ClusterTransportKind,
-    /// The peers with a reach probe still waiting for its reply.
-    probes_in_flight: BTreeSet<String>,
     /// The `no eligible Main` state of the last published state (§8.7.1
     /// rule 9), so the warning notice is raised and cleared once.
     last_no_eligible: Option<bool>,
@@ -1861,69 +1884,23 @@ impl Lane {
         None
     }
 
-    /// The 500 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
+    /// The 250 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
     /// Raft append RPCs only flow between the leader and its followers, so the
     /// beat is what lets two followers hear each other; every frame heard
     /// stamps the sender's presence (`presence_from_heartbeat`, three missed
-    /// beats = lost). The same beat sends one reach probe to every peer: the
-    /// round trip of the probe is this device's own link measurement for the
-    /// reach table (CS-07, CLU-04).
+    /// beats = lost). The reach measurement is the link loop's own echo probe
+    /// (`Frame::LinkProbe`, issue 698) and never travels through this beat.
     fn beat(&mut self) {
         for peer in self.outbound.link_ids() {
             let _ = self.outbound.send_frame(&peer, &Frame::Ping);
-            self.send_probe(&peer);
         }
     }
 
-    /// Send one session-RPC probe to `peer` and record its round trip when it
-    /// settles: an answer is one measured round trip, a probe without a reply
-    /// inside `REACH_PROBE_TTL_MS` (or a link that has gone) one lost message.
-    /// One probe per peer in flight, so a slow peer never piles probes up.
-    fn send_probe(&mut self, peer: &str) {
-        if self.probes_in_flight.contains(peer) {
-            return;
-        }
-        let id = self.outbound.next_id();
-        let Some(waiter) = self.outbound.register(id) else {
-            return;
-        };
-        let Ok(payload) = serde_json::to_vec(&SessionRpc::Probe { id }) else {
-            self.outbound.forget(id);
-            return;
-        };
-        let started = Instant::now();
-        if self
-            .outbound
-            .send_message(peer, SessKind::Raft, &payload)
-            .is_err()
-        {
-            self.outbound.forget(id);
-            self.on_probe_settled(peer.to_string(), None);
-            return;
-        }
-        self.probes_in_flight.insert(peer.to_string());
-        let events = self.events.clone();
-        let peer = peer.to_string();
-        tokio::spawn(async move {
-            let rtt_ms =
-                match tokio::time::timeout(Duration::from_millis(REACH_PROBE_TTL_MS), waiter).await
-                {
-                    Ok(Ok(_reply)) => {
-                        let elapsed = started.elapsed().as_millis();
-                        Some(u32::try_from(elapsed).unwrap_or(u32::MAX))
-                    }
-                    _ => None,
-                };
-            let _ = events.send(LaneEvent::ProbeSettled { peer, rtt_ms });
-        });
-    }
-
-    /// One probe of `peer` settled: the peer is free for the next probe and
-    /// the round trip (or the loss) enters this member's reach window and the
-    /// peer's own cluster link meter (CLU-19 amendment: the same measurement,
-    /// no second probe path).
-    fn on_probe_settled(&mut self, peer: String, rtt_ms: Option<u32>) {
-        self.probes_in_flight.remove(&peer);
+    /// One link-level echo probe of `peer` settled on the link loop (issue
+    /// 698): the round trip (or the loss) enters this member's reach window
+    /// and the peer's own cluster link meter (CLU-19 amendment: the same
+    /// measurement, no second probe path).
+    fn on_link_probe(&mut self, peer: String, rtt_ms: Option<u32>) {
         let now = self.uptime_ms();
         self.reach.record_probe(now, rtt_ms);
         if let Some(quality) = self.link_quality.get_mut(&peer) {
@@ -2002,12 +1979,15 @@ impl Lane {
                 let now = self.uptime_ms();
                 self.reach.record_probe(now, rtt_ms);
             }
-            LaneEvent::ProbeSettled { peer, rtt_ms } => {
-                self.on_probe_settled(peer, rtt_ms);
+            LaneEvent::LinkProbe { peer, rtt_ms } => {
+                self.on_link_probe(peer, rtt_ms);
             }
             LaneEvent::Transport { kind } => {
                 self.transport = kind;
                 let own = self.transport;
+                // The link class changed (plug inserted or pulled): the reach
+                // starts a fresh baseline (CLU-05, issue 698).
+                self.reach.reset();
                 for quality in self.link_quality.values_mut() {
                     let class = quality.link_transport(own);
                     quality.meter.set_transport(class);
@@ -3888,19 +3868,41 @@ impl Lane {
 
     /// CLU-19 amendment (issue 633): the 2 s recompute of every linked peer's
     /// cluster link meter through the level hysteresis; answers the debounced
-    /// three-bar map the service publishes on the snapshot.
-    fn publish_link_levels(&mut self, now: i64) -> BTreeMap<String, u8> {
+    /// three-bar map the service publishes on the snapshot and the per-peer
+    /// measurements the diagnostics export carries (issue 698, NFR-55
+    /// exception).
+    fn publish_link_levels(
+        &mut self,
+        now: i64,
+    ) -> (BTreeMap<String, u8>, BTreeMap<String, PeerLinkMeasurement>) {
         let own = self.transport;
+        let names: BTreeMap<String, String> = self
+            .link_quality
+            .keys()
+            .map(|device_id| (device_id.clone(), self.display_name(device_id)))
+            .collect();
         let mut levels = BTreeMap::new();
+        let mut measurements = BTreeMap::new();
         for (device_id, quality) in self.link_quality.iter_mut() {
             let class = quality.link_transport(own);
             quality.meter.set_transport(class);
             if let Some(raw) = quality.meter.recompute_with(now, cluster_link_score) {
                 quality.hysteresis.observe(raw);
             }
-            levels.insert(device_id.clone(), quality.hysteresis.level());
+            let level = quality.hysteresis.level();
+            levels.insert(device_id.clone(), level);
+            measurements.insert(
+                device_id.clone(),
+                PeerLinkMeasurement {
+                    peer_name: names.get(device_id).cloned().unwrap_or_default(),
+                    peer_transport: quality.peer_transport,
+                    link_class: class,
+                    link_level: level,
+                    window: quality.meter.window_stats(now),
+                },
+            );
         }
-        levels
+        (levels, measurements)
     }
 
     /// Derive and publish the session state of the table (CLU-03, CLU-06,
@@ -3998,7 +4000,7 @@ impl Lane {
             .map(|entry| entry.reading.clone())
             .collect();
         let gates = self.update_write_gates(&table, &derived, epoch);
-        let link_levels = self.publish_link_levels(now);
+        let (link_levels, link_measurements) = self.publish_link_levels(now);
         let own_session_id = self
             .status
             .lock()
@@ -4044,7 +4046,9 @@ impl Lane {
         status.main_device_id = derived.main_device_id.clone();
         status.reach = self.reach.reach();
         status.reach_measurements = Some(self.reach.measurements(now, self.wired_mbps()));
+        status.reach_window = Some(self.reach.window_stats(now));
         status.link_levels = link_levels;
+        status.link_measurements = link_measurements;
         status.quorum = Some(ClusterSessionQuorum {
             members: derived.quorum.members,
             quorum: derived.quorum.quorum,
@@ -4549,11 +4553,6 @@ fn dispatch_message(
                 send_rpc(&outbound, &peer, &reply);
             });
         }
-        SessionRpc::Probe { id } => {
-            // The peer's reach probe (CS-07): answered at once from the lane
-            // thread, no Raft state touched — the probe measures the link.
-            send_rpc(outbound, from, &SessionRpc::ProbeReply { id });
-        }
         SessionRpc::Propose { id, request } => {
             let raft = raft.clone();
             let outbound = outbound.clone();
@@ -4573,7 +4572,6 @@ fn dispatch_message(
         reply @ (SessionRpc::VoteReply { .. }
         | SessionRpc::AppendReply { .. }
         | SessionRpc::ProposeReply { .. }
-        | SessionRpc::ProbeReply { .. }
         | SessionRpc::Failed { .. }) => {
             outbound.deliver(reply);
         }
@@ -5092,6 +5090,17 @@ mod tests {
                 pair: true,
             }),
             link_levels: BTreeMap::from([("dev-b".to_string(), 3)]),
+            reach_window: Some(WindowStats::default()),
+            link_measurements: BTreeMap::from([(
+                "dev-b".to_string(),
+                PeerLinkMeasurement {
+                    peer_name: "Phone".to_string(),
+                    peer_transport: ClusterTransportKind::Wifi,
+                    link_class: LinkTransport::Wireless,
+                    link_level: 3,
+                    window: WindowStats::default(),
+                },
+            )]),
             ..SessionLaneStatus::default()
         };
         status.peers.insert("dev-b".to_string(), "abcd".to_string());
@@ -5109,6 +5118,14 @@ mod tests {
         assert!(status.main_device_id.is_none());
         assert_eq!(status.fence, 0);
         assert!(status.link_levels.is_empty());
+        assert!(
+            status.link_measurements.is_empty(),
+            "issue698: the link measurements clear with the derived state"
+        );
+        assert!(
+            status.reach_window.is_none(),
+            "issue698: the reach window clears with the derived state"
+        );
         assert_eq!(status.device_id, "dev-a");
         assert_eq!(status.node_id, 7);
         assert_eq!(status.session_id, "abcd");

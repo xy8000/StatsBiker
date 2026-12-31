@@ -116,6 +116,11 @@ export type {
   ClusterPeerDto,
   ClusterRefusedPeerDto,
   // Cluster-Session (CS-03 / CS-12): the session block of the cluster state.
+  // Issue 695: the mirrored workout read (`session.ride`).
+  ClusterRideDesiredDto,
+  ClusterRideDto,
+  ClusterRideMetricsDto,
+  ClusterRideSampleDto,
   ClusterSessionDto,
   ClusterSessionKnownDto,
   ClusterSessionLeaseDto,

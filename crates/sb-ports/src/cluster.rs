@@ -20,6 +20,7 @@ use crate::cluster_session::{
     ClusterSessionState, ProxiedReading, PublishedPeripheral, SessionCommand, SessionCommandAck,
 };
 use crate::error::PortError;
+use sb_domain::cluster_session::{LinkTransport, WindowStats};
 use sb_domain::cluster_status::ClusterStatus;
 
 /// The DNS-SD service type both sides advertise and browse (plan §5.2).
@@ -225,6 +226,60 @@ pub struct ClusterLogEntry {
     pub state: Option<String>,
     /// The cause word of the event where it applies; `None` otherwise.
     pub reason: Option<String>,
+}
+
+/// One linked peer's cluster link measurement for the diagnostics export only
+/// (NFR-55 exception: the export file, never a DTO, a screen, a notice or a
+/// cluster-log line). Filled by the session lane's per-peer `LinkMeter` at the
+/// 2 s recompute: the link class, the debounced three-bar level and the raw
+/// window counts, RTT percentiles, loss and reconnects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerLinkMeasurement {
+    /// The peer's display name as the lane resolves it (the device id when no
+    /// name is known).
+    pub peer_name: String,
+    /// The peer's advertised transport class (`wired` | `wifi` | `unknown`).
+    pub peer_transport: ClusterTransportKind,
+    /// The measured link class: `cable` only when both ends are wired.
+    pub link_class: LinkTransport,
+    /// The debounced three-bar link level (0–3) of the same link.
+    pub link_level: u8,
+    /// The raw window counts, RTT p50/p95/max, loss and reconnects.
+    pub window: WindowStats,
+}
+
+/// This device's internal cluster link diagnostics for the diagnostics report
+/// export only (NFR-55 exception): the own reach, its raw measurement window
+/// and the per-peer link measurements. No screen DTO maps these fields, so no
+/// reach number can reach an athlete surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterLinkDiagnostics {
+    /// This device's id; empty when no cluster service is wired.
+    pub device_id: String,
+    /// This device's display name.
+    pub device_name: String,
+    /// This device's transport class (`wired` | `wifi` | `unknown`).
+    pub transport: ClusterTransportKind,
+    /// This device's own reach points (0–6).
+    pub reach: u8,
+    /// The raw window behind the own reach (RTT p50/p95/max, loss, counts);
+    /// `None` without a session.
+    pub reach_window: Option<WindowStats>,
+    /// One measurement per linked peer, keyed by device id (sorted).
+    pub links: std::collections::BTreeMap<String, PeerLinkMeasurement>,
+}
+
+impl Default for ClusterLinkDiagnostics {
+    fn default() -> Self {
+        Self {
+            device_id: String::new(),
+            device_name: String::new(),
+            transport: ClusterTransportKind::Unknown,
+            reach: 0,
+            reach_window: None,
+            links: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 /// How often the shown code rolls (CLU-02: rolls every 30 s).
@@ -948,6 +1003,16 @@ pub trait ClusterServicePort {
     /// empty.
     fn cluster_log(&self) -> Vec<ClusterLogEntry> {
         Vec::new()
+    }
+
+    /// The internal cluster link measurements for the diagnostics report
+    /// export only (NFR-55 exception, issue 698): this device's own reach and
+    /// its measurement window plus one measurement per linked peer (probe
+    /// count, RTT p50/p95/max, loss, reconnects, link class and level). A
+    /// service without a session or without measurements answers the default
+    /// (no device, no links) — never an error.
+    fn link_diagnostics(&self) -> ClusterLinkDiagnostics {
+        ClusterLinkDiagnostics::default()
     }
 
     /// Publish the peripherals this device holds a live link to into the

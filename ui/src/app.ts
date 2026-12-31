@@ -76,6 +76,8 @@ import {
   stepScale,
   toErrorDto,
   type BootPhaseDto,
+  type ClusterSessionDto,
+  type ClusterStateDto,
   type EndDecisionDto,
   type ErrorDto,
   type GoControlMode,
@@ -83,6 +85,7 @@ import {
   type SummaryDto,
   type Transport
 } from "./ipc";
+import { mirrorSessionDto } from "./screens/workout/mirror";
 import { SbElement, textWord } from "./lib/element";
 import { APP_VERSION } from "./version.generated";
 import * as AuditLog from "./screens/AuditLog";
@@ -170,8 +173,13 @@ export const SCREENS: Record<RouteName, Screen> = {
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
 
-/** The cluster session read cadence beside the ride poll (CS-13, CLU-19: issue 692 p95 <= 200 ms). */
-export const CLUSTER_POLL_MS = 100;
+/**
+ * The app-level cluster read cadence while no session exists (CS-13, issue
+ * 695): a session forms before a ride starts, so the watch tightens to
+ * [`POLL_INTERVAL_MS`] (100 ms, the issue 692 control-path cadence) as soon
+ * as a session block exists.
+ */
+export const CLUSTER_POLL_MS = 1000;
 
 /**
  * The rail foot's device poll cadence while the wide layout is mounted (issue 334):
@@ -563,12 +571,20 @@ export class SbAppShell extends SbElement {
   #railDevices: NavRailDeviceRow[] = [];
   #railToken = 0;
   #railPollTimer: ReturnType<typeof setInterval> | null = null;
-  // The cluster session read (CS-13) beside the 100 ms ride poll: the session
-  // block of `cluster_state` feeds the ride's role slot, chips, cluster
-  // notices and the acknowledgement rule. One read in flight; the same
-  // generation as the ride poll drops a late answer after a route change.
-  #clusterTimer: ReturnType<typeof setInterval> | null = null;
+  // The app-level cluster watch (CS-13, issue 695): one `cluster_state` read
+  // in flight at 100 ms while a session exists and 1 s without, running on
+  // every route. The session block feeds the ride's cluster surfaces, the
+  // mirrored workout DTO and the auto-navigation onto a ride that started on
+  // another member (D6). The generation drops a late answer after a stop.
+  #clusterTimer: ReturnType<typeof setTimeout> | null = null;
   #clusterInFlight = false;
+  #clusterWatchGeneration = 0;
+  #clusterHasSession = false;
+  // The mirrored ride this member watches (issue 695): the last navigated
+  // ride id (edge-trigger: navigating away is not yanked back until a new
+  // ride id appears) and whether the workout screen currently renders it.
+  #mirrorRideId: string | null = null;
+  #mirror: { readonly session: ClusterSessionDto; readonly dto: SessionStateDto } | null = null;
   #railInFlight = false;
 
   #connected = false;
@@ -773,6 +789,10 @@ export class SbAppShell extends SbElement {
     this.#clusterOrigin = null;
     this.#stopRailPoll();
     this.#stopPoll();
+    this.#stopClusterWatch();
+    this.#mirror = null;
+    this.#mirrorRideId = null;
+    this.#clusterHasSession = false;
     this.#unmountScreen();
     this.#restoreTransport();
     this.#restoreDocumentTheme();
@@ -838,6 +858,10 @@ export class SbAppShell extends SbElement {
       return Promise.race([read(), budget, deadline]);
     };
     this.#stopPoll();
+    this.#stopClusterWatch();
+    this.#mirror = null;
+    this.#mirrorRideId = null;
+    this.#clusterHasSession = false;
     this.#unmountScreen();
     this.#error = null;
     this.#detailsOpen = false;
@@ -945,6 +969,7 @@ export class SbAppShell extends SbElement {
     // Details block then carries no stale boot lines.
     this.#bootPhases = [];
     this.#endBootReads();
+    if (token === this.#bootToken && this.#connected) this.#syncClusterWatch();
   }
 
   /**
@@ -1346,6 +1371,14 @@ export class SbAppShell extends SbElement {
     if (wide) this.refreshRailDevices();
     this.#syncRailPoll(wide && !WIDE_FULL_BLEED_ROUTES.includes(route));
     this.#syncPoll();
+    this.#syncClusterWatch();
+    // Issue 695: entering the workout route on a mirrored member seeds the
+    // screen with the mirrored DTO of the last cluster read.
+    const mirror = this.#mirror;
+    if (route === "workout" && mirror !== null) {
+      Workout.updateCluster(mirror.session);
+      Workout.update(mirror.dto);
+    }
   }
 
   /**
@@ -1535,7 +1568,12 @@ export class SbAppShell extends SbElement {
   // ---- poll (NFR-09) -----------------------------------------------------
 
   #syncPoll(): void {
-    if (this.#mounted === "workout" && this.#booted && this.#error === null) {
+    if (
+      this.#mounted === "workout" &&
+      this.#booted &&
+      this.#error === null &&
+      this.#mirror === null
+    ) {
       this.#startPoll();
     } else {
       this.#stopPoll();
@@ -1549,11 +1587,9 @@ export class SbAppShell extends SbElement {
     const generation = this.#pollGeneration;
     this.#pollTimer = setInterval(() => void this.#pollTick(generation), POLL_INTERVAL_MS);
     void this.#pollTick(generation);
-    this.#startClusterPoll(generation);
   }
 
   #stopPoll(): void {
-    this.#stopClusterPoll();
     if (this.#pollTimer === null) return;
     clearInterval(this.#pollTimer);
     this.#pollTimer = null;
@@ -1562,50 +1598,109 @@ export class SbAppShell extends SbElement {
     this.#pollFailures = 0;
   }
 
-  // ---- the cluster session read (CS-13) -----------------------------------
+  // ---- the app-level cluster watch (CS-13, issue 695) ----------------------
 
-  /** Start the 1 Hz cluster read beside the ride's 100 ms poll. */
-  #startClusterPoll(generation: number): void {
-    if (this.#clusterTimer !== null) return;
-    this.#clusterTimer = setInterval(() => void this.#clusterTick(generation), CLUSTER_POLL_MS);
-    void this.#clusterTick(generation);
+  /** Start the cluster watch on the booted shell; a second call is a no-op. */
+  #syncClusterWatch(): void {
+    this.#startClusterWatch();
   }
 
-  /** Stop the cluster read and drop any answer still on its way. */
-  #stopClusterPoll(): void {
+  /** Start the watch: the first read runs at once, then re-arms by cadence. */
+  #startClusterWatch(): void {
+    if (this.#clusterTimer !== null) return;
+    this.#clusterWatchGeneration += 1;
+    void this.#clusterTick(this.#clusterWatchGeneration);
+  }
+
+  /** Stop the watch and drop any answer still on its way. */
+  #stopClusterWatch(): void {
     if (this.#clusterTimer !== null) {
-      clearInterval(this.#clusterTimer);
+      clearTimeout(this.#clusterTimer);
       this.#clusterTimer = null;
     }
+    this.#clusterWatchGeneration += 1;
     this.#clusterInFlight = false;
   }
 
+  /** Re-arm the next tick at 100 ms while a session exists, else 1 s (D6). */
+  #scheduleClusterTick(generation: number): void {
+    if (generation !== this.#clusterWatchGeneration) return;
+    const delay = this.#clusterHasSession ? POLL_INTERVAL_MS : CLUSTER_POLL_MS;
+    this.#clusterTimer = setTimeout(() => void this.#clusterTick(generation), delay);
+  }
+
   /**
-   * One read of `cluster_state` while the workout route is mounted (CS-13,
-   * CLU-19): the session block feeds the ride's role/state slot, the
-   * bottom-bar chips, the cluster notice and the acknowledgement rule. The
-   * existing read, no new command; best effort — a failed read keeps the last
-   * session and never touches the ride's own poll or recording.
+   * One read of `cluster_state` (CS-13, CLU-19, issue 695): one read in
+   * flight, skipped while the window is hidden; best effort — a failed read
+   * keeps the last known session and never touches the ride's own poll or
+   * recording.
    */
   async #clusterTick(generation: number): Promise<void> {
-    if (
-      generation !== this.#pollGeneration ||
-      this.#mounted !== "workout" ||
-      this.#clusterInFlight
-    ) {
+    this.#clusterTimer = null;
+    if (!document.hidden && !this.#clusterInFlight) {
+      this.#clusterInFlight = true;
+      try {
+        const state = await clusterState();
+        if (generation === this.#clusterWatchGeneration) this.#applyClusterState(state);
+      } catch {
+        // Best effort: the ride's own poll and recording never depend on the
+        // cluster read; the last known session stands.
+      } finally {
+        if (generation === this.#clusterWatchGeneration) this.#clusterInFlight = false;
+      }
+    }
+    this.#scheduleClusterTick(generation);
+  }
+
+  /**
+   * Feed one cluster read: the session block of the mounted workout, the
+   * mirrored workout DTO and the auto-navigation rule (D6, CLU-10).
+   *
+   * A ride started on another member (`session.ride` with another
+   * `hostDeviceId`, phase running or paused) switches this member to the
+   * `workout` route from any route and paints the mirrored DTO from the same
+   * read; a member already on the idle workout screen swaps to it in place.
+   * The edge-trigger remembers the last navigated ride id, so navigating away
+   * is not yanked back until a new ride id appears. Finish (phase `finished`
+   * or a vanished ride block) lands on Home: a mirror has no local ride
+   * record to summarise.
+   */
+  #applyClusterState(state: ClusterStateDto): void {
+    const session = state.session ?? null;
+    this.#clusterHasSession = session !== null;
+    const ride = session?.ride ?? null;
+    const ownId = state.thisDevice.id;
+    const mirror =
+      session !== null &&
+      ride !== null &&
+      !this.#rideActive &&
+      ride.hostDeviceId !== ownId &&
+      (ride.phase === "running" || ride.phase === "paused")
+        ? { session, ride }
+        : null;
+
+    if (mirror !== null) {
+      const isNew = this.#mirrorRideId !== mirror.ride.rideId;
+      this.#mirrorRideId = mirror.ride.rideId;
+      this.#mirror = { session: mirror.session, dto: mirrorSessionDto(mirror.ride, mirror.session) };
+      if (this.#mounted === "workout") {
+        this.#stopPoll();
+        Workout.updateCluster(this.#mirror.session);
+        Workout.update(this.#mirror.dto);
+      } else if (isNew) {
+        this.navigate("workout");
+      }
       return;
     }
-    this.#clusterInFlight = true;
-    try {
-      const state = await clusterState();
-      if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
-      Workout.updateCluster(state.session ?? null);
-    } catch {
-      // Best effort: the ride's own poll and recording never depend on the
-      // cluster read; the last known session stands.
-    } finally {
-      if (generation === this.#pollGeneration) this.#clusterInFlight = false;
+
+    if (this.#mirror !== null) {
+      this.#mirror = null;
+      this.#mirrorRideId = null;
+      this.navigate("home");
+      return;
     }
+
+    if (this.#mounted === "workout") Workout.updateCluster(session);
   }
 
   async #pollTick(generation: number): Promise<void> {
@@ -2015,6 +2110,10 @@ export class SbAppShell extends SbElement {
     try {
       const summary = await finishRide();
       if (token !== this.#bootToken || !this.#connected) return;
+      // A mirrored member has no local ride record to summarise (issue 695,
+      // CLU-10): the finish answer is not a summary, and the cluster watch
+      // lands on Home when the host's phase turns `finished`.
+      if (this.#mirror !== null) return;
       await this.#openSummary(summary);
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(toErrorDto(error), "finish_ride");
@@ -2107,6 +2206,9 @@ export class SbAppShell extends SbElement {
     }
     if (token !== this.#bootToken || !this.#connected) return;
     if (!this.#mountedOn("workout") || this.#error !== null) return;
+    // Issue 695: an idle-looking local session on a member that just learned
+    // of a cluster ride must not leave the mirrored workout for the summary.
+    if (this.#mirror !== null) return;
     this.#rideActive = false;
     this.navigate("summary");
     await Promise.resolve();
@@ -2195,6 +2297,7 @@ export class SbAppShell extends SbElement {
     this.#booted = false;
     this.#stopRailPoll();
     this.#stopPoll();
+    this.#stopClusterWatch();
     this.#unmountScreen();
     // The error state unmounts the screen: its wide chrome writers drop with
     // it (the footer would otherwise stay on the error view).

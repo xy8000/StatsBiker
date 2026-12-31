@@ -403,6 +403,9 @@ struct ServiceData {
     session_metrics: Vec<(String, String, i64, i64)>,
     /// How often the service was woken after a local store change (issue 692).
     local_change_wakes: u64,
+    /// Issue 698: the internal cluster link measurements the fake answers for
+    /// the diagnostics export.
+    link_diagnostics: sb_ports::ClusterLinkDiagnostics,
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -451,6 +454,7 @@ impl FakeClusterService {
                 session_positions: Vec::new(),
                 session_metrics: Vec::new(),
                 local_change_wakes: 0,
+                link_diagnostics: sb_ports::ClusterLinkDiagnostics::default(),
             })),
         }
     }
@@ -461,6 +465,14 @@ impl FakeClusterService {
             .lock()
             .map(|data| data.clock.clone())
             .unwrap_or_else(|_| FakeClock::new(0))
+    }
+
+    /// Issue 698: seed the internal cluster link measurements the fake answers
+    /// for the diagnostics export.
+    pub fn set_link_diagnostics(&self, diagnostics: sb_ports::ClusterLinkDiagnostics) {
+        if let Ok(mut data) = self.data.lock() {
+            data.link_diagnostics = diagnostics;
+        }
     }
 
     /// Inject a nearby peer.
@@ -818,6 +830,13 @@ impl ClusterServicePort for FakeClusterService {
         if let Ok(mut data) = self.data.lock() {
             data.discovery_look_at_ms = data.clock.now_ms();
         }
+    }
+
+    fn link_diagnostics(&self) -> sb_ports::ClusterLinkDiagnostics {
+        self.data
+            .lock()
+            .map(|data| data.link_diagnostics.clone())
+            .unwrap_or_default()
     }
 
     fn start_pairing(&self) -> ClusterSnapshot {
