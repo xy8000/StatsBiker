@@ -22,9 +22,12 @@
 //! * **replication** (replication plan §4.4): every installed link (only
 //!   after `Accepted` or `PairConfirm`) runs its own replication lane on the
 //!   same connection reader — `RepHello`, `RepRecord`/`RepChunk`, `RepAck`,
-//!   `RepDigest` — never on the ride lane (PLT-05). The lane reads the
-//!   replication store at its own tick and after each frame; a link that is
-//!   not in the trust list never gets that far.
+//!   `RepDigest` — never on the ride lane (PLT-05). The replication engine of
+//!   a link runs on its own worker thread fed by a channel (issue 730): it
+//!   reads the replication store at its own tick and after each frame, while
+//!   the connection reader only reads, stamps presence and writes; a slow
+//!   store can never stall the keepalive. A link that is not in the trust
+//!   list never gets that far.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
@@ -237,7 +240,10 @@ struct LinkHandle {
     closed: Arc<AtomicBool>,
     name: String,
     platform: ClusterPlatform,
-    last_seen_ms: i64,
+    /// Issue 730: the instant of the last handled frame on this link, stamped
+    /// by the link reader without the state lock (`note_link_seen`); the
+    /// snapshot reads the age from it while the link is installed.
+    last_seen_ms: Arc<AtomicI64>,
     /// Where this link came from (issue 670): `paired` | `dial` | `inbound`.
     origin: &'static str,
 }
@@ -341,6 +347,9 @@ struct Inner {
     key_der: Vec<u8>,
     fingerprint: String,
     state: Mutex<ServiceState>,
+    /// Issue 730: one snapshot at a time, so two polls cannot interleave the
+    /// presence bookkeeping or observe the status latch twice.
+    snapshot_lock: Mutex<()>,
     port: u16,
     stop: AtomicBool,
     next_link_id: AtomicU64,
@@ -586,7 +595,7 @@ impl Inner {
                     kind: ClusterLogKind::SyncState,
                     device_name,
                     state: Some(word.to_string()),
-                    reason: None,
+                    reason: sync_state_reason(row),
                 },
             );
         }
@@ -805,56 +814,61 @@ impl Inner {
         paired: &[TrustedPeer],
         links: &[ClusterPeerLink],
     ) -> Vec<PeerReplicationState> {
-        let Ok(store) = self.replication.lock() else {
-            return Vec::new();
-        };
-        let cursors = store.cursors().unwrap_or_default();
-        let last_hlc = EntityKind::ALL
-            .iter()
-            .filter_map(|kind| store.digest(*kind).ok())
-            .filter_map(|digest| digest.newest_hlc)
-            .max_by(|a, b| a.order(b));
-        paired
-            .iter()
-            .map(|peer| {
-                let cursor = cursors
-                    .iter()
-                    .find(|cursor| cursor.device_id == peer.device_id);
-                let (peer_acked, last_converged_at_ms, stored_state) = match cursor {
-                    Some(cursor) => (
-                        cursor.peer_acked_local_seq,
-                        cursor.last_converged_at_ms,
-                        cursor.state,
-                    ),
-                    None => (0, None, ReplicationState::Pending),
-                };
-                let pending_count = store.pending_count(peer_acked).unwrap_or(0);
-                let connected = links
-                    .iter()
-                    .find(|link| link.device_id == peer.device_id)
-                    .map(|link| link.connected)
-                    .unwrap_or(false);
-                let state = if stored_state == ReplicationState::Blocked {
-                    ReplicationState::Blocked
-                } else if !connected {
-                    ReplicationState::Stale
-                } else if stored_state == ReplicationState::Current && pending_count == 0 {
-                    ReplicationState::Current
-                } else {
-                    ReplicationState::Pending
-                };
-                PeerReplicationState {
-                    device_id: peer.device_id.clone(),
-                    state,
-                    pending_count,
-                    last_converged_at_ms,
-                    last_hlc: last_hlc.clone(),
-                }
-            })
-            .collect()
+        self.with_replication(|store| {
+            let cursors = store.cursors().unwrap_or_default();
+            let last_hlc = EntityKind::ALL
+                .iter()
+                .filter_map(|kind| store.digest(*kind).ok())
+                .filter_map(|digest| digest.newest_hlc)
+                .max_by(|a, b| a.order(b));
+            paired
+                .iter()
+                .map(|peer| {
+                    let cursor = cursors
+                        .iter()
+                        .find(|cursor| cursor.device_id == peer.device_id);
+                    let (peer_acked, last_converged_at_ms, stored_state) = match cursor {
+                        Some(cursor) => (
+                            cursor.peer_acked_local_seq,
+                            cursor.last_converged_at_ms,
+                            cursor.state,
+                        ),
+                        None => (0, None, ReplicationState::Pending),
+                    };
+                    let pending_count = store.pending_count(peer_acked).unwrap_or(0);
+                    let connected = links
+                        .iter()
+                        .find(|link| link.device_id == peer.device_id)
+                        .map(|link| link.connected)
+                        .unwrap_or(false);
+                    let state = if stored_state == ReplicationState::Blocked {
+                        ReplicationState::Blocked
+                    } else if !connected {
+                        ReplicationState::Stale
+                    } else if stored_state == ReplicationState::Current && pending_count == 0 {
+                        ReplicationState::Current
+                    } else {
+                        ReplicationState::Pending
+                    };
+                    PeerReplicationState {
+                        device_id: peer.device_id.clone(),
+                        state,
+                        pending_count,
+                        last_converged_at_ms,
+                        last_hlc: last_hlc.clone(),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     fn snapshot(&self) -> ClusterSnapshot {
+        // Issue 730: one snapshot at a time. The state lock is never held
+        // across the replication store or the session lane: the link reader
+        // stamps presence without it (atomic `last_seen_ms`), so a slow store
+        // stalls only this snapshot and never the keepalive.
+        let _serialized = self.snapshot_lock.lock();
         let now_ms = self.now_ms();
         // Issue 670: the session lane reports its lifecycle transitions (formed,
         // adopted, leader changed); drain them before the state lock and record
@@ -876,78 +890,100 @@ impl Inner {
             ),
             Err(_) => (Vec::new(), Vec::new()),
         };
-        let Ok(mut state) = self.state.lock() else {
-            return ClusterSnapshot {
-                this_device,
-                nearby,
-                paired,
-                refused,
-                links: Vec::new(),
-                pairing: None,
-                pairing_outcome: None,
-                protocol_version: self.config.proto_version,
-                data_version: self.config.data_version,
-                replication: Vec::new(),
-                discovery,
-                cluster_status: ClusterStatus::NoSession,
-                session: self.session_block(),
+        // First state lock: read the in-memory bookkeeping only — the refusal
+        // notes, the pairing window and the per-peer link seeds (the atomic
+        // presence instant of an installed link, the stored instant otherwise).
+        let (notes, pairing, pairing_outcome, link_seeds) = {
+            let Ok(mut state) = self.state.lock() else {
+                return ClusterSnapshot {
+                    this_device,
+                    nearby,
+                    paired,
+                    refused,
+                    links: Vec::new(),
+                    pairing: None,
+                    pairing_outcome: None,
+                    protocol_version: self.config.proto_version,
+                    data_version: self.config.data_version,
+                    replication: Vec::new(),
+                    discovery,
+                    cluster_status: ClusterStatus::NoSession,
+                    session: self.session_block(),
+                };
             };
+            // CLU-02 (issue 544): a refusal beside a pairing is carried
+            // separately and listed next to the paired row (the trust list
+            // never demotes it).
+            let mut notes: Vec<RefusedPeer> = state
+                .refusals
+                .values()
+                .filter(|note| paired.iter().any(|peer| peer.device_id == note.device_id))
+                .cloned()
+                .collect();
+            notes.sort_by_key(|note| (note.asked_at_ms, note.device_id.clone()));
+            let pairing = state
+                .pairing
+                .as_ref()
+                .filter(|session| !session.is_expired(now_ms))
+                .map(|session| PairingCode {
+                    code: session.shown_code(now_ms),
+                    issued_at_ms: session.issued_at_ms(),
+                });
+            // A session whose 120 s window closed reads as `expired`, whatever
+            // the last attempt recorded (CLU-02, issue 515).
+            let pairing_outcome = if state
+                .pairing
+                .as_ref()
+                .is_some_and(|session| session.is_expired(now_ms))
+            {
+                Some(PairingOutcome::Expired)
+            } else {
+                state.pairing_outcome
+            };
+            for peer in &paired {
+                state
+                    .names
+                    .insert(peer.device_id.clone(), peer.name.clone());
+            }
+            let mut device_ids: BTreeSet<String> = BTreeSet::new();
+            for peer in &paired {
+                device_ids.insert(peer.device_id.clone());
+            }
+            for device_id in state.links.keys() {
+                device_ids.insert(device_id.clone());
+            }
+            for device_id in state.last_seen.keys() {
+                device_ids.insert(device_id.clone());
+            }
+            let seeds: Vec<(String, Option<Arc<AtomicI64>>, Option<i64>)> = device_ids
+                .into_iter()
+                .map(|device_id| {
+                    let live = state
+                        .links
+                        .get(&device_id)
+                        .map(|link| link.last_seen_ms.clone());
+                    let stored = state.last_seen.get(&device_id).copied();
+                    (device_id, live, stored)
+                })
+                .collect();
+            (notes, pairing, pairing_outcome, seeds)
         };
-        // CLU-02 (issue 544): a refusal beside a pairing is carried separately
-        // and listed next to the paired row (the trust list never demotes it).
-        let mut notes: Vec<&RefusedPeer> = state
-            .refusals
-            .values()
-            .filter(|note| paired.iter().any(|peer| peer.device_id == note.device_id))
-            .collect();
-        notes.sort_by_key(|note| (note.asked_at_ms, note.device_id.clone()));
-        refused.extend(notes.into_iter().cloned());
-        let pairing = state
-            .pairing
-            .as_ref()
-            .filter(|session| !session.is_expired(now_ms))
-            .map(|session| PairingCode {
-                code: session.shown_code(now_ms),
-                issued_at_ms: session.issued_at_ms(),
-            });
-        // A session whose 120 s window closed reads as `expired`, whatever
-        // the last attempt recorded (CLU-02, issue 515).
-        let pairing_outcome = if state
-            .pairing
-            .as_ref()
-            .is_some_and(|session| session.is_expired(now_ms))
-        {
-            Some(PairingOutcome::Expired)
-        } else {
-            state.pairing_outcome
-        };
-        for peer in &paired {
-            state
-                .names
-                .insert(peer.device_id.clone(), peer.name.clone());
-        }
-        let mut device_ids: BTreeSet<String> = BTreeSet::new();
-        for peer in &paired {
-            device_ids.insert(peer.device_id.clone());
-        }
-        for device_id in state.links.keys() {
-            device_ids.insert(device_id.clone());
-        }
-        for device_id in state.last_seen.keys() {
-            device_ids.insert(device_id.clone());
-        }
-        let links: Vec<ClusterPeerLink> = device_ids
+        refused.extend(notes);
+        // Outside the state lock: the debounced presence, the live link level,
+        // the replication rows (store) and the session block (lane).
+        let links: Vec<ClusterPeerLink> = link_seeds
             .into_iter()
-            .map(|device_id| {
-                let (connected, last_seen_ms) = match state.links.get(&device_id) {
-                    Some(link) => {
+            .map(|(device_id, live, stored)| {
+                let (connected, last_seen_ms) = match live {
+                    Some(last_seen) => {
                         // CLU-01 (issue 633): the debounced presence — lost
                         // only after 5 s without an answered keepalive, and
                         // connected again on the first answered one.
-                        let age_ms = (now_ms - link.last_seen_ms).max(0) as u64;
-                        (link_present(Some(age_ms)), Some(link.last_seen_ms))
+                        let last = last_seen.load(Ordering::SeqCst);
+                        let age_ms = (now_ms - last).max(0) as u64;
+                        (link_present(Some(age_ms)), Some(last))
                     }
-                    None => (false, state.last_seen.get(&device_id).copied()),
+                    None => (false, stored),
                 };
                 let link_level = if connected {
                     self.live_link_level(this_device.transport, &device_id, &nearby)
@@ -970,6 +1006,25 @@ impl Inner {
         // aggregate (`clusterState`) is the worst of the paired rows, unchanged,
         // and stays for the Diagnostics cluster log.
         let session = self.session_block();
+        // Second state lock: the pure in-memory bookkeeping — latch observe,
+        // presence/sync transition entries and session events.
+        let Ok(mut state) = self.state.lock() else {
+            return ClusterSnapshot {
+                this_device,
+                nearby,
+                paired,
+                refused,
+                links,
+                pairing,
+                pairing_outcome,
+                protocol_version: self.config.proto_version,
+                data_version: self.config.data_version,
+                replication,
+                discovery,
+                cluster_status: ClusterStatus::NoSession,
+                session,
+            };
+        };
         let cluster_status = observe_cluster_status(
             &mut state.cluster_status,
             now_ms,
@@ -1179,11 +1234,13 @@ impl Inner {
         let conn = Arc::new(Mutex::new(conn));
         let closed = Arc::new(AtomicBool::new(false));
         let link_id = self.next_link_id.fetch_add(1, Ordering::SeqCst);
+        let last_seen = Arc::new(AtomicI64::new(0));
         let (previous, replaced) = {
             let Ok(mut state) = self.state.lock() else {
                 return;
             };
             let now_ms = self.now_ms();
+            last_seen.store(now_ms, Ordering::SeqCst);
             state.manual_blocks.remove(&device_id);
             // CLU-01 (issue 633): a successful connection resets the redial
             // backoff of the peer.
@@ -1198,6 +1255,22 @@ impl Inner {
             // came from; a pending loss cause of an older link is stale.
             state.link_lost_reasons.remove(&device_id);
             let replaced = state.links.contains_key(&device_id);
+            if replaced {
+                // Issue 730: a link installed over a live link replaces it
+                // silently for the presence map (still connected) — record
+                // the replacement so the cluster log shows why the peer's
+                // exchange restarted.
+                Self::push_event(
+                    &mut state,
+                    ClusterLogEntry {
+                        at_ms: now_ms,
+                        kind: ClusterLogKind::LinkLost,
+                        device_name: name.clone(),
+                        state: None,
+                        reason: Some("replaced".to_string()),
+                    },
+                );
+            }
             let previous = state.links.insert(
                 device_id.clone(),
                 LinkHandle {
@@ -1206,7 +1279,7 @@ impl Inner {
                     closed: closed.clone(),
                     name: name.clone(),
                     platform,
-                    last_seen_ms: now_ms,
+                    last_seen_ms: last_seen.clone(),
                     origin,
                 },
             );
@@ -1236,7 +1309,7 @@ impl Inner {
         }
         let inner = self.clone();
         std::thread::spawn(move || {
-            inner.run_link_loop(device_id, link_id, conn, closed, session_rx)
+            inner.run_link_loop(device_id, link_id, conn, closed, last_seen, session_rx)
         });
     }
 
@@ -1246,6 +1319,7 @@ impl Inner {
         link_id: u64,
         conn: Arc<Mutex<TlsConn>>,
         closed: Arc<AtomicBool>,
+        last_seen: Arc<AtomicI64>,
         session_rx: std::sync::mpsc::Receiver<Frame>,
     ) {
         let mut last_ping = Instant::now();
@@ -1264,19 +1338,26 @@ impl Inner {
         let mut session_ready = false;
         #[cfg(not(feature = "session"))]
         let _ = &session_rx;
-        // The replication lane of this channel (replication plan §4.4): it
-        // starts with `RepHello` only because this link was installed after
-        // `Accepted` / `PairConfirm` — never before trust (CLU-22).
+        // The replication lane of this channel (replication plan §4.4): its
+        // engine runs on its own worker thread (issue 730) so the connection
+        // reader never blocks on the replication store. It starts with
+        // `RepHello` only because this link was installed after `Accepted` /
+        // `PairConfirm` — never before trust (CLU-22).
         let own_id = self.device().id;
-        let mut engine = ReplicationEngine::new(&own_id, &device_id);
-        let began = self
-            .with_replication(|store| engine.begin(store, self.now_ms()))
-            .unwrap_or_default();
+        let (engine_tx, engine_rx) = std::sync::mpsc::channel::<EngineInput>();
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel::<EngineReply>();
+        let worker = Arc::clone(&self);
+        let worker_device = device_id.clone();
+        std::thread::spawn(move || {
+            worker.run_replication_worker(own_id, worker_device, engine_rx, reply_tx)
+        });
         // A failed write does not end the reader at once: the peer may have
         // sent `Refuse` just before closing, and that frame still has to be
         // read (the refused row would otherwise never be recorded).
         let mut outbound = Outbound::default();
-        let mut can_send = self.queue_engine_output(&mut outbound, began, true);
+        let mut can_send = true;
+        let mut engine_inflight: usize = 0;
+        let mut want_tick = false;
         let mut end_cause: Option<String> = None;
         // Issue 670: every exit of the loop names why the link ended — the
         // `linkLost` entry that the next presence transition records carries
@@ -1301,9 +1382,9 @@ impl Inner {
                 LinkStep::Frame(frame) => {
                     let mut lane = LinkLane {
                         device_id: &device_id,
-                        link_id,
+                        last_seen: &last_seen,
                         conn: &conn,
-                        engine: &mut engine,
+                        engine_tx: &engine_tx,
                         can_send: &mut can_send,
                         outbound: &mut outbound,
                         last_rx: &mut last_rx,
@@ -1323,7 +1404,14 @@ impl Inner {
                     // A frame received: the replication lane pumps at once.
                     last_pump = Instant::now();
                     seen_gen = self.local_gen.load(Ordering::SeqCst);
-                    self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
+                    self.pump_link(
+                        &engine_tx,
+                        &mut engine_inflight,
+                        &mut want_tick,
+                        &mut outbound,
+                        &mut can_send,
+                        &mut last_ping,
+                    );
                 }
                 LinkStep::Idle => {
                     // Issue 692: a local store change pumps at once (the loop
@@ -1335,9 +1423,36 @@ impl Inner {
                     if generation != seen_gen || last_pump.elapsed() >= LINK_POLL {
                         seen_gen = generation;
                         last_pump = Instant::now();
-                        self.pump_link(&mut engine, &mut outbound, &mut can_send, &mut last_ping);
+                        self.pump_link(
+                            &engine_tx,
+                            &mut engine_inflight,
+                            &mut want_tick,
+                            &mut outbound,
+                            &mut can_send,
+                            &mut last_ping,
+                        );
                     }
                 }
+            }
+            // Issue 730: queue what the replication worker produced, then the
+            // session frames and the bounded outbound pump.
+            while let Ok(reply) = reply_rx.try_recv() {
+                engine_inflight = engine_inflight.saturating_sub(1);
+                if reply.failed {
+                    can_send = false;
+                }
+                if can_send && !self.queue_engine_output(&mut outbound, reply.output, reply.urgent)
+                {
+                    can_send = false;
+                }
+            }
+            if want_tick && can_send && outbound.is_empty() && engine_inflight == 0 {
+                want_tick = false;
+                if engine_tx.send(EngineInput::Tick).is_ok() {
+                    engine_inflight += 1;
+                }
+            } else if !outbound.is_empty() || !can_send {
+                want_tick = false;
             }
             #[cfg(feature = "session")]
             self.pump_session(&session_rx, &mut outbound, &mut can_send);
@@ -1383,6 +1498,9 @@ impl Inner {
                     .map(|link| link.link_id == link_id)
                     .unwrap_or(false)
             {
+                state
+                    .last_seen
+                    .insert(device_id.clone(), last_seen.load(Ordering::SeqCst));
                 state.links.remove(&device_id);
                 // Issue 670: the cause word the next `linkLost` entry carries.
                 if !self.stop.load(Ordering::SeqCst) && !cause.is_empty() {
@@ -1420,7 +1538,7 @@ impl Inner {
         *lane.last_rx = Instant::now();
         match frame {
             Frame::Ping => {
-                self.note_link_seen(lane.device_id, lane.link_id);
+                self.note_link_seen(lane.last_seen);
                 // The keepalive is the session's 500 ms heartbeat (CLU-11):
                 // the lane stamps the sender's presence from every frame it
                 // hears.
@@ -1438,7 +1556,7 @@ impl Inner {
             }
             #[cfg(feature = "session")]
             Frame::SessHello { sess, session_id } => {
-                self.note_link_seen(lane.device_id, lane.link_id);
+                self.note_link_seen(lane.last_seen);
                 if let Err(reason) = crate::protocol::check_session_version(sess) {
                     // Plan §4.2: another session sub-version is refused with
                     // the contract word `protocol version`, nothing else is
@@ -1473,7 +1591,7 @@ impl Inner {
                 total,
                 hex,
             } => {
-                self.note_link_seen(lane.device_id, lane.link_id);
+                self.note_link_seen(lane.last_seen);
                 if !*lane.session_ready {
                     // `SessHello` is the first session frame of a channel
                     // (plan §4.2); a chunk before it ends the link.
@@ -1495,7 +1613,7 @@ impl Inner {
                 // CLU-04 (issue 698): the peer's reach echo. Answered here on
                 // the link loop before the loop's outbound pump — the probe
                 // never touches the session lane or its executor.
-                self.note_link_seen(lane.device_id, lane.link_id);
+                self.note_link_seen(lane.last_seen);
                 if let Some(stall) = &self.config.probe_stall {
                     stall.apply();
                 }
@@ -1507,7 +1625,7 @@ impl Inner {
                 true
             }
             Frame::LinkProbeReply { id } => {
-                self.note_link_seen(lane.device_id, lane.link_id);
+                self.note_link_seen(lane.last_seen);
                 #[cfg(feature = "session")]
                 if let Some((sent, started)) = *lane.probe_in_flight
                     && sent == id
@@ -1520,22 +1638,15 @@ impl Inner {
                 let _ = id;
                 true
             }
-            Frame::RepHello { .. }
+            frame @ (Frame::RepHello { .. }
             | Frame::RepRecord { .. }
             | Frame::RepChunk { .. }
             | Frame::RepAck { .. }
-            | Frame::RepDigest { .. } => {
-                self.note_link_seen(lane.device_id, lane.link_id);
-                let output = self
-                    .with_replication(|store| lane.engine.on_frame(&frame, store, self.now_ms()))
-                    .unwrap_or_default();
-                // Plan §10.6 point 2: the key of a displaced link record goes
-                // before this step sends or applies anything else.
-                self.release_keys(&output, lane.engine);
-                self.notify_applied(&output);
-                if *lane.can_send && !self.queue_engine_output(lane.outbound, output, false) {
-                    *lane.can_send = false;
-                }
+            | Frame::RepDigest { .. }) => {
+                self.note_link_seen(lane.last_seen);
+                // Issue 730: the replication engine runs on its worker thread;
+                // the reader only hands the frame over and keeps reading.
+                let _ = lane.engine_tx.send(EngineInput::Frame(frame));
                 true
             }
             _ => false,
@@ -1560,34 +1671,90 @@ impl Inner {
         self.record_refused(device_id, &name, platform, reason);
     }
 
-    /// The lane's periodic tick: queue what the engine produces (one bounded
-    /// replication batch at a time, issue 669) and the keepalive once its
-    /// interval elapsed. A broken writer keeps reading (for the peer's
-    /// `Refuse`) but stops sending.
+    /// The lane's periodic tick: ask the replication worker for what the
+    /// engine produces (one bounded replication batch at a time, issue 669)
+    /// and queue the keepalive once its interval elapsed. A broken writer
+    /// keeps reading (for the peer's `Refuse`) but stops sending.
+    #[allow(clippy::too_many_arguments)]
     fn pump_link(
         &self,
-        engine: &mut ReplicationEngine,
+        engine_tx: &std::sync::mpsc::Sender<EngineInput>,
+        engine_inflight: &mut usize,
+        want_tick: &mut bool,
         outbound: &mut Outbound,
         can_send: &mut bool,
         last_ping: &mut Instant,
     ) {
-        if engine.is_failed() {
-            *can_send = false;
-        }
         if *can_send && outbound.is_empty() {
-            let output = self
-                .with_replication(|store| engine.tick(store, self.now_ms()))
-                .unwrap_or_default();
-            self.release_keys(&output, engine);
-            self.notify_applied(&output);
-            if !self.queue_engine_output(outbound, output, false) {
-                *can_send = false;
+            if *engine_inflight == 0 {
+                if engine_tx.send(EngineInput::Tick).is_ok() {
+                    *engine_inflight += 1;
+                }
+            } else {
+                // The worker is busy with a frame: tick once its reply is in
+                // and the outbound queue is still empty.
+                *want_tick = true;
             }
         }
         if *can_send && last_ping.elapsed() >= PING_INTERVAL {
             self.log_frame("tx", &Frame::Ping);
             outbound.push_urgent(&Frame::Ping);
             *last_ping = Instant::now();
+        }
+    }
+
+    /// The replication worker of one link (issue 730): owns the per-link
+    /// `ReplicationEngine` and is the only thread that touches the replication
+    /// store for this link. Inputs are received `Rep*` frames and the periodic
+    /// `Tick`; every step's output goes back to the connection reader, which
+    /// queues it on the outbound and writes it. A slow store stalls this
+    /// worker, never the keepalive or the link's reader.
+    fn run_replication_worker(
+        self: Arc<Self>,
+        own_id: String,
+        device_id: String,
+        inputs: std::sync::mpsc::Receiver<EngineInput>,
+        replies: std::sync::mpsc::Sender<EngineReply>,
+    ) {
+        let mut engine = ReplicationEngine::new(&own_id, &device_id);
+        let began = self
+            .with_replication(|store| engine.begin(store, self.now_ms()))
+            .unwrap_or_default();
+        self.release_keys(&began, &mut engine);
+        self.notify_applied(&began);
+        if replies
+            .send(EngineReply {
+                output: began,
+                failed: engine.is_failed(),
+                urgent: true,
+            })
+            .is_err()
+        {
+            return;
+        }
+        while let Ok(input) = inputs.recv() {
+            let output = match input {
+                EngineInput::Frame(frame) => self
+                    .with_replication(|store| engine.on_frame(&frame, store, self.now_ms()))
+                    .unwrap_or_default(),
+                EngineInput::Tick => self
+                    .with_replication(|store| engine.tick(store, self.now_ms()))
+                    .unwrap_or_default(),
+            };
+            // Plan §10.6 point 2: the key of a displaced link record goes
+            // before this step sends or applies anything else.
+            self.release_keys(&output, &mut engine);
+            self.notify_applied(&output);
+            if replies
+                .send(EngineReply {
+                    output,
+                    failed: engine.is_failed(),
+                    urgent: false,
+                })
+                .is_err()
+            {
+                break;
+            }
         }
     }
 
@@ -1663,17 +1830,10 @@ impl Inner {
 
     /// Record that a frame of this lane arrived: the instant of the last
     /// answered keepalive (CLU-01, issue 633 — the snapshot derives the
-    /// debounced presence from it).
-    fn note_link_seen(&self, device_id: &str, link_id: u64) {
-        let now_ms = self.now_ms();
-        if let Ok(mut state) = self.state.lock() {
-            state.last_seen.insert(device_id.to_string(), now_ms);
-            if let Some(link) = state.links.get_mut(device_id)
-                && link.link_id == link_id
-            {
-                link.last_seen_ms = now_ms;
-            }
-        }
+    /// debounced presence from it). Issue 730: stored in the link's atomic
+    /// without the state lock, so a snapshot in flight never delays it.
+    fn note_link_seen(&self, last_seen: &AtomicI64) {
+        last_seen.store(self.now_ms(), Ordering::SeqCst);
     }
 
     fn handle_incoming(self: &Arc<Self>, tcp: TcpStream, peer_addr: SocketAddr) {
@@ -2739,6 +2899,19 @@ fn sync_state_word(state: ReplicationState) -> &'static str {
     }
 }
 
+/// Issue 730: the cause word a `syncState` entry carries for the new CLU-23
+/// word — the pending count while cursors still differ (`syncing`), no link
+/// while the peer is not present (`degraded`), a blocked cursor (`error`);
+/// `synced` needs no cause.
+fn sync_state_reason(row: &PeerReplicationState) -> Option<String> {
+    match row.state {
+        ReplicationState::Blocked => Some("blocked".to_string()),
+        ReplicationState::Stale => Some("no link".to_string()),
+        ReplicationState::Pending => Some(format!("pending {}", row.pending_count)),
+        ReplicationState::Current => None,
+    }
+}
+
 /// Issue 668 (design comment §3.1/§3.3, NFR-53): the cluster status head of
 /// one snapshot. The precedence word of the session block and the replication
 /// aggregate (`clusterState` — the worst of the paired rows, unchanged, and
@@ -2870,9 +3043,13 @@ struct JoinerTarget<'a> {
 /// The mutable state of one replication lane while a frame is handled.
 struct LinkLane<'a> {
     device_id: &'a str,
-    link_id: u64,
+    /// The link's presence atomic (issue 730): stamped per handled frame
+    /// without the state lock.
+    last_seen: &'a AtomicI64,
     conn: &'a Arc<Mutex<TlsConn>>,
-    engine: &'a mut ReplicationEngine,
+    /// Where received replication frames go (issue 730): the per-link
+    /// replication worker.
+    engine_tx: &'a std::sync::mpsc::Sender<EngineInput>,
     can_send: &'a mut bool,
     outbound: &'a mut Outbound,
     last_rx: &'a mut Instant,
@@ -2886,6 +3063,21 @@ struct LinkLane<'a> {
     /// its id and the instant it was sent (issue 698).
     #[cfg(feature = "session")]
     probe_in_flight: &'a mut Option<(u64, Instant)>,
+}
+
+/// One input of a link's replication worker (issue 730).
+enum EngineInput {
+    Frame(Frame),
+    Tick,
+}
+
+/// One output of a link's replication worker (issue 730): the produced frames
+/// back to the connection reader, whether the lane is failed (stop sending)
+/// and whether the output is the opening `RepHello` (urgent).
+struct EngineReply {
+    output: EngineOutput,
+    failed: bool,
+    urgent: bool,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with
@@ -2948,6 +3140,7 @@ impl ClusterService {
             cert_der: cert_der.clone(),
             key_der: identity.key_der.clone(),
             fingerprint: identity.fingerprint.clone(),
+            snapshot_lock: Mutex::new(()),
             state: Mutex::new(ServiceState {
                 device: device.clone(),
                 pairing: None,

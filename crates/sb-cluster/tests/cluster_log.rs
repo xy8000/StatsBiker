@@ -325,6 +325,8 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
     assert_eq!(degraded.device_name, "Scripted");
     assert_eq!(degraded.state.as_deref(), Some("degraded"));
     assert_eq!(degraded.at_ms, 3_006_000);
+    // Issue 730: the sync word names its cause — the link is gone.
+    assert_eq!(degraded.reason.as_deref(), Some("no link"));
 
     // The first answered keepalive restores the link and the `syncing` word.
     let _ = ping_tx.send(());
@@ -336,6 +338,10 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
                 && log.first().is_some_and(|entry| {
                     entry.kind == ClusterLogKind::SyncState
                         && entry.state.as_deref() == Some("syncing")
+                        && entry
+                            .reason
+                            .as_deref()
+                            .is_some_and(|reason| reason.starts_with("pending "))
                         && entry.at_ms == 3_006_000
                 })
         }),
@@ -352,6 +358,32 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
     let _ = ping_tx.send(());
     drop(ping_tx);
     host.join().unwrap();
+}
+
+/// Issue 730: a link installed over a live link replaces it silently for the
+/// presence map — the cluster log records the replacement (`linkLost` with
+/// reason `replaced`) so a rejoin over a live link is visible.
+#[test]
+fn issue730_replacing_a_live_link_records_link_lost_with_reason_replaced() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    let host_id = pair(&host, &joiner);
+    assert!(
+        !joiner.has(ClusterLogKind::LinkLost),
+        "no link loss before the replacement: {:?}",
+        joiner.log()
+    );
+    let _ = joiner.service.connect(&host_id);
+    assert!(
+        wait_until(3_000, || {
+            joiner.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::LinkLost
+                    && entry.reason.as_deref() == Some("replaced")
+            })
+        }),
+        "the replacement is recorded with its reason: {:?}",
+        joiner.log()
+    );
 }
 
 /// Issue 670: one node on loopback, paired with a scripted peer (trust row
