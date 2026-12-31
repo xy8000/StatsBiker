@@ -441,3 +441,29 @@ test("the cluster strip and notice surfaces move no value row or chart plot area
   // The measured boxes travel into the run log (recorded in ui/README.md).
   console.log(`NFR-50 boxes:\n${measured.join("\n")}`);
 });
+
+// ---- issue 696: the pre-ride check's one-line cluster state ----------------
+
+test("the pre-ride check carries the one-line cluster state on phone and laptop (issue 696)", async ({
+  page
+}) => {
+  test.setTimeout(40_000);
+  for (const viewport of [PHONE_PORTRAIT, LAPTOP]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/?route=preRide&fixture=default");
+    const line = page.locator(".sb-screen-pre-ride-check__cluster");
+    await expect(line).toBeVisible();
+    await expect(line).toHaveText("synced · Main · Quorum 1 of 2 · pair");
+
+    await page.goto("/?route=preRide&fixture=cluster-empty");
+    await expect(line).toBeVisible();
+    await expect(line.locator(".sb-screen-pre-ride-check__cluster-word")).toHaveText(
+      "No session yet"
+    );
+    await expect(line.locator(".sb-screen-pre-ride-check__cluster-caption")).toHaveText(
+      "It forms by itself when a paired device is on the local network."
+    );
+    await expect(line.locator(".sb-screen-pre-ride-check__cluster-role")).toBeHidden();
+    await expect(line.locator(".sb-screen-pre-ride-check__cluster-chip")).toBeHidden();
+  }
+});

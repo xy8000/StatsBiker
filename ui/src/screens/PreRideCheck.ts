@@ -87,9 +87,11 @@ import { SectionLabel } from "../components/SectionLabel";
 import { SegmentedControl, normaliseMode, type ControlMode } from "../components/SegmentedControl";
 import { t, type StringKey } from "../copy/strings";
 import {
+  clusterState,
   preRideCheck,
   saveSettings,
   toErrorDto,
+  type ClusterStateDto,
   type DeviceLineDto,
   type ErrorDto,
   type PreRideDto,
@@ -104,6 +106,7 @@ import {
   deviceTone
 } from "../lib/deviceStatus";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
+import { clusterHeadWords, CLUSTER_POLL_MS } from "./Cluster";
 import {
   fetchUnfinishedRideId,
   SbUnfinishedRideOffer,
@@ -222,6 +225,13 @@ export function summaryCells(dto: PreRideDto): SummaryCell[] {
 interface PreRideParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
+  cluster: HTMLDivElement;
+  clusterWord: HTMLSpanElement;
+  clusterSepA: HTMLSpanElement;
+  clusterRole: HTMLSpanElement;
+  clusterSepB: HTMLSpanElement;
+  clusterChip: HTMLSpanElement;
+  clusterCaption: HTMLSpanElement;
   plan: HTMLElement;
   planName: HTMLHeadingElement;
   stats: HTMLUListElement;
@@ -282,6 +292,7 @@ export class ScreenPreRideCheck extends SbElement {
   #pendingFtp: number | null = null;
   #saveToken = 0;
   #saveError: ErrorDto | null = null;
+  #cluster: ClusterStateDto | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -323,6 +334,18 @@ export class ScreenPreRideCheck extends SbElement {
     this.#pendingFtp = null;
     this.#saveError = null;
     this.requestRender();
+  }
+
+  /** The latest `cluster_state` answer, or null (issue 696). */
+  get cluster(): ClusterStateDto | null {
+    return this.#cluster;
+  }
+
+  set cluster(value: ClusterStateDto | null) {
+    this.#cluster = value;
+    // The 1 Hz answer repaints the cluster line only — never the plan/device
+    // DOM or the FTP stepper (NFR-53 node identity).
+    this.applyCluster();
   }
 
   /** The failed pre-ride read, or null. */
@@ -374,6 +397,7 @@ export class ScreenPreRideCheck extends SbElement {
     this.dataset.layout = this.wide ? "wide" : "compact";
     const parts = this.ensureParts();
     this.applyLayout(parts);
+    this.renderCluster(parts);
 
     const blocked = this.unfinishedRideId !== null;
     parts.offer.rideId = this.unfinishedRideId ?? "";
@@ -463,6 +487,59 @@ export class ScreenPreRideCheck extends SbElement {
     parts.missing.hidden = dto.missingMetrics.length === 0;
 
     if (this.wide) this.renderWide(dto);
+  }
+
+  /** Draw the stored cluster answer into the one cluster line (issue 696). */
+  private applyCluster(): void {
+    if (this.#parts === null) return;
+    this.renderCluster(this.#parts);
+  }
+
+  /**
+   * The one-line cluster state of the check (issue 696): the Cluster screen
+   * head's own words (word · role · quorum chip, `no session` caption) drawn
+   * into the persistent block `applyLayout` places above the body / grid.
+   */
+  private renderCluster(parts: PreRideParts): void {
+    const words = clusterHeadWords(this.#cluster);
+    const visible = words.status !== "";
+    parts.cluster.hidden = !visible;
+    if (!visible) {
+      delete parts.cluster.dataset.status;
+      parts.clusterWord.textContent = "";
+      parts.clusterSepA.hidden = true;
+      parts.clusterSepA.textContent = "";
+      parts.clusterRole.hidden = true;
+      parts.clusterRole.textContent = "";
+      parts.clusterSepB.hidden = true;
+      parts.clusterSepB.textContent = "";
+      parts.clusterChip.hidden = true;
+      parts.clusterChip.textContent = "";
+      delete parts.clusterChip.dataset.held;
+      parts.clusterCaption.hidden = true;
+      parts.clusterCaption.textContent = "";
+      return;
+    }
+    const join = t("screens.cluster.words.join");
+    const hasRole = words.role !== "";
+    const hasChip = words.chip !== "";
+    parts.cluster.dataset.status = words.status;
+    parts.clusterWord.textContent = words.word;
+    parts.clusterSepA.hidden = !hasRole;
+    parts.clusterSepA.textContent = hasRole ? join : "";
+    parts.clusterRole.hidden = !hasRole;
+    parts.clusterRole.textContent = words.role;
+    parts.clusterSepB.hidden = !hasChip;
+    parts.clusterSepB.textContent = hasChip ? join : "";
+    parts.clusterChip.hidden = !hasChip;
+    parts.clusterChip.textContent = words.chip;
+    if (hasChip) {
+      parts.clusterChip.dataset.held = words.held ? "true" : "false";
+    } else {
+      delete parts.clusterChip.dataset.held;
+    }
+    parts.clusterCaption.hidden = words.caption === "";
+    parts.clusterCaption.textContent = words.caption;
   }
 
   /** Fill the wide L02 FTP control and the shell header. */
@@ -573,10 +650,16 @@ export class ScreenPreRideCheck extends SbElement {
       wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
       wide.grid.append(wide.check, wide.side);
-      wide.layout.append(wide.grid);
+      wide.layout.replaceChildren(parts.cluster, wide.grid);
       this.replaceChildren(blocked ? parts.offer : wide.layout, parts.errorView);
     } else {
-      parts.body.replaceChildren(parts.plan, parts.values, parts.mode, parts.devices);
+      parts.body.replaceChildren(
+        parts.cluster,
+        parts.plan,
+        parts.values,
+        parts.mode,
+        parts.devices
+      );
       this.replaceChildren(
         parts.header,
         blocked ? parts.offer : parts.body,
@@ -597,6 +680,34 @@ export class ScreenPreRideCheck extends SbElement {
 
     const body = document.createElement("div");
     body.className = "sb-screen-pre-ride-check__body";
+
+    // issue 696: the one-line cluster state, one DOM block moved by applyLayout
+    // into the compact body / the wide layout (never duplicated).
+    const cluster = document.createElement("div");
+    cluster.className = "sb-screen-pre-ride-check__cluster";
+    cluster.hidden = true;
+    const clusterWord = document.createElement("span");
+    clusterWord.className = "sb-screen-pre-ride-check__cluster-word";
+    const clusterSepA = document.createElement("span");
+    clusterSepA.className = "sb-screen-pre-ride-check__cluster-sep";
+    clusterSepA.setAttribute("aria-hidden", "true");
+    const clusterRole = document.createElement("span");
+    clusterRole.className = "sb-screen-pre-ride-check__cluster-role";
+    const clusterSepB = document.createElement("span");
+    clusterSepB.className = "sb-screen-pre-ride-check__cluster-sep";
+    clusterSepB.setAttribute("aria-hidden", "true");
+    const clusterChip = document.createElement("span");
+    clusterChip.className = "sb-screen-pre-ride-check__cluster-chip";
+    const clusterCaption = document.createElement("span");
+    clusterCaption.className = "sb-screen-pre-ride-check__cluster-caption";
+    cluster.append(
+      clusterWord,
+      clusterSepA,
+      clusterRole,
+      clusterSepB,
+      clusterChip,
+      clusterCaption
+    );
 
     const plan = document.createElement("section");
     plan.className = "sb-screen-pre-ride-check__plan";
@@ -671,6 +782,13 @@ export class ScreenPreRideCheck extends SbElement {
     this.#parts = {
       header,
       body,
+      cluster,
+      clusterWord,
+      clusterSepA,
+      clusterRole,
+      clusterSepB,
+      clusterChip,
+      clusterCaption,
       plan,
       planName,
       stats,
@@ -868,6 +986,45 @@ if (!customElements.get("sb-screen-pre-ride-check")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenPreRideCheck | null = null;
+let clusterTimer: ReturnType<typeof setInterval> | null = null;
+let clusterToken = 0;
+let clusterInFlight = false;
+
+function stopClusterPoll(): void {
+  if (clusterTimer !== null) {
+    clearInterval(clusterTimer);
+    clusterTimer = null;
+  }
+  clusterToken += 1;
+  clusterInFlight = false;
+}
+
+/**
+ * One `cluster_state` read of the pre-ride poll (issue 696): at most one
+ * request in flight, best-effort — a failure keeps the last rendered line.
+ */
+function clusterTick(screen: ScreenPreRideCheck, token: number): void {
+  if (clusterInFlight) return;
+  clusterInFlight = true;
+  clusterState().then(
+    (dto) => {
+      clusterInFlight = false;
+      if (screen !== active || token !== clusterToken) return;
+      screen.cluster = dto;
+    },
+    () => {
+      // Best effort: a failed cluster read leaves the last state standing.
+      clusterInFlight = false;
+    }
+  );
+}
+
+function startClusterPoll(screen: ScreenPreRideCheck): void {
+  stopClusterPoll();
+  const token = clusterToken;
+  clusterTick(screen, token);
+  clusterTimer = setInterval(() => clusterTick(screen, token), CLUSTER_POLL_MS);
+}
 
 function load(screen: ScreenPreRideCheck): void {
   preRideCheck().then(
@@ -897,6 +1054,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   active = screen;
   root.replaceChildren(screen);
   load(screen);
+  startClusterPoll(screen);
 }
 
 /** Accept a PreRideDto the shell or a test delivers (the read is the screen's own). */
@@ -908,6 +1066,7 @@ export function update(dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  stopClusterPoll();
   active.retry = null;
   active.setHeader = null;
   active.setFooterAction?.("", "", false);

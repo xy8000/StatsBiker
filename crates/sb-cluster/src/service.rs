@@ -3041,6 +3041,120 @@ impl ClusterServicePort for ClusterService {
     fn command_acks(&self) -> Vec<sb_ports::SessionCommandAck> {
         Vec::new()
     }
+
+    /// Publish the session's one ride id (CLU-08, issue 695).
+    #[cfg(feature = "session")]
+    fn session_ride(&self, ride_id: &str) {
+        self.inner.session().set_ride(ride_id);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_ride(&self, _ride_id: &str) {}
+
+    /// Publish the adjusted plan object being executed (CLU-09, issue 695).
+    #[cfg(feature = "session")]
+    fn session_plan(&self, plan_id: &str, plan: &str, at_ms: i64) {
+        self.inner.session().write_plan(plan_id, plan, at_ms);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_plan(&self, _plan_id: &str, _plan: &str, _at_ms: i64) {}
+
+    /// Publish one plain desired value (CLU-08, issue 695).
+    #[cfg(feature = "session")]
+    fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
+        self.inner.session().desired(key, value, at_ms);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64) {}
+
+    /// Submit one one-shot action event (CLU-10, issue 695).
+    #[cfg(feature = "session")]
+    fn session_event(
+        &self,
+        id: &str,
+        action: sb_domain::cluster_session::SessionAction,
+        requested_at_ms: i64,
+    ) {
+        self.inner
+            .session()
+            .submit_event(id, action, requested_at_ms);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_event(
+        &self,
+        _id: &str,
+        _action: sb_domain::cluster_session::SessionAction,
+        _requested_at_ms: i64,
+    ) {
+    }
+
+    /// Publish the host's ride position words (CLU-08, CLU-09, issue 695).
+    #[cfg(feature = "session")]
+    fn session_position(&self, position: &sb_ports::ClusterRidePosition) {
+        self.inner.session().position(position);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_position(&self, _position: &sb_ports::ClusterRidePosition) {}
+
+    /// Publish one 1 Hz sample of an owner-published metric series (CLU-08,
+    /// issue 695).
+    #[cfg(feature = "session")]
+    fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+        self.inner
+            .session()
+            .publish_metric(peripheral_id, metric, value, at_ms);
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_metric(&self, _peripheral_id: &str, _metric: &str, _value: i64, _at_ms: i64) {}
+
+    /// The read of the replicated session document (CLU-08, CLU-09, issue
+    /// 695): the same view the session lane publishes to its callers.
+    #[cfg(feature = "session")]
+    fn session_document(&self) -> Option<sb_ports::ClusterRideRead> {
+        let view = self.inner.session().document_view();
+        Some(sb_ports::ClusterRideRead {
+            joined: view.joined,
+            reconnecting: view.reconnecting,
+            session: view.session.clone(),
+            plan_id: view.plan_id.clone(),
+            plan: view.plan.clone(),
+            desired: view.desired.clone(),
+            events: view
+                .events
+                .iter()
+                .map(|event| sb_ports::ClusterRideEvent {
+                    id: event.id.clone(),
+                    action: event.action,
+                    requested_at_ms: event.requested_at_ms,
+                    applied: event.applied,
+                })
+                .collect(),
+            metrics: view
+                .metrics
+                .values()
+                .map(|series| sb_ports::ClusterRideSample {
+                    device_id: series.device_id.clone(),
+                    peripheral_id: series.peripheral_id.clone(),
+                    metric: series.metric.clone(),
+                    samples: series.samples.clone(),
+                    at_ms: series.at_ms,
+                })
+                .collect(),
+            seq: view.seq(),
+            tick: view.tick(),
+            now_ms: view.now_ms(),
+        })
+    }
+
+    #[cfg(not(feature = "session"))]
+    fn session_document(&self) -> Option<sb_ports::ClusterRideRead> {
+        None
+    }
 }
 
 impl ClusterIdentityPort for ClusterService {

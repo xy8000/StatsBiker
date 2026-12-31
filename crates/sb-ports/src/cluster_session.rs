@@ -606,6 +606,94 @@ pub struct SessionCommandAck {
     pub at_ms: i64,
 }
 
+/// The host-published ride position of one tick (CLU-08, CLU-09): the words
+/// the host writes into the replicated document. Every field is plain data —
+/// the ports stay free of sb-cluster and serde types.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClusterRidePosition {
+    /// The host's ride phase word (`running` | `paused` | `finished`).
+    pub phase: String,
+    /// The member whose shell runs the ride (the ride host).
+    pub host_device_id: String,
+    /// Elapsed ride time at the tick (milliseconds).
+    pub elapsed_ms: i64,
+    /// Remaining plan time at the tick (milliseconds; 0 on a free ride).
+    pub remaining_ms: i64,
+    /// The block being executed (the document's `interval_index`).
+    pub interval_index: Option<u32>,
+    /// The repeat index, when the plan has a repeat group.
+    pub repeat_index: Option<u32>,
+    /// The host-resolved effective target in watts; `None` in SIM without a
+    /// reference.
+    pub target_w: Option<u16>,
+    /// `erg` | `sim`.
+    pub control_mode: String,
+    /// The scale in force (per cent of FTP).
+    pub scale_percent: u16,
+    /// The base FTP in watts.
+    pub ftp_w: u16,
+    /// The effective FTP in watts.
+    pub effective_ftp_w: u16,
+    /// The SIM gear 0..9; `None` in ERG.
+    pub gear_level: Option<u8>,
+    /// A free ride (no plan).
+    pub free_ride: bool,
+}
+
+/// One one-shot action event as the replicated document holds it
+/// (CLU-08, CLU-10): the unique id, the action word, the request instant and
+/// the Main's applied mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterRideEvent {
+    pub id: String,
+    pub action: sb_domain::cluster_session::SessionAction,
+    pub requested_at_ms: i64,
+    pub applied: bool,
+}
+
+/// One owner-published 1 Hz metric series of the replicated document
+/// (CLU-08): the owner device, the peripheral and metric word, the samples and
+/// the newest sample instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterRideSample {
+    pub device_id: String,
+    pub peripheral_id: String,
+    /// The metric word (`power` | `heart_rate` | `cadence`).
+    pub metric: String,
+    /// `(at_ms, value)` samples in the document's 120 s window, oldest first.
+    pub samples: Vec<(i64, i64)>,
+    pub at_ms: i64,
+}
+
+/// The plain read of the replicated session document (CLU-08, CLU-09): what
+/// the cluster service exposes to the shell and the use case without leaking
+/// the sb-cluster document type across the port.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClusterRideRead {
+    /// The document is live on this member (the Main or a joined mirror).
+    pub joined: bool,
+    /// The drop rule: a non-Main no longer hears the Main.
+    pub reconnecting: bool,
+    /// The session words (`phase`, `ride_id`, elapsed/remaining, legacy words…).
+    pub session: std::collections::BTreeMap<String, String>,
+    /// The adjusted plan id being executed.
+    pub plan_id: Option<String>,
+    /// The adjusted plan object JSON being executed.
+    pub plan: Option<String>,
+    /// The plain desired values (watts, mode, scale, gear).
+    pub desired: std::collections::BTreeMap<String, String>,
+    /// The event list in the Main's order.
+    pub events: Vec<ClusterRideEvent>,
+    /// The kept owner-published metric series.
+    pub metrics: Vec<ClusterRideSample>,
+    /// The Main's session sequence.
+    pub seq: u64,
+    /// The 1 Hz tick count.
+    pub tick: u64,
+    /// The Main's clock at its last write (epoch milliseconds).
+    pub now_ms: Option<i64>,
+}
+
 /// The portable read of the session contract words, shared by the store,
 /// the runtime and the DTO mapping (a round-trip proof of the §4.6 words).
 pub fn session_contract_words() -> [&'static str; 5] {

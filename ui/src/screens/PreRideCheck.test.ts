@@ -8,11 +8,15 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import preRideFixture from "../../tests/fixtures/pre-ride-check.json";
+import clusterStateFixture from "../../tests/fixtures/cluster-state.json";
+import clusterStateMirrorFixture from "../../tests/fixtures/cluster-state-mirror.json";
+import clusterStateEmptyFixture from "../../tests/fixtures/cluster-state-empty.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
-import { setTransport, type DeviceLineDto, type PreRideDto, type Transport, type AthleteSettingsDto, type SaveSettingsAnswerDto } from "../ipc";
+import { setTransport, type ClusterStateDto, type DeviceLineDto, type PreRideDto, type Transport, type AthleteSettingsDto, type SaveSettingsAnswerDto } from "../ipc";
+import { CLUSTER_POLL_MS } from "./Cluster";
 import {
   FTP_STEPS,
   PRE_RIDE_ACTIONS,
@@ -1535,5 +1539,327 @@ describe("pre-ride check unfinished-ride gate (issue 462 finding 11)", () => {
     expect(screen.querySelector(".sb-screen-pre-ride-check__wide-layout")).toBeNull();
     expect(footer[footer.length - 1]?.label).toBe("");
     expect(headers[headers.length - 1]).toEqual([t("screens.preRideCheck.title"), ""]);
+  });
+});
+
+// ---- issue 696: the one-line cluster state on the pre-ride check -----------
+
+function clusterDto(fixture: unknown): ClusterStateDto {
+  return structuredClone(fixture) as unknown as ClusterStateDto;
+}
+
+describe("pre-ride check cluster line (issue 696)", () => {
+  const join = t("screens.cluster.words.join");
+
+  it("renders the Cluster head words in the compact body and the wide layout (one block)", async () => {
+    const screen = await renderDto(fixtureDto());
+    screen.cluster = clusterDto(clusterStateFixture);
+    await flush();
+
+    const block = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster");
+    expect(block).not.toBeNull();
+    expect(block?.hidden).toBe(false);
+    expect(block?.dataset.status).toBe("synced");
+    const word = t("screens.cluster.states.synced");
+    const role = t("screens.cluster.roles.main");
+    const chip = [
+      t("screens.cluster.session.quorum.lead"),
+      "1",
+      t("screens.cluster.session.quorum.of"),
+      "2"
+    ].join(" ") + join + t("screens.cluster.session.quorum.pair");
+    expect(block?.textContent).toBe(`${word}${join}${role}${join}${chip}`);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(word);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-role")?.textContent).toBe(role);
+    const chipEl = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-chip");
+    expect(chipEl?.textContent).toBe(chip);
+    expect(chipEl?.dataset.held).toBe("true");
+    const seps = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pre-ride-check__cluster-sep")];
+    expect(seps).toHaveLength(2);
+    expect(seps.map((sep) => sep.textContent)).toEqual([join, join]);
+    expect(seps.every((sep) => !sep.hidden)).toBe(true);
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-caption")?.hidden
+    ).toBe(true);
+
+    // Compact: first child of the body, above the plan card.
+    expect(screen.querySelector(".sb-screen-pre-ride-check__body")?.firstElementChild).toBe(block);
+    expect(block?.nextElementSibling?.className).toBe("sb-screen-pre-ride-check__plan");
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
+
+    // Wide: the same node is the first child of the wide layout above the grid.
+    screen.wide = true;
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__wide-layout")?.firstElementChild).toBe(
+      block
+    );
+    expect(block?.nextElementSibling?.className).toBe("sb-screen-pre-ride-check__wide-grid");
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
+
+    // Back to compact: still exactly one block, back at the top of the body.
+    screen.wide = false;
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__body")?.firstElementChild).toBe(block);
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
+  });
+
+  it("shows the mirrored role and the unheld quorum chip flag", async () => {
+    const screen = await renderDto(fixtureDto());
+    const mirrored = clusterDto(clusterStateMirrorFixture);
+    if (mirrored.session === null) throw new Error("mirror fixture has a session");
+    mirrored.session.quorum.held = false;
+    screen.cluster = mirrored;
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-role")?.textContent).toBe(
+      t("screens.cluster.roles.mirrored")
+    );
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-chip")?.dataset.held
+    ).toBe("false");
+  });
+
+  it("uses the Cluster head's status words and leaves the line out when there is nothing", async () => {
+    const screen = await renderDto(fixtureDto());
+    const block = () =>
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster");
+    const base = clusterDto(clusterStateEmptyFixture);
+    const table: Array<[string, string]> = [
+      ["no quorum", t("screens.cluster.session.quorum.noQuorum")],
+      ["joining", t("screens.cluster.roles.joining")],
+      ["reconnecting", t("screens.cluster.session.reconnecting")],
+      ["syncing", t("screens.cluster.states.syncing")],
+      ["degraded", t("screens.cluster.states.degraded")],
+      ["error", t("screens.cluster.states.error")],
+      ["something-else", "something-else"]
+    ];
+    for (const [status, word] of table) {
+      screen.cluster = { ...base, clusterStatus: status, session: null };
+      expect(block()?.hidden).toBe(false);
+      expect(block()?.dataset.status).toBe(status);
+      expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
+        word
+      );
+      // No session: word only, no dangling separator, no role, chip or caption.
+      const seps = [
+        ...screen.querySelectorAll<HTMLElement>(".sb-screen-pre-ride-check__cluster-sep")
+      ];
+      expect(seps.every((sep) => sep.hidden && sep.textContent === "")).toBe(true);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-role")?.hidden).toBe(
+        true
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-chip")?.hidden).toBe(
+        true
+      );
+      expect(
+        screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-caption")?.hidden
+      ).toBe(true);
+    }
+
+    // `no session`: the word + its existing caption, no role/chip/separators.
+    screen.cluster = base;
+    expect(block()?.dataset.status).toBe("no session");
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
+      t("screens.cluster.status.noSession")
+    );
+    const caption = screen.querySelector<HTMLElement>(
+      ".sb-screen-pre-ride-check__cluster-caption"
+    );
+    expect(caption?.hidden).toBe(false);
+    expect(caption?.textContent).toBe(t("screens.cluster.status.noSessionLine"));
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-role")?.hidden).toBe(
+      true
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-chip")?.hidden).toBe(
+      true
+    );
+
+    // No answer and an empty status leave the line out and drop data-status.
+    screen.cluster = null;
+    expect(block()?.hidden).toBe(true);
+    expect(block()?.hasAttribute("data-status")).toBe(false);
+    screen.cluster = clusterDto(clusterStateFixture);
+    expect(block()?.hidden).toBe(false);
+    screen.cluster = { ...base, clusterStatus: "   " };
+    expect(block()?.hidden).toBe(true);
+    expect(block()?.hasAttribute("data-status")).toBe(false);
+  });
+
+  it("keeps a cluster answer that lands before the first pre-ride read", async () => {
+    const screen = document.createElement("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    document.body.append(screen);
+    screen.cluster = clusterDto(clusterStateFixture);
+    expect(screen.cluster?.clusterStatus).toBe("synced");
+    screen.dto = fixtureDto();
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster")?.hidden).toBe(
+      false
+    );
+  });
+
+  it("keeps the plan and device nodes across cluster answers (1 Hz isolation)", async () => {
+    const screen = await renderDto(fixtureDto());
+    const planName = screen.querySelector(".sb-screen-pre-ride-check__plan-name");
+    const device = screen.querySelector(".sb-screen-pre-ride-check__device");
+    screen.cluster = clusterDto(clusterStateFixture);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__plan-name")).toBe(planName);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__device")).toBe(device);
+    screen.cluster = clusterDto(clusterStateEmptyFixture);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__plan-name")).toBe(planName);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__device")).toBe(device);
+  });
+
+  it("leaves the line out of the unfinished-ride offer and hides it with the body on error", async () => {
+    const screen = await renderDto(fixtureDto());
+    screen.cluster = clusterDto(clusterStateFixture);
+    screen.unfinishedRideId = "ride-1";
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster")).toBeNull();
+    screen.unfinishedRideId = null;
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster")).not.toBeNull();
+    screen.error = { message: "boom", retryable: false };
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__body")?.hidden).toBe(true);
+  });
+});
+
+describe("pre-ride check cluster poll (issue 696)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("mounts with one cluster_state read and polls at CLUSTER_POLL_MS (never cluster_scan)", async () => {
+    const state = clusterDto(clusterStateFixture);
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    setTransport((command, args) => {
+      calls.push(command);
+      return command === "cluster_state" ? Promise.resolve(state) : fixture(command, args);
+    });
+    const { screen } = mountScreen();
+    await flush();
+    expect(calls.filter((command) => command === "pre_ride_check")).toHaveLength(1);
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(1);
+    expect(calls).not.toContain("cluster_scan");
+    expect(screen.cluster?.clusterStatus).toBe("synced");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster")?.hidden).toBe(
+      false
+    );
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(2);
+  });
+
+  it("keeps one cluster_state request in flight across several intervals", async () => {
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    const deferred: { release: ((dto: ClusterStateDto) => void) | null } = { release: null };
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "cluster_state") {
+        return new Promise<ClusterStateDto>((resolve) => {
+          deferred.release = resolve;
+        });
+      }
+      return fixture(command, args);
+    });
+    const { screen } = mountScreen();
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS * 3);
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(1);
+
+    deferred.release?.(clusterDto(clusterStateFixture));
+    await flush();
+    expect(screen.cluster?.clusterStatus).toBe("synced");
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(2);
+  });
+
+  it("treats a failed read as best effort: the last line stands and a later success replaces it", async () => {
+    let answer: () => Promise<ClusterStateDto> = () =>
+      Promise.resolve(clusterDto(clusterStateFixture));
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) =>
+      command === "cluster_state" ? answer() : fixture(command, args)
+    );
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.cluster?.clusterStatus).toBe("synced");
+
+    answer = () => Promise.reject(new Error("cluster_state failed"));
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(screen.error).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__error")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__plan")?.hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster")?.hidden).toBe(
+      false
+    );
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
+      t("screens.cluster.states.synced")
+    );
+
+    answer = () => Promise.resolve(clusterDto(clusterStateEmptyFixture));
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
+      t("screens.cluster.status.noSession")
+    );
+  });
+
+  it("drops a late answer after unmount and stops polling; a remount gets a fresh poll", async () => {
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    let pending = true;
+    const deferred: { release: ((dto: ClusterStateDto) => void) | null } = { release: null };
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "cluster_state") {
+        if (pending) {
+          return new Promise<ClusterStateDto>((resolve) => {
+            deferred.release = resolve;
+          });
+        }
+        return Promise.resolve(clusterDto(clusterStateEmptyFixture));
+      }
+      return fixture(command, args);
+    });
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    PreRideCheck.mount(root, { route: "preRide", navigate: vi.fn() });
+    const oldScreen = root.querySelector("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(1);
+
+    PreRideCheck.unmount();
+    deferred.release?.(clusterDto(clusterStateFixture));
+    await flush();
+    expect(oldScreen.cluster).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS * 2);
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(1);
+
+    pending = false;
+    PreRideCheck.mount(root, { route: "preRide", navigate: vi.fn() });
+    const newScreen = root.querySelector("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(2);
+    expect(newScreen.cluster?.clusterStatus).toBe("no session");
+    expect(oldScreen.cluster).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(CLUSTER_POLL_MS);
+    await flush();
+    expect(calls.filter((command) => command === "cluster_state")).toHaveLength(3);
   });
 });

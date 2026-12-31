@@ -150,6 +150,10 @@ fn every_dto_is_present() {
         "ClusterSessionLeaseDto",
         "ClusterSessionKnownDto",
         "ClusterSessionNoticeDto",
+        "ClusterRideDesiredDto",
+        "ClusterRideMetricsDto",
+        "ClusterRideSampleDto",
+        "ClusterRideDto",
         "ClusterSessionDto",
         "ClusterStateDto",
     ] {

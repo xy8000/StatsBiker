@@ -26,7 +26,7 @@
 //! clock restarts exactly 5 000 ms after `Continue` instead of up to a second
 //! later on the phase of a former tick (LIVE-12, 2026-12-20).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +45,7 @@ use sb_app::{
     Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState, Settings,
     TargetTicket, planned_from, preselect_workout, reconnect_order, record_last_ridden,
 };
+use sb_domain::cluster_session::SessionAction;
 use sb_domain::{
     CalendarDate, ControlMode, DeviceFailure, DeviceId, DeviceRole, ExportFormat, Metric,
     NoticeAction, RideId, SourcePriority, external_id, projected_ride_sync_word, summarize_ride,
@@ -147,6 +148,23 @@ struct FinishedRide {
     finalised: bool,
 }
 
+/// What the ride host published last into the replicated session document
+/// (issue 695), so only a change goes out on the next pass.
+#[derive(Debug, Clone, Default)]
+struct PublishedRideState {
+    ride_id: Option<String>,
+    plan: Option<(String, String)>,
+    desired: BTreeMap<String, String>,
+    position: Option<sb_ports::ClusterRidePosition>,
+    metrics: BTreeMap<String, (i64, i64)>,
+}
+
+/// One control a non-host member forwards into the session (issue 695, D5).
+enum MirrorCommand {
+    Event(SessionAction),
+    Desired(&'static str, String),
+}
+
 pub(super) struct ShellInner {
     runtime: Runtime,
     /// The second connection to the same database for the sync queue, the
@@ -207,6 +225,21 @@ pub(super) struct ShellInner {
     routed_targets: BTreeMap<String, RoutedTarget>,
     /// A monotonic counter that keeps the routed command ids unique.
     routed_counter: u64,
+    /// Issue 695: what the ride host published last into the session document.
+    published_ride: PublishedRideState,
+    /// Issue 695: the applied event ids the host already executed (the cursor
+    /// of D2 — an event executes once).
+    executed_events: BTreeSet<String>,
+    /// Issue 695: the desired values the host reconciled against last.
+    last_desired: BTreeMap<String, String>,
+    /// Issue 695: a monotonic counter that keeps minted action event ids unique.
+    ride_action_seq: u64,
+    /// Issue 695: host phase vs document phase disagreement ticks (no-quorum
+    /// heal).
+    phase_mismatch_ticks: u32,
+    /// Issue 695: a remote finish is being applied; guards the publish
+    /// recursion while the host finalises.
+    finishing_remotely: bool,
 }
 
 /// One target write routed to the owner of the trainer (CLU-16): the ticket
@@ -1823,6 +1856,15 @@ impl ShellInner {
     /// guarded mid-workout leave (PLT-16) and the natural end of the plan
     /// (WKT-22) use this path and never ask the SYNC-18 end dialog.
     pub(crate) fn finish_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
+        // Issue 695: a mirror does not finalise a local ride — it submits the
+        // EndRide event and the finish returns mirrored members to Home.
+        if let Some(ride) = self.mirror_ride_view() {
+            self.note_host_action(SessionAction::EndRide);
+            return Ok(SummaryDto {
+                ride_id: ride.ride_id.clone(),
+                ..Default::default()
+            });
+        }
         // A second finish right after the first: the host was reset to Idle
         // and the last finished ride is still the answer (DATA-02, idempotent).
         if self.host.state() == SessionState::Idle
@@ -1840,6 +1882,17 @@ impl ShellInner {
     /// by `finish_ride` and by the SYNC-18 `Save` answer / a ride of five
     /// minutes or more alike, so `Save` is today's finish path exactly.
     fn finalise_ride(&mut self) -> Result<SummaryDto, ErrorDto> {
+        // Issue 695: the host submits its EndRide event and publishes the
+        // finished position before the local host resets.
+        if self.ride_active && !self.finishing_remotely {
+            self.note_host_action(SessionAction::EndRide);
+            if let Some(position) = self.published_ride.position.as_mut() {
+                position.phase = "finished".to_string();
+                let finished = position.clone();
+                self.cluster.session_position(&finished);
+            }
+            self.published_ride = PublishedRideState::default();
+        }
         let finalised = {
             let ShellInner { runtime, host, .. } = self;
             let mut ports = session_ports(runtime);
@@ -2035,7 +2088,7 @@ impl ShellInner {
             now_ms,
         )
         .map_err(|error| to_error(&error))?;
-        let ((), snapshot) = self.ride_intent(move |host, ports| {
+        let (_, snapshot) = self.ride_intent(None, move |host, ports| {
             let (_snapshot, ticket) = host.set_ftp_intent(ports, ftp)?;
             Ok(((), ticket))
         })?;
@@ -2781,8 +2834,322 @@ impl ShellInner {
         } else {
             snapshot
         };
+        self.publish_cluster_ride();
+        self.reconcile_cluster_ride();
         *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
         snapshot
+    }
+
+    /// Issue 695: the ride host publishes its ride id, adjusted plan, desired
+    /// values, ride position and 1 Hz metric samples into the replicated
+    /// session document — only a change goes out.
+    fn publish_cluster_ride(&mut self) {
+        if self.finishing_remotely || !self.ride_active {
+            return;
+        }
+        let clock = Arc::clone(&self.runtime.clock);
+        let snapshot = self.host.snapshot_for(clock.as_ref());
+        let Some(ride_id) = snapshot.ride_id.as_ref().map(|id| id.as_str().to_owned()) else {
+            return;
+        };
+        let own = self.cluster.own_device_id();
+        if own.is_empty() {
+            return;
+        }
+        let now_ms = clock.epoch_millis() as i64;
+        if self.published_ride.ride_id.as_deref() != Some(ride_id.as_str()) {
+            self.published_ride = PublishedRideState {
+                ride_id: Some(ride_id.clone()),
+                ..Default::default()
+            };
+            self.executed_events.clear();
+            self.last_desired.clear();
+            self.phase_mismatch_ticks = 0;
+            self.cluster.session_ride(&ride_id);
+        }
+        if let Some(plan) = snapshot.plan.as_ref() {
+            let plan_json = sb_ipc::plan_to_json(plan, snapshot.total_work_kj.unwrap_or(0));
+            let plan_id = snapshot
+                .workout_id
+                .as_ref()
+                .map(|id| id.as_str().to_owned())
+                .unwrap_or_else(|| ride_id.clone());
+            let entry = (plan_id, plan_json);
+            if self.published_ride.plan.as_ref() != Some(&entry) {
+                self.cluster.session_plan(&entry.0, &entry.1, now_ms);
+                self.published_ride.plan = Some(entry);
+            }
+        }
+        let mut desired = BTreeMap::new();
+        if let Some(watts) = snapshot.target_w {
+            desired.insert("watts".to_string(), watts.value().to_string());
+        }
+        desired.insert(
+            "mode".to_string(),
+            snapshot.control_mode.as_str().to_string(),
+        );
+        desired.insert("scale".to_string(), snapshot.scale_percent.to_string());
+        let gear_level = snapshot.live.as_ref().and_then(|live| live.gear_level);
+        if let Some(gear) = gear_level {
+            desired.insert("gear".to_string(), gear.to_string());
+        }
+        for (key, value) in &desired {
+            if self.published_ride.desired.get(key) != Some(value) {
+                self.cluster.session_desired(key, value, now_ms);
+                self.published_ride
+                    .desired
+                    .insert(key.clone(), value.clone());
+            }
+            self.last_desired.insert(key.clone(), value.clone());
+        }
+        let position = sb_ports::ClusterRidePosition {
+            phase: if snapshot.paused {
+                "paused".to_string()
+            } else {
+                "running".to_string()
+            },
+            host_device_id: own,
+            elapsed_ms: snapshot.elapsed_ms,
+            remaining_ms: snapshot
+                .live
+                .as_ref()
+                .map(|live| live.workout_remaining_ms)
+                .unwrap_or(0),
+            interval_index: snapshot
+                .block_index
+                .and_then(|index| u32::try_from(index).ok()),
+            repeat_index: None,
+            target_w: snapshot.target_w.map(|watts| watts.value()),
+            control_mode: snapshot.control_mode.as_str().to_string(),
+            scale_percent: snapshot.scale_percent,
+            ftp_w: snapshot.ftp.value(),
+            effective_ftp_w: snapshot.effective_ftp.value(),
+            gear_level,
+            free_ride: snapshot.plan.is_none(),
+        };
+        if self.published_ride.position.as_ref() != Some(&position) {
+            self.cluster.session_position(&position);
+            self.published_ride.position = Some(position);
+        }
+        if let Some(live) = snapshot.live.as_ref() {
+            let mut samples: Vec<(String, &'static str, i64)> = Vec::new();
+            if let (Some(watts), Some(source)) = (live.power.value, live.power.source.as_ref()) {
+                samples.push((
+                    source.as_str().to_string(),
+                    "power",
+                    i64::from(watts.value()),
+                ));
+            }
+            if let (Some(cadence), Some(source)) =
+                (live.cadence.value, live.cadence.source.as_ref())
+            {
+                samples.push((source.as_str().to_string(), "cadence", i64::from(cadence)));
+            }
+            if let (Some(heart_rate), Some(source)) =
+                (live.heart_rate.value, live.heart_rate.source.as_ref())
+            {
+                samples.push((
+                    source.as_str().to_string(),
+                    "heart_rate",
+                    i64::from(heart_rate),
+                ));
+            }
+            for (peripheral, metric, value) in samples {
+                if self.published_ride.metrics.get(metric) != Some(&(now_ms, value)) {
+                    self.cluster
+                        .session_metric(&peripheral, metric, value, now_ms);
+                    self.published_ride
+                        .metrics
+                        .insert(metric.to_string(), (now_ms, value));
+                }
+            }
+        }
+    }
+
+    /// Issue 695 (D2): the host reconciles its local host to the document —
+    /// executes every applied event and every changed desired value exactly
+    /// once.
+    fn reconcile_cluster_ride(&mut self) {
+        if self.finishing_remotely || !self.ride_active {
+            return;
+        }
+        let Some(read) = self.cluster.session_document() else {
+            return;
+        };
+        if !read.joined {
+            return;
+        }
+        let own = self.cluster.own_device_id();
+        if own.is_empty() || read.session.get("host").map(String::as_str) != Some(own.as_str()) {
+            return;
+        }
+        let events: Vec<sb_ports::ClusterRideEvent> = read
+            .events
+            .iter()
+            .filter(|event| event.applied && !self.executed_events.contains(&event.id))
+            .cloned()
+            .collect();
+        if !events.is_empty() {
+            let mut tickets = Vec::new();
+            let mut finish = false;
+            for event in events {
+                self.executed_events.insert(event.id.clone());
+                let outcome = {
+                    let ShellInner { runtime, host, .. } = self;
+                    let mut ports = session_ports(runtime);
+                    match event.action {
+                        SessionAction::Pause => host.pause_intent(&mut ports).ok(),
+                        SessionAction::Resume => host.resume_intent(&mut ports).ok(),
+                        SessionAction::Next | SessionAction::SkipInterval => {
+                            host.next_block_intent(&mut ports).ok()
+                        }
+                        SessionAction::Stop | SessionAction::EndRide => {
+                            finish = true;
+                            None
+                        }
+                    }
+                };
+                if let Some((_, ticket)) = outcome
+                    && let Some(ticket) = ticket
+                {
+                    tickets.push(ticket);
+                }
+            }
+            for ticket in tickets {
+                if !self.route_target_command(&ticket) {
+                    self.io.submit_target(ticket);
+                }
+            }
+            if finish {
+                self.finishing_remotely = true;
+                let _ = self.finalise_ride();
+                self.finishing_remotely = false;
+                self.published_ride = PublishedRideState::default();
+                return;
+            }
+        }
+        for (key, value) in read.desired.clone() {
+            if self.last_desired.get(&key) == Some(&value) {
+                continue;
+            }
+            self.last_desired.insert(key.clone(), value.clone());
+            let clock = Arc::clone(&self.runtime.clock);
+            let current_scale = self
+                .published_ride
+                .position
+                .as_ref()
+                .map(|position| position.scale_percent as i16);
+            let ticket = {
+                let ShellInner { runtime, host, .. } = self;
+                let mut ports = session_ports(runtime);
+                match key.as_str() {
+                    "scale" => value.parse::<i16>().ok().and_then(|target_scale| {
+                        let current = current_scale.unwrap_or(target_scale);
+                        let delta = target_scale - current;
+                        if delta == 0 {
+                            None
+                        } else {
+                            host.step_scale_intent(&mut ports, delta)
+                                .ok()
+                                .and_then(|(_, t)| t)
+                        }
+                    }),
+                    "watts" => value.parse::<u16>().ok().and_then(|watts| {
+                        host.set_free_target_intent(&mut ports, watts)
+                            .ok()
+                            .and_then(|(_, t)| t)
+                    }),
+                    "gear" => {
+                        if let Ok(gear) = value.parse::<u8>()
+                            && let Ok(prep) = host.prepare_gear(gear)
+                        {
+                            let _ =
+                                host.complete_gear(prep, None, &mut runtime.log, clock.as_ref());
+                        }
+                        None
+                    }
+                    "mode" => {
+                        if let Some(mode) = ControlMode::parse(&value)
+                            && let Ok(prep) = host.prepare_control_mode(mode, clock.as_ref())
+                        {
+                            let _ = host.complete_control_mode(
+                                prep,
+                                None,
+                                &mut runtime.log,
+                                clock.as_ref(),
+                            );
+                        }
+                        None
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(ticket) = ticket
+                && !self.route_target_command(&ticket)
+            {
+                self.io.submit_target(ticket);
+            }
+        }
+    }
+
+    /// Issue 695 (D5): this member is a mirror of a ride another member hosts
+    /// — the ride read, or `None` on the host, before a ride and while not
+    /// joined.
+    fn mirror_ride_view(&self) -> Option<sb_ipc::ClusterRideDto> {
+        let own = self.cluster.own_device_id();
+        if own.is_empty() {
+            return None;
+        }
+        let read = self.cluster.session_document()?;
+        if !read.joined {
+            return None;
+        }
+        let ride_id = read.session.get("ride_id")?;
+        if ride_id.is_empty() {
+            return None;
+        }
+        let host = read.session.get("host").cloned().unwrap_or_default();
+        if host.is_empty() || host == own {
+            return None;
+        }
+        let members = self.cluster.session_member_names();
+        let view = sb_app::cluster_ride_view(&read, &members)?;
+        Some(sb_ipc::cluster_ride_dto(&view))
+    }
+
+    /// Issue 695 (D5): a mirror's control press becomes one session event or
+    /// desired value and answers the mirrored `SessionStateDto`; nothing on
+    /// the local host or trainer runs. `None` on the host.
+    fn mirror_command(
+        &mut self,
+        command: MirrorCommand,
+    ) -> Result<Option<SessionStateDto>, ErrorDto> {
+        let Some(ride) = self.mirror_ride_view() else {
+            return Ok(None);
+        };
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        match command {
+            MirrorCommand::Event(action) => self.note_host_action(action),
+            MirrorCommand::Desired(key, value) => {
+                self.cluster.session_desired(key, &value, now_ms);
+            }
+        }
+        Ok(Some(sb_ipc::mirror_session_dto(&ride)))
+    }
+
+    /// Issue 695: mint the unique event id of a control press and submit the
+    /// event; the host records its own press id as executed so the
+    /// applied-event cursor skips it.
+    fn note_host_action(&mut self, action: SessionAction) {
+        let own = self.cluster.own_device_id();
+        if own.is_empty() {
+            return;
+        }
+        let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let id = sb_domain::cluster_session::action_event_id(&own, now_ms, self.ride_action_seq);
+        self.ride_action_seq = self.ride_action_seq.wrapping_add(1);
+        self.executed_events.insert(id.clone());
+        self.cluster.session_event(&id, action, now_ms);
     }
 
     /// CLU-16: the live reading path at the shell boundary — this device's
@@ -3182,6 +3549,7 @@ impl ShellInner {
 
     fn ride_intent<T: Send + 'static>(
         &mut self,
+        event: Option<SessionAction>,
         action: impl FnOnce(
             &mut SessionHost,
             &mut SessionPorts<'_>,
@@ -3202,6 +3570,9 @@ impl ShellInner {
             && !self.route_target_command(&ticket)
         {
             self.io.submit_target(ticket);
+        }
+        if let Some(action) = event {
+            self.note_host_action(action);
         }
         Ok((value, self.publish(snapshot)))
     }
@@ -3723,6 +4094,12 @@ impl Shell {
             published_readings: BTreeMap::new(),
             routed_targets: BTreeMap::new(),
             routed_counter: 0,
+            published_ride: PublishedRideState::default(),
+            executed_events: BTreeSet::new(),
+            last_desired: BTreeMap::new(),
+            ride_action_seq: 0,
+            phase_mismatch_ticks: 0,
+            finishing_remotely: false,
         };
         // CLU-15 / Q66 = b: the first inventory and KNOWN publication at start,
         // before the lane takes the shell (a remembered device list exists
@@ -4955,6 +5332,15 @@ impl Shell {
         };
         self.scan_cancel.cancel();
         let prep = self.lane.call("go", move |inner| {
+            if let Some(ride) = inner.mirror_ride_view() {
+                let host = ride
+                    .host_device_name
+                    .clone()
+                    .unwrap_or_else(|| ride.host_device_id.clone());
+                return Err(message_error(format!(
+                    "a cluster ride is already running on {host}"
+                )));
+            }
             // The learned watt-per-gear model of the control trainer is the
             // reference for a SIM start's gear (WKT-26, #346).
             inner.load_gear_watts();
@@ -4987,6 +5373,15 @@ impl Shell {
     pub fn resume_unfinished_ride(&self, ride_id: &str) -> Result<SessionStateDto, ErrorDto> {
         let ride_id = ride_id.to_owned();
         let prep = self.lane.call("resume_unfinished_ride", move |inner| {
+            if let Some(ride) = inner.mirror_ride_view() {
+                let host = ride
+                    .host_device_name
+                    .clone()
+                    .unwrap_or_else(|| ride.host_device_id.clone());
+                return Err(message_error(format!(
+                    "a cluster ride is already running on {host}"
+                )));
+            }
             let ShellInner { runtime, host, .. } = inner;
             match host.unfinished_ride_id() {
                 Some(unfinished) if unfinished.as_str() == ride_id => {}
@@ -5035,6 +5430,15 @@ impl Shell {
     pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
         self.scan_cancel.cancel();
         let prep = self.lane.call("start_free_ride", |inner| {
+            if let Some(ride) = inner.mirror_ride_view() {
+                let host = ride
+                    .host_device_name
+                    .clone()
+                    .unwrap_or_else(|| ride.host_device_id.clone());
+                return Err(message_error(format!(
+                    "a cluster ride is already running on {host}"
+                )));
+            }
             inner.load_gear_watts();
             inner.prepare_start_free_ride_for_shell()
         })??;
@@ -5062,6 +5466,11 @@ impl Shell {
     }
 
     pub fn set_gear(&self, gear: u8) -> Result<SessionStateDto, ErrorDto> {
+        if let Some(dto) = self.lane.call("set_gear", move |inner| {
+            inner.mirror_command(MirrorCommand::Desired("gear", gear.to_string()))
+        })?? {
+            return Ok(dto);
+        }
         let prep = self.lane.call("set_gear", move |inner| {
             inner.host.prepare_gear(gear).map_err(|e| to_error(&e))
         })??;
@@ -5086,7 +5495,12 @@ impl Shell {
 
     pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("set_free_target", move |inner| {
-            inner.ride_intent(move |host, ports| {
+            if let Some(dto) =
+                inner.mirror_command(MirrorCommand::Desired("watts", target_w.to_string()))?
+            {
+                return Ok(((), dto));
+            }
+            inner.ride_intent(None, move |host, ports| {
                 let (_snapshot, ticket) = host.set_free_target_intent(ports, target_w)?;
                 Ok(((), ticket))
             })
@@ -5153,7 +5567,10 @@ impl Shell {
 
     pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("pause", |inner| {
-            inner.ride_intent(|host, ports| {
+            if let Some(dto) = inner.mirror_command(MirrorCommand::Event(SessionAction::Pause))? {
+                return Ok(((), dto));
+            }
+            inner.ride_intent(Some(SessionAction::Pause), |host, ports| {
                 let (_snapshot, ticket) = host.pause_intent(ports)?;
                 Ok(((), ticket))
             })
@@ -5165,7 +5582,10 @@ impl Shell {
 
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("resume", |inner| {
-            inner.ride_intent(|host, ports| {
+            if let Some(dto) = inner.mirror_command(MirrorCommand::Event(SessionAction::Resume))? {
+                return Ok(((), dto));
+            }
+            inner.ride_intent(Some(SessionAction::Resume), |host, ports| {
                 let (_snapshot, ticket) = host.resume_intent(ports)?;
                 Ok(((), ticket))
             })
@@ -5178,7 +5598,10 @@ impl Shell {
 
     pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("next_block", |inner| {
-            inner.ride_intent(|host, ports| {
+            if let Some(dto) = inner.mirror_command(MirrorCommand::Event(SessionAction::Next))? {
+                return Ok(((), dto));
+            }
+            inner.ride_intent(Some(SessionAction::Next), |host, ports| {
                 let (_snapshot, ticket) = host.next_block_intent(ports)?;
                 Ok(((), ticket))
             })
@@ -5188,7 +5611,15 @@ impl Shell {
 
     pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("step_scale", move |inner| {
-            inner.ride_intent(move |host, ports| {
+            if let Some(ride) = inner.mirror_ride_view() {
+                let new_scale = (ride.scale_percent as i16 + delta).max(0);
+                if let Some(dto) =
+                    inner.mirror_command(MirrorCommand::Desired("scale", new_scale.to_string()))?
+                {
+                    return Ok(((), dto));
+                }
+            }
+            inner.ride_intent(None, move |host, ports| {
                 let (_snapshot, ticket) = host.step_scale_intent(ports, delta)?;
                 Ok(((), ticket))
             })
@@ -5303,6 +5734,12 @@ impl Shell {
                 "control mode must be \"erg\" or \"sim\", got \"{mode}\""
             ))
         })?;
+        let mode_word = mode.to_owned();
+        if let Some(dto) = self.lane.call("set_control_mode", move |inner| {
+            inner.mirror_command(MirrorCommand::Desired("mode", mode_word))
+        })?? {
+            return Ok(dto);
+        }
         if requested == ControlMode::Sim
             && !self
                 .lane
@@ -5448,8 +5885,10 @@ mod tests {
         Watt,
     };
     use sb_ports::{
-        Ack, Capabilities, ClockPort, ClusterPlatform, ClusterServicePort, DiscoveredTrainer,
-        OsRadioSignal, PortError, RememberedDevice, RememberedDevicesPort, SampleTick, TrainerPort,
+        Ack, Capabilities, ClockPort, ClusterPlatform, ClusterServicePort, ClusterSessionMember,
+        ClusterSessionQuorum, ClusterSessionState, ClusterTransportKind, DiscoveredTrainer,
+        OsRadioSignal, PortError, RememberedDevice, RememberedDevicesPort, SampleTick,
+        SessionMemberRole, TrainerPort,
     };
     use sb_testkit::{
         FakeAppExit, FakeClusterService, FakeDocumentWrite, FakeFullscreen, FakeProbe,
@@ -7462,6 +7901,340 @@ mod tests {
         assert_eq!(documents.calls().len(), 1);
         shell.shutdown();
         drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn cluster_ride_runtime(
+        dir: &std::path::Path,
+        clock: Arc<ManualClock>,
+    ) -> (crate::wire::Runtime, Arc<Mutex<FakeTrainer>>) {
+        let shared = Arc::new(Mutex::new(
+            FakeTrainer::new(Capabilities {
+                control: true,
+                simulation: true,
+                resistance: true,
+                power: true,
+                cadence: true,
+                ..Capabilities::default()
+            })
+            .with_samples(200),
+        ));
+        let runtime = crate::wire::Runtime {
+            clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+            log: sb_adapter_store::SqliteStore::open_in_data_dir(dir).expect("the store opens"),
+            trainer: Box::new(SharedFake(Arc::clone(&shared))),
+            probe: Box::new(FakeProbe::default()),
+            library: sb_app::WorkoutLibrary::starter(),
+            upload_base_url: crate::wire::DEFAULT_UPLOAD_BASE_URL.to_owned(),
+            secrets: Box::new(InMemorySecrets::new()),
+        };
+        (runtime, shared)
+    }
+
+    fn mirror_snapshot(own: &sb_ports::ThisDevice, host_id: &str) -> ClusterSessionState {
+        ClusterSessionState {
+            session_id: "b41c0d5e6f7a8b9c0d1e2f3a4b5c6d7e".to_string(),
+            ride_id: Some("ride-mirror".to_string()),
+            role: SessionMemberRole::Mirrored,
+            fence: 3,
+            quorum: ClusterSessionQuorum {
+                members: 2,
+                quorum: 1,
+                held: true,
+                pair: true,
+            },
+            members: vec![
+                ClusterSessionMember {
+                    device_id: host_id.to_string(),
+                    name: "Pixel 8".to_string(),
+                    platform: ClusterPlatform::Phone,
+                    role: SessionMemberRole::Main,
+                    presence: sb_domain::Presence::Current,
+                    transport: ClusterTransportKind::Wifi,
+                    owns: vec!["trainer".to_string()],
+                    display_only: false,
+                },
+                ClusterSessionMember {
+                    device_id: own.id.clone(),
+                    name: own.name.clone(),
+                    platform: own.platform,
+                    role: SessionMemberRole::Mirrored,
+                    presence: sb_domain::Presence::Current,
+                    transport: ClusterTransportKind::Wifi,
+                    owns: Vec::new(),
+                    display_only: false,
+                },
+            ],
+            leases: Vec::new(),
+            reconnecting: false,
+            record_only: false,
+            known: Vec::new(),
+            notice: None,
+        }
+    }
+
+    fn mirror_ride_read(
+        host_id: &str,
+        events: Vec<(&str, sb_domain::cluster_session::SessionAction, bool)>,
+    ) -> sb_ports::ClusterRideRead {
+        let mut session = std::collections::BTreeMap::new();
+        session.insert("ride_id".to_string(), "ride-mirror".to_string());
+        session.insert("host".to_string(), host_id.to_string());
+        session.insert("phase".to_string(), "running".to_string());
+        session.insert("elapsed_ms".to_string(), "9000".to_string());
+        session.insert("remaining_ms".to_string(), "8000".to_string());
+        session.insert("interval_index".to_string(), "1".to_string());
+        session.insert("target_w".to_string(), "200".to_string());
+        session.insert("control_mode".to_string(), "erg".to_string());
+        session.insert("scale_percent".to_string(), "100".to_string());
+        session.insert("ftp_w".to_string(), "200".to_string());
+        session.insert("effective_ftp_w".to_string(), "200".to_string());
+        let mut desired = std::collections::BTreeMap::new();
+        desired.insert("watts".to_string(), "200".to_string());
+        desired.insert("mode".to_string(), "erg".to_string());
+        desired.insert("scale".to_string(), "100".to_string());
+        sb_ports::ClusterRideRead {
+            joined: true,
+            reconnecting: false,
+            session,
+            plan_id: Some("starter-vo2max-30-15".to_string()),
+            plan: Some(
+                serde_json::json!({
+                    "workoutId": "starter-vo2max-30-15",
+                    "name": "VO2max 30-15",
+                    "repeatCount": null,
+                    "blocks": [
+                        {"index": 0, "label": "Warm-up", "kind": "warmup", "durationS": 300,
+                         "target": {"kind": "power", "value": {"kind": "percentFtp", "percent": 50}},
+                         "cadenceRpm": null}
+                    ],
+                    "totalDurationS": 300,
+                    "totalWorkKj": 10,
+                    "checksum": "fnv1a64:0000000000000000"
+                })
+                .to_string(),
+            ),
+            desired,
+            events: events
+                .into_iter()
+                .map(|(id, action, applied)| sb_ports::ClusterRideEvent {
+                    id: id.to_string(),
+                    action,
+                    requested_at_ms: 9_000,
+                    applied,
+                })
+                .collect(),
+            metrics: vec![sb_ports::ClusterRideSample {
+                device_id: host_id.to_string(),
+                peripheral_id: "kickr".to_string(),
+                metric: "power".to_string(),
+                samples: vec![(8_100, 205), (9_000, 210)],
+                at_ms: 9_000,
+            }],
+            seq: 12,
+            tick: 12,
+            now_ms: Some(9_000),
+        }
+    }
+
+    #[test]
+    fn issue695_a_started_ride_publishes_ride_id_plan_desired_position_and_metrics() {
+        let dir = std::env::temp_dir().join(format!("sb-cluster-ride-host-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_200_000_000));
+        let (runtime, _shared) = cluster_ride_runtime(&dir, clock);
+        let fake = FakeClusterService::new(fake_cluster_device(), 1_766_200_000_000);
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        let dto = shell.go(None).expect("GO starts the ride");
+        let ride_id = dto.ride_id.clone().expect("the ride id");
+        assert_eq!(fake.session_ride().as_deref(), Some(ride_id.as_str()));
+        let (plan_id, plan_json, _) = fake.session_plan().expect("the plan is published");
+        assert_eq!(plan_id, "starter-vo2max-30-15");
+        assert!(
+            plan_json.contains("\"workoutId\":\"starter-vo2max-30-15\""),
+            "{plan_json}"
+        );
+        let desired: std::collections::BTreeMap<String, String> = fake
+            .session_desired()
+            .into_iter()
+            .map(|(key, value, _)| (key, value))
+            .collect();
+        assert_eq!(desired.get("mode").map(String::as_str), Some("erg"));
+        assert_eq!(desired.get("scale").map(String::as_str), Some("100"));
+        assert!(desired.contains_key("watts"));
+        let position = fake
+            .session_positions()
+            .into_iter()
+            .last()
+            .expect("a position was published");
+        assert_eq!(position.phase, "running");
+        assert_eq!(position.host_device_id, "9c1f2a3b4c5d6e7f8091a2b3c4d5e8f3c");
+        assert_eq!(position.control_mode, "erg");
+        assert!(position.target_w.is_some());
+        // The 1 Hz tick publishes the metric samples of the ride.
+        shell.tick().expect("one ride tick");
+        let metrics = fake.session_metrics();
+        assert!(
+            metrics
+                .iter()
+                .any(|(_, metric, value, _)| metric == "power" && *value == 200),
+            "the tick publishes the power sample: {metrics:?}"
+        );
+        // Finish publishes the finished position and the EndRide event.
+        shell.finish_ride().expect("the ride finishes");
+        assert!(
+            fake.session_positions()
+                .iter()
+                .any(|position| position.phase == "finished")
+        );
+        assert!(fake.session_events().iter().any(|(_, action, _)| {
+            *action == sb_domain::cluster_session::SessionAction::EndRide
+        }));
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn issue695_a_mirror_reads_the_ride_and_forwards_controls_without_touching_its_trainer() {
+        let dir =
+            std::env::temp_dir().join(format!("sb-cluster-ride-mirror-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_300_000_000));
+        let (runtime, shared) = recording_runtime(&dir, clock);
+        let host_id = "a41f0b2c3d4e5f60718293a4b5c6d7e8";
+        let own = fake_cluster_device();
+        let fake = FakeClusterService::new(own.clone(), 1_766_300_000_000);
+        fake.set_session(Some(mirror_snapshot(&own, host_id)));
+        fake.set_ride_read(Some(mirror_ride_read(host_id, Vec::new())));
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+        let state = shell.cluster_state().expect("the cluster state reads");
+        let ride = state
+            .session
+            .as_ref()
+            .and_then(|session| session.ride.as_ref())
+            .expect("the mirror exposes the ride block");
+        assert_eq!(ride.ride_id, "ride-mirror");
+        assert_eq!(ride.host_device_id, host_id);
+        assert_eq!(ride.host_device_name.as_deref(), Some("Pixel 8"));
+        assert_eq!(ride.workout_id.as_deref(), Some("starter-vo2max-30-15"));
+        assert_eq!(ride.elapsed_ms, 9_000);
+        assert_eq!(ride.metrics.power_w, Some(210));
+        assert_eq!(ride.metrics.power_via.as_deref(), Some("Pixel 8"));
+        assert_eq!(ride.seq, 12);
+        let writes_before = shared.lock().unwrap().writes.len();
+
+        let paused = shell.pause().expect("pause forwards");
+        assert_eq!(paused.ride_id.as_deref(), Some("ride-mirror"));
+        shell.next_block().expect("Next forwards");
+        shell.step_scale(5).expect("scale forwards");
+        shell.set_control_mode("sim").expect("mode forwards");
+        shell.set_gear(3).expect("gear forwards");
+        shell.set_free_target(250).expect("watts forward");
+        let summary = shell.finish_ride().expect("finish forwards");
+        assert_eq!(summary.ride_id, "ride-mirror");
+
+        use sb_domain::cluster_session::SessionAction as A;
+        let events = fake.session_events();
+        let actions: Vec<A> = events.iter().map(|(_, action, _)| *action).collect();
+        assert_eq!(actions, vec![A::Pause, A::Next, A::EndRide]);
+        let desired: Vec<(String, String)> = fake
+            .session_desired()
+            .into_iter()
+            .map(|(key, value, _)| (key, value))
+            .collect();
+        assert!(
+            desired.contains(&("scale".to_string(), "105".to_string())),
+            "{desired:?}"
+        );
+        assert!(
+            desired.contains(&("mode".to_string(), "sim".to_string())),
+            "{desired:?}"
+        );
+        assert!(
+            desired.contains(&("gear".to_string(), "3".to_string())),
+            "{desired:?}"
+        );
+        assert!(
+            desired.contains(&("watts".to_string(), "250".to_string())),
+            "{desired:?}"
+        );
+        // Nothing ran on this device's host or trainer.
+        assert_eq!(shared.lock().unwrap().writes.len(), writes_before);
+        assert_eq!(shell.session_state().state, "idle");
+        // A mirror cannot start a second ride while the session has one.
+        let error = shell.go(None).expect_err("a second host is refused");
+        assert!(
+            error
+                .message
+                .contains("a cluster ride is already running on Pixel 8"),
+            "{}",
+            error.message
+        );
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn issue695_the_host_executes_each_applied_event_once() {
+        let dir =
+            std::env::temp_dir().join(format!("sb-cluster-ride-cursor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(ManualClock::new(1_766_400_000_000));
+        let (runtime, _shared) = cluster_ride_runtime(&dir, clock);
+        let fake = FakeClusterService::new(fake_cluster_device(), 1_766_400_000_000);
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+        shell.pair_trainer(50).expect("the fake trainer pairs");
+        shell
+            .choose_workout("starter-vo2max-30-15")
+            .expect("the starter is in the library");
+        shell.go(None).expect("GO starts the ride");
+        let own_id = fake_cluster_device().id;
+        let read = mirror_ride_read(
+            &own_id,
+            vec![
+                (
+                    "e-next-1",
+                    sb_domain::cluster_session::SessionAction::Next,
+                    true,
+                ),
+                (
+                    "e-next-2",
+                    sb_domain::cluster_session::SessionAction::Next,
+                    true,
+                ),
+            ],
+        );
+        fake.set_ride_read(Some(read));
+        shell
+            .tick()
+            .expect("the first tick executes both applied events");
+        let after_two = shell.session_state().block_index;
+        shell
+            .tick()
+            .expect("the second tick sees the same applied events");
+        let after_repeat = shell.session_state().block_index;
+        assert_ne!(after_two, Some(0), "the applied Next events moved the host");
+        assert_eq!(after_two, after_repeat, "each applied event executes once");
+        shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
