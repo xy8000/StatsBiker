@@ -24,8 +24,9 @@ use std::sync::Arc;
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{
-    AppExitPort, ClockPort, DocumentWritePort, HostCapabilitiesPort, PortError, RideRecordingPort,
-    ScreenAwakePort, SecretPort, SyncDestination, TrainerPort, UploadPort,
+    AppExitPort, ClockPort, ClusterKeepAlivePort, DocumentWritePort, HostCapabilitiesPort,
+    PortError, RideRecordingPort, ScreenAwakePort, SecretPort, SyncDestination, TrainerPort,
+    UploadPort,
 };
 
 use crate::clock::SystemClock;
@@ -248,21 +249,30 @@ fn library_error(error: AppError) -> PortError {
     }
 }
 
-/// The recording foreground service control (BE-100, PLT-22): on the Android
-/// phone the recording foreground service (`RideRecordingService`, JNI into
-/// `gen/android`) is asked to start on a ride start, follow the paused state
-/// and stop on the ride end; on every other target there is no service and
-/// the laptop path is untouched.
+/// The background foreground-service controls (BE-100, PLT-22, CLU-21; issue
+/// #694): on the Android phone the one service (`RideRecordingService`, JNI
+/// into `gen/android`) carries both the ride role and the cluster role, so
+/// one adapter instance answers both ports; on every other target there is
+/// no service and the laptop path is untouched.
 #[cfg(target_os = "android")]
-pub(crate) fn select_recording() -> Arc<dyn RideRecordingPort + Send + Sync> {
-    Arc::new(sb_adapter_android::AndroidRecording::new())
+pub(crate) fn select_background() -> (
+    Arc<dyn RideRecordingPort + Send + Sync>,
+    Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+) {
+    let background = Arc::new(sb_adapter_android::AndroidBackground::new());
+    let recording: Arc<dyn RideRecordingPort + Send + Sync> = background.clone();
+    let keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync> = background;
+    (recording, keep_alive)
 }
 
-/// No recording foreground service on this platform (the laptop and the host
-/// tests): every state change is refused and nothing happens.
+/// No foreground service on this platform (the laptop and the host tests):
+/// every ride and cluster state change is refused and nothing happens.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn select_recording() -> Arc<dyn RideRecordingPort + Send + Sync> {
-    Arc::new(NoRideRecording)
+pub(crate) fn select_background() -> (
+    Arc<dyn RideRecordingPort + Send + Sync>,
+    Arc<dyn ClusterKeepAlivePort + Send + Sync>,
+) {
+    (Arc::new(NoRideRecording), Arc::new(NoClusterKeepAlive))
 }
 
 #[cfg(not(target_os = "android"))]
@@ -279,6 +289,16 @@ impl RideRecordingPort for NoRideRecording {
     }
 
     fn stop_recording(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+struct NoClusterKeepAlive;
+
+#[cfg(not(target_os = "android"))]
+impl ClusterKeepAlivePort for NoClusterKeepAlive {
+    fn set_cluster_active(&self, _active: bool) -> bool {
         false
     }
 }
@@ -306,10 +326,11 @@ impl RideRecordingPort for NoRideRecording {
 pub(crate) fn open_cluster(
     log: &SqliteStore,
     clock: Arc<dyn ClockPort + Send + Sync>,
+    keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
 ) -> ClusterRuntime {
     // The replication stamping context belongs to the store, not to a
-    // successful cluster start: local writes carry the HLC tick as soon as the
-    // shell runs, whatever the first cluster open answers.
+    // successful cluster start: local writes carry the HLC tick as soon as
+    // the shell runs, whatever the first cluster open answers.
     let tick: std::sync::Arc<dyn Fn() -> i64 + Send + Sync> = {
         let clock = std::sync::Arc::clone(&clock);
         std::sync::Arc::new(move || clock.epoch_millis() as i64)
@@ -324,11 +345,12 @@ pub(crate) fn open_cluster(
             return ClusterRuntime::unavailable(
                 crate::cluster::start_failure(&error.to_string()),
                 clock,
+                keep_alive,
             );
         }
     };
     let opener = cluster_opener(store, Arc::clone(&clock));
-    ClusterRuntime::retryable(opener, clock)
+    ClusterRuntime::retryable(opener, clock, keep_alive)
 }
 
 /// The reopen factory of the cluster runtime (issue 492): every attempt opens
@@ -472,10 +494,12 @@ fn local_device_name() -> String {
 pub(crate) fn open_cluster(
     _log: &SqliteStore,
     clock: Arc<dyn ClockPort + Send + Sync>,
+    keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
 ) -> ClusterRuntime {
     ClusterRuntime::new(
         Arc::new(crate::cluster::SimClusterService::new(Arc::clone(&clock))),
         clock,
+        keep_alive,
     )
 }
 
@@ -485,8 +509,9 @@ pub(crate) fn open_cluster(
 pub(crate) fn open_cluster(
     _log: &SqliteStore,
     clock: Arc<dyn ClockPort + Send + Sync>,
+    keep_alive: Arc<dyn ClusterKeepAlivePort + Send + Sync>,
 ) -> ClusterRuntime {
-    ClusterRuntime::unavailable(crate::cluster::CLUSTER_NOT_WIRED, clock)
+    ClusterRuntime::unavailable(crate::cluster::CLUSTER_NOT_WIRED, clock, keep_alive)
 }
 
 /// Keeps the exported JNI entry point of the OS radio signals

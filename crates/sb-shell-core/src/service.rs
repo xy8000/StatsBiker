@@ -3570,20 +3570,24 @@ impl Shell {
         // runner, so no network call of the cluster can ever block a ride
         // (PLT-05). A production start that cannot open the service still
         // starts the shell: the cluster commands answer the reason.
+        let (background_recording, keep_alive) = crate::wire::select_background();
         let cluster = Arc::new(match cluster {
-            ClusterSource::Wired => {
-                crate::wire::open_cluster(&runtime.log, Arc::clone(&runtime.clock))
-            }
+            ClusterSource::Wired => crate::wire::open_cluster(
+                &runtime.log,
+                Arc::clone(&runtime.clock),
+                Arc::clone(&keep_alive),
+            ),
             ClusterSource::Service(service) => {
-                ClusterRuntime::new(service, Arc::clone(&runtime.clock))
+                ClusterRuntime::new(service, Arc::clone(&runtime.clock), Arc::clone(&keep_alive))
             }
             ClusterSource::Unavailable => ClusterRuntime::unavailable(
                 crate::cluster::CLUSTER_NOT_WIRED,
                 Arc::clone(&runtime.clock),
+                Arc::clone(&keep_alive),
             ),
             #[cfg(test)]
             ClusterSource::Retry(opener) => {
-                ClusterRuntime::retryable(opener, Arc::clone(&runtime.clock))
+                ClusterRuntime::retryable(opener, Arc::clone(&runtime.clock), keep_alive)
             }
         });
         let error_reports: Arc<dyn ErrorReportPort + Send + Sync> =
@@ -3763,7 +3767,7 @@ impl Shell {
             start_remembered: Arc::new(Mutex::new(reconnect_plan)),
             scan_cancel: ScanCancel::new(),
             scan_slot: Arc::new(ScanSlot::new()),
-            recording: recording.unwrap_or_else(crate::wire::select_recording),
+            recording: recording.unwrap_or(background_recording),
             screen_awake: screen_awake.unwrap_or_else(crate::wire::select_screen_awake),
             app_exit: app_exit.unwrap_or_else(crate::wire::select_app_exit),
             cluster,

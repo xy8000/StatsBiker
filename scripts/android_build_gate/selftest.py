@@ -1223,6 +1223,34 @@ def self_test() -> list[str]:
         ),
         f"carries `{RIDE_SERVICE_STICKY_FORBIDDEN}`",
     )
+    # #694 (CLU-21, PLT-22): the cluster role's contract — the one JNI entry,
+    # the cluster channel and the wake-lock tag that now covers both roles.
+    plant(
+        "RideRecordingService.kt drops applyState",
+        lambda s: s["app_sources"].__setitem__(
+            RIDE_SERVICE_KT_REL,
+            s["app_sources"][RIDE_SERVICE_KT_REL].replace("applyState", "__missing__"),
+        ),
+        "applyState",
+    )
+    plant(
+        "RideRecordingService.kt drops the cluster_sync channel",
+        lambda s: s["app_sources"].__setitem__(
+            RIDE_SERVICE_KT_REL,
+            s["app_sources"][RIDE_SERVICE_KT_REL].replace("cluster_sync", "__missing__"),
+        ),
+        "cluster_sync",
+    )
+    plant(
+        "RideRecordingService.kt returns to the old ride-only wake-lock tag",
+        lambda s: s["app_sources"].__setitem__(
+            RIDE_SERVICE_KT_REL,
+            s["app_sources"][RIDE_SERVICE_KT_REL].replace(
+                '"StatsBiker::background"', '"StatsBiker::ride"'
+            ),
+        ),
+        "StatsBiker::background",
+    )
 
     # 19: BE-104 (PLT-22, DEV-06, D-APK-12 (7)) — the OS suspension signal in
     # `Radio.kt` (adapter state + lifecycle tokens) and its MainActivity hooks.

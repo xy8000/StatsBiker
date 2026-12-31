@@ -127,39 +127,63 @@ screen already asks; `health`, `dataSync` and `location` are rejected there).
 No `<receiver>`, no second `<service>`, and the exported-component set stays
 the launcher activity only. This card adds no Kotlin class: BE-100 adds
 `RideRecordingService.kt`, and until then nothing starts the declared service.
-`scripts/check-android-build.py` fixes the manifest contract (the BE-93 set
+**Issue #694 (CLU-21, PLT-22)** — the same one `<service>` now carries a
+second role: cluster sync. One foreground service class with two roles (ride
+and cluster), **no second `<service>`, no new permission, no manifest element
+change**: the manifest's one
+`<service android:name=\".RideRecordingService\" android:foregroundServiceType=\"connectedDevice\" android:exported=\"false\" />`
+and the four foreground-service permissions are unchanged. `scripts/check-android-build.py` fixes the manifest contract (the BE-93 set
 plus the four permissions and no other, the one service with one type and
 `exported="false"`, no other service or receiver) and the `android (apk,
 aarch64)` job asserts the four permissions with `aapt2 dump permissions` and
 the one `<service>` with `aapt2 dump xmltree --file AndroidManifest.xml`.
 
-**The recording foreground service (BE-100, PLT-22, PLT-21, PLT-12, §8.11;
-D-APK-12).** `gen/android/app/src/main/java/de/xy8000/statsbiker/
+**The background foreground service — ride and cluster roles (BE-100, PLT-22,
+CLU-21, PLT-21, PLT-12, §8.11; D-APK-12; issue #694).**
+`gen/android/app/src/main/java/de/xy8000/statsbiker/
 RideRecordingService.kt` is the `Service` behind the manifest’s one
-`connectedDevice` `<service>`. Its `onStartCommand` refuses to promote unless
-the `connectedDevice` runtime prerequisite holds — at least one of
-`BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` granted on API 31+, the legacy
+`connectedDevice` `<service>`, the app’s one background foreground service
+with two roles: the ride and the cluster. Its `onStartCommand` refuses to
+promote unless the `connectedDevice` runtime prerequisite holds — at least one
+of `BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` granted on API 31+, the legacy
 `BLUETOOTH` permission below, on API 26+ (API 34+ throws `SecurityException`
-otherwise, D-APK-12 (2)) — creates the `IMPORTANCE_LOW` notification channel
-(API 26+), promotes itself with `ServiceCompat.startForeground` and
-`FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` on API 30+ (0 below), posts the
-persistent (`setOngoing(true)`, `PRIORITY_LOW`) ride-state notification
-(recording / paused plus §8.11’s sentence “A ride is running; a trainer drop
-is reported with the screen off”) updated on ride-state changes, acquires
-`PowerManager.newWakeLock(PARTIAL_WAKE_LOCK, "StatsBiker::ride")` while the
-ride records (released on stop, D-APK-12 (3)) and returns **`START_NOT_STICKY`**
-(D-APK-12 (6); the system never restarts a phantom service, the app’s own
-recovery reopens the ride, BE-103). `POST_NOTIFICATIONS` is not required to
-start the service: when notifications are denied the ride still records and
-the notification appears only in the Task Manager (`Active apps`), not in
-the drawer (§8.11).
+otherwise, D-APK-12 (2)) — creates the two `IMPORTANCE_LOW` notification
+channels (API 26+: `ride_recording`, `cluster_sync`), promotes itself with
+`ServiceCompat.startForeground` and
+`FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` on API 30+ (0 below), posts the one
+persistent (`setOngoing(true)`, `PRIORITY_LOW`) notification — the
+`ride_recording` channel while the ride role is active (`Recording ride` /
+`Ride paused`, §8.11’s sentence “A ride is running; a trainer drop is reported
+with the screen off”), else the `cluster_sync` channel (`Cluster sync
+running`, “Cluster sync is running while the app is minimised”); with both
+roles the ride title carries the cluster sentence after a dot — acquires
+`PowerManager.newWakeLock(PARTIAL_WAKE_LOCK, "StatsBiker::background")` while
+any role is active (released on stop, D-APK-12 (3)) and returns
+**`START_NOT_STICKY`** (D-APK-12 (6); the system never restarts a phantom
+service, the app’s own recovery reopens the ride, BE-103). The hold rule
+(settled on issue #694): `held = !paired.is_empty() || pairing.is_some() ||
+session.is_some()` — the service and its notification exist exactly while the
+phone has a trusted cluster peer, an open 120 s pairing-code window or a
+running cluster session; with no paired peer, no pairing window and no session
+there is no service and no notification. The `sb-cluster` lane evaluates the
+rule on every 1 s pass and edge-triggers
+`sb_ports::ClusterKeepAlivePort::set_cluster_active`; a state change while the
+service already runs is delivered to the live service instance (never a
+background `startForegroundService`, Android 12+ restriction), and a promotion
+starts it from the running activity only. `POST_NOTIFICATIONS` is not required
+to start the service: when notifications are denied the ride and the cluster
+still run and the notification appears only in the Task Manager (`Active
+apps`), not in the drawer (§8.11).
 
-**The bridge choice (BE-100):** a **JNI call** into the `@JvmStatic` methods
-of the `RideRecordingService` companion object (`startRecording`,
-`setRecordingState(paused)`, `stopRecording`), not a Tauri mobile plugin class
+**The bridge choice (BE-100):** a **JNI call** into the one `@JvmStatic` entry
+of the `RideRecordingService` companion object (`applyState(rideState,
+clusterActive)`, issue #694 — 0 none / 1 recording / 2 paused plus the cluster
+hold; it replaced `startRecording`, `setRecordingState(paused)`,
+`stopRecording`), not a Tauri mobile plugin class
 — the JNI pattern BE-94 already proved in the `android (apk)` job.
-`crates/sb-adapter-android/src/recording.rs` is the Rust side
-(`AndroidRecording` behind the new `sb_ports::RideRecordingPort`, over the
+`crates/sb-adapter-android/src/background.rs` is the Rust side
+(`AndroidBackground` behind `sb_ports::RideRecordingPort` and
+`sb_ports::ClusterKeepAlivePort` over the one combined role state, over the
 same `Probe`-attached activity’s class loader as the probe), unit-tested on
 the host over a fake bridge; `sb-shell-core::wire` selects it under
 `cfg(target_os = "android")` and no-service elsewhere (the laptop path is
@@ -167,17 +191,22 @@ untouched). `sb-shell-core::service.rs` calls it when a ride starts (`go`,
 `start_free_ride`, `resume_unfinished_ride`), posts the paused / recording
 state on `pause` / `resume` (a paused ride keeps the service) and stops it
 when the ride ends (`finish_ride`, `start_fresh`); it starts no service
-without a ride. The probe’s answers become real: `notifications` is
+without a ride. The cluster role starts and stops the cluster keep-alive
+through the same adapter on the hold rule above, and `ClusterRuntime::shutdown`
+releases the cluster role (a ride role that still holds keeps the service).
+The probe’s answers become real: `notifications` is
 `NotificationManagerCompat.areNotificationsEnabled()` (the `Probe.notificationsEnabled`
 JNI method, §8.11) and `background_recording` is `true` only when the service
 can promote (API 26+ and the Bluetooth runtime prerequisite, D-APK-12 (2)).
 `scripts/check-android-build.py` asserts `RideRecordingService.kt` is
-committed, the service’s mechanism tokens (channel / `IMPORTANCE_LOW` /
-`PRIORITY_LOW` / `PARTIAL_WAKE_LOCK` / `"StatsBiker::ride"` /
-`START_NOT_STICKY` / the Bluetooth prerequisite), the `Probe.kt` glue tokens
+committed, the service’s mechanism tokens (channels / `IMPORTANCE_LOW` /
+`PRIORITY_LOW` / `PARTIAL_WAKE_LOCK` / `"StatsBiker::background"` /
+`START_NOT_STICKY` / the Bluetooth prerequisite / `applyState` / `cluster_sync`
+/ `Cluster sync running` / the cluster sentence), the `Probe.kt` glue tokens
 and the built APK’s dex class
 `de/xy8000/statsbiker/RideRecordingService` with `--self-test` plants; the
-`sb-shell-core` tests drive the shell over `sb_testkit::FakeRideRecording`.
+`sb-shell-core` tests drive the shell over `sb_testkit::FakeRideRecording` and
+`sb_testkit::FakeClusterKeepAlive`.
 **The screen-off ride, the drawer / Active-apps notification, the
 denied-permission behaviour and the wake-lock release at finish are proven on
 the device only** (operator acceptance, BE-105). `apps/phone/README.md` (this
@@ -242,7 +271,10 @@ shell path (`Startup::open_bounded`, the phone recording port over
 `START_NOT_STICKY`: `scripts/check-android-build.py` fails if
 `RideRecordingService.kt` ever carries `START_STICKY` (`--self-test` plants
 it), so a system-killed service is never recreated — no phantom notification,
-no empty ride; the reopen is the app's own recovery read. On the device the
+no empty ride; the reopen is the app’s own recovery read. The same holds for
+the cluster role (issue #694): a system kill leaves no phantom service or
+notification, and the next launch’s first `sb-cluster` pass holds the service
+again when a paired peer exists. On the device the
 kill is `adb shell am kill de.xy8000.statsbiker` or the Task Manager `Stop`
 (no callbacks; `ApplicationExitInfo` `REASON_USER_REQUESTED` is what a later
 check would read) during a recording ride, then reopen → Home offers the
@@ -410,7 +442,19 @@ awake workout screen), the notification permission (the ride still records,
 the drawer empty, `Active apps` only), the reopen after a system-initiated kill
 (`adb shell am kill de.xy8000.statsbiker` or the Task Manager `Stop`), the
 suspended radio (Bluetooth off mid-ride), the Diagnostics `Background recording`
-/ `Notifications` rows against the OS grants and the report line — executed on
+/ `Notifications` rows against the OS grants and the report line — and, for
+issue #694, the cluster while the app is minimised: pair a laptop, minimise the
+app and turn the screen off, change FTP (or finish a ride) on the laptop and
+see the change in the phone’s store / the running session stay up; prove with
+`adb shell dumpsys activity services de.xy8000.statsbiker` (the service in
+foreground state), `adb shell dumpsys notification --noredact` (the
+`cluster_sync` notification, `Cluster sync running`) and the cluster
+diagnostic log (the link restored after the screen-off window); unpair the last
+peer → the notification is gone and `dumpsys activity services` shows no
+service; `adb shell am kill de.xy8000.statsbiker` during a held cluster →
+notification gone (START_NOT_STICKY), reopen → the service returns; swipe from
+recents → gone; notifications denied → the service still shows in the Task
+Manager (`Active apps`) — executed on
 the signed release APK `statsbiker-<v>-android-arm64-v8a.apk`
 (`de.xy8000.statsbiker`) and recorded on BE-105's card. **The pass itself is
 not claimed here:** the phone APK is built by `android (apk, aarch64)` on every
@@ -469,10 +513,11 @@ GitHub Actions jobs are the gate:
   and ignoring signing key material, the BE-93 manifest, the BE-99 recording
   foreground-service manifest contract (the four permissions and the one
   `connectedDevice` service, no other service or receiver), the BE-100
-  `RideRecordingService.kt` source contract (channel, `IMPORTANCE_LOW`,
-  `PRIORITY_LOW`, `PARTIAL_WAKE_LOCK`, `START_NOT_STICKY`, the Bluetooth
-  prerequisite), the BE-103 non-sticky guard (never `START_STICKY`) and the
-  `Probe.kt` glue tokens, the ProGuard keep
+  `RideRecordingService.kt` source contract (channels, `IMPORTANCE_LOW`,
+  `PRIORITY_LOW`, `PARTIAL_WAKE_LOCK`, the `StatsBiker::background` tag,
+  `START_NOT_STICKY`, the Bluetooth prerequisite, `applyState`, `cluster_sync`
+  and the cluster notification lines), the BE-103 non-sticky guard (never
+  `START_STICKY`) and the `Probe.kt` glue tokens, the ProGuard keep
   rules, the carried btleplug Java sources and `Ble.kt`/`Ble.init()` (BE-95),
   no location API in the phone sources and no tracked keystore.
 
