@@ -26,7 +26,7 @@
 //     of `ui/src/lib/tabBar.ts`, also drawn on `history`.
 //
 // State lives in the module: `mount(root, ctx)` creates the `<sb-screen-home>`
-// element, fills it from `homeState()` and keeps the one read per mount;
+// element, fills it from `homeState()` and re-reads it while mounted (issue 714);
 // `update(dto)` accepts a HomeDto the shell or a test delivers; `unmount()`
 // drops the element and ignores a late answer. The screen never computes a
 // domain figure (ADR-0006) — it formats the DTO and composes contract
@@ -48,6 +48,7 @@ import {
   type HomeDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
+import { createMountedRefresh, type MountedRefresh } from "../lib/mountedRefresh";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import { formatDuration } from "../lib/format";
 import { deviceRoleLabel, deviceStateBusy, deviceStateLabel } from "../lib/deviceStatus";
@@ -104,6 +105,17 @@ export class ScreenHome extends SbElement {
     this.#dto = value;
     if (value !== null) this.#error = null;
     this.requestRender();
+  }
+
+  /**
+   * Apply a changed polled `home_state` (issue 714) without a remount: the
+   * same screen element renders the new planned entry and device lines, and
+   * the focused control is kept across the repaint.
+   */
+  applyRefreshed(value: HomeDto): void {
+    const focused = document.activeElement as Element;
+    this.dto = value;
+    if (this.contains(focused)) queueMicrotask(() => (focused as HTMLElement).focus());
   }
 
   /** The failed home read, or null. */
@@ -401,6 +413,7 @@ if (!customElements.get("sb-screen-home")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenHome | null = null;
+let refresh: MountedRefresh | null = null;
 
 function load(screen: ScreenHome): void {
   homeState().then(
@@ -422,6 +435,13 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   active = screen;
   root.replaceChildren(screen);
   load(screen);
+  refresh?.stop();
+  refresh = createMountedRefresh(
+    homeState,
+    () => screen.dto,
+    (dto) => screen.applyRefreshed(dto)
+  );
+  refresh.start();
 }
 
 /** Accept a HomeDto the shell or a test delivers (the read is the screen's own). */
@@ -433,6 +453,8 @@ export function update(dto: unknown): void {
 /** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  refresh?.stop();
+  refresh = null;
   active.retry = null;
   active.remove();
   active = null;

@@ -7321,6 +7321,27 @@ beside it.
   guard, unchanged poll renders nothing, hidden document skip, unmount stops the poll, slow
   retention/sync cadence); `Cluster.test.ts` advances by the constant.
 
+## Mounted refresh on Home, Pre-ride check and ChooseWorkout (issue 714)
+
+- **One shared helper** (`ui/src/lib/mountedRefresh.ts`, `MOUNTED_REFRESH_MS = 100`):
+  `Home.ts` (`home_state`), `PreRideCheck.ts` (`pre_ride_check`, beside the existing
+  `cluster_state` poll) and `ChooseWorkout.ts` (`workout_library`) re-read their own DTO while
+  mounted with the Settings (issue 692) pattern — one request in flight, a hidden document skips
+  the tick, `unmount()` clears the timer and bumps the token so a late answer is dropped, an
+  unchanged DTO (same JSON) causes no render, and a failed poll keeps the last values with no
+  error state. Settings keeps its own verified refresh unchanged.
+- **Local state kept**: Pre-ride check keeps a one-tap control-mode override and a pending
+  wide FTP edit (the polled DTO waits until the edit is cancelled or refused); ChooseWorkout
+  keeps an open detail, an in-flight repeat edit and the import refusal dialog; Home and
+  ChooseWorkout restore focus across a changed repaint (a rebuilt row regains focus through its
+  workout id).
+- **Audio flags (defect 4)**: no audio-control surface exists in the UI, so no audio-surface
+  work was added here; the `ui/src/lib/tone.ts` flags stay local storage only.
+- **Tests**: `tests/mounted-refresh.test.ts` (helper branches) and a per-screen describe in
+  `Home.test.ts`, `PreRideCheck.test.ts` and `ChooseWorkout.test.ts` (replicated change within
+  one poll, unchanged no render, hidden skip, one in flight, unmount late-answer drop, failed
+  poll keeps values, focus and local edit/dialog guards).
+
 ## Cluster notice band — the resting status line (issue 697)
 
 - **With no notice open the reserved 56 px band shows a status, never an empty box.** The band
