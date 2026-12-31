@@ -201,6 +201,24 @@ describe("history screen stylesheet (UI-25)", () => {
     expect(css).toMatch(
       /\.sb-screen-history__wide-table th\[data-column="checkbox"\],\s*\.sb-screen-history__wide-table td\[data-column="checkbox"\]\s*\{[^}]*padding-inline:\s*2px/
     );
+    // The header cell is a static cell (a positioned th paints above the
+    // `.sb-table-surface` inset rim and lifts the band's top edge 1 px over the
+    // checkbox column, issue 728); the 44 px hit sits in flow with -2.25 px
+    // block margins so the 40 px band stays 40.
+    const headerCell =
+      /\.sb-screen-history__wide-table th\[data-column="checkbox"\]\s*\{([^}]*)\}/.exec(css)?.[1] ??
+      "";
+    expect(headerCell).not.toContain("position");
+    expect(headerCell).toContain("overflow: visible");
+    const headerInput =
+      /\.sb-screen-history__wide-table th\[data-column="checkbox"\] \.sb-screen-history__check-input\s*\{([^}]*)\}/.exec(
+        css
+      )?.[1] ?? "";
+    expect(headerInput).toContain("display: block");
+    expect(headerInput).toContain("margin-block: -2.25px");
+    expect(headerInput).not.toContain("position: absolute");
+    expect(headerInput).not.toContain("inset-block-start");
+    expect(headerInput).not.toContain("translateY");
     // Selection fill on `color.bg.subtle` for both compositions; the focus rim
     // (`data-selected`) stays the separate state.
     expect(css).toMatch(
