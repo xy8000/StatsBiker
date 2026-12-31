@@ -182,13 +182,6 @@ pub enum SessionRpc {
         id: u64,
         result: Result<SessionResponse, String>,
     },
-    /// One session-RPC probe of this device's own link to the mesh (CS-07,
-    /// CLU-04): the round trip of a probe is one measurement of the reach
-    /// table, a probe without a reply is one lost message. Answered at once
-    /// by the peer, no Raft state involved.
-    Probe { id: u64 },
-    /// The answer to a `Probe`.
-    ProbeReply { id: u64 },
     /// The peer could not answer (a fatal raft error or a malformed request).
     Failed { id: u64, message: String },
 }
@@ -204,8 +197,6 @@ impl SessionRpc {
             | SessionRpc::AppendReply { id, .. }
             | SessionRpc::Propose { id, .. }
             | SessionRpc::ProposeReply { id, .. }
-            | SessionRpc::Probe { id }
-            | SessionRpc::ProbeReply { id }
             | SessionRpc::Failed { id, .. } => *id,
         }
     }

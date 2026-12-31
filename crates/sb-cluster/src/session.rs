@@ -167,10 +167,6 @@ pub const SESSION_LANE_BEAT_MS: u64 = 250;
 /// still hold the leader lease) bumps no term, so the ladder retries on this
 /// cadence until a leader is back.
 pub const ELECTION_TRIGGER_AGAIN_MS: i64 = 250;
-/// CS-07/CLU-04: how long one session-RPC reach probe waits for its reply. A
-/// probe still waiting at the next beat is not repeated; a probe without a
-/// reply inside this window is one lost message of the reach measurement.
-pub const REACH_PROBE_TTL_MS: u64 = 1_000;
 
 /// CLU-11: a leader whose heartbeat missed `SESSION_LOST_AFTER_BEATS` beats is
 /// lost — the election ladder starts there (§8.7.5: "heartbeat misses reach
@@ -601,13 +597,17 @@ enum LaneEvent {
     Known { devices: Vec<KnownDevice> },
     /// This member's own reach points (CLU-04).
     Reach { points: u8 },
-    /// One measured session-RPC probe of this member's own link (CS-07): the
-    /// round trip when the peer answered, `None` for a probe without a reply.
-    /// The lane's own probe task feeds it; a test scripts a delay/loss
-    /// profile through [`SessionLaneHandle::note_probe`].
+    /// One link-level probe sample of this member's own link (CS-07, CLU-04,
+    /// issue 698): the echo round trip the link loop measured when the peer
+    /// answered, `None` for a probe without a reply inside its TTL (one lost
+    /// message). The link loop posts it; a test scripts a delay/loss profile
+    /// through [`SessionLaneHandle::note_probe`].
     Probe { rtt_ms: Option<u32> },
-    /// A probe the lane sent to `peer` settled (answered or timed out).
-    ProbeSettled { peer: String, rtt_ms: Option<u32> },
+    /// One link-level echo probe of `peer` settled on the link loop (answered
+    /// or timed out): the sample feeds this member's reach window and the
+    /// peer's own cluster link meter (CLU-19: one measurement, no second
+    /// probe path).
+    LinkProbe { peer: String, rtt_ms: Option<u32> },
     /// This member's own link class (`wired` on Ethernet, else the radio).
     Transport { kind: ClusterTransportKind },
     /// The one ride id of the session (CLU-08).
@@ -849,13 +849,24 @@ impl SessionLaneHandle {
         let _ = self.events.send(LaneEvent::Reach { points });
     }
 
-    /// Record one measured session-RPC round trip of this member's own link
-    /// (CS-07, CLU-04): the round trip in milliseconds when a peer answered,
-    /// `None` for a probe that got no reply (one lost message). The lane's own
-    /// probe task records its answers here every beat; a test scripts a
+    /// Record one measured link-level echo round trip of this member's own
+    /// link (CS-07, CLU-04, issue 698): the round trip in milliseconds when
+    /// a peer answered, `None` for a probe that got no reply (one lost
+    /// message). The link loop records every probe here; a test scripts a
     /// delay/loss profile on the same seam.
     pub fn note_probe(&self, rtt_ms: Option<u32>) {
         let _ = self.events.send(LaneEvent::Probe { rtt_ms });
+    }
+
+    /// Record one settled link-level probe of the link to `peer` (issue 698):
+    /// the link loop posts the echo round trip (or the loss) here; the lane
+    /// feeds this member's reach window and the peer's cluster link meter
+    /// without answering anything itself.
+    pub fn note_link_probe(&self, peer: &str, rtt_ms: Option<u32>) {
+        let _ = self.events.send(LaneEvent::LinkProbe {
+            peer: peer.to_string(),
+            rtt_ms,
+        });
     }
 
     /// This member's own link class for the reach table (`wired` is the
@@ -1416,7 +1427,6 @@ fn run_session_lane(
             lapsed_permits: BTreeMap::new(),
             reach: ReachMeter::new(),
             transport: ClusterTransportKind::Unknown,
-            probes_in_flight: BTreeSet::new(),
             last_no_eligible: None,
             link_quality: BTreeMap::new(),
             last_record_only: None,
@@ -1724,8 +1734,6 @@ struct Lane {
     reach: ReachMeter,
     /// This member's own link class for the reach table.
     transport: ClusterTransportKind,
-    /// The peers with a reach probe still waiting for its reply.
-    probes_in_flight: BTreeSet<String>,
     /// The `no eligible Main` state of the last published state (§8.7.1
     /// rule 9), so the warning notice is raised and cleared once.
     last_no_eligible: Option<bool>,
@@ -1841,69 +1849,23 @@ impl Lane {
         None
     }
 
-    /// The 500 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
+    /// The 250 ms heartbeat of CLU-11: one `Ping` to every linked peer. The
     /// Raft append RPCs only flow between the leader and its followers, so the
     /// beat is what lets two followers hear each other; every frame heard
     /// stamps the sender's presence (`presence_from_heartbeat`, three missed
-    /// beats = lost). The same beat sends one reach probe to every peer: the
-    /// round trip of the probe is this device's own link measurement for the
-    /// reach table (CS-07, CLU-04).
+    /// beats = lost). The reach measurement is the link loop's own echo probe
+    /// (`Frame::LinkProbe`, issue 698) and never travels through this beat.
     fn beat(&mut self) {
         for peer in self.outbound.link_ids() {
             let _ = self.outbound.send_frame(&peer, &Frame::Ping);
-            self.send_probe(&peer);
         }
     }
 
-    /// Send one session-RPC probe to `peer` and record its round trip when it
-    /// settles: an answer is one measured round trip, a probe without a reply
-    /// inside `REACH_PROBE_TTL_MS` (or a link that has gone) one lost message.
-    /// One probe per peer in flight, so a slow peer never piles probes up.
-    fn send_probe(&mut self, peer: &str) {
-        if self.probes_in_flight.contains(peer) {
-            return;
-        }
-        let id = self.outbound.next_id();
-        let Some(waiter) = self.outbound.register(id) else {
-            return;
-        };
-        let Ok(payload) = serde_json::to_vec(&SessionRpc::Probe { id }) else {
-            self.outbound.forget(id);
-            return;
-        };
-        let started = Instant::now();
-        if self
-            .outbound
-            .send_message(peer, SessKind::Raft, &payload)
-            .is_err()
-        {
-            self.outbound.forget(id);
-            self.on_probe_settled(peer.to_string(), None);
-            return;
-        }
-        self.probes_in_flight.insert(peer.to_string());
-        let events = self.events.clone();
-        let peer = peer.to_string();
-        tokio::spawn(async move {
-            let rtt_ms =
-                match tokio::time::timeout(Duration::from_millis(REACH_PROBE_TTL_MS), waiter).await
-                {
-                    Ok(Ok(_reply)) => {
-                        let elapsed = started.elapsed().as_millis();
-                        Some(u32::try_from(elapsed).unwrap_or(u32::MAX))
-                    }
-                    _ => None,
-                };
-            let _ = events.send(LaneEvent::ProbeSettled { peer, rtt_ms });
-        });
-    }
-
-    /// One probe of `peer` settled: the peer is free for the next probe and
-    /// the round trip (or the loss) enters this member's reach window and the
-    /// peer's own cluster link meter (CLU-19 amendment: the same measurement,
-    /// no second probe path).
-    fn on_probe_settled(&mut self, peer: String, rtt_ms: Option<u32>) {
-        self.probes_in_flight.remove(&peer);
+    /// One link-level echo probe of `peer` settled on the link loop (issue
+    /// 698): the round trip (or the loss) enters this member's reach window
+    /// and the peer's own cluster link meter (CLU-19 amendment: the same
+    /// measurement, no second probe path).
+    fn on_link_probe(&mut self, peer: String, rtt_ms: Option<u32>) {
         let now = self.uptime_ms();
         self.reach.record_probe(now, rtt_ms);
         if let Some(quality) = self.link_quality.get_mut(&peer) {
@@ -1982,12 +1944,15 @@ impl Lane {
                 let now = self.uptime_ms();
                 self.reach.record_probe(now, rtt_ms);
             }
-            LaneEvent::ProbeSettled { peer, rtt_ms } => {
-                self.on_probe_settled(peer, rtt_ms);
+            LaneEvent::LinkProbe { peer, rtt_ms } => {
+                self.on_link_probe(peer, rtt_ms);
             }
             LaneEvent::Transport { kind } => {
                 self.transport = kind;
                 let own = self.transport;
+                // The link class changed (plug inserted or pulled): the reach
+                // starts a fresh baseline (CLU-05, issue 698).
+                self.reach.reset();
                 for quality in self.link_quality.values_mut() {
                     let class = quality.link_transport(own);
                     quality.meter.set_transport(class);
@@ -4490,11 +4455,6 @@ fn dispatch_message(
                 send_rpc(&outbound, &peer, &reply);
             });
         }
-        SessionRpc::Probe { id } => {
-            // The peer's reach probe (CS-07): answered at once from the lane
-            // thread, no Raft state touched — the probe measures the link.
-            send_rpc(outbound, from, &SessionRpc::ProbeReply { id });
-        }
         SessionRpc::Propose { id, request } => {
             let raft = raft.clone();
             let outbound = outbound.clone();
@@ -4514,7 +4474,6 @@ fn dispatch_message(
         reply @ (SessionRpc::VoteReply { .. }
         | SessionRpc::AppendReply { .. }
         | SessionRpc::ProposeReply { .. }
-        | SessionRpc::ProbeReply { .. }
         | SessionRpc::Failed { .. }) => {
             outbound.deliver(reply);
         }

@@ -78,6 +78,18 @@ const LINK_READ_TICK: Duration = Duration::from_millis(3);
 const LINK_POLL: Duration = Duration::from_millis(200);
 /// The keepalive interval of an open trust channel (plan §5.3.6).
 const PING_INTERVAL: Duration = Duration::from_secs(1);
+/// CLU-04 (issue 698): the link-level reach probe. The link loop sends one
+/// `Frame::LinkProbe` per linked peer on this cadence while the session is
+/// open, and the peer's link loop answers it at once — the round trip measures
+/// the link, never the session lane, its outbox or the single-thread
+/// executor.
+#[cfg(feature = "session")]
+const LINK_PROBE_INTERVAL: Duration = Duration::from_millis(250);
+/// CLU-04 (issue 698): how long one link-level probe waits for its reply. One
+/// probe in flight per link; a probe without a reply inside this window is one
+/// lost message of the reach measurement.
+#[cfg(feature = "session")]
+const LINK_PROBE_TTL: Duration = Duration::from_millis(1_000);
 /// Three seconds without a `Ping` mark the link not connected.
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
 /// CLU-01 (issue 633): how often the reconnect driver looks at the paired
@@ -110,6 +122,69 @@ pub struct ClusterConfig {
     /// How long one handshake frame may wait for the peer's answer (tests
     /// shrink it; the production value is `HANDSHAKE_TIMEOUT`).
     pub handshake_timeout: Duration,
+    /// Test seam of the reach measurement (issue 698): when set, the link
+    /// loop sleeps the armed delays when it answers a `Frame::LinkProbe`.
+    /// `None` in production.
+    pub probe_stall: Option<ProbeStall>,
+}
+
+/// The test seam of the link-level reach probe (issue 698): the reach rig
+/// arms a delay the responder's link thread sleeps when it answers a
+/// `Frame::LinkProbe`, so the loopback test can prove the reach hysteresis
+/// (one 120 ms stall holds the reach, sustained 120 ms drops it to reach 1)
+/// without a real radio. Never armed in production.
+#[derive(Debug, Clone, Default)]
+pub struct ProbeStall {
+    state: Arc<Mutex<ProbeStallState>>,
+}
+
+#[derive(Debug, Default)]
+struct ProbeStallState {
+    next: VecDeque<u64>,
+    forever: Option<u64>,
+}
+
+impl ProbeStall {
+    /// A stall seam with nothing armed.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Stall the next `count` probe replies by `delay_ms`.
+    pub fn stall_next(&self, delay_ms: u64, count: usize) {
+        if let Ok(mut state) = self.state.lock() {
+            for _ in 0..count {
+                state.next.push_back(delay_ms);
+            }
+        }
+    }
+
+    /// Stall every probe reply by `delay_ms` until [`ProbeStall::clear`].
+    pub fn stall_forever(&self, delay_ms: u64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.forever = Some(delay_ms);
+        }
+    }
+
+    /// Disarm the seam: replies are answered at once again.
+    pub fn clear(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.next.clear();
+            state.forever = None;
+        }
+    }
+
+    /// Sleep the next armed delay (if any) on the calling link thread.
+    fn apply(&self) {
+        let delay = self
+            .state
+            .lock()
+            .ok()
+            .and_then(|mut state| state.next.pop_front().or_else(|| state.forever));
+        if let Some(delay_ms) = delay {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+        }
+    }
 }
 
 impl ClusterConfig {
@@ -125,7 +200,14 @@ impl ClusterConfig {
             preferred_port: sb_ports::CLUSTER_PREFERRED_PORT,
             transport: None,
             handshake_timeout: crate::transport::HANDSHAKE_TIMEOUT,
+            probe_stall: None,
         }
+    }
+
+    /// Arm the test seam of the link-level reach probe (issue 698).
+    pub fn with_probe_stall(mut self, stall: ProbeStall) -> Self {
+        self.probe_stall = Some(stall);
+        self
     }
 
     /// Bind another address and port (tests: `127.0.0.1`, `0`).
@@ -1148,6 +1230,12 @@ impl Inner {
         let mut last_ping = Instant::now();
         let mut last_rx = Instant::now();
         let mut last_pump = Instant::now();
+        #[cfg(feature = "session")]
+        let mut last_probe = Instant::now();
+        #[cfg(feature = "session")]
+        let mut probe_in_flight: Option<(u64, Instant)> = None;
+        #[cfg(feature = "session")]
+        let mut probe_seq: u64 = 0;
         let mut reader = FrameReader::new();
         #[cfg(feature = "session")]
         let mut session_ready = false;
@@ -1199,6 +1287,8 @@ impl Inner {
                         end_cause: &mut end_cause,
                         #[cfg(feature = "session")]
                         session_ready: &mut session_ready,
+                        #[cfg(feature = "session")]
+                        probe_in_flight: &mut probe_in_flight,
                     };
                     let keep = self.handle_link_frame(&mut lane, frame);
                     let frame_cause = end_cause
@@ -1222,6 +1312,17 @@ impl Inner {
             }
             #[cfg(feature = "session")]
             self.pump_session(&session_rx, &mut outbound, &mut can_send);
+            #[cfg(feature = "session")]
+            if session_ready {
+                self.pump_reach_probe(
+                    &device_id,
+                    &mut outbound,
+                    can_send,
+                    &mut last_probe,
+                    &mut probe_in_flight,
+                    &mut probe_seq,
+                );
+            }
             // Issue 669: the queue drains between the reads, a bounded slice
             // per turn and never past the short link write timeout.
             if !outbound.is_empty() && !outbound.pump(&conn) {
@@ -1361,6 +1462,35 @@ impl Inner {
                 );
                 true
             }
+            Frame::LinkProbe { id } => {
+                // CLU-04 (issue 698): the peer's reach echo. Answered here on
+                // the link loop before the loop's outbound pump — the probe
+                // never touches the session lane or its executor.
+                self.note_link_seen(lane.device_id, lane.link_id);
+                if let Some(stall) = &self.config.probe_stall {
+                    stall.apply();
+                }
+                if *lane.can_send {
+                    let reply = Frame::LinkProbeReply { id };
+                    self.log_frame("tx", &reply);
+                    lane.outbound.push_urgent(&reply);
+                }
+                true
+            }
+            Frame::LinkProbeReply { id } => {
+                self.note_link_seen(lane.device_id, lane.link_id);
+                #[cfg(feature = "session")]
+                if let Some((sent, started)) = *lane.probe_in_flight
+                    && sent == id
+                {
+                    *lane.probe_in_flight = None;
+                    let rtt = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    self.session().note_link_probe(lane.device_id, Some(rtt));
+                }
+                #[cfg(not(feature = "session"))]
+                let _ = id;
+                true
+            }
             Frame::RepHello { .. }
             | Frame::RepRecord { .. }
             | Frame::RepChunk { .. }
@@ -1427,6 +1557,38 @@ impl Inner {
             self.log_frame("tx", &Frame::Ping);
             outbound.push_urgent(&Frame::Ping);
             *last_ping = Instant::now();
+        }
+    }
+
+    /// The link-level reach probe (CLU-04, issue 698): while the session of
+    /// this channel is open, one `Frame::LinkProbe` every
+    /// `LINK_PROBE_INTERVAL` on the link loop's own timer (never through the
+    /// session lane or its outbox). A probe without a reply inside
+    /// `LINK_PROBE_TTL` settles as one lost message; one probe in flight per
+    /// link.
+    #[cfg(feature = "session")]
+    fn pump_reach_probe(
+        &self,
+        device_id: &str,
+        outbound: &mut Outbound,
+        can_send: bool,
+        last_probe: &mut Instant,
+        in_flight: &mut Option<(u64, Instant)>,
+        seq: &mut u64,
+    ) {
+        if let Some((_, started)) = *in_flight
+            && started.elapsed() >= LINK_PROBE_TTL
+        {
+            *in_flight = None;
+            self.session().note_link_probe(device_id, None);
+        }
+        if in_flight.is_none() && can_send && last_probe.elapsed() >= LINK_PROBE_INTERVAL {
+            *seq += 1;
+            let frame = Frame::LinkProbe { id: *seq };
+            self.log_frame("tx", &frame);
+            outbound.push_urgent(&frame);
+            *last_probe = Instant::now();
+            *in_flight = Some((*seq, Instant::now()));
         }
     }
 
@@ -2689,6 +2851,10 @@ struct LinkLane<'a> {
     /// session sub-version matched); `SessMsg` before it ends the link.
     #[cfg(feature = "session")]
     session_ready: &'a mut bool,
+    /// The link-level reach probe of this link still waiting for its reply:
+    /// its id and the instant it was sent (issue 698).
+    #[cfg(feature = "session")]
+    probe_in_flight: &'a mut Option<(u64, Instant)>,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with

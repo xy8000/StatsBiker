@@ -51,7 +51,7 @@ pub mod transport;
 pub mod trust;
 
 pub use identity::{DeviceIdentity, ensure_device_identity};
-pub use service::{ClusterConfig, ClusterService};
+pub use service::{ClusterConfig, ClusterService, ProbeStall};
 pub use trust::{PairingSession, derive_code};
 
 /// Deterministic, advanceable clock for the timeout and roll tests (the
