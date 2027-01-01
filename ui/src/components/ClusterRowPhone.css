@@ -6,7 +6,8 @@
  * never rests on hue"): the state word carries the message.
  *
  * Fluid width (NFR-63): 358 is the master board, the row stretches to its
- * column; a long name or meta wraps and grows the row (style-guide §7 rule 1).
+ * column; the name is one line with an ellipsis (`.sb-name-cell`, issue 732)
+ * and the meta wraps and grows the row (style-guide §7 rule 1).
  *
  * issue 513: the trailing grid area is the `trail` — the state word and, beside
  * it, the action slot the owning screen fills. The action sits on the row
@@ -55,7 +56,6 @@
   font-weight: 600;
   line-height: 1.3334;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-cluster-row-phone__meta {

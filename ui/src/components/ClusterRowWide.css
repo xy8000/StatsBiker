@@ -8,7 +8,8 @@
  * the state word carries the message (style-guide §20 rule 3).
  *
  * Fluid width (NFR-63): 1152 is the master board, the row stretches to its
- * column; a long value wraps instead of truncating (style-guide §7 rule 1).
+ * column; the device name is one line with an ellipsis (`.sb-name-cell`,
+ * issue 732) while the other cells keep wrapping (style-guide §7 rule 1).
  * [hidden] is honoured explicitly for a collapsed slot.
  *
  * issue 632 / 634 (DSN-10 2026-12-30): the track list is defined once in
@@ -63,7 +64,6 @@
   font-weight: 600;
   line-height: 1.3334;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-cluster-row-wide__subline {

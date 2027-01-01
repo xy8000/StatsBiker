@@ -282,7 +282,8 @@ export class ScreenHome extends SbElement {
       title: device.name,
       meta: deviceRoleLabel(device.role),
       status: deviceStateLabel(device.state),
-      statusBusy: deviceStateBusy(device.state)
+      statusBusy: deviceStateBusy(device.state),
+      truncateTitle: true
     });
     item.append(tile);
     const limit = deviceLimitNote(device);

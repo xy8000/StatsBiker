@@ -1,0 +1,13 @@
+/* The one-line device-name cell (issue 732; NFR-63: the title truncates before
+ * a control moves). Every surface that shows an advertised device name in a
+ * list row, chip or title cell adds `.sb-name-cell` (ui/src/lib/nameCell.ts):
+ * the row keeps its master height instead of growing a line per wrap. The
+ * full name stays the element's text (a screen reader reads all of it) and is
+ * repeated in `title` for the pointer. Same three declarations the QueueRow /
+ * StatusChip / RideTopbar cells already ship. */
+.sb-name-cell {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

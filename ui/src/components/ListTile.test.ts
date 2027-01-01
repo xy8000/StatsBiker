@@ -272,6 +272,29 @@ describe("ListTile as a button", () => {
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(events).toHaveLength(0);
   });
+  it("truncates the title only when truncate-title is set (issue 732)", async () => {
+    const long = "Garmin HRM-Pro Plus Heart Rate Monitor:1234567890";
+    const plain = create({ title: long });
+    await flush();
+    const plainTitle = plain.querySelector<HTMLElement>(".sb-list-tile__title");
+    expect(plainTitle?.classList.contains("sb-name-cell")).toBe(false);
+    expect(plainTitle?.getAttribute("title")).toBeNull();
+    expect(plain.truncateTitle).toBe(false);
+
+    const truncated = create({ title: long, truncateTitle: true });
+    await flush();
+    const title = truncated.querySelector<HTMLElement>(".sb-list-tile__title");
+    expect(truncated.truncateTitle).toBe(true);
+    expect(title?.classList.contains("sb-name-cell")).toBe(true);
+    expect(title?.textContent).toBe(long);
+    expect(title?.getAttribute("title")).toBe(long);
+
+    truncated.truncateTitle = false;
+    await flush();
+    expect(title?.classList.contains("sb-name-cell")).toBe(false);
+    expect(title?.getAttribute("title")).toBeNull();
+    expect(title?.textContent).toBe(long);
+  });
 });
 
 describe("ListTile stylesheet", () => {

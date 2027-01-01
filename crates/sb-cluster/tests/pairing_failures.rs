@@ -199,6 +199,45 @@ fn clu02_an_unreachable_host_fails_with_unreachable_and_no_refusal() {
 }
 
 #[test]
+fn clu02_a_peer_with_several_addresses_is_dialled_until_one_answers() {
+    // Issue 729: a joinable host with several advertised addresses (an
+    // unreachable IPv6 first, the reachable IPv4 second) pairs — the dialer
+    // walks the list and stops at the first address that answers.
+    let clock = clock_at(87_500_000);
+    let host = node_with(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        35,
+        Duration::from_secs(5),
+    );
+    let joiner = node_with(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        35,
+        Duration::from_secs(5),
+    );
+    let host_id = host.service.snapshot().this_device.id;
+    let mut advert = host.service.local_advert();
+    advert.addresses = vec!["::1".to_string(), "127.0.0.1".to_string()];
+    joiner.discovery.inject(advert);
+    let code = host.service.start_pairing().pairing.expect("code").code;
+    let state = joiner.service.pair_with_code(&host_id, &code);
+    assert_eq!(
+        state.pairing_outcome,
+        Some(PairingOutcome::Paired),
+        "the second address answers after the first one is unreachable"
+    );
+    assert!(state.paired.iter().any(|peer| peer.device_id == host_id));
+    let joiner_id = joiner.service.snapshot().this_device.id;
+    assert!(
+        wait_until(3_000, || host.service.snapshot().link_of(&joiner_id).0),
+        "the host link to the joiner is up"
+    );
+}
+
+#[test]
 fn clu02_a_host_that_answers_outside_the_handshake_fails_with_bad_reply() {
     // A stray frame, an unreadable offer message and an empty offer are all
     // answers that do not belong to the pairing handshake.

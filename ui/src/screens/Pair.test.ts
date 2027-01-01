@@ -468,6 +468,13 @@ describe("pair screen capability state and scan", () => {
     // is not a button; the others carry the `Pair` link and are the tile
     // button; a remembered-but-off strap reads `Connect` (HR-Tracker).
     const pairedTile = tile(screen, TICKR).querySelector("sb-list-tile");
+    // issue 732: every scan tile's title is a one-line name cell with the full
+    // device name in title.
+    for (const row of rows) {
+      const title = row.querySelector<HTMLElement>(".sb-list-tile__title");
+      expect(title?.classList.contains("sb-name-cell")).toBe(true);
+      expect(title?.getAttribute("title")).toBe(title?.textContent);
+    }
     expect(pairedTile?.getAttribute("role")).toBeNull();
     expect(pairedTile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
       t("screens.pair.paired")
@@ -1182,6 +1189,9 @@ describe("pair screen nearby list and pairing", () => {
     expect(row?.getAttribute("data-device-id")).toBe(TRAINER);
     expect(row?.getAttribute("data-ready")).toBe("true");
     expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("Wahoo Kickr");
+    const connectedName = row?.querySelector<HTMLElement>(".sb-device-row__name");
+    expect(connectedName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(connectedName?.getAttribute("title")).toBe("Wahoo Kickr");
     expect(row?.querySelector(".sb-device-row__meta")?.textContent).toBe(
       t("screens.pair.kind.trainer")
     );

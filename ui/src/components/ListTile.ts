@@ -33,6 +33,7 @@ import {
   type BoolProps,
   type TextProps
 } from "../lib/element";
+import { clearNameCell, writeNameCell } from "../lib/nameCell";
 
 interface ListTileParts {
   dot: HTMLSpanElement;
@@ -43,8 +44,8 @@ interface ListTileParts {
 }
 
 export class ListTile extends SbElement {
-  static readonly observedAttributes = ["title", "meta", "status", "action", "status-busy"];
-  static override readonly booleanAttributes = ["status-busy"];
+  static readonly observedAttributes = ["title", "meta", "status", "action", "status-busy", "truncate-title"];
+  static override readonly booleanAttributes = ["status-busy", "truncate-title"];
 
   static override readonly textProps: TextProps = {
     title: t("components.listTile.title"),
@@ -54,7 +55,8 @@ export class ListTile extends SbElement {
   };
 
   static override readonly boolProps: BoolProps = {
-    statusBusy: false
+    statusBusy: false,
+    truncateTitle: false
   };
 
   declare action: string;
@@ -62,6 +64,7 @@ export class ListTile extends SbElement {
   declare status: string;
   declare statusBusy: boolean;
   declare title: string;
+  declare truncateTitle: boolean;
 
   #parts: ListTileParts | null = null;
 
@@ -86,6 +89,11 @@ export class ListTile extends SbElement {
     const parts = this.ensureParts();
 
     parts.title.textContent = this.displayTitle;
+    if (this.truncateTitle) {
+      writeNameCell(parts.title, this.displayTitle);
+    } else {
+      clearNameCell(parts.title);
+    }
 
     setSlotText(parts.meta, this.meta);
 

@@ -973,18 +973,22 @@
   text-align: start;
 }
 
+/* The header cell stays a plain static cell: a `position: relative` th paints
+ * above the `.sb-table-surface` 1 px inset rim (the rim covers the band's top
+ * row over every static th), which lifted the band's top edge 1 px over the
+ * checkbox column (issue 728). `overflow: visible` stays so the focus ring is
+ * not clipped at the cell edge. */
 .sb-screen-history__wide-table th[data-column="checkbox"] {
-  position: relative;
   overflow: visible;
 }
 
-/* The header checkbox hit is centred on the 40 px band without growing it
- * (the band stays 40, the 44 px hit protrudes 2 px above and below). */
+/* The 44 x 44 hit sits in the cell's flow: the 39.5 px content box (the 40 px
+ * band minus the cell's half of the collapsed 1 px bottom rule) cannot take
+ * 44 px, so the -2.25 px block margins let the hit protrude 2.25 px above and
+ * below without growing the row; the drawn 20 x 20 box keeps the band centre. */
 .sb-screen-history__wide-table th[data-column="checkbox"] .sb-screen-history__check-input {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 2px;
-  transform: translateY(-50%);
+  display: block;
+  margin-block: -2.25px;
 }
 
 .sb-screen-history__wide-row[data-checked="true"] td {

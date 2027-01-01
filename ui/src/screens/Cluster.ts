@@ -100,6 +100,7 @@ import { SbElement, removeAttributeIfPresent, setAttributeIfChanged, setHiddenIf
 import { ErrorDialog } from "../lib/errorDialog";
 import { formatClockTime } from "../lib/format";
 import { createSpinner } from "../lib/spinner";
+import { writeNameCell } from "../lib/nameCell";
 import { formatHistoryWideDate } from "./History";
 import type { ScreenContext } from "./screen";
 
@@ -1437,7 +1438,7 @@ export class ScreenCluster extends SbElement {
         item.dataset.deviceId = row.deviceId;
         const name = document.createElement("span");
         name.className = "sb-screen-cluster__remembered-name";
-        name.textContent = row.name;
+        writeNameCell(name, row.name);
         const meta = document.createElement("span");
         meta.className = "sb-screen-cluster__remembered-meta";
         meta.textContent = row.meta;
@@ -1574,7 +1575,7 @@ export class ScreenCluster extends SbElement {
 
     const name = document.createElement("span");
     name.className = "sb-screen-cluster__lease-name";
-    name.textContent = lease.name;
+    writeNameCell(name, lease.name);
 
     const bars = createLinkBars(lease.score, scoreLinkLabel(lease.score));
 

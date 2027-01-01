@@ -939,6 +939,7 @@ export class ScreenPair extends SbElement {
       title: device.name,
       meta: deviceKindLabel(device.kind),
       status: pairing ? "" : tileStatusLabel(device),
+      truncateTitle: true,
       // `Paired` (connected right now) is inert and a pairing tile is inert
       // (double-click guard); `Pair` and `Connect` are the tile's button.
       action: state === "paired" || pairing ? "" : PAIR_ACTIONS.device
