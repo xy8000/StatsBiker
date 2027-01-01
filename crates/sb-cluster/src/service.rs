@@ -324,6 +324,12 @@ struct ServiceState {
     /// Issue 670: the cause word of the last link loss per device — the
     /// `linkLost` entry that the next presence transition records carries it.
     link_lost_reasons: HashMap<String, String>,
+    /// Issue 764 (Card 4): the endpoint this service last reached the peer on
+    /// — the source address of an accepted inbound link or the endpoint of
+    /// the last successful dial. The outbound redial prefers it over a
+    /// discovery advert's address list, which can name a stale interface
+    /// address.
+    last_working: HashMap<String, Endpoint>,
     /// Issue 668 (design comment §3.3, NFR-53): the settle latch of the
     /// cluster status head. Every snapshot observes the precedence word of the
     /// session block and the replication aggregate; the latch keeps the 2 s
@@ -1237,6 +1243,7 @@ impl Inner {
             .and_then(|peers| peers.into_iter().find(|peer| peer.device_id == device_id))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn install_link(
         self: &Arc<Self>,
         device_id: String,
@@ -1244,6 +1251,7 @@ impl Inner {
         platform: ClusterPlatform,
         transport: ClusterTransportKind,
         mut conn: TlsConn,
+        reachable: Endpoint,
         origin: &'static str,
     ) {
         // CLU-01 (issue 669): a link write blocks at most one short write
@@ -1271,6 +1279,7 @@ impl Inner {
             state.refusals.remove(&device_id);
             state.last_seen.insert(device_id.clone(), now_ms);
             state.names.insert(device_id.clone(), name.clone());
+            state.last_working.insert(device_id.clone(), reachable);
             // Issue 670: the next `linkRestored` entry names where the link
             // came from; a pending loss cause of an older link is stale.
             state.link_lost_reasons.remove(&device_id);
@@ -1970,7 +1979,19 @@ impl Inner {
         let name = peer.name.clone();
         let platform = peer.platform;
         let transport = peer.transport;
-        self.install_link(peer.id, name, platform, transport, conn, "inbound");
+        // Issue 764 (Card 4): the source address of the accepted inbound link
+        // is the peer's last working address.
+        let reachable = Endpoint {
+            address: peer
+                .addresses
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "unknown".to_string()),
+            port: peer.port,
+        };
+        self.install_link(
+            peer.id, name, platform, transport, conn, reachable, "inbound",
+        );
     }
 
     fn handle_pair(
@@ -2178,7 +2199,17 @@ impl Inner {
             let name = peer.name.clone();
             let platform = peer.platform;
             let transport = peer.transport;
-            self.install_link(peer.id, name, platform, transport, conn, "paired");
+            let reachable = Endpoint {
+                address: peer
+                    .addresses
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "unknown".to_string()),
+                port: peer.port,
+            };
+            self.install_link(
+                peer.id, name, platform, transport, conn, reachable, "paired",
+            );
             return;
         }
         let attempts_left = {
@@ -2226,28 +2257,79 @@ impl Inner {
         }
     }
 
+    /// The address this service last reached `device_id` on, if any (issue
+    /// 764, Card 4).
+    fn last_working(&self, device_id: &str) -> Option<Endpoint> {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|state| state.last_working.get(device_id).cloned())
+    }
+
+    /// The candidate endpoints of one outbound dial (issue 764, Card 4): the
+    /// peer's last working address first (the source address of the accepted
+    /// inbound link or the address of the last successful dial), then the
+    /// discovery advert's address list — deduplicated, in order. A stale
+    /// advert names every interface of the peer while only the last working
+    /// one answers.
+    fn dial_candidates(&self, peer: &PeerAdvert) -> Vec<Endpoint> {
+        // No advertised address at all: the peer is not advertised as
+        // reachable (unchanged contract — `no address`).
+        if peer.addresses.is_empty() {
+            return Vec::new();
+        }
+        let mut candidates: Vec<Endpoint> = Vec::new();
+        if let Some(preferred) = self.last_working(&peer.id) {
+            candidates.push(preferred);
+        }
+        for address in &peer.addresses {
+            let candidate = Endpoint {
+                address: address.clone(),
+                port: peer.port,
+            };
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+        candidates
+    }
+
     fn dial_peer(
         &self,
         peer: &PeerAdvert,
         intent: HelloIntent,
         pin: Option<&str>,
-    ) -> Result<(TlsConn, Vec<u8>), DialFailure> {
-        if peer.addresses.is_empty() {
-            return Err(DialFailure::Unreachable("no address".to_string()));
+    ) -> Result<DialedLink, DialError> {
+        let candidates = self.dial_candidates(peer);
+        let names: Vec<String> = candidates.iter().map(Endpoint::name).collect();
+        if candidates.is_empty() {
+            return Err(DialError {
+                failure: DialFailure::Unreachable("no address".to_string()),
+                candidates: names,
+            });
         }
         let mut last_error = String::from("no address answered");
         let mut dialed = None;
-        for address in &peer.addresses {
-            match TlsConn::dial(address, peer.port, &self.cert_der, &self.key_der, pin) {
+        for endpoint in &candidates {
+            match TlsConn::dial(
+                &endpoint.address,
+                endpoint.port,
+                &self.cert_der,
+                &self.key_der,
+                pin,
+            ) {
                 Ok(pair) => {
-                    dialed = Some(pair);
+                    dialed = Some((pair, endpoint.clone()));
                     break;
                 }
                 Err(error) => last_error = error.to_string(),
             }
         }
-        let Some((mut conn, peer_der)) = dialed else {
-            return Err(DialFailure::classify(last_error));
+        let Some(((mut conn, peer_der), endpoint)) = dialed else {
+            return Err(DialError {
+                failure: DialFailure::classify(last_error),
+                candidates: names,
+            });
         };
         // The handshake answer window of this service (5 s in production).
         conn.set_read_timeout(Some(self.config.handshake_timeout));
@@ -2264,9 +2346,16 @@ impl Inner {
         let sent = conn.write_frame(&hello).is_ok();
         self.log_frame("tx", &hello);
         if !sent {
-            return Err(DialFailure::Hello("hello could not be sent".to_string()));
+            return Err(DialError {
+                failure: DialFailure::Hello("hello could not be sent".to_string()),
+                candidates: vec![endpoint.name()],
+            });
         }
-        Ok((conn, peer_der))
+        Ok(DialedLink {
+            conn,
+            peer_der,
+            endpoint,
+        })
     }
 
     fn pair_with_code(self: &Arc<Self>, device_id: &str, code: &str) -> ClusterSnapshot {
@@ -2282,8 +2371,12 @@ impl Inner {
             );
             return self.snapshot();
         };
-        let (mut conn, peer_der) = match self.dial_peer(&peer, HelloIntent::Pair, None) {
-            Ok(pair) => pair,
+        let DialedLink {
+            mut conn,
+            peer_der,
+            endpoint,
+        } = match self.dial_peer(&peer, HelloIntent::Pair, None) {
+            Ok(dialed) => dialed,
             Err(error) => {
                 self.note_pairing_failure(
                     PairingFailure::Unreachable,
@@ -2300,7 +2393,15 @@ impl Inner {
                 let name = peer.name.clone();
                 let platform = peer.platform;
                 let transport = peer.transport;
-                self.install_link(peer.id.clone(), name, platform, transport, conn, "paired");
+                self.install_link(
+                    peer.id.clone(),
+                    name,
+                    platform,
+                    transport,
+                    conn,
+                    endpoint,
+                    "paired",
+                );
                 self.note_pairing_outcome(PairingOutcome::Paired, &peer.name);
             }
             JoinerPair::Refused(reason) => {
@@ -2605,17 +2706,22 @@ impl Inner {
             return false;
         };
         let pin = trusted.cert_fingerprint.clone();
-        let (mut conn, _peer_der) = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
-            Ok(pair) => pair,
+        let DialedLink {
+            mut conn,
+            peer_der: _peer_der,
+            endpoint,
+        } = match self.dial_peer(&peer, HelloIntent::Rejoin, Some(&pin)) {
+            Ok(dialed) => dialed,
             Err(failure) => {
                 // A dial that fails is not a refusal: the pairing stays and no
                 // refused row is invented for an unreachable peer (CLU-02,
-                // issue 544). Issue 670: the failure word goes to the log.
+                // issue 544). Issue 670: the failure word goes to the log;
+                // issue 764: the dialled candidates too.
                 self.record_event(
                     ClusterLogKind::DialFailed,
                     &peer.name,
                     None,
-                    Some(&format!("{}, attempt {attempt}", failure.word())),
+                    Some(&failure.reason(attempt)),
                 );
                 return false;
             }
@@ -2643,6 +2749,7 @@ impl Inner {
                     peer.platform,
                     peer.transport,
                     conn,
+                    endpoint,
                     "dial",
                 );
                 true
@@ -2746,6 +2853,9 @@ impl Inner {
             state.presence.remove(device_id);
             state.sync_states.remove(device_id);
             state.link_lost_reasons.remove(device_id);
+            // Issue 764 (Card 4): the unpaired device's last working address
+            // goes with the pairing.
+            state.last_working.remove(device_id);
         }
         self.close_link(device_id, Some(RefusalReason::NotInTrustList));
         self.record_event(ClusterLogKind::Unpaired, &name, None, None);
@@ -3103,6 +3213,64 @@ impl std::fmt::Display for DialFailure {
     }
 }
 
+/// One failed dial with the candidate endpoints it tried (issue 764, Card 4):
+/// the `dialFailed` reason names the cause word and the dialled addresses, so
+/// a stale advert address is visible in the cluster log instead of a bare
+/// `unreachable`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DialError {
+    failure: DialFailure,
+    candidates: Vec<String>,
+}
+
+impl DialError {
+    /// The `dialFailed` reason: cause word, the dialled candidates
+    /// (`address:port`, IPv6 in brackets) and the attempt number.
+    fn reason(&self, attempt: u32) -> String {
+        if self.candidates.is_empty() {
+            format!("{}, attempt {attempt}", self.failure.word())
+        } else {
+            format!(
+                "{} via {}, attempt {attempt}",
+                self.failure.word(),
+                self.candidates.join(", ")
+            )
+        }
+    }
+}
+
+impl std::fmt::Display for DialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.failure.fmt(f)
+    }
+}
+
+/// One candidate endpoint of a dial (issue 764, Card 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Endpoint {
+    address: String,
+    port: u16,
+}
+
+impl Endpoint {
+    /// The endpoint spelled `address:port` (IPv6 addresses bracketed).
+    fn name(&self) -> String {
+        if self.address.contains(':') {
+            format!("[{}]:{}", self.address, self.port)
+        } else {
+            format!("{}:{}", self.address, self.port)
+        }
+    }
+}
+
+/// A dial that reached the peer: the connection, its certificate and the
+/// endpoint that accepted it (issue 764, Card 4).
+struct DialedLink {
+    conn: TlsConn,
+    peer_der: Vec<u8>,
+    endpoint: Endpoint,
+}
+
 enum JoinerPair {
     Paired,
     Refused(RefusalReason),
@@ -3239,6 +3407,7 @@ impl ClusterService {
                 presence: HashMap::new(),
                 sync_states: HashMap::new(),
                 link_lost_reasons: HashMap::new(),
+                last_working: HashMap::new(),
                 cluster_status: ClusterStatusLatch::new(),
             }),
             port,
@@ -3944,6 +4113,85 @@ mod tests {
         assert_eq!(
             DialFailure::classify("address \"x\" is not an IP address".into()).word(),
             "unreachable"
+        );
+    }
+
+    /// Issue 764 (Card 4): the twin advert — the peer's last working address
+    /// plus the discovery advert's address list — puts the last working
+    /// address first and keeps every advert address as a fallback, deduped.
+    #[test]
+    fn issue764_the_dial_candidates_put_the_last_working_address_first() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(sb_testkit::InMemorySecrets::new()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        let mut advert = service.local_advert();
+        advert.id = "peer".to_string();
+        advert.addresses = vec!["192.168.0.99".to_string(), "192.168.0.36".to_string()];
+        advert.port = 47_820;
+        // No last working address yet: the advert order stands.
+        let endpoint = |address: &str, port: u16| Endpoint {
+            address: address.to_string(),
+            port,
+        };
+        assert_eq!(
+            service.inner.dial_candidates(&advert),
+            vec![
+                endpoint("192.168.0.99", 47_820),
+                endpoint("192.168.0.36", 47_820),
+            ]
+        );
+        service
+            .inner
+            .state
+            .lock()
+            .unwrap()
+            .last_working
+            .insert("peer".to_string(), endpoint("192.168.0.36", 47_820));
+        // The twin advert: the last working address is dialled first, the
+        // stale advert list stays behind it and its duplicate is dropped.
+        assert_eq!(
+            service.inner.dial_candidates(&advert),
+            vec![
+                endpoint("192.168.0.36", 47_820),
+                endpoint("192.168.0.99", 47_820),
+            ]
+        );
+        // A last working port that differs from the advert port is kept.
+        service
+            .inner
+            .state
+            .lock()
+            .unwrap()
+            .last_working
+            .insert("peer".to_string(), endpoint("192.168.0.36", 47_900));
+        assert_eq!(
+            service.inner.dial_candidates(&advert)[0],
+            endpoint("192.168.0.36", 47_900)
+        );
+        // The dialFailed reason names the cause word, the candidates and the
+        // attempt; an IPv6 candidate is bracketed.
+        let error = DialError {
+            failure: DialFailure::Unreachable("connect refused".to_string()),
+            candidates: vec![endpoint("192.168.0.36", 47_820).name()],
+        };
+        assert_eq!(
+            error.reason(2),
+            "unreachable via 192.168.0.36:47820, attempt 2"
+        );
+        assert_eq!(
+            endpoint("fd50:d274:7b55:0::1", 47_820).name(),
+            "[fd50:d274:7b55:0::1]:47820"
         );
     }
 

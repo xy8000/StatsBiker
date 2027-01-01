@@ -681,10 +681,11 @@ fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
         wait_until(10_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::DialFailed
-                    && entry.reason.as_deref() == Some("unreachable, attempt 1")
+                    && entry.reason.as_deref()
+                        == Some(&format!("unreachable via 127.0.0.1:{dead_port}, attempt 1"))
             })
         }),
-        "the unreachable dial is named with its attempt: {:?}",
+        "the unreachable dial names its attempt and the dialled candidates: {:?}",
         node.cluster_log()
     );
     // Issue 738: the next redial pass counts on.
@@ -692,11 +693,64 @@ fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
         wait_until(10_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::DialFailed
-                    && entry.reason.as_deref() == Some("unreachable, attempt 2")
+                    && entry.reason.as_deref()
+                        == Some(&format!("unreachable via 127.0.0.1:{dead_port}, attempt 2"))
             })
         }),
         "the failed redial counts its attempts: {:?}",
         node.cluster_log()
+    );
+}
+
+/// Issue 764 (Card 4): the outbound redial prefers the peer's last working
+/// address (the source address of the accepted inbound link) over a stale
+/// discovery advert. The host's advert the phone sees names a dead port;
+/// the recorded last working address still answers, so the rejoin installs
+/// a link and the phone logs no `dialFailed · unreachable` line.
+#[test]
+fn issue764_outbound_redial_prefers_the_last_working_address() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    pair(&host, &joiner);
+    let host_id = host.id.clone();
+    assert!(joiner.service.snapshot().link_of(&host_id).0);
+
+    // The host's advert the phone now sees names a dead port (the stale
+    // address of another interface).
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead.local_addr().unwrap().port();
+    drop(dead);
+    let mut stale = host.advert();
+    stale.port = dead_port;
+    joiner.discovery.inject(stale);
+
+    // The phone drops the link itself and dials again through the stale
+    // advert: the last working address answers, the stale one is never
+    // logged as a failure.
+    joiner.service.disconnect(&host_id);
+    assert!(
+        wait_until(3_000, || !joiner.service.snapshot().link_of(&host_id).0),
+        "the joiner dropped its link"
+    );
+    joiner.service.connect(&host_id);
+    assert!(
+        wait_until(5_000, || {
+            joiner.service.snapshot().link_of(&host_id).0
+                && joiner.log().iter().any(|entry| {
+                    entry.kind == ClusterLogKind::LinkRestored
+                        && entry.reason.as_deref() == Some("dial")
+                })
+        }),
+        "the redial reached the host at its last working address: {:?}",
+        joiner.log()
+    );
+    assert!(
+        !joiner
+            .log()
+            .iter()
+            .any(|entry| entry.kind == ClusterLogKind::DialFailed),
+        "no dialFailed line for the stale advert: {:?}",
+        joiner.log()
     );
 }
 
