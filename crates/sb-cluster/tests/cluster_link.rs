@@ -581,7 +581,12 @@ fn peer_send(conn: &mut TlsConn, frame: &Frame) {
 /// A scripted peer that answers the rejoin, sends its 1 s keepalive and
 /// drains the node's catch-up one frame per 10 ms (issue 669): the node's
 /// socket window fills while the pending set is still being pushed.
-fn slow_draining_peer(tcp: std::net::TcpStream, cert_der: &[u8], key_der: &[u8]) {
+fn slow_draining_peer(
+    tcp: std::net::TcpStream,
+    cert_der: &[u8],
+    key_der: &[u8],
+    pings_seen: Arc<std::sync::atomic::AtomicUsize>,
+) {
     let Ok((mut conn, _)) = TlsConn::accept(tcp, cert_der, key_der) else {
         return;
     };
@@ -609,6 +614,9 @@ fn slow_draining_peer(tcp: std::net::TcpStream, cert_der: &[u8], key_der: &[u8])
                     Err(_) => return,
                 };
                 while let Some(frame) = next {
+                    if matches!(frame, Frame::Ping) {
+                        pings_seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
                     if let Frame::RepHello { .. } = &frame
                         && !rep_hello
                     {
@@ -657,6 +665,8 @@ fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_re
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let accepted_thread = accepted.clone();
     let stop_thread = stop.clone();
+    let peer_pings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let peer_pings_thread = peer_pings.clone();
     let host = std::thread::spawn(move || {
         while !stop_thread.load(std::sync::atomic::Ordering::SeqCst) {
             match listener.accept() {
@@ -669,7 +679,8 @@ fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_re
                     tcp.set_nonblocking(false).ok();
                     let cert_der = cert_der.clone();
                     let key_der = key_der.clone();
-                    std::thread::spawn(move || slow_draining_peer(tcp, &cert_der, &key_der));
+                    let pings = peer_pings_thread.clone();
+                    std::thread::spawn(move || slow_draining_peer(tcp, &cert_der, &key_der, pings));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),
             }
@@ -741,8 +752,7 @@ fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_re
         "the paired peer connects without a button"
     );
     let started = Instant::now();
-    let mut seen_rx_ping = false;
-    let mut seen_tx_ping = false;
+    let mut seen_rep_frames = false;
     let mut lost_samples = 0usize;
     let mut samples = 0usize;
     while started.elapsed() < Duration::from_millis(6_000) {
@@ -751,12 +761,13 @@ fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_re
             lost_samples += 1;
         }
         samples += 1;
+        // Issue 779 pins the replication frames in the 256-entry trace, so
+        // the keepalive `Ping` entries are evicted during the catch-up; the
+        // trace instead shows the `Rep*` exchange, and the debounced presence
+        // staying alive below is the proof that the peer's keepalive was read.
         let log = node.frame_log();
-        if log.iter().any(|entry| entry == "rx>Ping") {
-            seen_rx_ping = true;
-        }
-        if log.iter().any(|entry| entry == "tx>Ping") {
-            seen_tx_ping = true;
+        if log.iter().any(|entry| entry.starts_with("tx>Rep")) {
+            seen_rep_frames = true;
         }
         std::thread::sleep(Duration::from_millis(40));
     }
@@ -765,15 +776,16 @@ fn clu01_issue669_a_large_catch_up_keeps_the_keepalive_and_the_link_without_a_re
     let _ = host.join();
     assert_eq!(
         lost_samples, 0,
-        "the debounced presence never aged out during the catch-up ({samples} samples)"
+        "the debounced presence never aged out during the catch-up ({samples} samples) — \
+         the peer's 1 s keepalive was read while the catch-up drained"
     );
     assert!(
-        seen_rx_ping,
-        "the peer's 1 s keepalive was read while the catch-up drained"
-    );
-    assert!(
-        seen_tx_ping,
+        peer_pings.load(std::sync::atomic::Ordering::SeqCst) > 0,
         "the 1 s keepalive was sent while the catch-up drained"
+    );
+    assert!(
+        seen_rep_frames,
+        "the pinned replication frames stay in the frame trace during the catch-up (#779)"
     );
     assert_eq!(
         connections, 1,
