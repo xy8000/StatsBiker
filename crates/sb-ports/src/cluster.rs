@@ -1538,6 +1538,30 @@ mod tests {
             fence: 7,
             requested_at_ms: 1_000,
         });
+        struct DummySink;
+        impl ClusterCommandSink for DummySink {
+            fn command(&self, _command: &crate::SessionCommand, _fence: u64) {}
+        }
+        let sink = DummySink;
+        sink.command(
+            &crate::SessionCommand {
+                command_id: "c1".to_string(),
+                peripheral_id: "trainer".to_string(),
+                action: "set_target".to_string(),
+                value: Some(210),
+                fence: 7,
+                requested_at_ms: 1_000,
+            },
+            7,
+        );
+        service.set_command_sink(std::sync::Arc::new(sink));
+        service.complete_command("c1", true);
+        service.note_event(
+            ClusterLogKind::DesiredProposed,
+            "self",
+            Some("scale"),
+            Some("value=100"),
+        );
         assert!(service.proxied_readings().is_empty());
         assert!(service.ignored_adverts().is_empty());
         assert!(service.cluster_log().is_empty());

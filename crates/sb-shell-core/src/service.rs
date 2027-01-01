@@ -3823,10 +3823,9 @@ impl ShellInner {
             .and_then(|value| u16::try_from(value).ok())
             .and_then(|value| sb_domain::workout::Watt::new(value).ok());
         match watts {
-            Some(watts) => {
-                self.io
-                    .submit_command_target(command.command_id.clone(), fence, watts.value())
-            }
+            Some(watts) => self
+                .io
+                .submit_command_target(command.command_id.clone(), fence, watts),
             None => {
                 self.cluster.complete_command(&command.command_id, false);
                 self.cluster.note_event(

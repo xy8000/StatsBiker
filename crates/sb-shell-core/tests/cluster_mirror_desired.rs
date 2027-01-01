@@ -324,6 +324,66 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .expect("a scale write");
     assert_eq!(last.1, "96");
 
+    // Gear: the mirror chains the gear desired value from the shown level.
+    let mut gear_read = mirror_read(
+        "ride-3",
+        95,
+        Some(250),
+        true,
+        desired(&[("gear", "3"), ("watts", "260")]),
+    );
+    gear_read
+        .session
+        .insert("gear_level".to_string(), "3".to_string());
+    world.cluster.set_ride_read(Some(gear_read));
+    world.shell.set_gear(4).expect("the gear tap answers");
+    assert_eq!(
+        world
+            .cluster
+            .session_desired()
+            .into_iter()
+            .rfind(|(key, _, _)| key == "gear")
+            .map(|(_, value, _)| value),
+        Some("4".to_string())
+    );
+
+    // A mode switch on the mirror writes the desired mode.
+    world
+        .shell
+        .set_control_mode("sim")
+        .expect("the mode switch answers");
+    assert!(
+        world
+            .cluster
+            .session_desired()
+            .iter()
+            .any(|(key, value, _)| key == "mode" && value == "sim"),
+        "the mirror writes the desired mode"
+    );
+
+    // Free-ride watts without a shown target: the absolute value is written.
+    let no_target = mirror_read(
+        "ride-3",
+        95,
+        None,
+        true,
+        desired(&[("gear", "4"), ("mode", "sim")]),
+    );
+    world.cluster.set_ride_read(Some(no_target));
+    world
+        .shell
+        .set_free_target(255)
+        .expect("the watts tap answers");
+    assert_eq!(
+        world
+            .cluster
+            .session_desired()
+            .into_iter()
+            .rfind(|(key, _, _)| key == "watts")
+            .map(|(_, value, _)| value),
+        Some("255".to_string())
+    );
+
     let proposed = world
         .cluster
         .noted_events()
@@ -354,6 +414,21 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         .expect("choose the starter");
     let running = world.shell.go(None).expect("GO starts the ride");
     assert_eq!(running.scale_percent, 100);
+
+    let mut zero = mirror_read(
+        "ride-host",
+        100,
+        Some(110),
+        false,
+        desired(&[("scale", "100")]),
+    );
+    zero.session.insert("host".to_string(), OWN.to_string());
+    world.cluster.set_ride_read(Some(zero));
+    let state = world.shell.tick().expect("the ride ticks");
+    assert_eq!(
+        state.scale_percent, 100,
+        "a desired value equal to the live scale changes nothing"
+    );
 
     let mut read = mirror_read(
         "ride-host",
@@ -408,7 +483,125 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         })
         .count();
     assert!(applied >= 2, "both applied values are logged: {applied}");
+
+    // Malformed and unknown desired values are refused and logged.
+    let mut invalid = mirror_read(
+        "ride-host",
+        90,
+        Some(110),
+        false,
+        desired(&[
+            ("scale", "abc"),
+            ("watts", "abc"),
+            ("gear", "xyz"),
+            ("mode", "nope"),
+            ("foo", "1"),
+        ]),
+    );
+    invalid.session.insert("host".to_string(), OWN.to_string());
+    world.cluster.set_ride_read(Some(invalid));
+    let _ = world.shell.tick().expect("the ride ticks");
+    // A gear outside the range is refused as a permanent refusal.
+    let mut gear = mirror_read(
+        "ride-host",
+        90,
+        Some(110),
+        false,
+        desired(&[("gear", "12")]),
+    );
+    gear.session.insert("host".to_string(), OWN.to_string());
+    world.cluster.set_ride_read(Some(gear));
+    let _ = world.shell.tick().expect("the ride ticks");
+    // Mode applies without a target ticket.
+    let mut applied_mode = mirror_read(
+        "ride-host",
+        90,
+        Some(110),
+        false,
+        desired(&[("mode", "sim")]),
+    );
+    applied_mode
+        .session
+        .insert("host".to_string(), OWN.to_string());
+    world.cluster.set_ride_read(Some(applied_mode));
+    let _ = world.shell.tick().expect("the ride ticks");
+    let events = world.cluster.noted_events();
+    assert!(
+        events.iter().any(
+            |(kind, _, state, _)| *kind == ClusterLogKind::DesiredApplied
+                && state.as_deref() == Some("mode")
+        ),
+        "the applied mode is logged: {events:?}"
+    );
     world.shell.shutdown();
+}
+
+/// F: a free-ride host applies a desired watts value; a desired scale is
+/// permanently refused there (logged as `free_ride_has_no_plan`).
+#[test]
+fn f_host_free_ride_applies_watts_and_refuses_scale() {
+    let free = world("host-free-reconcile");
+    free.shell.scan_devices(50).expect("the scan settles");
+    free.shell
+        .pair_device("fake-kickr")
+        .expect("the trainer pairs");
+    free.shell.start_free_ride().expect("the free ride starts");
+    // A free ride starts in SIM: a desired gear value applies there.
+    let mut gear_read = mirror_read("ride-free", 100, Some(250), true, desired(&[("gear", "2")]));
+    gear_read
+        .session
+        .insert("host".to_string(), OWN.to_string());
+    free.cluster.set_ride_read(Some(gear_read));
+    let _ = free.shell.tick().expect("the free ride ticks");
+    assert!(
+        free.cluster
+            .noted_events()
+            .iter()
+            .any(
+                |(kind, _, state, _)| *kind == ClusterLogKind::DesiredApplied
+                    && state.as_deref() == Some("gear")
+            ),
+        "the free ride's desired gear is applied: {:?}",
+        free.cluster.noted_events()
+    );
+    // Switch to ERG through the shell, then a desired watts value applies and
+    // a desired scale is permanently refused.
+    free.shell
+        .set_control_mode("erg")
+        .expect("the free ride switches to ERG");
+    let mut free_read = mirror_read(
+        "ride-free",
+        100,
+        Some(250),
+        true,
+        desired(&[("gear", "2"), ("scale", "120"), ("watts", "300")]),
+    );
+    free_read
+        .session
+        .insert("host".to_string(), OWN.to_string());
+    free.cluster.set_ride_read(Some(free_read));
+    let _ = free.shell.tick().expect("the free ride ticks");
+    let events = free.cluster.noted_events();
+    assert!(
+        events.iter().any(|(kind, _, state, reason)| {
+            *kind == ClusterLogKind::DesiredRefused
+                && state.as_deref() == Some("scale")
+                && reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("reason=free_ride_has_no_plan"))
+        }),
+        "a free ride's desired scale is refused: {events:?}"
+    );
+    assert!(
+        events.iter().any(
+            |(kind, _, state, _)| *kind == ClusterLogKind::DesiredApplied
+                && state.as_deref() == Some("watts")
+        ),
+        "the free ride's desired watts is applied: {events:?}"
+    );
+    let state = free.shell.tick().expect("the free ride ticks again");
+    assert_eq!(state.target_w, Some(300));
+    free.shell.shutdown();
 }
 
 /// D: the owner's shell performs an accepted routed command on its own
@@ -416,6 +609,23 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
 #[test]
 fn d_owner_shell_writes_a_routed_command_or_reports_failure() {
     let bare = world("owner-no-control");
+    let no_sink = FakeClusterService::new(this_device(), EPOCH_MS as i64);
+    assert!(
+        format!("{no_sink:?}").contains("CommandSinkSlot"),
+        "the fake's Debug names the sink slot"
+    );
+    let probe = SessionCommand {
+        command_id: "cmd-probe".to_string(),
+        peripheral_id: "fake-kickr".to_string(),
+        action: "set_target".to_string(),
+        value: Some(120),
+        fence: 0,
+        requested_at_ms: EPOCH_MS as i64,
+    };
+    assert!(
+        !no_sink.deliver_command(&probe, 0),
+        "no sink installed yet: the command is not delivered"
+    );
     let world = world("owner-write");
     world.shell.scan_devices(50).expect("the scan settles");
     world
@@ -478,8 +688,114 @@ fn d_owner_shell_writes_a_routed_command_or_reports_failure() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+
+    // An unsupported action and a bad value are refused without a write.
+    let wait_completed = |cluster: &FakeClusterService, id: &str, wrote: bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let completed = cluster.completed_commands();
+            if let Some((_, outcome)) = completed.iter().find(|(entry, _)| entry == id) {
+                assert_eq!(
+                    *outcome, wrote,
+                    "the completion outcome of {id}: {completed:?}"
+                );
+                return;
+            }
+            if std::time::Instant::now() > deadline {
+                panic!("the shell never completed {id}: {completed:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    world.cluster.deliver_command(
+        &SessionCommand {
+            command_id: "cmd-unsupported".to_string(),
+            peripheral_id: "fake-kickr".to_string(),
+            action: "start_ride".to_string(),
+            value: None,
+            fence: 3,
+            requested_at_ms: EPOCH_MS as i64,
+        },
+        3,
+    );
+    wait_completed(&world.cluster, "cmd-unsupported", false);
+    world.cluster.deliver_command(
+        &SessionCommand {
+            command_id: "cmd-bad-value".to_string(),
+            peripheral_id: "fake-kickr".to_string(),
+            action: "set_target".to_string(),
+            value: Some(70_000),
+            fence: 3,
+            requested_at_ms: EPOCH_MS as i64,
+        },
+        3,
+    );
+    wait_completed(&world.cluster, "cmd-bad-value", false);
+    let events = world.cluster.noted_events();
+    assert!(
+        events.iter().any(|(kind, _, _, reason)| {
+            *kind == ClusterLogKind::CommandRefused
+                && reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("verdict=unsupported_action"))
+        }),
+        "the unsupported action is logged: {events:?}"
+    );
+    assert!(
+        events.iter().any(|(kind, _, _, reason)| {
+            *kind == ClusterLogKind::CommandRefused
+                && reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("verdict=bad_value"))
+        }),
+        "the bad value is logged: {events:?}"
+    );
+
+    let _ = bare.shell.set_gear(1);
     world.shell.shutdown();
+    // A command delivered after the lane is gone is dropped quietly.
+    assert!(world.cluster.deliver_command(
+        &SessionCommand {
+            command_id: "cmd-after-shutdown".to_string(),
+            peripheral_id: "fake-kickr".to_string(),
+            action: "set_target".to_string(),
+            value: Some(170),
+            fence: 3,
+            requested_at_ms: EPOCH_MS as i64,
+        },
+        3,
+    ));
     bare.shell.shutdown();
+}
+
+/// G: a host without a local control entry still routes its target to the
+/// foreign owner of the trainer lease (the lease scan fallback).
+#[test]
+fn g_host_without_local_control_routes_to_the_foreign_trainer_lease() {
+    let world = world("route-fallback");
+    let mut session = remote_owned_session();
+    session.leases[0].peripheral_id = "remote-kickr".to_string();
+    world.cluster.set_session(Some(session));
+    world.shell.scan_devices(50).expect("the scan settles");
+    world
+        .shell
+        .pair_device("fake-kickr")
+        .expect("the trainer pairs");
+    world
+        .shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("choose the starter");
+    world.shell.go(None).expect("GO starts the ride");
+    world.shell.step_scale(1).expect("the scaled intent");
+    let command = world
+        .cluster
+        .sent_commands()
+        .last()
+        .expect("the target was routed to the foreign lease")
+        .clone();
+    assert_eq!(command.peripheral_id, "remote-kickr");
+    assert_eq!(command.action, "set_target");
+    world.shell.shutdown();
 }
 
 /// E: a routed target whose ack is lost times out after the budget, the

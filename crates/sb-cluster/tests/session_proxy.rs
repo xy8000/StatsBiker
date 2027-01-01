@@ -33,7 +33,7 @@ use sb_ports::cluster_session::{
     PublishedPeripheral, SessionCommand,
 };
 use sb_ports::{
-    ClusterCommandSink, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
+    ClusterCommandSink, ClusterLogKind, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
     ClusterTrustStorePort, PeerAdvert, short_id,
 };
 use sb_testkit::{
@@ -794,6 +794,66 @@ fn clu16_owner_write_failure_and_timeout_ack_write_failed() {
     assert_eq!(failed.verdict, WriteVerdict::WriteFailed);
 }
 
+/// Issue 734: a routed command whose owner cannot take a permit (the pair's
+/// Mirror is never a permit holder) is acknowledged `NoPermit`, and the sink
+/// never sees it.
+#[test]
+fn clu16_pair_mirror_owner_command_is_acknowledged_no_permit() {
+    let hub = node_with(HUB, "LP-XPS 15", ClusterPlatform::Laptop, 11_000_000);
+    let left = node_with(LEFT, "Pixel 8", ClusterPlatform::Phone, 11_000_000);
+    pair(&hub, &left);
+    assert!(wait_members(&[&hub, &left], 2, 15_000));
+    assert!(wait_main(&[&hub, &left], HUB, 8_000));
+    left.service
+        .publish_peripherals(&[peripheral("h1", "trainer", PeripheralCapability::Control)]);
+    assert!(
+        wait_until(3_000, || owner_of(&left, "h1").as_deref() == Some(LEFT)
+            && owner_of(&hub, "h1").as_deref() == Some(LEFT)),
+        "the mirror owns the trainer: left={:?} hub={:?}",
+        left.session_state().leases,
+        hub.session_state().leases
+    );
+    struct RecordingSink(Arc<Mutex<Vec<(String, u64)>>>);
+    impl ClusterCommandSink for RecordingSink {
+        fn command(&self, command: &SessionCommand, fence: u64) {
+            if let Ok(mut seen) = self.0.lock() {
+                seen.push((command.command_id.clone(), fence));
+            }
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    left.service
+        .set_command_sink(Arc::new(RecordingSink(Arc::clone(&seen))));
+    let controller = hub.service.session_handle();
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-pair".to_string(),
+        peripheral_id: "h1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(160),
+        fence: 0,
+        requested_at_ms: 20_000_000,
+    });
+    assert!(
+        wait_until(5_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-pair")),
+        "the mirror's refusal answers the controller"
+    );
+    let ack = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-pair")
+        .expect("the refusal ack");
+    assert_eq!(ack.verdict, WriteVerdict::NoPermit);
+    assert!(
+        seen.lock()
+            .map(|seen| seen.iter().all(|(id, _)| id != "cmd-pair"))
+            .unwrap_or(false),
+        "a refused permit never reaches the sink"
+    );
+}
+
 /// Issue 734: a routed command arriving at the owner with no sink installed
 /// is acknowledged `WriteFailed` (never `Allowed`), and one arriving with
 /// quorum but no active permit asks for one on demand and hands the command
@@ -894,4 +954,71 @@ fn clu16_owner_door_without_sink_and_with_on_demand_permit() {
         "the sink received the command under a granted fence"
     );
     assert_eq!(ask.fence, fence);
+
+    // A named event pushed by the shell lands in the service's cluster log;
+    // an unknown completion id is ignored.
+    hub.service.note_event(
+        ClusterLogKind::DesiredProposed,
+        "LP-XPS 15",
+        Some("scale"),
+        Some("value=100"),
+    );
+    assert!(
+        wait_until(2_000, || hub.service.cluster_log().iter().any(|entry| {
+            entry.kind == ClusterLogKind::DesiredProposed
+                && entry.state.as_deref() == Some("scale")
+                && entry.reason.as_deref() == Some("value=100")
+        })),
+        "the named event is in the ring: {:?}",
+        hub.service.cluster_log()
+    );
+    hub.service.complete_command("cmd-unknown-completion", true);
+
+    // No active permit and a stale non-zero fence: the on-demand grant carries
+    // a different fence, so the command is refused at the door.
+    let released = hub
+        .service
+        .session_handle()
+        .release_permit("t1")
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the release answers");
+    let _ = released;
+    assert!(
+        wait_until(5_000, || {
+            hub.session_state()
+                .leases
+                .iter()
+                .find(|lease| lease.peripheral_id == "t1")
+                .is_some_and(|lease| lease.active_permit.is_none())
+        }),
+        "the permit is released on the owner: {:?}",
+        hub.session_state().leases
+    );
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-fence".to_string(),
+        peripheral_id: "t1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(170),
+        fence: 987_654,
+        requested_at_ms: 20_000_200,
+    });
+    assert!(
+        wait_until(5_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-fence")),
+        "the stale fence on a new permit is acknowledged"
+    );
+    let stale = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-fence")
+        .expect("the stale ack");
+    assert_eq!(stale.verdict, WriteVerdict::FenceMismatch);
+    assert!(
+        seen.lock()
+            .map(|seen| seen.iter().all(|(id, _)| id != "cmd-fence"))
+            .unwrap_or(false),
+        "a fence mismatch never reaches the sink"
+    );
 }

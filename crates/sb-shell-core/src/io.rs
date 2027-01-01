@@ -297,7 +297,7 @@ fn detached() -> PortError {
 struct CommandJob {
     command_id: String,
     fence: u64,
-    watts: u16,
+    watts: sb_domain::Watt,
 }
 
 struct SetpointSlot {
@@ -358,13 +358,7 @@ impl SetpointLane {
                             sink.complete(IoCompletion::Target { ticket, outcome });
                         }
                         Job::Command(job) => {
-                            let outcome = match sb_domain::workout::Watt::new(job.watts) {
-                                Ok(watts) => access.with(|trainer| trainer.set_target(watts)),
-                                Err(_) => Err(PortError::Rejected {
-                                    code: 0,
-                                    permanent: false,
-                                }),
-                            };
+                            let outcome = access.with(|trainer| trainer.set_target(job.watts));
                             sink.complete(IoCompletion::CommandTarget {
                                 command_id: job.command_id,
                                 fence: job.fence,
@@ -395,7 +389,7 @@ impl SetpointLane {
     }
 
     /// Issue 734: hand one routed command write to the same trainer writer.
-    fn submit_command(&self, command_id: String, fence: u64, watts: u16) {
+    fn submit_command(&self, command_id: String, fence: u64, watts: sb_domain::Watt) {
         let mut guard = self.slot.lock().unwrap_or_else(poisoned);
         guard.command = Some(CommandJob {
             command_id,
@@ -751,7 +745,7 @@ impl Io {
     /// Issue 734: write one accepted routed command on this member's trainer
     /// through the same setpoint writer; the outcome posts
     /// `IoCompletion::CommandTarget`.
-    pub fn submit_command_target(&self, command_id: String, fence: u64, watts: u16) {
+    pub fn submit_command_target(&self, command_id: String, fence: u64, watts: sb_domain::Watt) {
         self.setpoint.submit_command(command_id, fence, watts);
     }
 

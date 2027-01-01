@@ -1301,6 +1301,18 @@ mod checksum_guard_tests {
     use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
     #[test]
+    fn scale_percent_reads_the_selected_ride_and_none_while_idle() {
+        let mut host = SessionHost::new(WorkoutLibrary::starter(), SessionSettings::default());
+        assert_eq!(host.scale_percent(), None, "idle has no scale");
+        host.choose("starter-sweet-spot-3x20").unwrap();
+        assert_eq!(
+            host.scale_percent(),
+            Some(100),
+            "the selected ride's scale percentage"
+        );
+    }
+
+    #[test]
     fn a_plan_mutated_after_the_preview_is_refused_at_start() {
         let mut host = SessionHost::new(WorkoutLibrary::starter(), SessionSettings::default());
         let preview = host.choose("starter-sweet-spot-3x20").unwrap();
