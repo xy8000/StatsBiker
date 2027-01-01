@@ -180,7 +180,9 @@ impl ReplicationEngine {
     }
 
     /// The payload-free notes of this lane (diagnostics; never carries a
-    /// payload or a secret).
+    /// payload or a secret). Published into the service state after every
+    /// step (#766) so they outlive the worker and reach the diagnostics
+    /// export.
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -762,8 +764,21 @@ impl ReplicationEngine {
         if self.notes.len() >= 64 {
             self.notes.remove(0);
         }
-        self.notes.push(note);
+        self.notes.push(clamp_note(note));
     }
+}
+
+/// Clamp one lane note to at most 256 chars (#766): a store error text can
+/// never bloat the diagnostics export. Cuts at a char boundary and appends
+/// `…` when truncated.
+fn clamp_note(note: String) -> String {
+    const NOTE_MAX_CHARS: usize = 256;
+    if note.chars().count() <= NOTE_MAX_CHARS {
+        return note;
+    }
+    let mut clamped: String = note.chars().take(NOTE_MAX_CHARS - 1).collect();
+    clamped.push('…');
+    clamped
 }
 
 /// The destination whose OS-keystore credential a just-applied `link` record
@@ -1987,5 +2002,18 @@ mod tests {
                 .iter()
                 .any(|note| note.contains("key release"))
         );
+    }
+
+    #[test]
+    fn issue766_a_long_lane_note_is_clamped_to_256_chars() {
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let long = format!("{}payload", "ä".repeat(300));
+        engine.note(long);
+        let clamped = &engine.notes()[0];
+        assert_eq!(clamped.chars().count(), 256);
+        assert!(clamped.ends_with('…'));
+        let exact = "x".repeat(256);
+        engine.note(exact.clone());
+        assert_eq!(engine.notes()[1], exact, "256 chars stay unchanged");
     }
 }

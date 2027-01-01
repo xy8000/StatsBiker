@@ -14,9 +14,11 @@
 //! vocabulary.
 
 /// One entry of the diagnostics report (BE-78, DEV-10): an entry word (e.g.
-/// `build`, `schema`, `storage`, `capability`, `connection_log`, `sync`) and
-/// its ordered `(key, value)` fields. Every value is the canonical string the
-/// export prints; an absent value is the empty string.
+/// `build`, `schema`, `storage`, `capability`, `connection_log`,
+/// `cluster_advert`, `cluster_reach`, `cluster_link`, `cluster_event`,
+/// `cluster_frame`, `cluster_note`, `sync`) and its ordered `(key, value)`
+/// fields. Every value is the canonical string the export prints; an absent
+/// value is the empty string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiagnosticsReportEntry {
     /// The entry word (`build`, `schema`, `storage`, `capability`,
