@@ -102,6 +102,8 @@ export interface WideParts {
   bar: HTMLDivElement;
   /** The bottom-bar peripheral chips (CS-13, CLU-19); hidden when the inventory has none. */
   chips: HTMLDivElement;
+  /** The right cluster of the wide footer: stepper + the one ERG|SIM switch (issue 789). */
+  barEnd: HTMLDivElement;
   railContent: HTMLDivElement;
   railNotice: Notice;
   railCount: HTMLSpanElement;

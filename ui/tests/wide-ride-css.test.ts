@@ -52,15 +52,28 @@ describe("wide L03 Ride — Workout.css", () => {
 
   it("places the next | pause bar, the scale stepper and the one mode switch in the wide bottom bar", () => {
     expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__actions");
-    // Issue 715 (NFR-63): the actions box never shrinks below its content
-    // width and the chips block shrinks and wraps, so Next/Pause stay 44 px
-    // tall at 1200 px. Issue 733: the box grows into free space so the
-    // stepper, chips and mode switch stay right-anchored at the bar's right
-    // end, and the secondary slot keeps the master's 132 px constant.
+    // Issue 789: equal side clusters centre the chips on the bar's midpoint
+    // (flex 1 1 0 + min-inline-size: max-content keeps the actions box out of
+    // the bottom bar's min-inline-size: 0 shrink at 1200 px); the right
+    // cluster grows only while the chips are shown, the stepper sits 16 px
+    // right of the chips (margin-inline-end: auto) and ERG|SIM keeps the end;
+    // the secondary slot keeps the master's 132 px constant.
     const actions =
       /\.sb-screen-workout__wide-bar \.sb-screen-workout__actions\s*\{([^}]*)\}/.exec(css)?.[1] ??
       "";
-    expect(actions).toContain("flex: 1 0 auto");
+    expect(actions).toContain("flex: 1 1 0");
+    expect(actions).toContain("min-inline-size: max-content");
+    const barEnd = /\.sb-screen-workout__wide-bar-end\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(barEnd).toContain("display: flex");
+    expect(barEnd).toContain("gap: var(--space-4)");
+    expect(barEnd).toContain("justify-content: flex-end");
+    expect(barEnd).toContain("min-inline-size: max-content");
+    expect(css).toMatch(
+      /\.sb-screen-workout__chips:not\(\[hidden\]\)\s*~\s*\.sb-screen-workout__wide-bar-end\s*\{[^}]*flex:\s*1 1 0/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-workout__wide-bar-end > \.sb-screen-workout__scale,\s*\.sb-screen-workout__wide-bar-end > \.sb-screen-workout__free-stepper\s*\{[^}]*margin-inline-end:\s*auto/
+    );
     expect(css).toMatch(
       /\.sb-screen-workout__wide-bar \.sb-screen-workout__actions \.sb-bottom-bar-two-action__slot-secondary\s*\{[^}]*flex:\s*0 0 132px/
     );
@@ -68,6 +81,7 @@ describe("wide L03 Ride — Workout.css", () => {
       /\.sb-screen-workout__wide-bar \.sb-screen-workout__mode\s*\{[^}]*border-color:\s*var\(--color-border-strong\)/
     );
     expect(css).toMatch(/\.sb-screen-workout__chips\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.sb-screen-workout__chips\s*\{[^}]*justify-content:\s*center/);
     expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__mode");
     expect(css).toMatch(
       /\.sb-screen-workout\[data-layout="wide"\] \.sb-screen-workout__mode[\s\S]*?min-block-size:\s*var\(--density-target-min\)/

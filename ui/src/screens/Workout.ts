@@ -121,7 +121,8 @@
 //     ScaleStepper (hidden on a free ride, WKT-29) and the one ERG|SIM
 //     SegmentedControl (style-guide §20 rule 2: the mode switch appears
 //     exactly once — in the wide block it sits in the bar) at the right end,
-//     scale control beside the mode switch (operator report 2026-12-20);
+//     scale control right of the centred chips, mode switch at the right end
+//     (operator report 2026-12-20; issue 789);
 //   - the wide paused state: the same DSN-14 card (DialogForm 406 wide,
 //     centred) over the frozen wide screen;
 //   - the free ride (WKT-26, operator decisions 2026-12-20; issue 348): the
@@ -1084,25 +1085,27 @@ export class ScreenWorkout extends SbElement {
     }
     ensureChildren(wide.chart, freeRide ? [wide.panel] : [wide.panel, wide.overview]);
 
-    // The footer: Next | Pause at the left, the stepper beside the one
-    // ERG|SIM switch at the right (operator report 2026-12-20: the scale
-    // control moves out of the topbar into the footer). A free ride has no
-    // scale control (WKT-29); its manual target or resistance stepper takes
-    // the same slot — as the gear stepper does on a planned ride in SIM
+    // The footer (issue 789): Next | Pause at the left, the cluster chips
+    // centred on the bar, the stepper right of the chips and the one ERG|SIM
+    // switch at the right end (operator report 2026-12-20: the scale control
+    // moved out of the topbar into the footer). A free ride has no scale
+    // control (WKT-29); its manual target or resistance stepper takes the
+    // same slot — as the gear stepper does on a planned ride in SIM
     // (issue 346).
-    const barChildren: HTMLElement[] = [parts.actions];
+    const endChildren: HTMLElement[] = [];
     if (!freeRide && mode === "sim") {
-      if (hasResistance) barChildren.push(parts.freeStepper);
+      if (hasResistance) endChildren.push(parts.freeStepper);
     } else if (!freeRide) {
-      barChildren.push(parts.scale);
+      endChildren.push(parts.scale);
     } else if (hasGearStepper) {
-      barChildren.push(parts.freeStepper);
+      endChildren.push(parts.freeStepper);
     }
-    // The cluster chips sit at the right beside the mode switch (DSN-10: the
-    // chips row is the during-ride surface; hidden while the inventory is
-    // empty, so a standalone ride keeps the bar it always had).
-    barChildren.push(wide.chips, parts.mode);
-    ensureChildren(wide.bar, barChildren);
+    endChildren.push(parts.mode);
+    ensureChildren(wide.barEnd, endChildren);
+    // The cluster chips sit centred between the two side clusters (DSN-10:
+    // the chips row is the during-ride surface; hidden while the inventory
+    // is empty, so a standalone ride keeps the bar it always had).
+    ensureChildren(wide.bar, [parts.actions, wide.chips, wide.barEnd]);
     ensureChildren(wide.body, [wide.stats, wide.chart]);
     this.replaceChildren(wide.top, wide.body, wide.bar, parts.scrim);
   }
@@ -1177,6 +1180,9 @@ export class ScreenWorkout extends SbElement {
     chips.className = "sb-screen-workout__chips";
     chips.hidden = true;
 
+    const barEnd = document.createElement("div");
+    barEnd.className = "sb-screen-workout__wide-bar-end";
+
     // The reserved notice rail's content (§9.6, NTC-04): one Notice row, the
     // `N open` queue count and the two fixed action slots Pause then Sim.
     const railContent = document.createElement("div");
@@ -1219,6 +1225,7 @@ export class ScreenWorkout extends SbElement {
       overview,
       bar,
       chips,
+      barEnd,
       railContent,
       railNotice,
       railCount,
