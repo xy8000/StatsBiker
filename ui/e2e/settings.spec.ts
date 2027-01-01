@@ -214,7 +214,7 @@ test("the compact Settings shows five sections with five cards and nine pref row
   ]);
   await expect(devicesSection.locator(".sb-pref-row-phone__value")).toHaveText([
     "3 paired · BLE available",
-    "1 paired · 1 connected"
+    "1 paired · 1 connected · synced"
   ]);
   const devices = page.locator(".sb-screen-settings__paired-devices");
   await expect(devices).toHaveAttribute("action", "openDevices");
@@ -1434,4 +1434,21 @@ test("the backup and restore flow renders in the wide Settings at 1440 px", asyn
   ).toEqual([]);
   await page.locator("sb-backup-flow .sb-backup-flow__cancel").click();
   await expect(page.locator("sb-backup-flow")).toHaveCount(0);
+});
+
+test("a broken cluster read shows `Could not read` on the Settings Cluster row and opens the Cluster screen with its error state (issue 759)", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?route=settings&fixture=cluster-permission");
+  const row = page.locator(".sb-screen-settings__cluster");
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("data-state", "failed");
+  await expect(row.locator(".sb-pref-row-phone__value")).toHaveText("Could not read");
+  await row.click();
+  const cluster = page.locator("sb-screen-cluster");
+  await expect(cluster).toHaveAttribute("data-phase", "error");
+  const emptyState = cluster.locator("sb-empty-state");
+  await expect(emptyState).toHaveAttribute("title", "Could not read the cluster state");
+  await expect(emptyState).toHaveAttribute("action-label", "Retry");
 });

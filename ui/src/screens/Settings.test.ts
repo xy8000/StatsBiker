@@ -678,7 +678,7 @@ describe("Settings hub: five sections, five cards and nine rows (fresh store)", 
     expect(deviceRows.map(rowLabel)).toEqual(["Paired devices", "Cluster"]);
     expect(deviceRows.map(rowValue)).toEqual([
       "3 paired · BLE available",
-      "1 paired · 1 connected"
+      "1 paired · 1 connected · synced"
     ]);
     expect(deviceRows.map((element) => element.getAttribute("action"))).toEqual([
       SETTINGS_ACTIONS.openDevices,
@@ -2693,7 +2693,7 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
     const cluster = row(screen, "cluster");
     expect(cluster.hidden).toBe(false);
     expect(rowLabel(cluster)).toBe("Cluster");
-    expect(rowValue(cluster)).toBe("1 paired · 1 connected");
+    expect(rowValue(cluster)).toBe("1 paired · 1 connected · synced");
     expect(cluster.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
 
     // No inline control: the row itself is the only control.
@@ -2718,35 +2718,34 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
     expect(wide.querySelector(".sb-pref-row-wide__chevron")).toBeNull();
   });
 
-  it("keeps the rows and their section hidden until the reads arrive and ignores the row actions before then", async () => {
-    // A pending store read keeps the dto null: the row actions are ignored.
+  it("keeps the Cluster row and the DEVICES section standing from the first render; Paired devices still hides until devices_state answers", async () => {
     const mounted = mountScreen({ pendingReads: true });
     await flush();
     const screen = mounted.screen;
     const own = captureOwn(mounted);
     const sections = screen.querySelector(".sb-screen-settings__sections");
     expect(row(screen, "paired-devices").hidden).toBe(true);
-    expect(row(screen, "cluster").hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
+    const cluster = row(screen, "cluster");
+    expect(cluster.hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
     emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
     await flush();
     expect(own).toEqual([]);
     expect(screen.openDialog).toBeNull();
 
-    // With the dto rendered but a read not delivered the row stays hidden and
-    // its action is ignored; a delivered read shows it again. (The tolerant
-    // cluster read answers on its own, so its row is cleared with the others.)
+    // With the dto rendered and the Cluster read still unanswered the row
+    // shows `Checking…` and still routes to the Cluster screen (issue 759).
     Settings.update(measuredDto());
     await flush();
     screen.clusterInfo = null;
     await flush();
-    expect(row(screen, "paired-devices").hidden).toBe(true);
-    expect(row(screen, "cluster").hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
-    emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
+    expect(cluster.hidden).toBe(false);
+    expect(cluster.dataset.state).toBe("pending");
+    expect(rowValue(cluster)).toBe("Checking…");
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
+    click(cluster);
     await flush();
-    expect(own).toEqual([]);
-    expect(screen.openDialog).toBeNull();
+    expect(own).toContainEqual({ name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
 
     screen.devices = freshDevices();
     await flush();
@@ -2754,18 +2753,17 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
     expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
     click(cardAction(row(screen, "paired-devices")));
     await flush();
-    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openDevices, route: "pair" }]);
+    expect(own).toEqual([
+      { name: SETTINGS_ACTIONS.openCluster, route: "cluster" },
+      { name: SETTINGS_ACTIONS.openDevices, route: "pair" }
+    ]);
 
-    // A cleared read hides its row again — and with both rows hidden the whole
-    // DEVICES section hides (never an empty overline).
+    // Clearing the devices read hides only the paired row; the section stays.
     screen.devices = null;
     await flush();
     expect(row(screen, "paired-devices").hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(true);
-    emitAction(sections, { name: SETTINGS_ACTIONS.openDevices });
-    await flush();
-    expect(own).toHaveLength(1);
-    expect(screen.openDialog).toBeNull();
+    expect(row(screen, "cluster").hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>('[data-section="devices"]')?.hidden).toBe(false);
   });
 
   it("the Paired devices row emits the routed action: pair compact, devices wide", async () => {
@@ -2809,7 +2807,7 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
       "••••"
     ]);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
-    expect(rowValue(row(screen, "cluster"))).toBe("1 paired · 1 connected");
+    expect(rowValue(row(screen, "cluster"))).toBe("1 paired · 1 connected · synced");
 
     // UI-46: the capability read is one of the screen's reads — a failed
     // diagnostics read is the error state, never a guessed BLE line.
@@ -3564,7 +3562,6 @@ describe("settings screen — edge paths", () => {
       SETTINGS_ACTIONS.editRetention,
       SETTINGS_ACTIONS.openBackup,
       SETTINGS_ACTIONS.openDevices,
-      SETTINGS_ACTIONS.openCluster,
       SETTINGS_ACTIONS.backupNow,
       SETTINGS_ACTIONS.restoreBackup,
       SETTINGS_ACTIONS.deleteOld,
@@ -3583,6 +3580,11 @@ describe("settings screen — edge paths", () => {
     expect(mounted.screen.openDialog).toBeNull();
     expect(mounted.screen.backupFlowMode).toBeNull();
     expect(own).toEqual([]);
+    // The Cluster row is present from the first render and always routes
+    // (issue 759), even before the dto read answered.
+    emitAction(sections, { name: SETTINGS_ACTIONS.openCluster });
+    await flush();
+    expect(own).toEqual([{ name: SETTINGS_ACTIONS.openCluster, route: "cluster" }]);
   });
 
   it("reads an out-of-range whole number as no FTP and ignores a malformed policy row click", async () => {
@@ -3883,11 +3885,10 @@ describe("Settings live refresh (issue 692)", () => {
     expect(live.screen.retention?.policy).toBe("months6");
   });
 
-  it("keeps the last values and no error state when a poll read fails", async () => {
+  it("flips the Cluster row to failed on a failed poll and recovers on the next good tick", async () => {
     vi.useFakeTimers();
     const live = liveMounted();
     await flush();
-    const clusterBefore = live.screen.clusterInfo;
     live.setFail(true);
     await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS * 10);
     await flush();
@@ -3896,6 +3897,18 @@ describe("Settings live refresh (issue 692)", () => {
     expect(live.screen.dto?.ftpW).toBe(200);
     expect(live.screen.retention?.policy).toBe("keepForever");
     expect(live.screen.syncStatus).not.toBeNull();
-    expect(live.screen.clusterInfo).toBe(clusterBefore);
+    expect(live.screen.clusterInfo).toBeNull();
+    expect(live.screen.clusterReadFailed).toBe(true);
+    const cluster = row(live.screen, "cluster");
+    expect(cluster.hidden).toBe(false);
+    expect(cluster.dataset.state).toBe("failed");
+    expect(rowValue(cluster)).toBe("Could not read");
+
+    live.setFail(false);
+    await vi.advanceTimersByTimeAsync(SETTINGS_POLL_MS);
+    await flush();
+    expect(live.screen.clusterReadFailed).toBe(false);
+    expect(row(live.screen, "cluster").dataset.state).toBe("ready");
+    expect(rowValue(row(live.screen, "cluster"))).toBe("1 paired · 1 connected · synced");
   });
 });

@@ -758,6 +758,13 @@
   align-items: stretch;
 }
 
+/* issue 759: the Cluster row's broken state (same tone as the Sync screen's
+ * rejected credential value). */
+.sb-screen-settings__cluster[data-state="failed"] .sb-pref-row-phone__value,
+.sb-screen-settings__cluster[data-state="failed"] .sb-pref-row-wide__value {
+  color: var(--color-status-danger);
+}
+
 .sb-screen-settings__error {
   padding-block: var(--space-5);
   padding-inline: var(--grid-margin);

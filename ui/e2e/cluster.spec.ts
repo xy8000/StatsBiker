@@ -1118,7 +1118,7 @@ test("Settings reaches the cluster route and walks back", async ({ page }) => {
   const row = page.locator("sb-laptop-shell .sb-screen-settings__cluster");
   await expect(row).toBeVisible();
   await expect(row).toContainText("Cluster");
-  await expect(row).toContainText("1 paired · 1 connected");
+  await expect(row).toContainText("1 paired · 1 connected · synced");
   await expect(row).toHaveAttribute("action", "openCluster");
   await expect(row).toHaveAttribute("role", "button");
   await row.click();
