@@ -20,10 +20,11 @@
 
 #![cfg(feature = "session")]
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sb_cluster::session::PermitOutcome;
+use sb_cluster::session::{PermitOutcome, SessionLaneHandle};
 use sb_cluster::test_support::StepClock;
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_domain::cluster_session::WriteVerdict;
@@ -32,8 +33,8 @@ use sb_ports::cluster_session::{
     PublishedPeripheral, SessionCommand,
 };
 use sb_ports::{
-    ClusterPlatform, ClusterServicePort, ClusterTransportKind, ClusterTrustStorePort, PeerAdvert,
-    short_id,
+    ClusterCommandSink, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
+    ClusterTrustStorePort, PeerAdvert, short_id,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -460,6 +461,31 @@ fn clu16_routed_commands_reach_the_owner_and_are_acknowledged_back_nfr47() {
     let owner = hub.service.session_handle();
     let controller = left.service.session_handle();
 
+    // Issue 734: the owner's shell writes each accepted command and reports the
+    // outcome; the ack follows the trainer's acknowledgement.
+    #[derive(Clone)]
+    struct RecordingSink {
+        handle: SessionLaneHandle,
+        wrote: Arc<AtomicBool>,
+        seen: Arc<Mutex<Vec<(String, u64)>>>,
+    }
+    impl ClusterCommandSink for RecordingSink {
+        fn command(&self, command: &SessionCommand, fence: u64) {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((command.command_id.clone(), fence));
+            }
+            self.handle
+                .complete_command(&command.command_id, self.wrote.load(Ordering::SeqCst));
+        }
+    }
+    let wrote = Arc::new(AtomicBool::new(true));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    hub.service.set_command_sink(Arc::new(RecordingSink {
+        handle: owner.clone(),
+        wrote: Arc::clone(&wrote),
+        seen: Arc::clone(&seen),
+    }));
+
     let PermitOutcome::Granted(permit) = owner
         .request_permit("t1")
         .recv_timeout(Duration::from_secs(8))
@@ -522,6 +548,33 @@ fn clu16_routed_commands_reach_the_owner_and_are_acknowledged_back_nfr47() {
     assert_eq!(last.owner_device_id, HUB);
     assert_eq!(last.fence, last_fence);
     assert!(
+        wait_until(2_000, || {
+            let controller_log = left.service.cluster_log();
+            let owner_log = hub.service.cluster_log();
+            let sent = controller_log
+                .iter()
+                .any(|entry| entry.kind.word() == "commandSent");
+            let acked = controller_log
+                .iter()
+                .any(|entry| entry.kind.word() == "commandAcked");
+            let written = owner_log
+                .iter()
+                .any(|entry| entry.kind.word() == "commandWritten");
+            sent && acked && written
+        }),
+        "the command round trip leaves commandSent/commandAcked on the controller and commandWritten on the owner: controller={:?} owner={:?}",
+        left.service.cluster_log(),
+        hub.service.cluster_log()
+    );
+    assert!(
+        seen.lock()
+            .map(|seen| seen
+                .iter()
+                .any(|(id, fence)| id == "cmd-99" && *fence == permit.fence))
+            .unwrap_or(false),
+        "the owner's sink received cmd-99 under the permit fence"
+    );
+    assert!(
         last.at_ms >= 20_000_099,
         "the ack carries the owner's instant: {}",
         last.at_ms
@@ -560,6 +613,12 @@ fn clu16_routed_commands_reach_the_owner_and_are_acknowledged_back_nfr47() {
         .expect("the refusal ack");
     assert_eq!(refused.verdict, WriteVerdict::FenceMismatch);
     assert_eq!(refused.owner_device_id, HUB);
+    assert!(
+        seen.lock()
+            .map(|seen| seen.iter().all(|(id, _)| id != "cmd-stale"))
+            .unwrap_or(false),
+        "a stale fence is refused at the door: the sink is never called"
+    );
 
     // A command for a peripheral nobody published is refused at once.
     controller.send_command(&SessionCommand {
@@ -619,4 +678,220 @@ fn clu16_routed_commands_reach_the_owner_and_are_acknowledged_back_nfr47() {
         .expect("the local ack");
     assert_eq!(local.verdict, WriteVerdict::Allowed);
     assert_eq!(local.owner_device_id, HUB);
+}
+
+/// Issue 734: an accepted routed command whose owner reports a failed write
+/// (or reports nothing inside the budget) is acknowledged `WriteFailed`, never
+/// `Allowed`.
+#[test]
+fn clu16_owner_write_failure_and_timeout_ack_write_failed() {
+    let (hub, left, _right) = three_nodes(734);
+    hub.service
+        .publish_peripherals(&[peripheral("t1", "trainer", PeripheralCapability::Control)]);
+    assert!(
+        wait_until(3_000, || owner_of(&hub, "t1").as_deref() == Some(HUB)
+            && owner_of(&left, "t1").as_deref() == Some(HUB)),
+        "the trainer row reaches the phone: hub={:?} left={:?}",
+        hub.session_state().leases,
+        left.session_state().leases
+    );
+    let owner = hub.service.session_handle();
+    let controller = left.service.session_handle();
+    let PermitOutcome::Granted(permit) = owner
+        .request_permit("t1")
+        .recv_timeout(Duration::from_secs(8))
+        .expect("the owner's permit request answers")
+    else {
+        panic!("a quorum of 2 of 3 grants the owner's permit");
+    };
+
+    // A sink that never reports the outcome: the owner's write budget expires.
+    struct SilentSink {
+        handle: SessionLaneHandle,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+    impl ClusterCommandSink for SilentSink {
+        fn command(&self, command: &SessionCommand, _fence: u64) {
+            let _ = self.handle;
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push(command.command_id.clone());
+            }
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    hub.service.set_command_sink(Arc::new(SilentSink {
+        handle: owner.clone(),
+        seen: Arc::clone(&seen),
+    }));
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-silent".to_string(),
+        peripheral_id: "t1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(180),
+        fence: permit.fence,
+        requested_at_ms: 20_000_000,
+    });
+    assert!(
+        wait_until(5_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-silent")),
+        "the silent write times out into an ack"
+    );
+    let silent = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-silent")
+        .expect("the timeout ack");
+    assert_eq!(silent.verdict, WriteVerdict::WriteFailed);
+    assert!(
+        seen.lock()
+            .map(|seen| seen.iter().any(|id| id == "cmd-silent"))
+            .unwrap_or(false),
+        "the sink received the accepted command before the timeout"
+    );
+
+    // A sink that reports a failed trainer write answers WriteFailed.
+    struct FailingSink(SessionLaneHandle);
+    impl ClusterCommandSink for FailingSink {
+        fn command(&self, command: &SessionCommand, _fence: u64) {
+            self.0.complete_command(&command.command_id, false);
+        }
+    }
+    hub.service
+        .set_command_sink(Arc::new(FailingSink(owner.clone())));
+    let fence = match owner.permit("t1") {
+        Some(held) if owner.write_gate("t1").is_some_and(|gate| gate.allowed()) => held.fence,
+        _ => match owner
+            .request_permit("t1")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request answers")
+        {
+            PermitOutcome::Granted(granted) => granted.fence,
+            other => panic!("the owner asks for a fresh permit: {other:?}"),
+        },
+    };
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-failed".to_string(),
+        peripheral_id: "t1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(185),
+        fence,
+        requested_at_ms: 20_000_500,
+    });
+    assert!(
+        wait_until(1_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-failed")),
+        "the failed write is acknowledged"
+    );
+    let failed = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-failed")
+        .expect("the failure ack");
+    assert_eq!(failed.verdict, WriteVerdict::WriteFailed);
+}
+
+/// Issue 734: a routed command arriving at the owner with no sink installed
+/// is acknowledged `WriteFailed` (never `Allowed`), and one arriving with
+/// quorum but no active permit asks for one on demand and hands the command
+/// to the sink under the granted fence.
+#[test]
+fn clu16_owner_door_without_sink_and_with_on_demand_permit() {
+    let (hub, left, _right) = three_nodes(735);
+    hub.service
+        .publish_peripherals(&[peripheral("t1", "trainer", PeripheralCapability::Control)]);
+    assert!(
+        wait_until(3_000, || owner_of(&hub, "t1").as_deref() == Some(HUB)
+            && owner_of(&left, "t1").as_deref() == Some(HUB)),
+        "the trainer row reaches the phone: hub={:?} left={:?}",
+        hub.session_state().leases,
+        left.session_state().leases
+    );
+    let controller = left.service.session_handle();
+
+    // No sink on the owner: an accepted command has nowhere to be written.
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-no-sink".to_string(),
+        peripheral_id: "t1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(150),
+        fence: 0,
+        requested_at_ms: 20_000_000,
+    });
+    assert!(
+        wait_until(5_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-no-sink")),
+        "the no-sink command is acknowledged"
+    );
+    let no_sink = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-no-sink")
+        .expect("the no-sink ack");
+    assert_eq!(
+        no_sink.verdict,
+        WriteVerdict::WriteFailed,
+        "no sink is never Allowed"
+    );
+
+    // Quorum with no permit held: the owner asks on demand and the sink sees
+    // the granted fence.
+    #[derive(Clone)]
+    struct RecordingSink {
+        handle: SessionLaneHandle,
+        seen: Arc<Mutex<Vec<(String, u64)>>>,
+    }
+    impl ClusterCommandSink for RecordingSink {
+        fn command(&self, command: &SessionCommand, fence: u64) {
+            if let Ok(mut seen) = self.seen.lock() {
+                seen.push((command.command_id.clone(), fence));
+            }
+            self.handle.complete_command(&command.command_id, true);
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    hub.service.set_command_sink(Arc::new(RecordingSink {
+        handle: hub.service.session_handle(),
+        seen: Arc::clone(&seen),
+    }));
+    controller.send_command(&SessionCommand {
+        command_id: "cmd-ask".to_string(),
+        peripheral_id: "t1".to_string(),
+        action: "set_target".to_string(),
+        value: Some(160),
+        fence: 0,
+        requested_at_ms: 20_000_100,
+    });
+    assert!(
+        wait_until(5_000, || controller
+            .command_acks()
+            .iter()
+            .any(|ack| ack.command_id == "cmd-ask")),
+        "the on-demand permit answers the command"
+    );
+    let ask = controller
+        .command_acks()
+        .into_iter()
+        .find(|ack| ack.command_id == "cmd-ask")
+        .expect("the ask ack");
+    assert_eq!(ask.verdict, WriteVerdict::Allowed);
+    let fence = seen
+        .lock()
+        .ok()
+        .and_then(|seen| {
+            seen.iter()
+                .find(|(id, _)| id == "cmd-ask")
+                .map(|(_, fence)| *fence)
+        })
+        .unwrap_or_default();
+    assert!(
+        fence > 0,
+        "the sink received the command under a granted fence"
+    );
+    assert_eq!(ask.fence, fence);
 }

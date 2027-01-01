@@ -139,6 +139,20 @@ impl RunningWorkout {
 }
 
 impl SessionHost {
+    /// Issue 734: the running (or selected) ride's current scale percentage,
+    /// `None` while no ride exists. The host reconciles a desired `scale`
+    /// against this instead of the position it published last tick.
+    pub fn scale_percent(&self) -> Option<u16> {
+        match self.state {
+            SessionState::Running => self.running.as_ref().map(|running| running.scale.percent()),
+            SessionState::Selected => self
+                .selected
+                .as_ref()
+                .map(|selected| selected.scale.percent()),
+            _ => None,
+        }
+    }
+
     /// The whole flow in one frame, with the live read model while running.
     ///
     /// On a running ride this observes the executing interval at the current

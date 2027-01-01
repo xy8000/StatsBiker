@@ -46,6 +46,13 @@ pub enum IoCompletion {
         ticket: TargetTicket,
         outcome: Result<Ack, PortError>,
     },
+    /// Issue 734: the outcome of one routed command write the owner's shell
+    /// performed on its trainer; the cluster ack follows it.
+    CommandTarget {
+        command_id: String,
+        fence: u64,
+        outcome: Result<Ack, PortError>,
+    },
     Reconnect {
         job: ReconnectJob,
         result: ReconnectResult,
@@ -285,8 +292,19 @@ fn detached() -> PortError {
     PortError::Unavailable("the trainer port moved into the shell's I/O layer")
 }
 
+/// One routed command write handed to the setpoint lane (issue 734): the
+/// command id whose ack waits for the outcome and the permit fence written at.
+struct CommandJob {
+    command_id: String,
+    fence: u64,
+    watts: u16,
+}
+
 struct SetpointSlot {
     pending: Option<TargetTicket>,
+    /// Issue 734: a routed command write for the owner's trainer; it waits
+    /// beside the target slot and is never dropped by a newer target.
+    command: Option<CommandJob>,
     running: bool,
     stopped: bool,
 }
@@ -302,6 +320,7 @@ impl SetpointLane {
     fn start(access: Arc<TrainerAccess>, sink: Arc<dyn LaneSink>) -> Self {
         let slot = Arc::new(Mutex::new(SetpointSlot {
             pending: None,
+            command: None,
             running: false,
             stopped: false,
         }));
@@ -313,9 +332,13 @@ impl SetpointLane {
             .name("sb-setpoint".into())
             .spawn(move || {
                 loop {
-                    let ticket = {
+                    enum Job {
+                        Target(TargetTicket),
+                        Command(CommandJob),
+                    }
+                    let job = {
                         let mut guard = worker_slot.lock().unwrap_or_else(poisoned);
-                        while guard.pending.is_none() && !guard.stopped {
+                        while guard.pending.is_none() && guard.command.is_none() && !guard.stopped {
                             guard = worker_wake.wait(guard).unwrap_or_else(poisoned);
                         }
                         if guard.stopped {
@@ -323,10 +346,32 @@ impl SetpointLane {
                             return;
                         }
                         guard.running = true;
-                        guard.pending.take().expect("a pending target exists")
+                        if let Some(ticket) = guard.pending.take() {
+                            Job::Target(ticket)
+                        } else {
+                            Job::Command(guard.command.take().expect("a pending command exists"))
+                        }
                     };
-                    let outcome = access.with(|trainer| trainer.set_target(ticket.target));
-                    sink.complete(IoCompletion::Target { ticket, outcome });
+                    match job {
+                        Job::Target(ticket) => {
+                            let outcome = access.with(|trainer| trainer.set_target(ticket.target));
+                            sink.complete(IoCompletion::Target { ticket, outcome });
+                        }
+                        Job::Command(job) => {
+                            let outcome = match sb_domain::workout::Watt::new(job.watts) {
+                                Ok(watts) => access.with(|trainer| trainer.set_target(watts)),
+                                Err(_) => Err(PortError::Rejected {
+                                    code: 0,
+                                    permanent: false,
+                                }),
+                            };
+                            sink.complete(IoCompletion::CommandTarget {
+                                command_id: job.command_id,
+                                fence: job.fence,
+                                outcome,
+                            });
+                        }
+                    }
                     let mut guard = worker_slot.lock().unwrap_or_else(poisoned);
                     guard.running = false;
                     worker_wake.notify_all();
@@ -349,9 +394,20 @@ impl SetpointLane {
         self.wake.notify_all();
     }
 
+    /// Issue 734: hand one routed command write to the same trainer writer.
+    fn submit_command(&self, command_id: String, fence: u64, watts: u16) {
+        let mut guard = self.slot.lock().unwrap_or_else(poisoned);
+        guard.command = Some(CommandJob {
+            command_id,
+            fence,
+            watts,
+        });
+        self.wake.notify_all();
+    }
+
     fn is_idle(&self) -> bool {
         let guard = self.slot.lock().unwrap_or_else(poisoned);
-        guard.pending.is_none() && !guard.running
+        guard.pending.is_none() && guard.command.is_none() && !guard.running
     }
 
     fn shutdown(&self) {
@@ -690,6 +746,13 @@ impl Io {
 
     pub fn submit_target(&self, ticket: TargetTicket) {
         self.setpoint.submit(ticket);
+    }
+
+    /// Issue 734: write one accepted routed command on this member's trainer
+    /// through the same setpoint writer; the outcome posts
+    /// `IoCompletion::CommandTarget`.
+    pub fn submit_command_target(&self, command_id: String, fence: u64, watts: u16) {
+        self.setpoint.submit_command(command_id, fence, watts);
     }
 
     pub fn submit_reconnect(&self, job: ReconnectJob) {

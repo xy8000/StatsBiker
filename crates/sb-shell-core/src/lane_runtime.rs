@@ -192,6 +192,28 @@ impl sb_ports::ClusterApplySink for LaneClusterApplySink {
     }
 }
 
+/// CLU-16 (issue 734): the shell's receiver of routed commands accepted at
+/// this member's owner door; the sink posts a plain job to the session lane so
+/// the cluster lane thread never waits on the shell.
+pub(super) struct LaneClusterCommandSink {
+    pub(super) lane: std::sync::Weak<Lane>,
+}
+
+impl sb_ports::ClusterCommandSink for LaneClusterCommandSink {
+    fn command(&self, command: &sb_ports::SessionCommand, fence: u64) {
+        let Some(lane) = self.lane.upgrade() else {
+            return;
+        };
+        let command = command.clone();
+        let _ = lane.tx.send(Msg::Job {
+            name: "cluster command",
+            job: Box::new(move |inner: &mut ShellInner| {
+                inner.apply_cluster_command(&command, fence);
+            }),
+        });
+    }
+}
+
 /// The shell's receiver of the Android radio signals (BE-104, PLT-22): the
 /// Kotlin `Radio` object reports the Bluetooth state changes and the
 /// activity's stop/resume over JNI, the adapter bridge calls this sink, and
@@ -312,6 +334,7 @@ impl LaneSink for SinkImpl {
         let handled = Arc::clone(&self.handled);
         let name = match &completion {
             IoCompletion::Target { .. } => "io target write",
+            IoCompletion::CommandTarget { .. } => "io command target write",
             IoCompletion::Reconnect { .. } => "io reconnect",
             IoCompletion::Remembered { .. } => "io remembered connect",
         };

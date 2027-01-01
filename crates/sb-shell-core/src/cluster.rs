@@ -91,6 +91,9 @@ struct ClusterInner {
     /// The shell's receiver of committed remote applies (issue 692), kept
     /// until a service stands and forwarded after every successful open.
     apply_sink: Mutex<Option<Arc<dyn ClusterApplySink>>>,
+    /// CLU-16 (issue 734): the shell's receiver of accepted routed commands,
+    /// kept until a service stands and forwarded after every successful open.
+    command_sink: Mutex<Option<Arc<dyn sb_ports::ClusterCommandSink>>>,
     poll_interval: Duration,
     /// The phone's background lifetime for the cluster (PLT-22, CLU-21,
     /// issue #694): held while the phone has something to replicate.
@@ -181,6 +184,14 @@ impl ClusterInner {
                     .clone();
                 if let Some(sink) = sink {
                     service.set_apply_sink(sink);
+                }
+                let command_sink = self
+                    .command_sink
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                if let Some(sink) = command_sink {
+                    service.set_command_sink(sink);
                 }
                 Ok((service, true))
             }
@@ -510,6 +521,7 @@ impl ClusterRuntime {
                 clock,
                 inventory: Mutex::new(Vec::new()),
                 apply_sink: Mutex::new(None),
+                command_sink: Mutex::new(None),
                 poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
@@ -545,6 +557,7 @@ impl ClusterRuntime {
                 clock,
                 inventory: Mutex::new(Vec::new()),
                 apply_sink: Mutex::new(None),
+                command_sink: Mutex::new(None),
                 poll_interval,
                 keep_alive,
                 background: Mutex::new(None),
@@ -599,6 +612,44 @@ impl ClusterRuntime {
         let service = self.inner.lock_state().service.clone();
         if let Some(service) = service {
             service.set_apply_sink(sink);
+        }
+    }
+
+    /// CLU-16 (issue 734): install the shell's receiver of accepted routed
+    /// commands; a later open forwards the stored copy.
+    pub fn set_command_sink(&self, sink: Arc<dyn sb_ports::ClusterCommandSink>) {
+        *self
+            .inner
+            .command_sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(&sink));
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.set_command_sink(sink);
+        }
+    }
+
+    /// CLU-16 (issue 734): the owner's shell reports whether the trainer write
+    /// of one accepted routed command completed.
+    pub fn complete_command(&self, command_id: &str, wrote: bool) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.complete_command(command_id, wrote);
+        }
+    }
+
+    /// Record one named event in the Diagnostics cluster log (issue 734): the
+    /// desired-value and command path.
+    pub fn note_event(
+        &self,
+        kind: sb_ports::ClusterLogKind,
+        device_name: &str,
+        state: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        let service = self.inner.lock_state().service.clone();
+        if let Some(service) = service {
+            service.note_event(kind, device_name, state, reason);
         }
     }
 

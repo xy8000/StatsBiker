@@ -557,7 +557,7 @@ impl Inner {
                     at_ms: now_ms,
                     kind: event.kind,
                     device_name: event.device_name,
-                    state: None,
+                    state: event.state,
                     reason: event.reason,
                 },
             );
@@ -3440,6 +3440,36 @@ impl ClusterServicePort for ClusterService {
         self.inner.session().send_command(command);
         #[cfg(not(feature = "session"))]
         let _ = command;
+    }
+
+    /// CLU-16 (issue 734): install the shell sink performing a routed command
+    /// accepted at this member's owner door.
+    fn set_command_sink(&self, sink: Arc<dyn sb_ports::ClusterCommandSink>) {
+        #[cfg(feature = "session")]
+        self.inner.session().set_command_sink(sink);
+        #[cfg(not(feature = "session"))]
+        let _ = sink;
+    }
+
+    /// CLU-16 (issue 734): the owner's shell reports whether the trainer write
+    /// of one accepted routed command completed.
+    fn complete_command(&self, command_id: &str, wrote: bool) {
+        #[cfg(feature = "session")]
+        self.inner.session().complete_command(command_id, wrote);
+        #[cfg(not(feature = "session"))]
+        let _ = (command_id, wrote);
+    }
+
+    /// Record one named event in the Diagnostics cluster log (issue 734).
+    fn note_event(
+        &self,
+        kind: ClusterLogKind,
+        device_name: &str,
+        state_word: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        self.inner
+            .record_event(kind, device_name, state_word, reason);
     }
 
     /// The fresh readings proxied from other members' peripherals (CLU-16,

@@ -109,6 +109,17 @@ pub const CLUSTER_LOG_LIMIT: usize = 256;
 /// view prints these 50 newest-first and names the total when it is larger.
 pub const CLUSTER_LOG_VIEW_LIMIT: usize = 50;
 
+/// CLU-16 (issue 734): the owner's shell performs one accepted routed command.
+/// The lane calls `command` once the door verdict and the permit fence are
+/// settled; the shell writes its trainer and reports the outcome through
+/// `ClusterServicePort::complete_command`.
+pub trait ClusterCommandSink: Send + Sync {
+    /// Write `command` on this member's own trainer under the permit `fence`;
+    /// the outcome is reported through
+    /// [`ClusterServicePort::complete_command`].
+    fn command(&self, command: &SessionCommand, fence: u64);
+}
+
 /// The closed event vocabulary of the cluster log (issue 639, PLT-20,
 /// CLU-01, CLU-23; issue 670 adds the dial and session events): the named
 /// event kinds the Diagnostics cluster log prints. No frame kind words here —
@@ -161,13 +172,36 @@ pub enum ClusterLogKind {
     /// state reads unavailable, and the lane comes back without an app
     /// restart.
     SessionFault,
+    /// A member proposed a desired value (`scale` | `watts` | `gear`); the
+    /// entry carries the writing member, the key as state and
+    /// `base=<b> delta=<±d> value=<v>` as reason (issue 734).
+    DesiredProposed,
+    /// The ride host applied a changed desired value: state is the key, the
+    /// reason `value=<v> delta=<±d>` (issue 734).
+    DesiredApplied,
+    /// The ride host refused a desired value: state is the key, the reason
+    /// `value=<v> reason=<cause>` (issue 734).
+    DesiredRefused,
+    /// A controller routed a command to the owner: state `set_target`, reason
+    /// `value=<w> fence=<n> cmd=<id>` (issue 734).
+    CommandSent,
+    /// The owner acknowledged a routed command as `Allowed`: state
+    /// `set_target`, reason `fence=<n> cmd=<id> ms=<rtt>` (issue 734).
+    CommandAcked,
+    /// A routed command was refused or timed out: state `set_target`, reason
+    /// `verdict=<word> cmd=<id>` (issue 734).
+    CommandRefused,
+    /// The owner wrote a routed command on its trainer: state `set_target`,
+    /// reason `value=<w> fence=<n> cmd=<id>` (issue 734).
+    CommandWritten,
 }
 
 impl ClusterLogKind {
     /// The contract word (`linkRestored`, `linkLost`, `paired`,
     /// `pairingRefused`, `unpaired`, `syncState`, `dialFailed`,
     /// `sessionFormed`, `sessionAdopted`, `leaderChanged`, `joinRefused`,
-    /// `sessionFault`).
+    /// `sessionFault`, `desiredProposed`, `desiredApplied`, `desiredRefused`,
+    /// `commandSent`, `commandAcked`, `commandRefused`, `commandWritten`).
     pub fn word(self) -> &'static str {
         match self {
             ClusterLogKind::LinkRestored => "linkRestored",
@@ -182,6 +216,13 @@ impl ClusterLogKind {
             ClusterLogKind::LeaderChanged => "leaderChanged",
             ClusterLogKind::JoinRefused => "joinRefused",
             ClusterLogKind::SessionFault => "sessionFault",
+            ClusterLogKind::DesiredProposed => "desiredProposed",
+            ClusterLogKind::DesiredApplied => "desiredApplied",
+            ClusterLogKind::DesiredRefused => "desiredRefused",
+            ClusterLogKind::CommandSent => "commandSent",
+            ClusterLogKind::CommandAcked => "commandAcked",
+            ClusterLogKind::CommandRefused => "commandRefused",
+            ClusterLogKind::CommandWritten => "commandWritten",
         }
     }
 
@@ -200,6 +241,13 @@ impl ClusterLogKind {
             "leaderChanged" => Some(ClusterLogKind::LeaderChanged),
             "joinRefused" => Some(ClusterLogKind::JoinRefused),
             "sessionFault" => Some(ClusterLogKind::SessionFault),
+            "desiredProposed" => Some(ClusterLogKind::DesiredProposed),
+            "desiredApplied" => Some(ClusterLogKind::DesiredApplied),
+            "desiredRefused" => Some(ClusterLogKind::DesiredRefused),
+            "commandSent" => Some(ClusterLogKind::CommandSent),
+            "commandAcked" => Some(ClusterLogKind::CommandAcked),
+            "commandRefused" => Some(ClusterLogKind::CommandRefused),
+            "commandWritten" => Some(ClusterLogKind::CommandWritten),
             _ => None,
         }
     }
@@ -1047,6 +1095,28 @@ pub trait ClusterServicePort {
     /// CLU-16). There is no `take_over` call (Q65 = a).
     fn send_command(&self, _command: &SessionCommand) {}
 
+    /// CLU-16 (issue 734): install the receiver of commands routed to this
+    /// member as the owner of a peripheral. The lane hands an accepted command
+    /// here; the shell writes it and reports the outcome through
+    /// [`Self::complete_command`].
+    fn set_command_sink(&self, _sink: std::sync::Arc<dyn ClusterCommandSink>) {}
+
+    /// CLU-16 (issue 734): the owner's shell reports whether the trainer write
+    /// of one accepted routed command completed; the lane sends the ack.
+    fn complete_command(&self, _command_id: &str, _wrote: bool) {}
+
+    /// Record one named event in the Diagnostics cluster log (issue 734: the
+    /// desired-value and command path); unknown kinds record nothing beyond
+    /// the ring's own rules.
+    fn note_event(
+        &self,
+        _kind: ClusterLogKind,
+        _device_name: &str,
+        _state: Option<&str>,
+        _reason: Option<&str>,
+    ) {
+    }
+
     /// The live readings proxied from other members' peripherals (CLU-16),
     /// fresh only — a stream whose last reading is older than
     /// `PROXY_STALE_MS` is left out (LIVE-06); empty when no session runs.
@@ -1454,6 +1524,13 @@ mod tests {
             (ClusterLogKind::LeaderChanged, "leaderChanged"),
             (ClusterLogKind::JoinRefused, "joinRefused"),
             (ClusterLogKind::SessionFault, "sessionFault"),
+            (ClusterLogKind::DesiredProposed, "desiredProposed"),
+            (ClusterLogKind::DesiredApplied, "desiredApplied"),
+            (ClusterLogKind::DesiredRefused, "desiredRefused"),
+            (ClusterLogKind::CommandSent, "commandSent"),
+            (ClusterLogKind::CommandAcked, "commandAcked"),
+            (ClusterLogKind::CommandRefused, "commandRefused"),
+            (ClusterLogKind::CommandWritten, "commandWritten"),
         ];
         for (kind, word) in kinds {
             assert_eq!(kind.word(), word);

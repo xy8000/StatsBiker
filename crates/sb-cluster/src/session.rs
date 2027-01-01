@@ -215,6 +215,10 @@ pub const PERMIT_WAIT_MS: i64 = raft::SESSION_RPC_TIMEOUT_MS as i64;
 /// controller to read back through the port (oldest dropped first).
 pub const COMMAND_ACK_LIMIT: usize = 64;
 
+/// CLU-16 (issue 734): how long an accepted routed command waits for the
+/// owner's trainer write before the acknowledgement reports `WriteFailed`.
+pub const COMMAND_WRITE_TIMEOUT_MS: i64 = 2_000;
+
 /// CLU-16: one owner-published reading over `SessMsg { kind: "reading" }`:
 /// the metric word, the value, the **owner's receipt timestamp** and the
 /// owner device the reading was proxied through.
@@ -699,6 +703,9 @@ enum LaneEvent {
     /// CLU-16: one command this member's controller sends for a peripheral —
     /// routed to the owner and acknowledged back.
     SendCommand { command: SessionCommand },
+    /// CLU-16 (issue 734): the owner's shell reports whether the trainer write
+    /// of one accepted routed command completed; the lane sends the ack.
+    CommandCompleted { command_id: String, wrote: bool },
     /// A queued proposal committed: its queue entry can go.
     Committed { key: String },
     /// A queued proposal did not commit (retried on the next drive tick).
@@ -713,11 +720,16 @@ enum LaneEvent {
 /// leader-change basis).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLogEvent {
-    /// `sessionFormed` | `sessionAdopted` | `leaderChanged`.
+    /// `sessionFormed` | `sessionAdopted` | `leaderChanged` | the command and
+    /// desired-value kinds (issue 734).
     pub kind: ClusterLogKind,
     /// The display name of the device the event is about.
     pub device_name: String,
-    /// The basis word of a `leaderChanged` event; `None` otherwise.
+    /// The state word where the kind carries one (the desired key or
+    /// `set_target`); `None` otherwise.
+    pub state: Option<String>,
+    /// The basis word of a `leaderChanged` event or the reason of a command /
+    /// desired-value event; `None` otherwise.
     pub reason: Option<String>,
 }
 
@@ -734,6 +746,9 @@ pub struct SessionLaneHandle {
     shadow: Arc<Mutex<Option<ShadowLog>>>,
     /// The lifecycle events not yet taken by the cluster service (issue 670).
     log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
+    /// CLU-16 (issue 734): the shell sink that performs an accepted routed
+    /// command on this member's own trainer; survives a lane restart.
+    command_sink: Arc<Mutex<Option<Arc<dyn sb_ports::ClusterCommandSink>>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -840,6 +855,23 @@ impl SessionLaneHandle {
     pub fn send_command(&self, command: &SessionCommand) {
         let _ = self.events.send(LaneEvent::SendCommand {
             command: command.clone(),
+        });
+    }
+
+    /// CLU-16 (issue 734): install the shell sink that performs a routed
+    /// command accepted at this member's owner door.
+    pub fn set_command_sink(&self, sink: Arc<dyn sb_ports::ClusterCommandSink>) {
+        if let Ok(mut guard) = self.command_sink.lock() {
+            *guard = Some(sink);
+        }
+    }
+
+    /// CLU-16 (issue 734): the owner's shell reports whether the trainer write
+    /// of one accepted routed command completed; the lane sends the ack.
+    pub fn complete_command(&self, command_id: &str, wrote: bool) {
+        let _ = self.events.send(LaneEvent::CommandCompleted {
+            command_id: command_id.to_string(),
+            wrote,
         });
     }
 
@@ -1214,6 +1246,7 @@ impl SessionLane {
             shadow: Arc::new(Mutex::new(None)),
             doc: Arc::new(Mutex::new(None)),
             log: Arc::new(Mutex::new(VecDeque::new())),
+            command_sink: Arc::new(Mutex::new(None)),
             stop: Arc::new(AtomicBool::new(false)),
         };
         let handle = SessionLaneHandle {
@@ -1224,6 +1257,7 @@ impl SessionLane {
             view: share.view.clone(),
             shadow: share.shadow.clone(),
             log: share.log.clone(),
+            command_sink: share.command_sink.clone(),
             stop: share.stop.clone(),
         };
         let thread = std::thread::Builder::new()
@@ -1300,6 +1334,7 @@ struct LaneShare {
     shadow: Arc<Mutex<Option<ShadowLog>>>,
     doc: Arc<Mutex<Option<SessionDocument>>>,
     log: Arc<Mutex<VecDeque<SessionLogEvent>>>,
+    command_sink: Arc<Mutex<Option<Arc<dyn sb_ports::ClusterCommandSink>>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -1451,6 +1486,11 @@ fn run_session_lane(
             proxied_readings: BTreeMap::new(),
             own_readings: BTreeMap::new(),
             command_acks: VecDeque::new(),
+            command_sink: share.command_sink.clone(),
+            awaiting_permit: Vec::new(),
+            command_permits: BTreeMap::new(),
+            pending_writes: BTreeMap::new(),
+            command_sent_at: BTreeMap::new(),
         };
         // Issue 676: a lane that starts again knows the peers it already said
         // hello to (the shared status keeps them) and the links that are still
@@ -1489,6 +1529,7 @@ fn publish_lane_fault(share: &LaneShare, own: &SessionSelf, fault: &LaneFault) {
         log.push_back(SessionLogEvent {
             kind: ClusterLogKind::SessionFault,
             device_name: own.name.clone(),
+            state: None,
             reason: Some(fault.word().to_string()),
         });
     }
@@ -1774,6 +1815,37 @@ struct Lane {
     own_readings: BTreeMap<(String, String), ProxiedReading>,
     /// CLU-16: the recent acknowledgements of routed commands, oldest first.
     command_acks: VecDeque<SessionCommandAck>,
+    /// CLU-16 (issue 734): the shell sink performing an accepted routed
+    /// command on this member's trainer.
+    command_sink: Arc<Mutex<Option<Arc<dyn sb_ports::ClusterCommandSink>>>>,
+    /// CLU-16 (issue 734): routed commands waiting for the owner's permit.
+    awaiting_permit: Vec<PendingCommand>,
+    /// CLU-16 (issue 734): one outstanding permit request per peripheral for
+    /// the routed commands waiting on it.
+    command_permits: BTreeMap<String, Receiver<PermitOutcome>>,
+    /// CLU-16 (issue 734): commands accepted under a permit and awaiting the
+    /// owner's trainer write, keyed by command id.
+    pending_writes: BTreeMap<String, PendingWrite>,
+    /// CLU-16 (issue 734): controller-side send instants of routed commands,
+    /// for the round-trip figure of the `commandAcked` log entry.
+    command_sent_at: BTreeMap<String, i64>,
+}
+
+/// CLU-16 (issue 734): one routed command that reached this member as the
+/// owner and still waits for its on-demand permit.
+struct PendingCommand {
+    command: SessionCommand,
+    from: String,
+    received_ms: i64,
+}
+
+/// CLU-16 (issue 734): one routed command accepted under a permit fence and
+/// handed to the shell sink; the ack waits for `complete_command`.
+struct PendingWrite {
+    command: SessionCommand,
+    from: String,
+    fence: u64,
+    since_ms: i64,
 }
 
 /// One linked peer's cluster link measurement: the CS-07 attempt window of
@@ -2091,6 +2163,9 @@ impl Lane {
             LaneEvent::Command { command, reply } => self.answer_command(&command, reply),
             LaneEvent::Reading { reading } => self.publish_reading(&reading),
             LaneEvent::SendCommand { command } => self.send_command(&command),
+            LaneEvent::CommandCompleted { command_id, wrote } => {
+                self.complete_command(&command_id, wrote)
+            }
             LaneEvent::Committed { key } => {
                 self.pending.retain(|entry| entry.key != key);
                 self.in_flight.remove(&key);
@@ -2169,10 +2244,23 @@ impl Lane {
     /// Record one session lifecycle event for the cluster log (issue 670): the
     /// service drains it into the ring and stamps it with the injected clock.
     fn log_event(&self, kind: ClusterLogKind, device_name: String, reason: Option<&str>) {
+        self.log_event_full(kind, device_name, None, reason);
+    }
+
+    /// Record one named cluster event with a state word (issue 734: the
+    /// desired-value and command path).
+    fn log_event_full(
+        &self,
+        kind: ClusterLogKind,
+        device_name: String,
+        state: Option<&str>,
+        reason: Option<&str>,
+    ) {
         if let Ok(mut queue) = self.log.lock() {
             queue.push_back(SessionLogEvent {
                 kind,
                 device_name,
+                state: state.map(str::to_owned),
                 reason: reason.map(str::to_owned),
             });
         }
@@ -2864,34 +2952,276 @@ impl Lane {
         );
     }
 
-    /// CLU-16: one routed command arrived for a peripheral this member
-    /// owns: the verdict at the owner's door (CLU-07 — only the owner, only
-    /// a valid permit at the current fence, only with a quorum held) and
-    /// the acknowledgement back to the controller. The owner writes the
-    /// command under that permit.
+    /// CLU-16 (issue 734): one routed command arrived for a peripheral this
+    /// member owns. The door verdict stays here: not the owner or no quorum is
+    /// refused at once; an accepted command waits for a valid permit (asking
+    /// for one on demand), is handed to the shell sink, and the acknowledgement
+    /// follows the trainer's write (`complete_command`). No sink means no
+    /// write, so the ack is `WriteFailed`, never `Allowed`.
     fn on_command(&mut self, from: &str, bytes: &[u8]) {
         let Some(command) = parse_command_wire(bytes) else {
             return;
         };
-        let verdict = self.owner_verdict(&command);
+        let now = self.uptime_ms();
+        let table = self.machine.membership();
+        let Some(owner) = table
+            .peripherals
+            .get(&command.peripheral_id)
+            .map(|row| row.owner_device_id.clone())
+        else {
+            self.ack_command(from, &command, command.fence, WriteVerdict::NotOwner);
+            return;
+        };
+        if owner != self.own.device_id {
+            self.ack_command(from, &command, command.fence, WriteVerdict::NotOwner);
+            return;
+        }
+        let derived = view(&table, &self.own.device_id, &self.last_heard, now);
+        if !derived.held {
+            self.ack_command(from, &command, command.fence, WriteVerdict::NoPermit);
+            return;
+        }
+        let epoch = self.epoch_at(now);
+        let active = table
+            .active_permit(&command.peripheral_id)
+            .cloned()
+            .filter(|permit| {
+                permit.holder_device_id == self.own.device_id
+                    && permit.is_valid_at(epoch)
+                    && self.lapsed_permits.get(&command.peripheral_id) != Some(&permit.fence)
+            });
+        if let Some(permit) = active {
+            if command.fence != 0 && command.fence != permit.fence {
+                self.ack_command(from, &command, permit.fence, WriteVerdict::FenceMismatch);
+                return;
+            }
+            self.proceed_command(from, command, permit.fence, now);
+            return;
+        }
+        // No valid permit: ask on demand (CLU-07), sharing one pending request
+        // per peripheral across the commands waiting on it.
+        let peripheral_id = command.peripheral_id.clone();
+        self.awaiting_permit.push(PendingCommand {
+            command,
+            from: from.to_string(),
+            received_ms: now,
+        });
+        self.ensure_command_permit(&peripheral_id);
+    }
+
+    /// Request one on-demand permit for the routed commands waiting on
+    /// `peripheral_id`, unless a request for it is already pending.
+    fn ensure_command_permit(&mut self, peripheral_id: &str) {
+        if self.command_permits.contains_key(peripheral_id) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.request_permit(peripheral_id, tx);
+        self.command_permits.insert(peripheral_id.to_string(), rx);
+    }
+
+    /// Hand one accepted routed command to the owner's shell sink under
+    /// `fence`; the ack waits for `complete_command`.
+    fn proceed_command(&mut self, from: &str, command: SessionCommand, fence: u64, now: i64) {
+        let sink = self
+            .command_sink
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        let Some(sink) = sink else {
+            self.ack_command(from, &command, fence, WriteVerdict::WriteFailed);
+            return;
+        };
+        self.pending_writes.insert(
+            command.command_id.clone(),
+            PendingWrite {
+                command: command.clone(),
+                from: from.to_string(),
+                fence,
+                since_ms: now,
+            },
+        );
+        sink.command(&command, fence);
+    }
+
+    /// Send the owner's acknowledgement of one command and, when it is not
+    /// `Allowed`, record the refusal in the cluster log.
+    fn ack_command(&self, to: &str, command: &SessionCommand, fence: u64, verdict: WriteVerdict) {
         let at_ms = self.epoch_at(self.uptime_ms());
         let ack = AckWire {
             command_id: command.command_id.clone(),
             peripheral_id: command.peripheral_id.clone(),
             owner_device_id: self.own.device_id.clone(),
-            fence: command.fence,
+            fence,
             verdict: verdict.word().to_string(),
             at_ms,
         };
+        if verdict != WriteVerdict::Allowed {
+            self.log_event_full(
+                ClusterLogKind::CommandRefused,
+                self.display_name(&self.own.device_id),
+                Some(command.action.as_str()),
+                Some(&format!(
+                    "verdict={} cmd={}",
+                    verdict.word(),
+                    command.command_id
+                )),
+            );
+        }
         if let Ok(payload) = serde_json::to_vec(&ack) {
-            let _ = self.outbound.send_message(from, SessKind::Ack, &payload);
+            let _ = self.outbound.send_message(to, SessKind::Ack, &payload);
+        }
+    }
+
+    /// CLU-16 (issue 734): the owner's shell reported the trainer write of one
+    /// accepted routed command: the ack follows it (`Allowed` on a completed
+    /// write, `WriteFailed` otherwise).
+    fn complete_command(&mut self, command_id: &str, wrote: bool) {
+        let Some(write) = self.pending_writes.remove(command_id) else {
+            return;
+        };
+        if wrote {
+            self.log_event_full(
+                ClusterLogKind::CommandWritten,
+                self.display_name(&self.own.device_id),
+                Some(write.command.action.as_str()),
+                Some(&format!(
+                    "value={} fence={} cmd={}",
+                    write.command.value.unwrap_or(0),
+                    write.fence,
+                    command_id
+                )),
+            );
+        }
+        let verdict = if wrote {
+            WriteVerdict::Allowed
+        } else {
+            WriteVerdict::WriteFailed
+        };
+        self.ack_command(&write.from, &write.command, write.fence, verdict);
+    }
+
+    /// Poll the permit outcomes, the pending write budget and the permit
+    /// safety budget of the routed commands (CLU-16, issue 734).
+    fn poll_pending_commands(&mut self) {
+        let now = self.uptime_ms();
+        let peripherals: Vec<String> = self.command_permits.keys().cloned().collect();
+        for peripheral_id in peripherals {
+            let outcome = match self
+                .command_permits
+                .get(&peripheral_id)
+                .map(Receiver::try_recv)
+            {
+                Some(Ok(outcome)) => Some(outcome),
+                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                    Some(PermitOutcome::NoPermit)
+                }
+                Some(Err(std::sync::mpsc::TryRecvError::Empty)) | None => None,
+            };
+            let Some(outcome) = outcome else {
+                continue;
+            };
+            self.command_permits.remove(&peripheral_id);
+            let (matching, rest): (Vec<PendingCommand>, Vec<PendingCommand>) = self
+                .awaiting_permit
+                .drain(..)
+                .partition(|pending| pending.command.peripheral_id == peripheral_id);
+            self.awaiting_permit = rest;
+            match outcome {
+                PermitOutcome::Granted(permit) => {
+                    for pending in matching {
+                        if pending.command.fence != 0 && pending.command.fence != permit.fence {
+                            self.ack_command(
+                                &pending.from,
+                                &pending.command,
+                                permit.fence,
+                                WriteVerdict::FenceMismatch,
+                            );
+                        } else {
+                            self.proceed_command(&pending.from, pending.command, permit.fence, now);
+                        }
+                    }
+                }
+                _ => {
+                    for pending in matching {
+                        let fence = pending.command.fence;
+                        self.ack_command(
+                            &pending.from,
+                            &pending.command,
+                            fence,
+                            WriteVerdict::NoPermit,
+                        );
+                    }
+                }
+            }
+        }
+        // A permit request that never answers fails the waiting commands.
+        let stale_budget = PERMIT_WAIT_MS + 1_000;
+        let (expired, kept): (Vec<PendingCommand>, Vec<PendingCommand>) = self
+            .awaiting_permit
+            .drain(..)
+            .partition(|pending| now - pending.received_ms >= stale_budget);
+        self.awaiting_permit = kept;
+        for pending in expired {
+            let fence = pending.command.fence;
+            self.ack_command(
+                &pending.from,
+                &pending.command,
+                fence,
+                WriteVerdict::NoPermit,
+            );
+        }
+        // A command accepted under a permit whose trainer write never answered
+        // inside the budget is acknowledged `WriteFailed`.
+        let timed_out: Vec<String> = self
+            .pending_writes
+            .iter()
+            .filter(|(_, write)| now - write.since_ms >= COMMAND_WRITE_TIMEOUT_MS)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for command_id in timed_out {
+            if let Some(write) = self.pending_writes.remove(&command_id) {
+                self.ack_command(
+                    &write.from,
+                    &write.command,
+                    write.fence,
+                    WriteVerdict::WriteFailed,
+                );
+            }
         }
     }
 
     /// CLU-16: the owner's acknowledgement came back to this controller:
-    /// recorded for `command_acks()` (bounded, oldest first).
+    /// recorded for `command_acks()` (bounded, oldest first) and logged.
     fn on_ack(&mut self, from: &str, bytes: &[u8]) {
         if let Some(ack) = parse_ack_wire(from, bytes) {
+            let name = self.display_name(&ack.owner_device_id);
+            let sent = self.command_sent_at.remove(&ack.command_id);
+            if ack.verdict == WriteVerdict::Allowed {
+                let rtt = sent
+                    .map(|at| self.uptime_ms().saturating_sub(at))
+                    .unwrap_or(0);
+                self.log_event_full(
+                    ClusterLogKind::CommandAcked,
+                    name,
+                    Some("set_target"),
+                    Some(&format!(
+                        "fence={} cmd={} ms={rtt}",
+                        ack.fence, ack.command_id
+                    )),
+                );
+            } else {
+                self.log_event_full(
+                    ClusterLogKind::CommandRefused,
+                    name,
+                    Some("set_target"),
+                    Some(&format!(
+                        "verdict={} cmd={}",
+                        ack.verdict.word(),
+                        ack.command_id
+                    )),
+                );
+            }
             self.record_ack(ack);
         }
     }
@@ -2914,6 +3244,12 @@ impl Lane {
             .get(&command.peripheral_id)
             .map(|row| row.owner_device_id.clone());
         let Some(owner) = owner else {
+            self.log_event_full(
+                ClusterLogKind::CommandRefused,
+                self.display_name(&self.own.device_id),
+                Some(command.action.as_str()),
+                Some(&format!("verdict=not_owner cmd={}", command.command_id)),
+            );
             let at_ms = self.epoch_at(self.uptime_ms());
             self.record_ack(SessionCommandAck {
                 command_id: command.command_id.clone(),
@@ -2925,6 +3261,19 @@ impl Lane {
             });
             return;
         };
+        self.command_sent_at
+            .insert(command.command_id.clone(), self.uptime_ms());
+        self.log_event_full(
+            ClusterLogKind::CommandSent,
+            self.display_name(&owner),
+            Some(command.action.as_str()),
+            Some(&format!(
+                "value={} fence={} cmd={}",
+                command.value.unwrap_or(0),
+                command.fence,
+                command.command_id
+            )),
+        );
         if owner == self.own.device_id {
             let verdict = self.owner_verdict(command);
             let at_ms = self.epoch_at(self.uptime_ms());
@@ -3203,6 +3552,7 @@ impl Lane {
         let table = self.machine.membership();
         let derived = view(&table, &self.own.device_id, &self.last_heard, now);
         self.resolve_permits(&table, now, &derived);
+        self.poll_pending_commands();
         // The last instant the leader's heartbeat was on time: the three-beat
         // loss window of CLU-11 counts from here.
         if self.leader_heard_now(&metrics, now) {
@@ -3282,6 +3632,7 @@ impl Lane {
         self.record_shadow();
         self.finalise_main_log();
         self.resolve_actions();
+        self.poll_pending_commands();
         self.spawn_pending(&metrics);
     }
 

@@ -90,11 +90,11 @@ use crate::clock::{local_backup_stamp, local_date, local_stamp};
 use crate::cluster::ClusterOpener;
 use crate::cluster::ClusterRuntime;
 use crate::io::{DetachedTrainer, Io, IoCompletion, LaneTrainer};
-use crate::lane_runtime::LaneClusterApplySink;
 #[cfg(target_os = "android")]
 use crate::lane_runtime::LaneRadioSink;
 pub(super) use crate::lane_runtime::finish_thread;
 use crate::lane_runtime::{LANE_IDLE, Lane, Msg, SinkImpl, TickControl, lane_loop};
+use crate::lane_runtime::{LaneClusterApplySink, LaneClusterCommandSink};
 #[cfg(test)]
 use crate::lane_runtime::{TickHandle, stop_tick};
 use crate::sync_runtime::{
@@ -236,6 +236,13 @@ pub(super) struct ShellInner {
     executed_events: BTreeSet<String>,
     /// Issue 695: the desired values the host reconciled against last.
     last_desired: BTreeMap<String, String>,
+    /// Issue 734: the mirrored ride `mirror_desired` belongs to (a new ride
+    /// clears the chained base).
+    mirror_ride_id: Option<String>,
+    /// Issue 734: per key, the document value read when this mirror last wrote
+    /// and the value it wrote `(doc_at_write, written)`, so a burst of presses
+    /// chains on the newest desired value instead of the lagging position.
+    mirror_desired: BTreeMap<String, (String, String)>,
     /// Issue 695: a monotonic counter that keeps minted action event ids unique.
     ride_action_seq: u64,
     /// Issue 695: host phase vs document phase disagreement ticks (no-quorum
@@ -259,6 +266,49 @@ pub(super) struct ShellInner {
 struct RoutedTarget {
     ticket: TargetTicket,
     at: sb_domain::Millis,
+    /// Issue 734: lane-relative ms (clock epoch) the command was routed at, so
+    /// an ack that never arrives completes transiently after the budget.
+    routed_at_ms: i64,
+}
+
+/// Issue 734: one chained desired value a mirror writes.
+struct MirrorWrite<'a> {
+    key: &'a str,
+    doc: Option<i16>,
+    base: i16,
+    value: i16,
+    write: bool,
+}
+
+/// CLU-16 (issue 734): how long a routed command waits for the owner's ack
+/// before the ticket completes as a transient refusal (2.5 × the NFR-47 max
+/// of 800 ms).
+const ROUTED_ACK_TIMEOUT_MS: i64 = 2_000;
+
+/// Issue 734: what one changed desired value of the ride host did.
+enum DesiredOutcome {
+    /// Applied with no target ticket (gear, mode, delta 0); the delta where one
+    /// applies.
+    Applied(Option<i16>),
+    /// Applied and a target ticket is due for the trainer (routed or local).
+    AppliedTicket(Option<TargetTicket>, Option<i16>),
+    /// Permanently inapplicable (unknown key, a free ride's scale, a planned
+    /// ride's watts): recorded so the value is not retried.
+    Refused(&'static str),
+    /// Briefly unapplicable (paused, no running scale): not recorded, so the
+    /// next 1 Hz pass retries the same absolute value.
+    Retry(&'static str),
+}
+
+/// Issue 734: classify a desired-value apply error into permanent refusal and
+/// transient retry.
+fn desired_error(error: &AppError) -> DesiredOutcome {
+    match error {
+        AppError::Domain(sb_domain::DomainError::RidePaused) => DesiredOutcome::Retry("paused"),
+        AppError::FreeRideHasNoPlan(_) => DesiredOutcome::Refused("free_ride_has_no_plan"),
+        AppError::FreeTargetUnavailable => DesiredOutcome::Refused("free_target_unavailable"),
+        _ => DesiredOutcome::Refused("refused"),
+    }
 }
 
 /// The service the command surface forwards to. Cheap to clone: every method
@@ -3139,9 +3189,7 @@ impl ShellInner {
                 }
             }
             for ticket in tickets {
-                if !self.route_target_command(&ticket) {
-                    self.io.submit_target(ticket);
-                }
+                self.dispatch_target(ticket);
             }
             if finish {
                 self.finishing_remotely = true;
@@ -3155,62 +3203,119 @@ impl ShellInner {
             if self.last_desired.get(&key) == Some(&value) {
                 continue;
             }
-            self.last_desired.insert(key.clone(), value.clone());
             let clock = Arc::clone(&self.runtime.clock);
-            let current_scale = self
-                .published_ride
-                .position
-                .as_ref()
-                .map(|position| position.scale_percent as i16);
-            let ticket = {
+            let current_scale = self.host.scale_percent().map(|scale| scale as i16);
+            let outcome: DesiredOutcome = {
                 let ShellInner { runtime, host, .. } = self;
                 let mut ports = session_ports(runtime);
                 match key.as_str() {
-                    "scale" => value.parse::<i16>().ok().and_then(|target_scale| {
-                        let current = current_scale.unwrap_or(target_scale);
-                        let delta = target_scale - current;
-                        if delta == 0 {
-                            None
-                        } else {
-                            host.step_scale_intent(&mut ports, delta)
-                                .ok()
-                                .and_then(|(_, t)| t)
+                    "scale" => match (value.parse::<i16>(), current_scale) {
+                        (Ok(target_scale), Some(current)) => {
+                            let delta = target_scale - current;
+                            if delta == 0 {
+                                DesiredOutcome::Applied(Some(0))
+                            } else {
+                                match host.step_scale_intent(&mut ports, delta) {
+                                    Ok((_, ticket)) => {
+                                        DesiredOutcome::AppliedTicket(ticket, Some(delta))
+                                    }
+                                    Err(error) => desired_error(&error),
+                                }
+                            }
                         }
-                    }),
-                    "watts" => value.parse::<u16>().ok().and_then(|watts| {
-                        host.set_free_target_intent(&mut ports, watts)
-                            .ok()
-                            .and_then(|(_, t)| t)
-                    }),
-                    "gear" => {
-                        if let Ok(gear) = value.parse::<u8>()
-                            && let Ok(prep) = host.prepare_gear(gear)
-                        {
-                            let _ =
-                                host.complete_gear(prep, None, &mut runtime.log, clock.as_ref());
-                        }
-                        None
-                    }
-                    "mode" => {
-                        if let Some(mode) = ControlMode::parse(&value)
-                            && let Ok(prep) = host.prepare_control_mode(mode, clock.as_ref())
-                        {
-                            let _ = host.complete_control_mode(
-                                prep,
-                                None,
-                                &mut runtime.log,
-                                clock.as_ref(),
-                            );
-                        }
-                        None
-                    }
-                    _ => None,
+                        (Ok(_), None) => DesiredOutcome::Retry("no_scale"),
+                        (Err(_), _) => DesiredOutcome::Refused("bad_value"),
+                    },
+                    "watts" => match value.parse::<u16>() {
+                        Ok(watts) => match host.set_free_target_intent(&mut ports, watts) {
+                            Ok((_, ticket)) => DesiredOutcome::AppliedTicket(ticket, None),
+                            Err(error) => desired_error(&error),
+                        },
+                        Err(_) => DesiredOutcome::Refused("bad_value"),
+                    },
+                    "gear" => match value.parse::<u8>() {
+                        Ok(gear) => match host.prepare_gear(gear) {
+                            Ok(prep) => {
+                                let _ = host.complete_gear(
+                                    prep,
+                                    None,
+                                    &mut runtime.log,
+                                    clock.as_ref(),
+                                );
+                                DesiredOutcome::Applied(None)
+                            }
+                            Err(error) => desired_error(&error),
+                        },
+                        Err(_) => DesiredOutcome::Refused("bad_value"),
+                    },
+                    "mode" => match ControlMode::parse(&value) {
+                        Some(mode) => match host.prepare_control_mode(mode, clock.as_ref()) {
+                            Ok(prep) => {
+                                let _ = host.complete_control_mode(
+                                    prep,
+                                    None,
+                                    &mut runtime.log,
+                                    clock.as_ref(),
+                                );
+                                DesiredOutcome::Applied(None)
+                            }
+                            Err(error) => desired_error(&error),
+                        },
+                        None => DesiredOutcome::Refused("bad_value"),
+                    },
+                    _ => DesiredOutcome::Refused("unknown_key"),
                 }
             };
-            if let Some(ticket) = ticket
-                && !self.route_target_command(&ticket)
-            {
-                self.io.submit_target(ticket);
+            let host_name = self.cluster.own_device_id();
+            match outcome {
+                DesiredOutcome::Applied(delta) => {
+                    self.last_desired.insert(key.clone(), value.clone());
+                    let reason = match delta {
+                        Some(delta) => format!("value={value} delta={delta:+}"),
+                        None => format!("value={value}"),
+                    };
+                    self.cluster.note_event(
+                        sb_ports::ClusterLogKind::DesiredApplied,
+                        &host_name,
+                        Some(&key),
+                        Some(&reason),
+                    );
+                }
+                DesiredOutcome::AppliedTicket(ticket, delta) => {
+                    self.last_desired.insert(key.clone(), value.clone());
+                    let reason = match delta {
+                        Some(delta) => format!("value={value} delta={delta:+}"),
+                        None => format!("value={value}"),
+                    };
+                    self.cluster.note_event(
+                        sb_ports::ClusterLogKind::DesiredApplied,
+                        &host_name,
+                        Some(&key),
+                        Some(&reason),
+                    );
+                    if let Some(ticket) = ticket {
+                        self.dispatch_target(ticket);
+                    }
+                }
+                DesiredOutcome::Refused(cause) => {
+                    self.last_desired.insert(key.clone(), value.clone());
+                    self.cluster.note_event(
+                        sb_ports::ClusterLogKind::DesiredRefused,
+                        &host_name,
+                        Some(&key),
+                        Some(&format!("value={value} reason={cause}")),
+                    );
+                }
+                DesiredOutcome::Retry(cause) => {
+                    // Not recorded in `last_desired`: the next 1 Hz pass
+                    // retries the same absolute value (idempotent).
+                    self.cluster.note_event(
+                        sb_ports::ClusterLogKind::DesiredRefused,
+                        &host_name,
+                        Some(&key),
+                        Some(&format!("value={value} reason={cause}")),
+                    );
+                }
             }
         }
     }
@@ -3299,6 +3404,75 @@ impl ShellInner {
         Some(sb_ipc::cluster_ride_dto(&view))
     }
 
+    /// Issue 734: the mirrored ride, clearing the chained desired base when
+    /// the ride changes or the mirror ends.
+    fn mirror_ride(&mut self) -> Option<sb_ipc::ClusterRideDto> {
+        let ride = self.mirror_ride_view();
+        match &ride {
+            Some(ride) => {
+                if self.mirror_ride_id.as_deref() != Some(ride.ride_id.as_str()) {
+                    self.mirror_ride_id = Some(ride.ride_id.clone());
+                    self.mirror_desired.clear();
+                }
+            }
+            None => {
+                self.mirror_ride_id = None;
+                self.mirror_desired.clear();
+            }
+        }
+        ride
+    }
+
+    /// Issue 734: the newest desired value this mirror knows for `key`: the
+    /// document value, or the value it wrote itself while the host's document
+    /// has not caught up yet. Falls back to the ride's live value.
+    fn mirror_desired_base(&self, key: &str, doc: Option<i16>, fallback: i16) -> i16 {
+        if let Some((doc_at, written)) = self.mirror_desired.get(key)
+            && (doc_at.parse::<i16>().ok() == doc || written.parse::<i16>().ok() == doc)
+            && let Ok(value) = written.parse::<i16>()
+        {
+            return value;
+        }
+        doc.unwrap_or(fallback)
+    }
+
+    /// Issue 734: write one chained desired value of a mirror (no write when
+    /// the clamped value equals the base) and record the `desiredProposed`
+    /// cluster-log entry; answers the mirrored DTO.
+    fn mirror_apply_desired(
+        &mut self,
+        ride: &sb_ipc::ClusterRideDto,
+        write: MirrorWrite<'_>,
+        now_ms: i64,
+    ) -> SessionStateDto {
+        let MirrorWrite {
+            key,
+            doc,
+            base,
+            value,
+            write,
+        } = write;
+        if write {
+            self.mirror_desired.insert(
+                key.to_string(),
+                (doc.unwrap_or(base).to_string(), value.to_string()),
+            );
+            self.cluster
+                .session_desired(key, &value.to_string(), now_ms);
+            let device = self.cluster.own_device_id();
+            self.cluster.note_event(
+                sb_ports::ClusterLogKind::DesiredProposed,
+                &device,
+                Some(key),
+                Some(&format!(
+                    "base={base} delta={:+} value={value}",
+                    value - base
+                )),
+            );
+        }
+        sb_ipc::mirror_session_dto(ride)
+    }
+
     /// Issue 695 (D5): a mirror's control press becomes one session event or
     /// desired value and answers the mirrored `SessionStateDto`; nothing on
     /// the local host or trainer runs. `None` on the host.
@@ -3306,7 +3480,7 @@ impl ShellInner {
         &mut self,
         command: MirrorCommand,
     ) -> Result<Option<SessionStateDto>, ErrorDto> {
-        let Some(ride) = self.mirror_ride_view() else {
+        let Some(ride) = self.mirror_ride() else {
             return Ok(None);
         };
         let now_ms = self.runtime.clock.epoch_millis() as i64;
@@ -3314,6 +3488,15 @@ impl ShellInner {
             MirrorCommand::Event(action) => self.note_host_action(action),
             MirrorCommand::Desired(key, value) => {
                 self.cluster.session_desired(key, &value, now_ms);
+                if key == "mode" {
+                    let device = self.cluster.own_device_id();
+                    self.cluster.note_event(
+                        sb_ports::ClusterLogKind::DesiredProposed,
+                        &device,
+                        Some(key),
+                        Some(&format!("base={value} delta=+0 value={value}")),
+                    );
+                }
             }
         }
         Ok(Some(sb_ipc::mirror_session_dto(&ride)))
@@ -3374,6 +3557,7 @@ impl ShellInner {
     /// transient refusal so the owner's ladder asks again.
     fn poll_command_acks(&mut self) -> bool {
         let acks = self.cluster.command_acks();
+        let now_ms = self.runtime.clock.monotonic_millis() as i64;
         let mut completed = false;
         for ack in acks {
             let Some(routed) = self.routed_targets.remove(&ack.command_id) else {
@@ -3383,10 +3567,14 @@ impl ShellInner {
                 Ok(sb_ports::Ack { at: routed.at })
             } else {
                 // A refusal at the owner's door: transient (the ladder asks
-                // again) except a lost ownership, which is permanent.
+                // again) except a lost ownership or holder, which is permanent.
                 Err(PortError::Rejected {
                     code: 0,
-                    permanent: ack.verdict == sb_domain::cluster_session::WriteVerdict::NotOwner,
+                    permanent: matches!(
+                        ack.verdict,
+                        sb_domain::cluster_session::WriteVerdict::NotOwner
+                            | sb_domain::cluster_session::WriteVerdict::NotHolder
+                    ),
                 })
             };
             let clock = Arc::clone(&self.runtime.clock);
@@ -3400,7 +3588,41 @@ impl ShellInner {
             );
             completed = true;
         }
+        // Issue 734: a routed command whose ack never arrives inside the
+        // budget completes as a transient refusal so the ladder asks again.
+        let expired: Vec<String> = self
+            .routed_targets
+            .iter()
+            .filter(|(_, routed)| now_ms - routed.routed_at_ms >= ROUTED_ACK_TIMEOUT_MS)
+            .map(|(command_id, _)| command_id.clone())
+            .collect();
+        for command_id in expired {
+            if let Some(routed) = self.routed_targets.remove(&command_id) {
+                let clock = Arc::clone(&self.runtime.clock);
+                let ShellInner { runtime, host, .. } = self;
+                let _ = host.complete_target_write(
+                    routed.ticket,
+                    Err(PortError::Rejected {
+                        code: 0,
+                        permanent: false,
+                    }),
+                    routed.at,
+                    &mut runtime.log,
+                    clock.as_ref(),
+                );
+                completed = true;
+            }
+        }
         completed
+    }
+
+    /// Issue 734: the one target dispatch — route a ticket to the owner of the
+    /// control peripheral, of another member owns it; otherwise submit it to
+    /// this device's trainer link.
+    fn dispatch_target(&mut self, ticket: TargetTicket) {
+        if !self.route_target_command(&ticket) {
+            self.io.submit_target(ticket);
+        }
     }
 
     /// CLU-16: a target write for a peripheral another member owns is routed
@@ -3409,22 +3631,37 @@ impl ShellInner {
     /// ack completes the ticket (NFR-47). Answers `true` when the ticket was
     /// routed.
     fn route_target_command(&mut self, ticket: &TargetTicket) -> bool {
-        let Some(control) = self
+        let own_id = self.cluster.own_device_id();
+        if own_id.is_empty() {
+            return false;
+        }
+        let own_control = self
             .host
             .devices()
             .control_entry()
-            .map(|entry| entry.id.clone())
-        else {
-            return false;
-        };
-        let own_id = self.cluster.own_device_id();
-        let lease = self.cluster.session_leases().into_iter().find(|lease| {
-            lease.peripheral_id == control.as_str() && lease.owner_device_id != own_id
-        });
+            .map(|entry| entry.id.as_str().to_owned());
+        let leases = self.cluster.session_leases();
+        let lease = leases
+            .iter()
+            .find(|lease| {
+                own_control
+                    .as_deref()
+                    .is_some_and(|control| lease.peripheral_id == control)
+                    && lease.owner_device_id != own_id
+            })
+            .or_else(|| {
+                leases.iter().find(|lease| {
+                    lease.kind == "trainer"
+                        && lease.capability == sb_ports::PeripheralCapability::Control
+                        && lease.owner_device_id != own_id
+                })
+            })
+            .cloned();
         let Some(lease) = lease else {
             return false;
         };
         let now_ms = self.runtime.clock.epoch_millis() as i64;
+        let routed_at_ms = self.runtime.clock.monotonic_millis() as i64;
         self.routed_counter += 1;
         let command_id = format!("cmd-{}-{}-{}", own_id, ticket.id, self.routed_counter);
         let fence = lease
@@ -3445,6 +3682,7 @@ impl ShellInner {
             RoutedTarget {
                 ticket: *ticket,
                 at: ticket.at,
+                routed_at_ms,
             },
         );
         self.cluster.send_command(&command);
@@ -3480,6 +3718,7 @@ impl ShellInner {
     }
 
     pub(super) fn apply_io_completion(&mut self, completion: IoCompletion) {
+        let mut command_result: Option<(String, bool)> = None;
         let (dto, paired_update) = {
             let ShellInner { runtime, host, .. } = self;
             let clock = Arc::clone(&runtime.clock);
@@ -3487,6 +3726,14 @@ impl ShellInner {
             match completion {
                 IoCompletion::Target { ticket, outcome } => {
                     host.complete_target_write(ticket, outcome, ticket.at, log, clock.as_ref());
+                    (session_state(&host.snapshot_for(clock.as_ref())), None)
+                }
+                IoCompletion::CommandTarget {
+                    command_id,
+                    fence: _,
+                    outcome,
+                } => {
+                    command_result = Some((command_id, outcome.is_ok()));
                     (session_state(&host.snapshot_for(clock.as_ref())), None)
                 }
                 IoCompletion::Reconnect { job, result } => {
@@ -3532,7 +3779,64 @@ impl ShellInner {
         {
             self.paired = Some(paired);
         }
+        if let Some((command_id, wrote)) = command_result {
+            self.cluster.complete_command(&command_id, wrote);
+        }
         self.publish(dto);
+    }
+
+    /// Issue 734: perform one routed command accepted at this member's owner
+    /// door on its own trainer (through the setpoint lane); the cluster ack
+    /// follows the trainer's acknowledgement.
+    pub(crate) fn apply_cluster_command(&mut self, command: &sb_ports::SessionCommand, fence: u64) {
+        let name = self.cluster.own_device_id();
+        if command.action != "set_target" {
+            self.cluster.complete_command(&command.command_id, false);
+            self.cluster.note_event(
+                sb_ports::ClusterLogKind::CommandRefused,
+                &name,
+                Some(command.action.as_str()),
+                Some(&format!(
+                    "verdict=unsupported_action cmd={}",
+                    command.command_id
+                )),
+            );
+            return;
+        }
+        let own_control = self
+            .host
+            .devices()
+            .control_entry()
+            .map(|entry| entry.id.as_str().to_owned());
+        if own_control.as_deref() != Some(command.peripheral_id.as_str()) {
+            self.cluster.complete_command(&command.command_id, false);
+            self.cluster.note_event(
+                sb_ports::ClusterLogKind::CommandRefused,
+                &name,
+                Some("set_target"),
+                Some(&format!("verdict=not_owner cmd={}", command.command_id)),
+            );
+            return;
+        }
+        let watts = command
+            .value
+            .and_then(|value| u16::try_from(value).ok())
+            .and_then(|value| sb_domain::workout::Watt::new(value).ok());
+        match watts {
+            Some(watts) => {
+                self.io
+                    .submit_command_target(command.command_id.clone(), fence, watts.value())
+            }
+            None => {
+                self.cluster.complete_command(&command.command_id, false);
+                self.cluster.note_event(
+                    sb_ports::ClusterLogKind::CommandRefused,
+                    &name,
+                    Some("set_target"),
+                    Some(&format!("verdict=bad_value cmd={}", command.command_id)),
+                );
+            }
+        }
     }
 
     /// Load the learned watt-per-gear model of the current control trainer
@@ -3632,7 +3936,7 @@ impl ShellInner {
             )
         };
         if let Some(ticket) = target {
-            self.io.submit_target(ticket);
+            self.dispatch_target(ticket);
         }
         for job in reconnect {
             self.io.submit_reconnect(job);
@@ -3748,10 +4052,8 @@ impl ShellInner {
             let snapshot = session_state(&host.snapshot_for(clock.as_ref()));
             (value, snapshot, ticket)
         };
-        if let Some(ticket) = ticket
-            && !self.route_target_command(&ticket)
-        {
-            self.io.submit_target(ticket);
+        if let Some(ticket) = ticket {
+            self.dispatch_target(ticket);
         }
         if let Some(action) = event {
             self.note_host_action(action);
@@ -4332,6 +4634,8 @@ impl Shell {
             published_ride: PublishedRideState::default(),
             executed_events: BTreeSet::new(),
             last_desired: BTreeMap::new(),
+            mirror_ride_id: None,
+            mirror_desired: BTreeMap::new(),
             ride_action_seq: 0,
             phase_mismatch_ticks: 0,
             finishing_remotely: false,
@@ -4353,6 +4657,11 @@ impl Shell {
         // Issue 692: a remote apply on the cluster link reaches the session
         // lane as a plain job, where the shell reloads its cached settings.
         cluster.set_apply_sink(Arc::new(LaneClusterApplySink {
+            lane: Arc::downgrade(&lane),
+        }));
+        // CLU-16 (issue 734): an accepted routed command reaches the shell
+        // lane here, which writes the trainer and answers complete_command.
+        cluster.set_command_sink(Arc::new(LaneClusterCommandSink {
             lane: Arc::downgrade(&lane),
         }));
         // BE-104 (PLT-22, DEV-06, D-APK-12 (7)): on the phone the Kotlin
@@ -5725,7 +6034,35 @@ impl Shell {
 
     pub fn set_gear(&self, gear: u8) -> Result<SessionStateDto, ErrorDto> {
         if let Some(dto) = self.lane.call("set_gear", move |inner| {
-            inner.mirror_command(MirrorCommand::Desired("gear", gear.to_string()))
+            let Some(ride) = inner.mirror_ride() else {
+                return Ok(None);
+            };
+            let doc = ride.desired.gear.map(i16::from);
+            let shown = ride.gear_level.map(i16::from);
+            let base = inner.mirror_desired_base("gear", doc, shown.unwrap_or(gear as i16));
+            let (value, write) = match shown {
+                Some(shown) => {
+                    let value = base + (gear as i16 - shown);
+                    (value, value != base)
+                }
+                None => (gear as i16, doc != Some(gear as i16)),
+            };
+            let value = value.clamp(
+                i16::from(sb_domain::gear::GEAR_MIN),
+                i16::from(sb_domain::gear::GEAR_MAX),
+            );
+            let now_ms = inner.runtime.clock.epoch_millis() as i64;
+            Ok::<_, ErrorDto>(Some(inner.mirror_apply_desired(
+                &ride,
+                MirrorWrite {
+                    key: "gear",
+                    doc,
+                    base,
+                    value,
+                    write,
+                },
+                now_ms,
+            )))
         })?? {
             return Ok(dto);
         }
@@ -5753,9 +6090,37 @@ impl Shell {
 
     pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("set_free_target", move |inner| {
-            if let Some(dto) =
-                inner.mirror_command(MirrorCommand::Desired("watts", target_w.to_string()))?
-            {
+            if let Some(ride) = inner.mirror_ride() {
+                let doc = ride
+                    .desired
+                    .watts
+                    .and_then(|watts| i16::try_from(watts).ok());
+                let shown = ride.target_w.map(|watts| watts as i16);
+                let base =
+                    inner.mirror_desired_base("watts", doc, shown.unwrap_or(target_w as i16));
+                let (value, write) = match shown {
+                    Some(shown) => {
+                        let value = base + (target_w as i16 - shown);
+                        (value, value != base)
+                    }
+                    None => (target_w as i16, doc != Some(target_w as i16)),
+                };
+                let value = value.clamp(
+                    sb_domain::free_target::FREE_TARGET_MIN_W as i16,
+                    sb_domain::free_target::FREE_TARGET_MAX_W as i16,
+                );
+                let now_ms = inner.runtime.clock.epoch_millis() as i64;
+                let dto = inner.mirror_apply_desired(
+                    &ride,
+                    MirrorWrite {
+                        key: "watts",
+                        doc,
+                        base,
+                        value,
+                        write,
+                    },
+                    now_ms,
+                );
                 return Ok(((), dto));
             }
             inner.ride_intent(None, move |host, ports| {
@@ -5849,13 +6214,28 @@ impl Shell {
 
     pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
         let (_, dto) = self.lane.call("step_scale", move |inner| {
-            if let Some(ride) = inner.mirror_ride_view() {
-                let new_scale = (ride.scale_percent as i16 + delta).max(0);
-                if let Some(dto) =
-                    inner.mirror_command(MirrorCommand::Desired("scale", new_scale.to_string()))?
-                {
-                    return Ok(((), dto));
-                }
+            if let Some(ride) = inner.mirror_ride() {
+                let doc = ride
+                    .desired
+                    .scale
+                    .as_deref()
+                    .and_then(|scale| scale.parse::<i16>().ok());
+                let base = inner.mirror_desired_base("scale", doc, ride.scale_percent as i16);
+                let value = sb_domain::scale::clamp_percent(base + delta);
+                let write = value != base;
+                let now_ms = inner.runtime.clock.epoch_millis() as i64;
+                let dto = inner.mirror_apply_desired(
+                    &ride,
+                    MirrorWrite {
+                        key: "scale",
+                        doc,
+                        base,
+                        value,
+                        write,
+                    },
+                    now_ms,
+                );
+                return Ok(((), dto));
             }
             inner.ride_intent(None, move |host, ports| {
                 let (_snapshot, ticket) = host.step_scale_intent(ports, delta)?;

@@ -406,6 +406,26 @@ struct ServiceData {
     /// Issue 698: the internal cluster link measurements the fake answers for
     /// the diagnostics export.
     link_diagnostics: sb_ports::ClusterLinkDiagnostics,
+    /// Issue 734: the `complete_command` reports and `note_event` entries.
+    completed_commands: Vec<(String, bool)>,
+    events: Vec<(
+        sb_ports::ClusterLogKind,
+        String,
+        Option<String>,
+        Option<String>,
+    )>,
+    /// Issue 734: a command a test injects into the owner's sink.
+    injected_commands: Vec<(SessionCommand, u64)>,
+}
+
+/// Issue 734: the sink slot of the fake, Debug for the derived `Debug`.
+#[derive(Clone, Default)]
+struct CommandSinkSlot(Arc<Mutex<Option<Arc<dyn sb_ports::ClusterCommandSink>>>>);
+
+impl std::fmt::Debug for CommandSinkSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CommandSinkSlot")
+    }
 }
 
 /// The deterministic `ClusterServicePort` double for the use-case tests.
@@ -413,6 +433,7 @@ struct ServiceData {
 pub struct FakeClusterService {
     this_device: ThisDevice,
     data: Arc<Mutex<ServiceData>>,
+    command_sink: CommandSinkSlot,
 }
 
 impl FakeClusterService {
@@ -455,7 +476,55 @@ impl FakeClusterService {
                 session_metrics: Vec::new(),
                 local_change_wakes: 0,
                 link_diagnostics: sb_ports::ClusterLinkDiagnostics::default(),
+                completed_commands: Vec::new(),
+                events: Vec::new(),
+                injected_commands: Vec::new(),
             })),
+            command_sink: CommandSinkSlot::default(),
+        }
+    }
+
+    /// Issue 734: the `complete_command` calls the shell reported.
+    pub fn completed_commands(&self) -> Vec<(String, bool)> {
+        self.data
+            .lock()
+            .map(|data| data.completed_commands.clone())
+            .unwrap_or_default()
+    }
+
+    /// Issue 734: the cluster-log events the shell recorded through
+    /// `note_event`.
+    pub fn noted_events(
+        &self,
+    ) -> Vec<(
+        sb_ports::ClusterLogKind,
+        String,
+        Option<String>,
+        Option<String>,
+    )> {
+        self.data
+            .lock()
+            .map(|data| data.events.clone())
+            .unwrap_or_default()
+    }
+
+    /// Issue 734: hand one accepted routed command to the installed sink as
+    /// the owner would; the shell writes it and calls `complete_command`.
+    pub fn deliver_command(&self, command: &SessionCommand, fence: u64) -> bool {
+        let sink = self
+            .command_sink
+            .0
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(sink) = sink {
+            if let Ok(mut data) = self.data.lock() {
+                data.injected_commands.push((command.clone(), fence));
+            }
+            sink.command(command, fence);
+            true
+        } else {
+            false
         }
     }
 
@@ -1017,6 +1086,36 @@ impl ClusterServicePort for FakeClusterService {
     fn send_command(&self, command: &SessionCommand) {
         if let Ok(mut data) = self.data.lock() {
             data.sent_commands.push(command.clone());
+        }
+    }
+
+    fn set_command_sink(&self, sink: Arc<dyn sb_ports::ClusterCommandSink>) {
+        if let Ok(mut guard) = self.command_sink.0.lock() {
+            *guard = Some(sink);
+        }
+    }
+
+    fn complete_command(&self, command_id: &str, wrote: bool) {
+        if let Ok(mut data) = self.data.lock() {
+            data.completed_commands
+                .push((command_id.to_string(), wrote));
+        }
+    }
+
+    fn note_event(
+        &self,
+        kind: sb_ports::ClusterLogKind,
+        device_name: &str,
+        state: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        if let Ok(mut data) = self.data.lock() {
+            data.events.push((
+                kind,
+                device_name.to_string(),
+                state.map(str::to_owned),
+                reason.map(str::to_owned),
+            ));
         }
     }
 
