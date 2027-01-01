@@ -9,11 +9,12 @@
 //!
 //! # Rules this module fixes
 //!
-//! * **Durations.** The 27 log-spaced durations, 1 s to 6 h
-//!   ([`POWER_CURVE_DURATIONS_S`]: 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90,
-//!   120, 180, 300, 450, 600, 900, 1 200, 1 800, 2 700, 3 600, 5 400, 7 200,
-//!   10 800, 14 400, 18 000, 21 600 s), reported in ascending order. A
-//!   duration longer than the ride is never reported. **The ride's own length
+//! * **Durations.** The 23 log-spaced durations 1 s to 6 h
+//!   ([`POWER_CURVE_DURATIONS_S`]: the 1-2-3-5 ladder up to one minute —
+//!   1, 2, 3, 5, 10, 20, 30, 50, 60 s — and then whole-minute steps in the
+//!   same density — 2, 3, 5, 10, 20, 30, 50, 60, 90, 120, 180, 240, 300,
+//!   360 min), reported in ascending order. A duration longer than the ride
+//!   is never reported. **The ride's own length
 //!   is the final duration** when it is not on the ladder (capped at 6 h;
 //!   its best effort is the whole-ride mean), so the curve always reaches the
 //!   ride's end — a 29:52 ride ends at 29:52, not at 20 min. A ride shorter
@@ -56,13 +57,15 @@ use std::collections::BTreeMap;
 use crate::ride::Sample;
 use crate::workout::Watt;
 
-/// The standard durations of the power curve, seconds: the 27 log-spaced
-/// durations 1 s to 6 h (DATA-15; the operator's answer of 2026-12-29:
-/// best-effort, mean-max over these, log duration axis; extended to 6 h by
-/// issue 788 — the 13 earlier durations stay as a subsequence).
-pub const POWER_CURVE_DURATIONS_S: [u32; 27] = [
-    1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_800, 2_700,
-    3_600, 5_400, 7_200, 10_800, 14_400, 18_000, 21_600,
+/// The standard durations of the power curve, seconds: the 23 durations in
+/// the 1-2-3-5 log step — 1, 2, 3, 5, 10, 20, 30, 50, 60 s up to one minute,
+/// then whole-minute steps 2, 3, 5, 10, 20, 30, 50, 60, 90, 120, 180, 240,
+/// 300, 360 min up to the 6 h cap (DATA-15; the operator's answer of
+/// 2026-12-29: best-effort, mean-max over these, log duration axis; dense
+/// ladder and 6 h cap from issue 788, operator clarification 2027-01-01).
+pub const POWER_CURVE_DURATIONS_S: [u32; 23] = [
+    1, 2, 3, 5, 10, 20, 30, 50, 60, 120, 180, 300, 600, 1_200, 1_800, 3_000, 3_600, 5_400, 7_200,
+    10_800, 14_400, 18_000, 21_600,
 ];
 
 /// How long one power reading stands, ms: twice the 1 Hz sample period (the
@@ -346,22 +349,34 @@ mod tests {
             .collect()
     }
 
-    /// The 27-duration ladder every expectation below re-derives against.
+    /// The 23-duration ladder every expectation below re-derives against.
     #[test]
-    fn data_15_the_ladder_is_27_log_spaced_durations_up_to_six_hours() {
+    fn data_15_the_ladder_is_the_1_2_3_5_steps_up_to_six_hours() {
         assert_eq!(
             POWER_CURVE_DURATIONS_S,
             [
-                1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_800,
-                2_700, 3_600, 5_400, 7_200, 10_800, 14_400, 18_000, 21_600
+                1, 2, 3, 5, 10, 20, 30, 50, 60, 120, 180, 300, 600, 1_200, 1_800, 3_000, 3_600,
+                5_400, 7_200, 10_800, 14_400, 18_000, 21_600
             ],
-            "the ladder runs 1 s … 6 h in ascending order"
+            "the 1-2-3-5 ladder up to 60 s, then whole-minute steps to 6 h"
         );
         assert!(POWER_CURVE_DURATIONS_S.is_sorted());
         assert_eq!(
             POWER_CURVE_DURATIONS_S.len(),
-            27,
-            "27 durations, the 13 earlier ones a subsequence"
+            23,
+            "9 second steps + 14 whole-minute steps (1 min is 60 s, once)"
+        );
+        assert!(
+            POWER_CURVE_DURATIONS_S[..9]
+                .iter()
+                .eq(&[1, 2, 3, 5, 10, 20, 30, 50, 60]),
+            "up to one minute the 1-2-3-5 second ladder, 60 s explicit"
+        );
+        assert!(
+            POWER_CURVE_DURATIONS_S[9..]
+                .iter()
+                .all(|duration_s| duration_s % 60 == 0),
+            "after 60 s only whole-minute points, no fractional minutes"
         );
     }
 
@@ -379,12 +394,10 @@ mod tests {
                 (3, 200),
                 (5, 200),
                 (10, 200),
-                (15, 200),
                 (20, 200),
                 (30, 200),
-                (45, 200),
+                (50, 200),
                 (60, 200),
-                (90, 200),
                 (120, 200)
             ],
             "120 s at 200 W: every ladder duration up to 2 min, none longer"
@@ -409,14 +422,12 @@ mod tests {
                 (3, 400),
                 (5, 400),
                 (10, 400),
-                // 10 s at 400 W + 5 s at 100 W over 15 s = 300 W.
-                (15, 300),
                 // 10 s at 400 W + 10 s at 100 W over 20 s = 250 W.
                 (20, 250),
                 // 10 s at 400 W + 20 s at 100 W over 30 s = 200 W.
                 (30, 200),
-                // 10 s at 400 W + 35 s at 100 W over 45 s = 7 500 / 45 = 167 W.
-                (45, 167),
+                // 10 s at 400 W + 40 s at 100 W over 50 s = 8 000 / 50 = 160 W.
+                (50, 160),
                 // 10 s at 400 W + 50 s at 100 W over 60 s = 150 W.
                 (60, 150),
             ]
@@ -442,13 +453,12 @@ mod tests {
                 (3, 300),
                 (5, 300),
                 (10, 300),
-                (15, 300),
                 (20, 300),
                 // 21 s at 300 W + 9 s at 0 W over 30 s = 210 W.
                 (30, 210),
-                // The best 45 s window starts at 0: 21 s at 300 W +
-                // 5 s at 100 W + 19 s at 0 W = 6 800 W·s / 45 s = 151 W.
-                (45, 151),
+                // The best 50 s window starts at 0: 21 s at 300 W +
+                // 10 s at 100 W + 19 s at 0 W = 7 300 W·s / 50 s = 146 W.
+                (50, 146),
                 // 21 s at 300 W + 20 s at 100 W + 19 s at 0 W over 60 s =
                 // 8 300 W·s / 60 s = 138 W.
                 (60, 138),
@@ -474,10 +484,9 @@ mod tests {
                 (3, 333),
                 (5, 200),
                 (10, 100),
-                (15, 67),
                 (20, 50),
                 (30, 33),
-                (45, 22),
+                (50, 20),
                 (60, 17),
             ],
             "the reading stands 2 s; the rest of the 60 s ride weighs 0 W — \
@@ -502,10 +511,9 @@ mod tests {
                 (3, 200),
                 (5, 200),
                 (10, 200),
-                (15, 200),
                 (20, 200),
                 (30, 200),
-                (45, 200),
+                (50, 200),
                 (60, 200)
             ],
             "2 s spacing is within the 2 s horizon: one continuous series"
@@ -574,7 +582,7 @@ mod tests {
 
     /// DATA-15: the operator's symptom — a 50 min 1 Hz ride with a 4 s
     /// silence every 2 min carries a point for every ladder duration up to
-    /// its length (45 min included), diluted by the silences, and none
+    /// its length (50 min included), diluted by the silences, and none
     /// longer than the ride.
     #[test]
     fn data_15_a_ride_with_silences_covers_every_duration_up_to_its_length() {
@@ -595,31 +603,24 @@ mod tests {
                 (3, 200),
                 (5, 200),
                 (10, 200),
-                (15, 200),
                 (20, 200),
                 (30, 200),
-                (45, 200),
+                (50, 200),
                 (60, 200),
-                (90, 200),
                 (120, 195),
                 // Every longer raw best is 196–197 W (a rise over 2 min's
                 // 195 W); the monotone envelope caps them at the 2 min point.
                 (180, 195),
                 (300, 195),
-                (450, 195),
                 (600, 195),
-                (900, 195),
                 (1_200, 195),
                 (1_800, 195),
-                (2_700, 195),
-                // The ride's own 50 min (3 000 s) length closes the curve:
-                // the whole-ride mean is 2 925 covered seconds at 200 W over
-                // 3 000 s = 195 W.
+                // The 50 min ladder point is the ride's own length: whole-ride
+                // mean 2 925 covered seconds at 200 W over 3 000 s = 195 W.
                 (3_000, 195),
             ],
             "50 min ride with 4 s silences every 2 min: every ladder duration \
-             up to 45 min is reported, none above the ride's length, and the \
-             ride's own 50 min ends the curve"
+             up to its own 50 min length is reported, none longer"
         );
     }
 
@@ -640,18 +641,14 @@ mod tests {
                 (3, 300),
                 (5, 300),
                 (10, 300),
-                (15, 300),
                 (20, 300),
                 (30, 300),
-                (45, 300),
+                (50, 300),
                 (60, 300),
-                (90, 300),
                 (120, 263),
                 (180, 263),
                 (300, 263),
-                (450, 263),
                 (600, 263),
-                (900, 263),
                 (1_200, 263),
             ],
             "a 90 s / 30 s interval ride rises raw at 2 min -> 3 min \
@@ -680,18 +677,14 @@ mod tests {
                 (3, 250),
                 (5, 250),
                 (10, 250),
-                (15, 250),
                 (20, 213),
                 (30, 213),
-                (45, 213),
+                (50, 213),
                 (60, 213),
-                (90, 213),
                 (120, 213),
                 (180, 213),
                 (300, 213),
-                (450, 213),
                 (600, 213),
-                (900, 213),
                 (1_200, 213),
             ],
             "a 4 s silence every 20 s rises 20 s -> 30 s raw (213 W -> 225 W); \
@@ -776,8 +769,9 @@ mod tests {
         );
     }
 
-    /// DATA-15: a duration longer than the ride is never reported, and a
-    /// sample at or past the ride's end covers no ride time.
+    /// DATA-15: a duration longer than the ride is never reported, the ride's
+    /// own length closes the curve, and a sample at or past the ride's end
+    /// covers no ride time.
     #[test]
     fn data_15_a_duration_longer_than_the_ride_is_not_reported() {
         let mut samples = hz_ride(&[250; 12]);
@@ -818,7 +812,7 @@ mod tests {
         assert_eq!(
             curve.len(),
             POWER_CURVE_DURATIONS_S.len(),
-            "every one of the 27 ladder durations is reported"
+            "every one of the 23 ladder durations is reported"
         );
         assert_eq!(
             curve.last(),
@@ -828,11 +822,6 @@ mod tests {
         assert!(
             curve.iter().all(|&(_, power_w)| power_w == 200),
             "a constant 200 W ride: every point is 200 W"
-        );
-        assert_eq!(
-            curve.last(),
-            Some(&(21_600, 200)),
-            "no point past the 6 h cap: the 7 h ride's own length is not appended"
         );
     }
 
@@ -851,10 +840,11 @@ mod tests {
         assert_eq!(
             durations,
             vec![
-                1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_792
+                1, 2, 3, 5, 10, 20, 30, 50, 60, 120, 180, 300, 600, 1_200, 1_792
             ],
-            "every ladder duration up to the ride's length (1 200 s), then the \
-             ride's own 1 792 s (29:52) as the final point"
+            "every ladder duration up to the ride's length (the 20 min \
+            point, 1 200 s), then the ride's own 1 792 s (29:52) as the final \
+            point — 30 min (1 800 s) is longer than the ride"
         );
         let whole_ride_mean = (u32::from(1_000u16) * 220 + u32::from(792u16) * 140 + 896) / 1_792;
         let whole_ride_mean = u16::try_from(whole_ride_mean).unwrap();
@@ -864,6 +854,16 @@ mod tests {
             "the last point is the whole-ride mean, half-up ((1 000×220 + \
              792×140) W·s / 1 792 s = 185 W), below the 20 min best effort \
              (207 W) — the curve reaches the ride's end"
+        );
+        assert_eq!(
+            curve.iter().find(|&&(duration_s, _)| duration_s == 600),
+            Some(&(600, 220)),
+            "durations inside the 220 W stretch keep 220 W"
+        );
+        assert_eq!(
+            curve.iter().find(|&&(duration_s, _)| duration_s == 1_200),
+            Some(&(1_200, 207)),
+            "the 20 min best window mixes 1 000 s at 220 W with 200 s at 140 W"
         );
         assert!(
             curve.windows(2).all(|pair| pair[1].1 <= pair[0].1),
@@ -955,6 +955,13 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[1].best_power_w <= pair[0].best_power_w),
             "non-increasing by construction"
+        );
+        // A ride's own length (not on the ladder) takes part like any other
+        // duration: the Max carries it when no other ride beats it.
+        assert_eq!(
+            max_power_curve(&[vec![point(8, 260)], vec![point(10, 240)]]),
+            vec![point(8, 260), point(10, 240)],
+            "an off-ladder ride length is kept in ascending order"
         );
     }
 }

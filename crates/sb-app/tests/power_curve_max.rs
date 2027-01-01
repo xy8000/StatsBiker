@@ -172,14 +172,12 @@ fn data_15_the_max_is_the_pointwise_maximum_over_the_counted_rides() {
             (3, 500),
             (5, 500),
             (10, 500),
-            (15, 500),
             (20, 500),
             (30, 500),
-            (45, 500),
+            (50, 500),
             (60, 500),
             // Only the long ride reaches these; the short ride's 500 W
             // curve ends at 60 s.
-            (90, 350),
             (120, 350),
             (180, 350),
             (300, 350),
@@ -312,7 +310,7 @@ fn data_15_the_max_use_case_makes_only_the_narrow_power_series_read() {
         ..Default::default()
     };
     let max = power_curve_max(&log).unwrap();
-    assert_eq!(max.len(), 10, "every ladder duration up to 60 s");
+    assert_eq!(max.len(), 9, "every ladder duration up to 60 s");
     assert_eq!(max[0].best_power_w, watts(400));
     assert_eq!(
         *log.calls.borrow(),
