@@ -24,6 +24,10 @@ use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
 };
 
+/// Issue 782: the real-time two-node tests of this binary take turns, so one
+/// test's snapshot polling cannot slow another test's pairing handshake.
+static TWO_NODE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A real clock: `now_ms` follows wall time so the 5 s silence rule can age.
 struct RealClock {
     base_epoch_ms: u64,
@@ -380,6 +384,9 @@ fn pair(host: &Node, joiner: &Node) {
 
 #[test]
 fn issue730_a_store_stall_keeps_presence_and_sync_green_and_a_link_loss_still_degrades() {
+    let _serial = TWO_NODE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let clock = RealClock::new();
     let gate = StallGate::default();
     let host = node(
@@ -558,6 +565,9 @@ fn issue730_a_store_stall_keeps_presence_and_sync_green_and_a_link_loss_still_de
 /// silence window and the reconnect repeated it every ~7 s.
 #[test]
 fn issue764_a_failed_lane_keeps_the_link_keepalive_and_the_link_stays_up() {
+    let _serial = TWO_NODE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let clock = RealClock::new();
     let host = node(
         "LP-XPS 15",
@@ -788,6 +798,9 @@ fn statuses_in_order(statuses: &[ClusterStatus], wanted: &[ClusterStatus]) -> bo
 /// `linkLost`, and the head goes error → syncing → synced without a restart.
 #[test]
 fn issue782_a_store_that_fails_once_heals_on_the_same_link() {
+    let _serial = TWO_NODE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let clock = RealClock::new();
     let host = node(
         "LP-XPS 15",
@@ -904,6 +917,9 @@ fn issue782_a_store_that_fails_once_heals_on_the_same_link() {
 /// it answers again.
 #[test]
 fn issue782_a_store_that_fails_forever_keeps_retrying_and_recovers_when_it_answers() {
+    let _serial = TWO_NODE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let clock = RealClock::new();
     let fail_seed = Arc::new(AtomicBool::new(true));
     let host = node(
@@ -1047,6 +1063,9 @@ fn issue782_a_store_that_fails_forever_keeps_retrying_and_recovers_when_it_answe
 /// (the reopen persists pending before the failure lands a step later).
 #[test]
 fn issue782_an_apply_failure_on_one_record_retries_and_converges() {
+    let _serial = TWO_NODE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let clock = RealClock::new();
     let host_rep = InMemoryClusterReplication::new();
     let host = node(
