@@ -13,12 +13,17 @@ impl SessionHost {
     /// this session opened the ride. `None` while no ride runs and on a ride
     /// continued after a crash (crash recovery never asks, SYNC-18).
     pub fn wall_clock_ms(&self, clock: &dyn ClockPort) -> Option<u64> {
-        let running = self.running.as_ref()?;
-        let started_at_epoch_ms = running.started_at_epoch_ms?;
+        let started_at_epoch_ms = self.ride_started_at_epoch_ms()?;
         Some(sb_domain::wall_clock_ms(
             started_at_epoch_ms,
             clock.epoch_millis(),
         ))
+    }
+
+    /// The running ride's start instant (epoch milliseconds), `None` while no
+    /// ride runs and on a ride continued after a crash (SYNC-18).
+    pub fn ride_started_at_epoch_ms(&self) -> Option<u64> {
+        self.running.as_ref()?.started_at_epoch_ms
     }
 
     /// The requirement of an explicit `End workout` on the running ride

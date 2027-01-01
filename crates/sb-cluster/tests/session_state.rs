@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 
 use sb_cluster::session::SessionLaneHandle;
 use sb_cluster::session::state::{
-    KEY_APPLIED_EVENTS, KEY_PHASE, PHASE_FINISHED, PHASE_PAUSED, SECTION_SETTINGS, SessionDocView,
+    KEY_APPLIED_EVENTS, KEY_FINALISED_DIGEST, KEY_FINALISED_RIDE, KEY_PHASE, KEY_RIDE_ID,
+    PHASE_DISCARDED, PHASE_FINISHED, PHASE_PAUSED, PHASE_RUNNING, SECTION_SETTINGS, SessionDocView,
 };
 use sb_cluster::test_support::StepClock;
 use sb_cluster::{ClusterConfig, ClusterService};
@@ -297,12 +298,12 @@ fn clu08_desired_values_converge_and_events_apply_once_across_a_resync() {
     );
     assert_eq!(
         hub_view.phase(),
-        Some(PHASE_FINISHED),
-        "the state advance landed in the shared state"
+        Some(PHASE_DISCARDED),
+        "the Stop event lands the discarded phase in the shared state"
     );
     assert_eq!(
         left_view.session.get(KEY_PHASE).map(String::as_str),
-        Some(PHASE_FINISHED)
+        Some(PHASE_DISCARDED)
     );
     assert_eq!(
         hub_view.session.get(KEY_APPLIED_EVENTS).map(String::as_str),
@@ -612,6 +613,7 @@ fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_ph
     left.handle().position(&ClusterRidePosition {
         phase: "running".to_string(),
         host_device_id: LEFT.to_string(),
+        started_at_ms: 7_295_000,
         elapsed_ms: 9_000,
         remaining_ms: 480_000,
         block_remaining_ms: 51_000,
@@ -634,6 +636,7 @@ fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_ph
             let (h, l) = (hub.document(), left.document());
             let ok = |view: &SessionDocView| {
                 view.session.get("host").map(String::as_str) == Some(LEFT)
+                    && view.session.get("started_at_ms").map(String::as_str) == Some("7295000")
                     && view.session.get("elapsed_ms").map(String::as_str) == Some("9000")
                     && view.session.get("remaining_ms").map(String::as_str) == Some("480000")
                     && view.session.get("block_remaining_ms").map(String::as_str) == Some("51000")
@@ -687,4 +690,114 @@ fn issue695_a_nons_main_host_position_words_and_metrics_converge_and_the_main_ph
         "the late joiner's snapshot carries the ride read: {:?}",
         right.document()
     );
+}
+
+#[test]
+fn issue735_a_second_ride_in_one_session_keeps_ride_words_scoped() {
+    let hub = node_with(HUB, "LP-XPS 15", ClusterPlatform::Laptop, 10_000_000);
+    let left = node_with(LEFT, "Pixel 8", ClusterPlatform::Phone, 10_000_000);
+    pair(&hub, &left);
+    assert!(wait_members(&[&hub, &left], 2, 15_000));
+    assert!(wait_main(&[&hub, &left], HUB, 8_000));
+    assert!(wait_joined(&[&hub, &left], 6_000));
+    let now = wait_now(&hub);
+
+    // Ride 1: a desired value, a metric and an applied EndRide finalise it.
+    hub.handle().set_ride("ride-1");
+    assert!(
+        wait_until(6_000, || {
+            let (h, l) = (hub.document(), left.document());
+            h.session.get(KEY_RIDE_ID).map(String::as_str) == Some("ride-1")
+                && l.session.get(KEY_RIDE_ID).map(String::as_str) == Some("ride-1")
+        }),
+        "ride 1 lands on both members: hub={:?} left={:?}",
+        hub.document().session,
+        left.document().session
+    );
+    hub.handle().desired_for("watts", "200", now + 10, "ride-1");
+    hub.handle()
+        .publish_metric_for("trainer-1", "power", 210, now + 10, "ride-1");
+    hub.handle()
+        .submit_event_for("e-end-1", SessionAction::EndRide, now + 20, "ride-1");
+    assert!(
+        wait_until(6_000, || {
+            let (h, l) = (hub.document(), left.document());
+            h.phase() == Some(PHASE_FINISHED)
+                && l.phase() == Some(PHASE_FINISHED)
+                && h.session.get(KEY_FINALISED_RIDE).map(String::as_str) == Some("ride-1")
+                && l.session.get(KEY_FINALISED_RIDE).map(String::as_str) == Some("ride-1")
+        }),
+        "ride 1 ends and finalises once: hub={:?} left={:?}",
+        hub.document().session,
+        left.document().session
+    );
+    let applied_before = hub.document().session.get(KEY_APPLIED_EVENTS).cloned();
+    let digest_before = hub.document().session.get(KEY_FINALISED_DIGEST).cloned();
+
+    // Ride 2 in the same session: the previous ride's parts and end are gone.
+    hub.handle().set_ride("ride-2");
+    assert!(
+        wait_until(6_000, || {
+            let (h, l) = (hub.document(), left.document());
+            h.session.get(KEY_RIDE_ID).map(String::as_str) == Some("ride-2")
+                && l.session.get(KEY_RIDE_ID).map(String::as_str) == Some("ride-2")
+                && h.phase() == Some(PHASE_RUNNING)
+                && l.phase() == Some(PHASE_RUNNING)
+        }),
+        "ride 2 lands as a fresh running ride: hub={:?} left={:?}",
+        hub.document().session,
+        left.document().session
+    );
+    for (who, view) in [("hub", hub.document()), ("left", left.document())] {
+        assert!(view.events.is_empty(), "{who}: {:?}", view.events);
+        assert!(view.desired.is_empty(), "{who}: {:?}", view.desired);
+        assert!(view.metrics.is_empty(), "{who}: {:?}", view.metrics);
+        assert_eq!(
+            view.session.get(KEY_FINALISED_RIDE).map(String::as_str),
+            Some("ride-1"),
+            "{who}: ride 1's EndRide never finalises ride 2"
+        );
+        assert_eq!(
+            view.session.get(KEY_FINALISED_DIGEST).map(String::as_str),
+            digest_before.as_deref()
+        );
+        assert_eq!(
+            view.session.get(KEY_APPLIED_EVENTS).map(String::as_str),
+            applied_before.as_deref()
+        );
+    }
+
+    // Ride 2's own desired, metric and Stop: discarded, never finalised.
+    hub.handle().desired_for("watts", "250", now + 30, "ride-2");
+    hub.handle()
+        .publish_metric_for("trainer-1", "power", 250, now + 30, "ride-2");
+    hub.handle()
+        .submit_event_for("e-stop-2", SessionAction::Stop, now + 40, "ride-2");
+    assert!(
+        wait_until(6_000, || {
+            let (h, l) = (hub.document(), left.document());
+            h.phase() == Some(PHASE_DISCARDED)
+                && l.phase() == Some(PHASE_DISCARDED)
+                && h.desired_value("watts") == Some("250")
+                && l.desired_value("watts") == Some("250")
+                && h.metrics
+                    .values()
+                    .any(|series| series.samples.last().map(|(_, v)| *v) == Some(250))
+                && l.metrics
+                    .values()
+                    .any(|series| series.samples.last().map(|(_, v)| *v) == Some(250))
+                && h.applied_event_ids() == vec!["e-stop-2"]
+                && l.applied_event_ids() == vec!["e-stop-2"]
+        }),
+        "ride 2's parts only and the Stop discarded it: hub={:?} left={:?}",
+        hub.document(),
+        left.document()
+    );
+    for (who, view) in [("hub", hub.document()), ("left", left.document())] {
+        assert_eq!(
+            view.session.get(KEY_FINALISED_RIDE).map(String::as_str),
+            Some("ride-1"),
+            "{who}: a discarded ride writes no finalisation record"
+        );
+    }
 }

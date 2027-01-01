@@ -734,6 +734,7 @@ fn the_golden_ride_block_carries_the_mirrored_workout_read() {
         block_index: Some(1),
         block_label: Some("Sweet Spot".to_string()),
         repeat_index: None,
+        started_at_ms: Some(1_766_200_000_000),
         elapsed_ms: 900_000,
         remaining_ms: 480_000,
         block_remaining_ms: 151_000,

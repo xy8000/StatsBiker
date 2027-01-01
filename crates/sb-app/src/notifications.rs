@@ -252,7 +252,7 @@ fn mirror_metric<T: Copy>(value: Option<T>, age_ms: Option<u64>) -> Metric<T> {
 /// session is actable (quorum held, role `main`/`mirrored`, the own member
 /// row not display-only).
 pub fn mirror_view(ride: &ClusterRideView, session: &ClusterSessionView) -> Option<LiveRideView> {
-    if ride.phase == "finished" {
+    if !sb_domain::cluster_session::ride_phase_is_live(&ride.phase) {
         return None;
     }
     let paused = ride.phase == "paused";
@@ -944,6 +944,7 @@ mod tests {
             block_index: Some(0),
             block_label: Some("Sweet Spot".to_owned()),
             repeat_index: None,
+            started_at_ms: None,
             elapsed_ms: 12_000,
             remaining_ms: 872_000,
             block_remaining_ms: 151_000,
@@ -1082,6 +1083,14 @@ mod tests {
                 &mirror_session(SessionMemberRole::Mirrored, true)
             )
             .is_none()
+        );
+        assert!(
+            mirror_view(
+                &mirror_ride("discarded", false),
+                &mirror_session(SessionMemberRole::Mirrored, true)
+            )
+            .is_none(),
+            "issue 735: a discarded ride is no live mirror"
         );
     }
 

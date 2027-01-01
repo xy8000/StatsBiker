@@ -789,3 +789,101 @@ fn clu10_a_shadow_log_that_disagrees_is_a_conflict_for_review_and_never_merged()
         "the conflict is recorded once on the shadow log"
     );
 }
+
+#[test]
+fn issue735_a_second_ride_in_one_session_has_only_its_own_shadow_rows_and_finalisation() {
+    const RIDE2: &str = "8f3c2a1b8f3c2a1b8f3c2a1b8f3c2a1c";
+    let (hub, left) = pair_joined(7_800_000);
+    start_ride(&hub, &left);
+
+    // Ride 1: one metric and its EndRide — finalised once.
+    hub.handle()
+        .publish_metric("trainer-1", "power", 200, 7_800_500);
+    let ended = hub
+        .handle()
+        .submit_action(SessionAction::EndRide)
+        .recv_timeout(Duration::from_secs(4))
+        .expect("ride 1's EndRide is acknowledged");
+    assert!(matches!(ended, ActionOutcome::Applied { .. }), "{ended:?}");
+    assert!(
+        wait_until(5_000, || {
+            hub.document()
+                .session
+                .get(KEY_FINALISED_RIDE)
+                .map(String::as_str)
+                == Some(RIDE)
+        }),
+        "ride 1 finalised: {:?}",
+        hub.document().session
+    );
+    let ride1_digest = hub
+        .document()
+        .session
+        .get(KEY_FINALISED_DIGEST)
+        .cloned()
+        .expect("ride 1's digest");
+
+    // Ride 2 in the same session: one metric and its own EndRide.
+    hub.handle().set_ride(RIDE2);
+    assert!(
+        wait_until(6_000, || {
+            hub.document().session.get(KEY_RIDE_ID).map(String::as_str) == Some(RIDE2)
+                && left.document().session.get(KEY_RIDE_ID).map(String::as_str) == Some(RIDE2)
+                && hub
+                    .shadow()
+                    .is_some_and(|log| log.ride_id() == RIDE2 && log.is_complete())
+                && left
+                    .shadow()
+                    .is_some_and(|log| log.ride_id() == RIDE2 && log.is_complete())
+        }),
+        "ride 2 lands with fresh shadow logs: hub={:?} left={:?}",
+        hub.shadow(),
+        left.shadow()
+    );
+    hub.handle()
+        .publish_metric("trainer-1", "power", 250, 7_801_500);
+    let ended2 = hub
+        .handle()
+        .submit_action(SessionAction::EndRide)
+        .recv_timeout(Duration::from_secs(4))
+        .expect("ride 2's EndRide is acknowledged");
+    assert!(
+        matches!(ended2, ActionOutcome::Applied { .. }),
+        "{ended2:?}"
+    );
+    assert!(
+        wait_until(5_000, || {
+            hub.document()
+                .session
+                .get(KEY_FINALISED_RIDE)
+                .map(String::as_str)
+                == Some(RIDE2)
+                && left
+                    .document()
+                    .session
+                    .get(KEY_FINALISED_RIDE)
+                    .map(String::as_str)
+                    == Some(RIDE2)
+        }),
+        "ride 2 finalises under its own id: hub={:?} left={:?}",
+        hub.document().session,
+        left.document().session
+    );
+    let ride2_log = hub.shadow().expect("hub shadow log");
+    assert_eq!(ride2_log.ride_id(), RIDE2);
+    assert_eq!(
+        ride2_log.len(),
+        2,
+        "only ride 2's metric and EndRide become rows: {ride2_log:?}"
+    );
+    let ride2_digest = hub
+        .document()
+        .session
+        .get(KEY_FINALISED_DIGEST)
+        .cloned()
+        .expect("ride 2's digest");
+    assert_ne!(
+        ride2_digest, ride1_digest,
+        "the finalisation record is ride 2's own log, not ride 1's"
+    );
+}

@@ -163,6 +163,9 @@ pub struct ClusterRideView {
     /// carries no label.
     pub block_label: Option<String>,
     pub repeat_index: Option<u32>,
+    /// The ride's start instant (epoch milliseconds) published by the host;
+    /// `None` when absent or 0 (older host, or a ride continued after a crash).
+    pub started_at_ms: Option<i64>,
     pub elapsed_ms: i64,
     /// The workout remaining published by the Main (the document's
     /// `remaining_ms`).
@@ -228,6 +231,11 @@ pub fn cluster_ride_view(
         .get("elapsed_ms")
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
+    let started_at_ms = read
+        .session
+        .get("started_at_ms")
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0);
     let remaining_ms = read
         .session
         .get("remaining_ms")
@@ -321,6 +329,7 @@ pub fn cluster_ride_view(
         block_index: parse_u32(&read.session, "interval_index"),
         block_label: read.block_label.clone(),
         repeat_index: parse_u32(&read.session, "repeat_index"),
+        started_at_ms,
         elapsed_ms,
         remaining_ms,
         block_remaining_ms,
@@ -705,6 +714,41 @@ mod tests {
         assert_eq!(
             notice_copy_key(SessionNoticeKind::RecordOnly),
             "cluster.notice.record_only"
+        );
+    }
+
+    #[test]
+    fn issue735_a_ride_view_keeps_the_ended_phase_and_parses_the_host_start_instant() {
+        let mut read = sb_ports::ClusterRideRead {
+            joined: true,
+            ..Default::default()
+        };
+        read.session
+            .insert("ride_id".to_string(), "ride-x".to_string());
+        read.session
+            .insert("host".to_string(), "host-1".to_string());
+        for phase in ["finished", "discarded"] {
+            read.session.insert("phase".to_string(), phase.to_string());
+            read.session
+                .insert("started_at_ms".to_string(), "1766200000000".to_string());
+            let view = cluster_ride_view(&read, &[]).expect("the ended ride keeps its view");
+            assert_eq!(view.phase, phase);
+            assert_eq!(view.started_at_ms, Some(1_766_200_000_000));
+        }
+        read.session
+            .insert("started_at_ms".to_string(), "0".to_string());
+        assert_eq!(
+            cluster_ride_view(&read, &[])
+                .expect("zero start is unknown")
+                .started_at_ms,
+            None
+        );
+        read.session.remove("started_at_ms");
+        assert_eq!(
+            cluster_ride_view(&read, &[])
+                .expect("absent start is unknown")
+                .started_at_ms,
+            None
         );
     }
 }

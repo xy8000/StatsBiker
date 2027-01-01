@@ -801,10 +801,10 @@ impl ClusterRuntime {
     }
 
     /// Publish one plain desired value (issue 695).
-    pub fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
+    pub fn session_desired(&self, key: &str, value: &str, at_ms: i64, ride_id: &str) {
         let service = self.inner.lock_state().service.clone();
         if let Some(service) = service {
-            service.session_desired(key, value, at_ms);
+            service.session_desired(key, value, at_ms, ride_id);
         }
     }
 
@@ -814,10 +814,11 @@ impl ClusterRuntime {
         id: &str,
         action: sb_domain::cluster_session::SessionAction,
         requested_at_ms: i64,
+        ride_id: &str,
     ) {
         let service = self.inner.lock_state().service.clone();
         if let Some(service) = service {
-            service.session_event(id, action, requested_at_ms);
+            service.session_event(id, action, requested_at_ms, ride_id);
         }
     }
 
@@ -830,10 +831,17 @@ impl ClusterRuntime {
     }
 
     /// Publish one 1 Hz sample of an owner-published metric series (issue 695).
-    pub fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+    pub fn session_metric(
+        &self,
+        peripheral_id: &str,
+        metric: &str,
+        value: i64,
+        at_ms: i64,
+        ride_id: &str,
+    ) {
         let service = self.inner.lock_state().service.clone();
         if let Some(service) = service {
-            service.session_metric(peripheral_id, metric, value, at_ms);
+            service.session_metric(peripheral_id, metric, value, at_ms, ride_id);
         }
     }
 

@@ -371,7 +371,7 @@ pub struct ClusterRideDesiredDto {
 #[ts(rename_all = "camelCase")]
 pub struct ClusterRideDto {
     pub ride_id: String,
-    /// `running` | `paused` | `finished`.
+    /// `running` | `paused` | `finished` | `discarded`.
     pub phase: String,
     pub host_device_id: String,
     pub host_device_name: Option<String>,
