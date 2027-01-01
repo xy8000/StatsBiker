@@ -25,7 +25,8 @@ describe("settings parts", () => {
     expect(rows.pairedRow.tagName.toLowerCase()).toBe("sb-pref-row-phone");
     expect(rows.clusterRow.classList.contains("sb-screen-settings__cluster")).toBe(true);
     expect(rows.pairedRow.hidden).toBe(true);
-    expect(rows.clusterRow.hidden).toBe(true);
+    // issue 759: the Cluster row is built visible (always present in DEVICES).
+    expect(rows.clusterRow.hidden).toBe(false);
     expect(rows.syncRows).toHaveLength(3);
     expect(rows.syncRows.map((row) => row.getAttribute("data-destination"))).toEqual([
       "intervals",

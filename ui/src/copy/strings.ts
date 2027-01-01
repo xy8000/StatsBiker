@@ -1576,6 +1576,8 @@ export const strings = {
         // from `cluster_state()` — `N paired · M connected` or `No paired
         // devices`.
         cluster: {
+          pending: "Checking…",
+          failed: "Could not read",
           noPaired: "No paired devices",
           paired: "paired",
           connected: "connected",

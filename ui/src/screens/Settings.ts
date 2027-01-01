@@ -121,7 +121,7 @@ import {
 import {
   athleteNameCaption,
   athleteNameValue,
-  clusterCardValue,
+  clusterRowValue,
   devicesCardValue,
   ftpCaption,
   maxHrCaption,
@@ -163,6 +163,7 @@ export {
   athleteNameCaption,
   athleteNameValue,
   clusterCardValue,
+  clusterRowValue,
   devicesCardValue,
   ftpCaption,
   maxHrCaption,
@@ -598,10 +599,11 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The DEVICES section (issue 497): the `Paired devices` and `Cluster` rows.
-   * Each row is hidden until its own read answers; the section is hidden whole
-   * while both are. A failed `cluster_state` read keeps its row standing with
-   * an empty value. The values are `devicesCardValue` / `clusterCardValue`.
+   * The DEVICES section (issue 497, issue 759): the `Paired devices` and
+   * `Cluster` rows. `Paired devices` hides until its own read answers; the
+   * `Cluster` row is always present with its read state (`data-state`
+   * pending / failed / ready, value `clusterRowValue`) so the section never
+   * disappears. The values are `devicesCardValue` / `clusterRowValue`.
    * (issue 411: no Connection log row — that entry lives under Diagnostics.)
    */
   private renderDevicesRows(parts: SettingsParts): void {
@@ -612,10 +614,10 @@ export class ScreenSettings extends SbElement {
     });
 
     const info = this.#clusterInfo;
-    parts.clusterRow.hidden = !(info !== null || this.#clusterReadFailed);
-    parts.clusterRow.applyProps({ value: info === null ? "" : clusterCardValue(info) });
-
-    parts.devicesSection.hidden = parts.pairedRow.hidden && parts.clusterRow.hidden;
+    const failed = this.#clusterReadFailed;
+    parts.clusterRow.hidden = false;
+    parts.clusterRow.dataset.state = failed ? "failed" : info === null ? "pending" : "ready";
+    parts.clusterRow.applyProps({ value: clusterRowValue(info, failed) });
   }
 
   /**
@@ -1123,15 +1125,13 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The Cluster card's action (Cluster-Sync-MVP): one route in both widths —
-   * the cluster screen (`cluster`; the shell lights the Settings rail item and
-   * remembers Settings as the cluster origin). The card is hidden until its
-   * read answered or failed, so a click before that (or without the Settings
-   * DTO) is ignored.
+   * The Cluster card's action (Cluster-Sync-MVP; issue 759): one route in both
+   * widths — the cluster screen (`cluster`; the shell lights the Settings rail
+   * item and remembers Settings as the cluster origin). The row is always
+   * present, so a tap always routes: the Cluster screen shows its own error
+   * state and Retry when the read is broken.
    */
   private openClusterSurface(): void {
-    if (this.#dto === null) return;
-    if (this.#clusterInfo === null && !this.#clusterReadFailed) return;
     this.emit("sb-action", { name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
   }
 
@@ -1862,8 +1862,11 @@ let pollTicks = 0;
  * screen is mounted — `athlete_settings` and `cluster_state` every tick,
  * `retention_state` and `sync_status` every tenth tick (the keystore read and
  * the retention preview are too costly at 10 Hz). One refresh is in flight at
- * a time; a hidden window skips the tick. A failed poll is best effort: the
- * last values stay and the screen error state is untouched.
+ * a time; a hidden window skips the tick. A failed `cluster_state` poll flips
+ * the Cluster row to its failed state (issue 759) and the next good tick
+ * restores the answered value; `retention_state` / `sync_status` keep their
+ * best-effort stance (the last values stay) and the screen error state is
+ * untouched.
  */
 function pollTick(screen: ScreenSettings): void {
   if (pollInFlight || document.hidden) return;
@@ -1882,8 +1885,10 @@ function pollTick(screen: ScreenSettings): void {
     ([dtoNext, clusterNext, retentionNext, syncNext]) => {
       if (token !== pollToken) return;
       pollInFlight = false;
-      if (clusterNext.ok && !sameJson(screen.clusterInfo, clusterNext.info)) {
-        screen.clusterInfo = clusterNext.info;
+      if (clusterNext.ok) {
+        if (!sameJson(screen.clusterInfo, clusterNext.info)) screen.clusterInfo = clusterNext.info;
+      } else if (!screen.clusterReadFailed) {
+        screen.clusterReadFailed = true;
       }
       if (syncNext !== null && !sameJson(screen.syncStatus, syncNext)) {
         screen.syncStatus = syncNext;
@@ -1932,11 +1937,12 @@ function readSyncStatus(screen: ScreenSettings): void {
 }
 
 /**
- * Read `cluster_state()` for the Cluster card (Cluster-Sync-MVP): its own
- * request and its own token, outside `load()`'s `Promise.all` — a shell or a
- * failing command never costs the Cluster entry: a failure leaves the card
- * standing with an empty value row and the `Manage…` action, and a late
- * answer after unmount or a fresh load is dropped.
+ * Read `cluster_state()` for the Cluster card (Cluster-Sync-MVP; issue 759):
+ * its own request and its own token, outside `load()`'s `Promise.all` — a
+ * shell or a failing command never costs the Cluster entry. The row is always
+ * present: pending reads `Checking…`, a failure clears the info and leaves the
+ * failed state (`Could not read`), and a late answer after unmount or a fresh
+ * load is dropped.
  */
 function readClusterInfo(screen: ScreenSettings): void {
   const token = ++clusterToken;

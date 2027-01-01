@@ -1,8 +1,9 @@
-// Settings `Cluster` row (Cluster-Sync-MVP, DSN-10 entry, plan §4.3; issue 497):
-// the value helper, the pref row in both widths (phone / wide master), the
-// routed `openCluster` action, the tolerant read (a failing `cluster_state()`
-// keeps the row standing with an empty value, a pending read keeps it hidden),
-// the late-answer guard and the route round trip Settings -> cluster -> back.
+// Settings `Cluster` row (Cluster-Sync-MVP, DSN-10 entry, plan §4.3; issue 497;
+// issue 759): the value helpers, the pref row in both widths (phone / wide
+// master), the routed `openCluster` action, the always-present row in its
+// three read states (pending `Checking…`, failed `Could not read`, answered
+// count + status word), the late-answer guard and the route round trip
+// Settings -> cluster -> back.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -14,7 +15,12 @@ import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type ClusterStateDto, type Transport } from "../ipc";
 import { SbAppShell } from "../app";
 import * as Settings from "./Settings";
-import { SETTINGS_ACTIONS, ScreenSettings, clusterCardValue } from "./Settings";
+import {
+  SETTINGS_ACTIONS,
+  ScreenSettings,
+  clusterCardValue,
+  clusterRowValue
+} from "./Settings";
 import type { ScreenContext } from "./screen";
 
 const flush = async (turns = 60): Promise<void> => {
@@ -75,9 +81,36 @@ describe("clusterCardValue", () => {
   });
 
   it("counts the paired rows and the connected ones from the DTO", () => {
-    expect(clusterCardValue(stateOf(clusterStateFixture))).toBe("1 paired · 1 connected");
+    expect(clusterCardValue(stateOf(clusterStateFixture))).toBe("1 paired · 1 connected · synced");
     expect(clusterCardValue(stateOf(clusterStateConnectedFixture))).toBe(
-      "2 paired · 1 connected"
+      "2 paired · 1 connected · degraded"
+    );
+  });
+
+  it("appends the status word for a non-resting status only", () => {
+    expect(clusterCardValue({ paired: [], clusterStatus: "joining" })).toBe(
+      "No paired devices · joining"
+    );
+    const empty = stateOf(clusterStateFixture);
+    empty.paired = [];
+    empty.clusterStatus = "no session";
+    expect(clusterCardValue(empty)).toBe("No paired devices");
+    const unknown = stateOf(clusterStateFixture);
+    unknown.clusterStatus = "bogus";
+    expect(clusterCardValue(unknown)).toBe("1 paired · 1 connected · bogus");
+    const missing = stateOf(clusterStateFixture);
+    delete (missing as unknown as { clusterStatus?: string }).clusterStatus;
+    expect(clusterCardValue(missing)).toBe("1 paired · 1 connected");
+    const blank = stateOf(clusterStateFixture);
+    blank.clusterStatus = "   ";
+    expect(clusterCardValue(blank)).toBe("1 paired · 1 connected");
+  });
+
+  it("names the three row read states", () => {
+    expect(clusterRowValue(null, false)).toBe("Checking…");
+    expect(clusterRowValue(null, true)).toBe("Could not read");
+    expect(clusterRowValue(stateOf(clusterStateFixture), false)).toBe(
+      "1 paired · 1 connected · synced"
     );
   });
 });
@@ -94,10 +127,11 @@ describe("Settings Cluster row", () => {
       expect(row.hidden).toBe(false);
       expect(row.tagName.toLowerCase()).toBe(wide ? "sb-pref-row-wide" : "sb-pref-row-phone");
       expect(row.getAttribute("label")).toBe("Cluster");
-      expect(row.getAttribute("value")).toBe("1 paired · 1 connected");
+      expect(row.getAttribute("value")).toBe("1 paired · 1 connected · synced");
+      expect(row.getAttribute("data-state")).toBe("ready");
       expect(row.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
       expect(row.getAttribute("role")).toBe("button");
-      expect(rowValueText(row)).toBe("1 paired · 1 connected");
+      expect(rowValueText(row)).toBe("1 paired · 1 connected · synced");
 
       row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       await flush();
@@ -111,6 +145,7 @@ describe("Settings Cluster row", () => {
   it("shows `No paired devices` when nothing is paired", async () => {
     const empty = stateOf(clusterStateFixture);
     empty.paired = [];
+    empty.clusterStatus = "no session";
     const inner = createFixtureTransport("cluster");
     const transport: Transport = (command, args) =>
       command === "cluster_state"
@@ -124,7 +159,7 @@ describe("Settings Cluster row", () => {
     expect(rowValueText(row)).toBe("No paired devices");
   });
 
-  it("stays hidden until its own read answers", async () => {
+  it("is present with `Checking…` while its read is in flight", async () => {
     let release!: (value: ClusterStateDto) => void;
     const pending = new Promise<ClusterStateDto>((resolve) => {
       release = resolve;
@@ -135,16 +170,21 @@ describe("Settings Cluster row", () => {
     setTransport(transport);
     const { screen } = mountSettings(false);
     await flush();
-    expect(clusterRow(screen).hidden).toBe(true);
+    const row = clusterRow(screen);
+    expect(row.hidden).toBe(false);
+    expect(row.getAttribute("data-state")).toBe("pending");
+    expect(row.getAttribute("value")).toBe("Checking…");
+    expect(rowValueText(row)).toBe("Checking…");
 
     release(stateOf(clusterStateFixture));
     await flush();
     expect(clusterRow(screen).hidden).toBe(false);
-    expect(clusterRow(screen).getAttribute("value")).toBe("1 paired · 1 connected");
-    expect(rowValueText(clusterRow(screen))).toBe("1 paired · 1 connected");
+    expect(clusterRow(screen).getAttribute("data-state")).toBe("ready");
+    expect(clusterRow(screen).getAttribute("value")).toBe("1 paired · 1 connected · synced");
+    expect(rowValueText(clusterRow(screen))).toBe("1 paired · 1 connected · synced");
   });
 
-  it("keeps the row and its openCluster action when cluster_state fails", async () => {
+  it("shows `Could not read` and keeps its openCluster action when cluster_state fails", async () => {
     const inner = createFixtureTransport("cluster");
     const transport: Transport = (command, args) =>
       command === "cluster_state"
@@ -156,15 +196,17 @@ describe("Settings Cluster row", () => {
 
     const row = clusterRow(screen);
     expect(row.hidden).toBe(false);
-    expect(row.getAttribute("value")).toBe("");
-    expect(row.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(true);
+    expect(row.getAttribute("value")).toBe("Could not read");
+    expect(row.getAttribute("data-state")).toBe("failed");
+    expect(rowValueText(row)).toBe("Could not read");
+    expect(row.querySelector<HTMLElement>(".sb-pref-row-phone__value")?.hidden).toBe(false);
     expect(row.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
     row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     await flush();
     expect(own).toContainEqual({ name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
   });
 
-  it("drops a late cluster_state answer after unmount and ignores a click before the read", async () => {
+  it("drops a late cluster_state answer after unmount and still routes a click before it", async () => {
     let release!: (value: ClusterStateDto) => void;
     const pending = new Promise<ClusterStateDto>((resolve) => {
       release = resolve;
@@ -175,12 +217,10 @@ describe("Settings Cluster row", () => {
     setTransport(transport);
     const { screen, own } = mountSettings(false);
     await flush();
-    // The row is hidden while the read is in flight: a press is ignored.
-    screen.querySelector(".sb-screen-settings__cluster")?.dispatchEvent(
-      new CustomEvent("sb-action", { bubbles: true, detail: { name: SETTINGS_ACTIONS.openCluster } })
-    );
+    // The row is present while the read is in flight: a press routes.
+    clusterRow(screen).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     await flush();
-    expect(own).toEqual([]);
+    expect(own).toContainEqual({ name: SETTINGS_ACTIONS.openCluster, route: "cluster" });
 
     Settings.unmount();
     release(stateOf(clusterStateFixture));

@@ -16,6 +16,7 @@ import type {
   StarterRestoreDto
 } from "../../ipc";
 import { finiteBpm } from "./validation";
+import { CLUSTER_STATUS_NO_SESSION, clusterStatusWord } from "../Cluster";
 
 // ---- UI-35: Devices card and Connection log card ---------------------------
 
@@ -39,18 +40,34 @@ export function devicesCardValue(
 }
 
 /**
- * The Cluster card value (Cluster-Sync-MVP, DSN-10 entry): `No paired devices`
- * while the trust list is empty, else `N paired · M connected` from
- * `cluster_state()` — the paired row count and how many of them report a live
- * link. Every number comes from the DTO (ADR-0006).
+ * The Cluster card value (Cluster-Sync-MVP, DSN-10 entry; issue 759): `No
+ * paired devices` while the trust list is empty, else `N paired · M connected`
+ * from `cluster_state()` — the paired row count and how many of them report a
+ * live link. The head word (`clusterStatusWord`) follows after ` · ` unless
+ * the raw status is empty or the resting `no session`. Every number comes from
+ * the DTO (ADR-0006).
  */
-export function clusterCardValue(dto: Pick<ClusterStateDto, "paired">): string {
+export function clusterCardValue(
+  dto: Pick<ClusterStateDto, "paired"> & { clusterStatus?: string | null }
+): string {
   const paired = Array.isArray(dto.paired) ? dto.paired : [];
-  if (paired.length === 0) return t("screens.settings.cards.cluster.noPaired");
-  const connected = paired.filter((peer) => peer.connected === true).length;
-  return `${paired.length} ${t("screens.settings.cards.cluster.paired")}${t(
-    "screens.settings.cards.cluster.join"
-  )}${connected} ${t("screens.settings.cards.cluster.connected")}`;
+  const join = t("screens.settings.cards.cluster.join");
+  const base =
+    paired.length === 0
+      ? t("screens.settings.cards.cluster.noPaired")
+      : `${paired.length} ${t("screens.settings.cards.cluster.paired")}${join}${paired.filter((peer) => peer.connected === true).length} ${t("screens.settings.cards.cluster.connected")}`;
+  const raw = String(dto.clusterStatus ?? "").trim();
+  const word = clusterStatusWord(raw);
+  return raw === "" || raw === CLUSTER_STATUS_NO_SESSION || word === ""
+    ? base
+    : `${base}${join}${word}`;
+}
+
+/** The Cluster row value in all three read states (issue 759). */
+export function clusterRowValue(info: ClusterStateDto | null, failed: boolean): string {
+  if (failed) return t("screens.settings.cards.cluster.failed");
+  if (info === null) return t("screens.settings.cards.cluster.pending");
+  return clusterCardValue(info);
 }
 
 // ---- UI-42: the Backup & restore dialog (DATA-10, WKT-25) ----------------

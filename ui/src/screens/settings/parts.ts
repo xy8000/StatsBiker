@@ -171,7 +171,6 @@ export function createSettingsRowSet(
     value: "",
     action: SETTINGS_ACTIONS.openCluster
   });
-  clusterRow.hidden = true;
   const syncRows: PrefRowBase[] = SYNC_PROVIDERS.map((destination: SyncProvider) => {
     const row = make("sb-screen-settings__sync-row");
     row.dataset.destination = destination;
@@ -303,7 +302,6 @@ export function createSettingsParts(
   const devicesSection = section("devices", "screens.settings.sections.devices");
   const devicesRows = rowsHost();
   devicesSection.append(devicesRows);
-  devicesSection.hidden = true;
 
   const syncSection = section("sync", "screens.settings.sections.sync");
   const syncRowsHost = rowsHost();
