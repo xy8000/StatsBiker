@@ -209,6 +209,99 @@ impl ClusterReplicationStorePort for StallStore {
     }
 }
 
+/// Issue 764: a replication store whose `seed_missing_meta` always fails —
+/// the lane stops in `begin()` exactly like the phone's store did.
+struct SeedFailStore {
+    inner: InMemoryClusterReplication,
+}
+
+impl ClusterReplicationStorePort for SeedFailStore {
+    fn seed_missing_meta(&mut self, _device_id: &str) -> Result<u32, PortError> {
+        Err(PortError::Store("seeded failure".to_string()))
+    }
+
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+        self.inner.changes_after(seq)
+    }
+
+    fn record_for(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplicatedRecord>, PortError> {
+        self.inner.record_for(kind, entity_id)
+    }
+
+    fn local_value_of(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<String>, PortError> {
+        self.inner.local_value_of(kind, entity_id)
+    }
+
+    fn apply_remote(
+        &mut self,
+        record: &ReplicatedRecord,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner.apply_remote(record, own_device_id, now_ms)
+    }
+
+    fn apply_remote_delete(
+        &mut self,
+        change: &RepChange,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner
+            .apply_remote_delete(change, own_device_id, now_ms)
+    }
+
+    fn record_local_change(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        op: ChangeOp,
+    ) -> Result<u64, PortError> {
+        self.inner.record_local_change(kind, entity_id, hlc, op)
+    }
+
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+        self.inner.cursors()
+    }
+
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+        self.inner.save_cursor(cursor)
+    }
+
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+        self.inner.pending_count(peer_acked_local_seq)
+    }
+
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        self.inner.digest(kind)
+    }
+
+    fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        self.inner.link_record(destination)
+    }
+
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        self.inner.link_records()
+    }
+
+    fn links_to_release(&self, own_device_id: &str) -> Result<Vec<String>, PortError> {
+        self.inner.links_to_release(own_device_id)
+    }
+
+    fn release_link_destination(&mut self, destination: &str) -> Result<(), PortError> {
+        self.inner.release_link_destination(destination)
+    }
+}
+
 struct Node {
     service: ClusterService,
     discovery: InMemoryClusterDiscovery,
@@ -454,5 +547,94 @@ fn issue730_a_store_stall_keeps_presence_and_sync_green_and_a_link_loss_still_de
                 && entry.state.as_deref() == Some("synced")
         }),
         "the recovery records syncState synced: {recovered:?}"
+    );
+}
+
+/// Issue 764: a failed replication lane must not silence the channel's
+/// keepalive. The host's store fails `seed_missing_meta`, so its lane stops
+/// in `begin()`; the link must stay up for more than 10 s with the 1 s pings
+/// still flowing and no `linkLost` entry on either node. Before the fix the
+/// host stopped sending every frame, the peer closed the link after the 5 s
+/// silence window and the reconnect repeated it every ~7 s.
+#[test]
+fn issue764_a_failed_lane_keeps_the_link_keepalive_and_the_link_stays_up() {
+    let clock = RealClock::new();
+    let host = node(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        Box::new(SeedFailStore {
+            inner: InMemoryClusterReplication::new(),
+        }),
+    );
+    let joiner = node(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        Box::new(InMemoryClusterReplication::new()),
+    );
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    assert!(
+        wait_until(5_000, || host
+            .snapshot()
+            .replication_of(&joiner_id)
+            .map(|row| row.state)
+            == Some(ReplicationState::Blocked)),
+        "the host's lane stopped in blocked: {:?}",
+        host.snapshot().replication_of(&joiner_id)
+    );
+
+    // Watch the link for more than 10 s: it must stay present on both sides.
+    let started = Instant::now();
+    let mut lost_samples = 0usize;
+    let mut samples = 0usize;
+    while started.elapsed() < Duration::from_millis(11_000) {
+        if !host.snapshot().link_of(&joiner_id).0 || !joiner.snapshot().link_of(&host_id).0 {
+            lost_samples += 1;
+        }
+        samples += 1;
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        lost_samples, 0,
+        "the link stayed up for > 10 s of the failed lane ({samples} samples)"
+    );
+    let host_pings = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| *entry == "tx>Ping")
+        .count();
+    let joiner_rx_pings = joiner
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| *entry == "rx>Ping")
+        .count();
+    assert!(
+        host_pings >= 8,
+        "the failed lane's node kept sending its 1 s pings: {host_pings}"
+    );
+    assert!(
+        joiner_rx_pings >= 8,
+        "the peer kept reading the host's pings: {joiner_rx_pings}"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry during the failed lane: {log:?}"
+        );
+    }
+    let host_snapshot = host.snapshot();
+    assert!(
+        host_snapshot.link_of(&joiner_id).0,
+        "the link is still present on the failed lane's node"
+    );
+    assert!(
+        joiner.snapshot().link_of(&host_id).0,
+        "the link is still present on the peer"
     );
 }

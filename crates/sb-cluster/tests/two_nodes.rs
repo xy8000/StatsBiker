@@ -2628,26 +2628,27 @@ fn replication_a_refused_key_delete_stops_the_lane() {
         "the refused delete is not recorded as done: {:?}",
         host.secrets.deletions()
     );
-    // The lane of the failed delete sends nothing further: no ping, no ack,
-    // no record after the step that failed.
+    // Issue 764: the failed lane stops its own `Rep*` frames only — the
+    // channel's keepalive keeps flowing, so the peer never sees a silent link
+    // and closes it after the 5 s silence window.
     std::thread::sleep(std::time::Duration::from_millis(500));
-    let sent = host
-        .service
-        .frame_log()
-        .iter()
-        .filter(|entry| entry.starts_with("tx>"))
-        .count();
+    let log = host.service.frame_log();
+    let rep_sent = |log: &[String]| {
+        log.iter()
+            .filter(|entry| entry.starts_with("tx>Rep"))
+            .count()
+    };
+    let sent = rep_sent(&log);
+    let pings = log.iter().filter(|entry| *entry == "tx>Ping").count();
     std::thread::sleep(std::time::Duration::from_millis(2_600));
-    let sent_later = host
-        .service
-        .frame_log()
-        .iter()
-        .filter(|entry| entry.starts_with("tx>"))
-        .count();
+    let log_later = host.service.frame_log();
     assert_eq!(
         sent,
-        sent_later,
-        "the lane of the refused key delete sent nothing further: {:?}",
-        host.service.frame_log()
+        rep_sent(&log_later),
+        "the lane of the refused key delete sent no Rep* frame further: {log_later:?}"
+    );
+    assert!(
+        log_later.iter().filter(|entry| *entry == "tx>Ping").count() > pings,
+        "the channel keepalive keeps flowing after the lane failed: {log_later:?}"
     );
 }
