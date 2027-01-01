@@ -8,6 +8,10 @@
  * bottom. Fluid width (NFR-63): the name is one line with an ellipsis
  * (`.sb-name-cell`, issue 732); the meta wraps and grows the row.
  *
+ * Drawn at 48 px: the compact geometry of cmp / device-row-tile (358 x 48,
+ * PLT-15) and the style-guide section 7 workout table row height (operator,
+ * 2026-12-31, issue 737). The 60 px cmp / device-row master is not drawn.
+ *
  * Tone: the master draws the dot in color.status.success and the state word in
  * color.accent.brand; the tone overrides (component-inventory 2026-12-14) move
  * the word — and for a warning or danger state the dot — to the matching
@@ -25,14 +29,18 @@
     "dot name state"
     ". meta state";
   align-items: center;
-  row-gap: var(--space-1);
+  align-content: center;
+  row-gap: 0;
   column-gap: var(--space-2);
   inline-size: 100%;
   min-inline-size: 0;
-  /* 60 px master: space-7 (48) + space-3 (12). */
-  min-block-size: calc(var(--space-7) + var(--space-3));
+  /* 48 px compact row: cmp / device-row-tile 358 x 48 and the style-guide
+   * section 7 table row height at workout density (issue 737, operator
+   * 2026-12-31). The two line boxes (20 + 18) sit adjacent; 20 + 18 + 2 x
+   * space-1 + the 1 px rule = 47, min-block-size clamps to 48. */
+  min-block-size: var(--space-7);
   padding-inline: var(--space-4);
-  padding-block: var(--space-2);
+  padding-block: var(--space-1);
   border-block-end: 1px solid var(--color-border-subtle);
 }
 

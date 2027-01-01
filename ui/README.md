@@ -722,7 +722,7 @@ metric).
 | Plan summary | `dto.name`, `dto.plan`, `dto.repeat` | the workout name over four cells: `Duration · from the repeat count` (`formatDuration(totalDurationS)` — WKT-07, no duration control), `Blocks` (`plan.blocks.length`), `Work` (`formatKj(totalWorkKj)`, **no load figure** — Q18 = a) and `Repeats` (`repeat.count`, the cell is attached only when the plan has a repeat group) |
 | Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16). **No `SCALE` row** (operator rule 2026-12-20: every new ride starts at 100 % of the base FTP; the pre-start screen shows no start scale), **no `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 FTP control is UI-19) |
 | Control mode | `SegmentedControl` (`cmp / segmented`) | ERG \| SIM, the carried `controlMode` active (WKT-17); one tap on the idle segment overrides it. The component is stateless and emits `sb-action { name: "mode", mode }`; the screen keeps the override, re-renders the control and re-emits `sb-action { name: "mode", mode, controlMode }` **without a route** — the toggle never navigates |
-| Devices | `dto.devices` + `dto.missingMetrics` | one `DeviceRow` (`cmp / device-row`) per line: name, role label as the meta line, the DEV-05 state word, tone `success` when ready, `danger` for lost/closed, `warning` otherwise. Then one §8.6 sentence per missing metric (`Heart rate not connected — 1 more step`, same wording as 01 Home), in the DTO's order; the block is attached only when `missingMetrics` is non-empty |
+| Devices | `dto.devices` + `dto.missingMetrics` | one `DeviceRow` (`cmp / device-row`, drawn at the 48 px `cmp / device-row-tile` compact geometry, issue 737) per line: name, role label as the meta line, the DEV-05 state word, tone `success` when ready, `danger` for lost/closed, `warning` otherwise. Then one §8.6 sentence per missing metric (`Heart rate not connected — 1 more step`, same wording as 01 Home), in the DTO's order; the block is attached only when `missingMetrics` is non-empty |
 | `GO` (tap 3) | `ButtonPrimary` | one tap emits ONE routed `sb-action { name: "go", route: "workout", workoutId, controlMode }`; GO stays enabled with a missing metric (the `3 + 1` rule, §8.6). The footer pins GO to the bottom of a short viewport |
 
 **The mode override and the command surface (decision, for BE-06 / UI-22).**
@@ -735,7 +735,7 @@ tracks adding the optional control mode to BE-06's `go`.
 
 **Contract components landed here:** `src/components/SegmentedControl.ts`
 (`cmp / segmented`, variant family Mode = SIM | ERG, 176 × 40),
-`src/components/DeviceRow.ts` (`cmp / device-row`, 512 × 60) and
+`src/components/DeviceRow.ts` (`cmp / device-row`, 512 × 60 master, drawn at the 48 px compact geometry of `cmp / device-row-tile` — issue 737) and
 `src/components/PrefRow.ts` (`cmp / pref-row`, 464 × 56); all three baseline
 entries are removed. SegmentedControl: `mode` (`erg` default — the library
 variant Mode=ERG — or `sim`), `erg-label`/`sim-label`, `action` (default
@@ -1480,7 +1480,7 @@ force).
 |---|---|
 | cluster section (`__cluster`) | the same cluster state (issues 696/736) as the third card of the side column, below the devices (`__wide-side > :last-child`, same surface-card geometry as `__devices`): `SectionLabel` `Cluster` over `word · role · quorum chip` from `clusterHeadWords()`, `no session` + caption instead of role/chip, quorum chip `data-held`; a tone mark (`data-tone`, 6 px dot or the shared busy ring for `joining`/`syncing`, `aria-hidden`) in front of the untoned word; best-effort 100 ms `cluster_state` poll (`CLUSTER_POLL_MS`); accessible text `synced · Main · Quorum 1 of 2 · pair` (issue 716) |
 | check column (`__wide-check`, 640) | the shared four-button FTP stepper (`<sb-ftp-stepper>`, `ui/src/lib/ftpStepper.ts` — the same component the Settings FTP dialog mounts): four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) around the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16); each button is disabled once its delta cannot move the value (the `ftpMinW` / `ftpMaxW` bounds, WKT-08 — nothing emitted there). Neither a bounds line nor an `effective FTP` line is drawn (operator decision 2026-12-20: the internal 150–400 W range stays invisible; the effective-FTP line is dropped) — only the FTP control and the UI-10 `MODE` block; no contract `Stepper` is mounted, there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %) and no `MAX HR` row (Q19 = a) |
-| side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
+| side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines, 48 px compact rows per issue 737 + §8.6 missing-metric sentences; the L02 frame's 56 px table rows are not re-created) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
 
 The control writes through `ipc.ts`'s `saveSettings(patch: SaveSettingsDto)` →
@@ -1507,7 +1507,7 @@ the value; the contract `Stepper` stays untouched for the repeat count on
 Choose). The frame draws a devices table (Category · Device · Status) in the
 right column; the card asks for the **plan panel beside the check**, so the
 side column holds the plan panel and the devices block (DTO-backed `DeviceRow`
-lines, not the hand-drawn Category column). The frame's `Back` text action is
+lines at 48 px per issue 737, not the hand-drawn Category column). The frame's `Back` text action is
 the `ScreenHeader` back chevron (the shell owns the header on the laptop).
 PLT-15 allows only GO, the mode control and the steppers to be pressable, so
 the WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button.

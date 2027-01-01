@@ -1,5 +1,6 @@
 // cmp / device-row -> DeviceRow (contract: docs/design-system/
-// component-contract.json; master 512 x 60; overridable text name 16/600,
+// component-contract.json; master 512 x 60, drawn at the 48 px compact
+// geometry of cmp / device-row-tile 358 x 48, issue 737; overridable text name 16/600,
 // meta 13/400, state 12/600; tokens color.accent.brand, color.border.subtle,
 // color.status.success, color.text.primary, color.text.secondary).
 //

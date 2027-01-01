@@ -185,6 +185,14 @@ describe("DeviceRow stylesheet", () => {
     expect(css).toContain("border-block-end: 1px solid var(--color-border-subtle)");
     expect(css).toContain(".sb-device-row [hidden]");
   });
+
+  it("draws the 48 px compact row geometry (issue 737)", () => {
+    expect(css).toContain("min-block-size: var(--space-7)");
+    expect(css).toContain("padding-block: var(--space-1)");
+    expect(css).toContain("row-gap: 0");
+    expect(css).toContain("align-content: center");
+    expect(css).not.toContain("calc(var(--space-7) + var(--space-3))");
+  });
 });
 
 describe("DeviceRow busy ring identity (issue 731)", () => {
