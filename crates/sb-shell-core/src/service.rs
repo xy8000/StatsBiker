@@ -425,7 +425,30 @@ pub(super) fn poisoned<T>(error: std::sync::PoisonError<T>) -> T {
     error.into_inner()
 }
 
-pub(super) fn to_error(error: &AppError) -> ErrorDto {
+pub(crate) fn to_error(error: &AppError) -> ErrorDto {
+    // Issue 781: every port failure that reaches the shell is recorded in the
+    // generic failure ring — one structured line with the class, the cleaned
+    // real error text and the lane job name. A seam that recorded this same
+    // failure one step earlier (same text, same command) already owns the
+    // entry, so the boundary records nothing then. Domain refusals are the
+    // athlete's own input and are not recorded.
+    if let AppError::Port(port) = error {
+        let class = port.short_word();
+        let detail = error.to_string();
+        let command = sb_ports::current_command();
+        let cleaned = sb_ports::clean_text(&detail, sb_ports::FAILURE_DETAIL_MAX_CHARS);
+        if !sb_ports::failure_ring().newest_matches(&cleaned, command) {
+            sb_ports::record_failure(
+                sb_ports::FailureRecord::new(
+                    sb_ports::FailureRecord::scope_for_class(class),
+                    sb_ports::FailureOperation::Run,
+                    class,
+                )
+                .detail(&detail)
+                .command(command),
+            );
+        }
+    }
     // #282 A4: a sample batch with a foreign sequence means another
     // StatsBiker window is recording the same ride. Say so plainly and never
     // retry — the store's sequence guard is the owner of the rule.
@@ -479,13 +502,46 @@ pub(super) fn message_error(message: impl Into<String>) -> ErrorDto {
 }
 
 pub(super) fn port_error(error: PortError) -> ErrorDto {
-    ErrorDto::from(&AppError::Port(error))
+    to_error(&AppError::Port(error))
+}
+
+/// Record one failed export write in the generic failure ring (issue 781) and
+/// return the shell's error answer; the boundary skips its own entry because
+/// the detail and the command are the same.
+fn export_write_error(entity_kind: &'static str, entity_id: &str, error: &PortError) -> ErrorDto {
+    sb_ports::record_failure(
+        sb_ports::FailureRecord::new(
+            sb_ports::FailureScope::Export,
+            sb_ports::FailureOperation::Write,
+            error.short_word(),
+        )
+        .detail(&error.to_string())
+        .entity(entity_kind, entity_id)
+        .command(sb_ports::current_command()),
+    );
+    to_error(&AppError::Port(error.clone()))
 }
 
 /// Record the adapter's own OS text of a failed pair or connect for the
 /// diagnostics (PLT-25, F3): the athlete reads the vocabulary's reason
-/// sentence, the raw text stays explainable without a terminal.
-fn record_device_failure(device_id: &str, error: &PortError) {
+/// sentence, the raw text stays explainable without a terminal. The generic
+/// failure ring record is written unconditionally (issue 781).
+fn record_device_failure(
+    device_id: &str,
+    error: &PortError,
+    command: &'static str,
+    operation: sb_ports::FailureOperation,
+) {
+    sb_ports::record_failure(
+        sb_ports::FailureRecord::new(
+            sb_ports::FailureScope::Device,
+            operation,
+            error.short_word(),
+        )
+        .detail(&error.to_string())
+        .entity("device", device_id)
+        .command(command),
+    );
     if let Some(detail) = error.diagnostic_detail() {
         let reason = error
             .failure_reason()
@@ -987,7 +1043,7 @@ impl ShellInner {
         );
         let written = self
             .write_export_file(destination_path, rendered.as_bytes())
-            .map_err(|error| to_error(&AppError::Port(error)))?;
+            .map_err(|error| export_write_error("ride", ride_id, &error))?;
         let entry_count = u32::try_from(stored.entries.len()).unwrap_or(u32::MAX);
         Ok(connection_log_export_dto(
             format,
@@ -1080,7 +1136,7 @@ impl ShellInner {
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written = self
             .write_export_file(destination_path, rendered.as_bytes())
-            .map_err(|error| to_error(&AppError::Port(error)))?;
+            .map_err(|error| export_write_error("diagnostics", "", &error))?;
         Ok(diagnostics_report_dto(
             format.word(),
             &written.file_name,
@@ -1701,7 +1757,7 @@ impl ShellInner {
             Path::new(destination_path),
             self.document_write.as_ref(),
         )
-        .map_err(|error| to_error(&AppError::Port(error)))?;
+        .map_err(|error| export_write_error("ride", ride_id, &error))?;
         Ok(export_result_dto(
             format,
             &written.file_name,
@@ -3032,7 +3088,7 @@ impl ShellInner {
             sb_adapter_export::sync_audit::export_sync_audit_log(ride.as_ref(), &log.entries);
         let written = self
             .write_export_file(destination_path, rendered.as_bytes())
-            .map_err(|error| to_error(&AppError::Port(error)))?;
+            .map_err(|error| export_write_error("ride", ride_id.unwrap_or(""), &error))?;
         let entry_count = u32::try_from(log.entries.len()).unwrap_or(u32::MAX);
         Ok(sync_audit_export_dto(
             &written.file_name,
@@ -5930,7 +5986,12 @@ impl Shell {
         // behind a remembered connect.
         let connected = self.io.connect_on_lane(id.clone());
         if let Err(error) = &connected {
-            record_device_failure(device_id, error);
+            record_device_failure(
+                device_id,
+                error,
+                "pair_device",
+                sb_ports::FailureOperation::Pair,
+            );
         }
         let needs_control = {
             let id = id.clone();
@@ -5947,7 +6008,12 @@ impl Shell {
         let control = if needs_control {
             let control = self.io.request_control_on_lane();
             if let Err(error) = &control {
-                record_device_failure(device_id, error);
+                record_device_failure(
+                    device_id,
+                    error,
+                    "pair_device",
+                    sb_ports::FailureOperation::Connect,
+                );
             }
             control
         } else {
@@ -6696,7 +6762,12 @@ impl Shell {
         let control = if request_control {
             let control = self.io.request_control_on_lane();
             if let Err(error) = &control {
-                record_device_failure(device_id, error);
+                record_device_failure(
+                    device_id,
+                    error,
+                    "set_device_role",
+                    sb_ports::FailureOperation::Connect,
+                );
             }
             control
         } else {
@@ -8320,6 +8391,17 @@ mod tests {
         }
         assert_eq!(shell.session_lane_job(), super::LANE_IDLE);
         shell.athlete_settings().expect("the lane answers again");
+        // Issue 781: the stalled lane is one `command` record in the ring.
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Command
+                    && entry.operation == sb_ports::FailureOperation::Run
+                    && entry.error_class == sb_ports::ERROR_CLASS_LANE_STALLED
+                    && entry.command == "stuck job"
+            }),
+            "the stalled lane is in the ring: {recorded:?}"
+        );
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -10463,5 +10545,58 @@ mod tests {
         assert_eq!(shell.session_state().state, "running");
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 781: the record-device-failure seam records unconditionally —
+    /// even a timeout without an OS detail text.
+    #[test]
+    fn issue781_record_device_failure_records_the_device_scope_entity_and_command() {
+        super::record_device_failure(
+            "issue781-dev",
+            &PortError::Timeout(2_000),
+            "pair_device",
+            sb_ports::FailureOperation::Connect,
+        );
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Device
+                    && entry.operation == sb_ports::FailureOperation::Connect
+                    && entry.error_class == "timeout"
+                    && entry.detail == "timed out after 2000 ms"
+                    && entry.entity_kind == "device"
+                    && entry.entity_id == "issue781-dev"
+                    && entry.command == "pair_device"
+            }),
+            "the device failure is in the ring: {recorded:?}"
+        );
+    }
+
+    /// Issue 781: the single boundary `to_error` records one port failure
+    /// outside a lane job with an empty command, and records no domain refusal.
+    #[test]
+    fn issue781_to_error_records_port_failures_only() {
+        let detail = format!("issue781-store-{}", std::process::id());
+        let _ = super::to_error(&super::AppError::Port(PortError::Store(detail.clone())));
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Store
+                    && entry.operation == sb_ports::FailureOperation::Run
+                    && entry.error_class == "store"
+                    && entry.detail == format!("store error: {detail}")
+                    && entry.command.is_empty()
+            }),
+            "the store failure is in the ring: {recorded:?}"
+        );
+        let before = sb_ports::failure_snapshot().len();
+        let _ = super::to_error(&super::AppError::Domain(
+            sb_domain::DomainError::EmptyRideId,
+        ));
+        assert_eq!(
+            sb_ports::failure_snapshot().len(),
+            before,
+            "a domain refusal records nothing"
+        );
     }
 }

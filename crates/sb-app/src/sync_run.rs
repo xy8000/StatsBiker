@@ -492,6 +492,7 @@ pub(crate) fn attempt_job(
                 // recorded as synced (D-V4-7): retry — the same
                 // `external_id` answers "already synced" with the id.
                 let error_text = "the destination's answer named no remote id";
+                record_upload_failure(job.ride_id.as_str(), sb_ports::ERROR_CLASS_APP, error_text);
                 queue.record_failure(
                     &job.ride_id,
                     destination,
@@ -544,6 +545,11 @@ pub(crate) fn attempt_job(
                 // 401/403: the destination stops, the credential is reported
                 // rejected and the queue row stays queued with no next
                 // attempt (SYNC-06, SYNC-09, D-V4-10).
+                record_upload_failure(
+                    job.ride_id.as_str(),
+                    sb_ports::ERROR_CLASS_APP,
+                    answer.error_text.as_deref().unwrap_or_default(),
+                );
                 queue.record_auth_stop(
                     &job.ride_id,
                     destination,
@@ -568,6 +574,11 @@ pub(crate) fn attempt_job(
                 )?;
                 return Ok(Attempted::AuthRejected);
             }
+            record_upload_failure(
+                job.ride_id.as_str(),
+                sb_ports::ERROR_CLASS_APP,
+                answer.error_text.as_deref().unwrap_or_default(),
+            );
             queue.record_failure(
                 &job.ride_id,
                 destination,
@@ -780,6 +791,11 @@ fn record_path_failure(
         None
     };
     let error_text = error.to_string();
+    let error_class = match error {
+        AppError::Port(port) => port.short_word(),
+        _ => sb_ports::ERROR_CLASS_APP,
+    };
+    record_upload_failure(ride.as_str(), error_class, &error_text);
     queue.record_failure(
         ride,
         destination,
@@ -805,6 +821,22 @@ fn record_path_failure(
         },
     )?;
     Ok(())
+}
+
+/// Record one failed upload attempt in the generic failure ring (issue 781):
+/// scope `sync`, operation `upload`, the given error class, the exact error
+/// text of the queue row and the ride entity. The queue row and the audit row
+/// stay unchanged.
+fn record_upload_failure(ride_id: &str, error_class: &'static str, error_text: &str) {
+    sb_ports::record_failure(
+        sb_ports::FailureRecord::new(
+            sb_ports::FailureScope::Sync,
+            sb_ports::FailureOperation::Upload,
+            error_class,
+        )
+        .detail(error_text)
+        .entity("ride", ride_id),
+    );
 }
 
 /// The core-computed instant of the next attempt: `now_ms` plus the next wait

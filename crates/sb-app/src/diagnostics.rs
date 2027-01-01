@@ -223,6 +223,9 @@ pub struct DiagnosticsContext {
     pub host: HostFacts,
     pub process: ProcessFacts,
     pub startup: StartupFacts,
+    /// The generic failure-context ring snapshot, oldest first (issue 781):
+    /// diagnostics-export only (NFR-55 exception) — no DTO maps this field.
+    pub failures: Vec<sb_ports::FailureRecord>,
 }
 
 /// This device's own cluster reach for the diagnostics export only (issue 698,
@@ -396,7 +399,9 @@ pub fn diagnostics(
 /// `cluster_event`, then `cluster_frame` (at most 256 entries, replication
 /// frames pinned, issue 779) and `cluster_note` — issues 514, 698, 766) and —
 /// while a destination is configured — the `sync` entry, its four
-/// `sync_switch` entries and one `sync_queue` entry per queued ride.
+/// `sync_switch` entries and one `sync_queue` entry per queued ride, and then
+/// one `failure` entry per record of the generic failure ring (issue 781,
+/// oldest first).
 ///
 /// Both export formats render this one list, so neither can omit an entry the
 /// other contains (DEV-10's parity rule). Every value is the canonical string;
@@ -666,6 +671,28 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
                 ],
             ));
         }
+    }
+    for failure in &view.context.failures {
+        entries.push(diagnostics_report_entry(
+            "failure",
+            vec![
+                ("at_ms", failure.at_ms.to_string()),
+                ("last_at_ms", failure.last_at_ms.to_string()),
+                ("repeats", failure.repeats.to_string()),
+                ("scope", failure.scope.word().to_owned()),
+                ("operation", failure.operation.word().to_owned()),
+                ("error_class", failure.error_class.to_owned()),
+                ("detail", failure.detail.clone()),
+                ("entity_kind", failure.entity_kind.to_owned()),
+                ("entity_id", failure.entity_id.clone()),
+                (
+                    "seq",
+                    failure.seq.map(|seq| seq.to_string()).unwrap_or_default(),
+                ),
+                ("hlc", failure.hlc.clone().unwrap_or_default()),
+                ("command", failure.command.to_owned()),
+            ],
+        ));
     }
     entries
 }
@@ -1456,6 +1483,7 @@ mod tests {
             "cluster_event",
             "cluster_frame",
             "cluster_note",
+            "failure",
         ] {
             assert!(
                 !words.iter().any(|entry| entry == word),
@@ -1923,6 +1951,7 @@ mod tests {
                     },
                 ],
             },
+            failures: Vec::new(),
         };
         let view = diagnostics(
             &probe(),
@@ -2014,5 +2043,111 @@ mod tests {
                 assert!(!value.contains('/'), "no path in the export: {value}");
             }
         }
+    }
+
+    /// Issue 781: the generic failure ring rides the diagnostics export as
+    /// `failure` entries, oldest first, with the fixed field order; absent
+    /// values are the empty string and a default context carries none.
+    #[test]
+    fn issue781_failure_records_are_appended_oldest_first_with_their_fields() {
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+
+        let mut first = sb_ports::FailureRecord::new(
+            sb_ports::FailureScope::Command,
+            sb_ports::FailureOperation::Run,
+            "lane stalled",
+        )
+        .detail("the lane did not answer");
+        first.at_ms = 1_000;
+        first.last_at_ms = 1_000;
+        first.repeats = 1;
+        first.command = "export_ride";
+        let mut second = sb_ports::FailureRecord::new(
+            sb_ports::FailureScope::Cluster,
+            sb_ports::FailureOperation::Apply,
+            "store",
+        )
+        .detail("sqlite: boom")
+        .entity("ride", "ride-1")
+        .seq(6)
+        .hlc("5000.0.bb")
+        .command("tick");
+        second.at_ms = 2_000;
+        second.last_at_ms = 2_500;
+        second.repeats = 2;
+        let context = DiagnosticsContext {
+            failures: vec![first, second],
+            ..DiagnosticsContext::default()
+        };
+        let view = diagnostics(
+            &probe(),
+            "0.1.17",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
+            },
+            &InMemoryErrorReports::default(),
+            &[],
+            &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
+            context,
+        )
+        .expect("the diagnostics read answers");
+        let entries = report_entries(&view);
+        let failures: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.entry == "failure")
+            .collect();
+        assert_eq!(failures.len(), 2, "two failure entries");
+        assert_eq!(entries[entries.len() - 2].entry, "failure");
+        assert_eq!(entries[entries.len() - 1].entry, "failure");
+        assert_eq!(
+            failures[0].fields,
+            vec![
+                ("at_ms", "1000".to_owned()),
+                ("last_at_ms", "1000".to_owned()),
+                ("repeats", "1".to_owned()),
+                ("scope", "command".to_owned()),
+                ("operation", "run".to_owned()),
+                ("error_class", "lane stalled".to_owned()),
+                ("detail", "the lane did not answer".to_owned()),
+                ("entity_kind", String::new()),
+                ("entity_id", String::new()),
+                ("seq", String::new()),
+                ("hlc", String::new()),
+                ("command", "export_ride".to_owned()),
+            ]
+        );
+        assert_eq!(
+            failures[1].fields,
+            vec![
+                ("at_ms", "2000".to_owned()),
+                ("last_at_ms", "2500".to_owned()),
+                ("repeats", "2".to_owned()),
+                ("scope", "cluster".to_owned()),
+                ("operation", "apply".to_owned()),
+                ("error_class", "store".to_owned()),
+                ("detail", "sqlite: boom".to_owned()),
+                ("entity_kind", "ride".to_owned()),
+                ("entity_id", "ride-1".to_owned()),
+                ("seq", "6".to_owned()),
+                ("hlc", "5000.0.bb".to_owned()),
+                ("command", "tick".to_owned()),
+            ]
+        );
     }
 }

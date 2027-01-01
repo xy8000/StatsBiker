@@ -177,6 +177,24 @@ fn clu02_an_unreachable_host_fails_with_unreachable_and_no_refusal() {
         .pairing_failure_detail()
         .expect("the honest detail is kept for the diagnostics");
     assert!(!detail.is_empty());
+    // Issue 781: the failure ring names the peer and the dialled candidate.
+    let recorded = sb_ports::failure_snapshot();
+    let expected_candidate = format!("127.0.0.1:{closed_port}");
+    assert!(
+        recorded.iter().any(|entry| {
+            entry.scope == sb_ports::FailureScope::Cluster
+                && entry.operation == sb_ports::FailureOperation::Pair
+                && entry.error_class == "unreachable"
+                && entry.entity_kind == "device"
+                && entry.entity_id == "dead-device"
+                && entry.detail.contains(&expected_candidate)
+        }),
+        "the pairing failure is in the ring with its candidate: {recorded:?}"
+    );
+    assert!(
+        detail.contains(&expected_candidate),
+        "the honest detail names the candidate: {detail}"
+    );
 
     // A peer advert without an address cannot be dialed either.
     node.discovery.inject(PeerAdvert {

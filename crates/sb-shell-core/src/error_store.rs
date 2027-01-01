@@ -147,7 +147,19 @@ impl ErrorReportsState {
             rendered.as_bytes(),
             self.document_write.as_ref(),
         )
-        .map_err(|error| app_error(&sb_app::AppError::Port(error)))?;
+        .map_err(|error| {
+            sb_ports::record_failure(
+                sb_ports::FailureRecord::new(
+                    sb_ports::FailureScope::Export,
+                    sb_ports::FailureOperation::Write,
+                    error.short_word(),
+                )
+                .detail(&error.to_string())
+                .entity("error_report", report_file_name.unwrap_or(""))
+                .command("export_error_reports"),
+            );
+            app_error(&sb_app::AppError::Port(error))
+        })?;
         Ok(DiagnosticsReportDto {
             format: "text",
             file_name: written.file_name,
@@ -158,7 +170,7 @@ impl ErrorReportsState {
 }
 
 fn app_error(error: &sb_app::AppError) -> ErrorDto {
-    ErrorDto::from(error)
+    crate::service::to_error(error)
 }
 
 /// Map the UI's failed-start payload onto the report model (issue 756): the
@@ -608,5 +620,38 @@ mod tests {
         value
             .split_whitespace()
             .any(|word| word.starts_with('/') || word.starts_with("~/"))
+    }
+
+    /// Issue 781: a failed error-report export records one export failure
+    /// entry naming the report file and the `export_error_reports` command.
+    #[test]
+    fn issue781_a_failed_export_records_one_export_failure() {
+        let temp = TempDir::new("export-failure");
+        let port = InMemoryErrorReports::new(vec![report("rust-panic-1.txt", Some(100), "boom")]);
+        let state = ErrorReportsState::with_document_write(
+            Arc::new(port),
+            Arc::new(sb_testkit::FakeDocumentWrite::accepting("out.txt")),
+        );
+        let destination = temp.path().join("missing").join("out.txt");
+        let _ = state
+            .export(
+                Some("rust-panic-1.txt"),
+                destination.to_str().expect("the path is UTF-8"),
+            )
+            .expect_err("a missing directory is refused");
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Export
+                    && entry.operation == sb_ports::FailureOperation::Write
+                    && entry.error_class == "export write"
+                    && entry.detail.starts_with("could not write the export file:")
+                    && entry.detail.contains("<path>")
+                    && entry.entity_kind == "error_report"
+                    && entry.entity_id == "rust-panic-1.txt"
+                    && entry.command == "export_error_reports"
+            }),
+            "the export failure is in the ring: {recorded:?}"
+        );
     }
 }

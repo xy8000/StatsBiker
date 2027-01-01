@@ -660,6 +660,19 @@ fn a_permanent_answer_fails_the_ride_with_no_automatic_next_attempt() {
         audit[1].error_text.as_deref(),
         Some("HTTP 422 Unprocessable Entity")
     );
+    // Issue 781: the destination-answer failure is one structured ring entry.
+    let recorded = sb_ports::failure_snapshot();
+    assert!(
+        recorded.iter().any(|entry| {
+            entry.scope == sb_ports::FailureScope::Sync
+                && entry.operation == sb_ports::FailureOperation::Upload
+                && entry.error_class == "app"
+                && entry.detail == "HTTP 422 Unprocessable Entity"
+                && entry.entity_kind == "ride"
+                && entry.entity_id == "ride-422"
+        }),
+        "the answer failure is in the ring: {recorded:?}"
+    );
 
     // Never due again by itself — a day later still nothing.
     let later = h.run(&mut credential, now_ms + 86_400_000);
@@ -699,6 +712,20 @@ fn a_failed_render_retries_on_the_ladder_and_a_vanished_ride_stops_without_a_req
             .is_some_and(|text| text.contains("the FIT writer dropped"))
     );
     assert_eq!(h.audit_rows()[1].outcome, "failed");
+    // Issue 781: the failed attempt is one structured ring entry — the class is
+    // the error's short word, the detail the queue row's error text.
+    let recorded = sb_ports::failure_snapshot();
+    assert!(
+        recorded.iter().any(|entry| {
+            entry.scope == sb_ports::FailureScope::Sync
+                && entry.operation == sb_ports::FailureOperation::Upload
+                && entry.error_class == "disconnected"
+                && entry.detail.contains("the FIT writer dropped")
+                && entry.entity_kind == "ride"
+                && entry.entity_id == "ride-render"
+        }),
+        "the render failure is in the ring: {recorded:?}"
+    );
 
     // A permanent render error (a store failure) schedules no further attempt.
     let mut h = Harness::new();
