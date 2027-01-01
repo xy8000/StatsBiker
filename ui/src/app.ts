@@ -70,6 +70,7 @@ import {
   sessionState,
   setControlMode,
   setFreeTarget,
+  setFullscreen,
   setGear,
   setTransport,
   setupState,
@@ -444,6 +445,12 @@ export class SbAppShell extends SbElement {
   static readonly observedAttributes = ["route", "fixture", "theme", "density"];
 
   #route = "home";
+  // The window's OS fullscreen state (issue 794): the shell is the one owner —
+  // the ride header toggle and F11 both drive it, leaving the ride exits it.
+  #fullscreen = false;
+  #fullscreenWanted = false;
+  #fullscreenOrder = 0;
+  #fullscreenQueue: Promise<void> = Promise.resolve();
   #fixture = "";
   #theme: ThemeName = THEME_DARK;
   #density: DensityName = DENSITY_WORKOUT;
@@ -630,6 +637,7 @@ export class SbAppShell extends SbElement {
     // A booted shell refuses an unknown route (navigate() only takes
     // RouteName); before boot the value is kept so boot can report it.
     if (this.#booted && !isRoute(next)) return;
+    const leavingRide = this.#route === "workout" && next !== "workout";
     if (isRoute(this.#route)) this.#rememberRouteOrigin(next, this.#route);
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28). The
@@ -647,6 +655,7 @@ export class SbAppShell extends SbElement {
     const auditDetourFromSync = this.#route === "sync" && next === "audit";
     if (next !== "sync" && !auditDetourFromSync) this.#syncProvider = null;
     this.#route = next;
+    if (leavingRide) this.#deactivateFullscreen();
     this.#clearWideChrome();
     this.reflectString("route", next);
     if (this.#connected) this.#applyDocumentTheme();
@@ -783,6 +792,7 @@ export class SbAppShell extends SbElement {
     this.#connected = true;
     this.addEventListener("sb-action", this.onAction);
     window.addEventListener("resize", this.onViewportChange);
+    window.addEventListener("keydown", this.onFullscreenKey);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.#stopSystemBack = onSystemBack(this.handleSystemBack);
     this.#stopOpenRide = onOpenRide(() => this.navigate("workout"));
@@ -798,6 +808,7 @@ export class SbAppShell extends SbElement {
     this.#stopOpenRide?.();
     this.#stopOpenRide = null;
     window.removeEventListener("resize", this.onViewportChange);
+    window.removeEventListener("keydown", this.onFullscreenKey);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.removeEventListener("sb-action", this.onAction);
     this.#bootToken += 1;
@@ -2391,6 +2402,9 @@ export class SbAppShell extends SbElement {
     this.#stopRailPoll();
     this.#stopPoll();
     this.#stopClusterWatch();
+    // A failed ride ends the ride screen's fullscreen too (issue 794): the
+    // route stays `workout`, but the screen's toggle is about to disappear.
+    if (this.#mounted === "workout") this.#deactivateFullscreen();
     this.#unmountScreen();
     // The error state unmounts the screen: its wide chrome writers drop with
     // it (the footer would otherwise stay on the error view).
@@ -2458,8 +2472,66 @@ export class SbAppShell extends SbElement {
       this.refreshRailDevices();
       return true;
     }
+    // Issue 794: the wide ride header's fullscreen toggle (the shell owns the
+    // window state — the screen only emits the request).
+    if (name === Workout.WORKOUT_ACTIONS.fullscreen) {
+      this.#toggleFullscreen();
+      return true;
+    }
     return false;
   }
+
+  // ---- window fullscreen (issue 794) -------------------------------------
+
+  #requestFullscreen(on: boolean): void {
+    this.#fullscreenWanted = on;
+    const ticket = ++this.#fullscreenOrder;
+    this.#fullscreenQueue = this.#fullscreenQueue
+      .then(() => setFullscreen(on))
+      .then(() => {
+        if (ticket !== this.#fullscreenOrder) return;
+        this.#fullscreen = on;
+        this.#reflectFullscreen();
+      })
+      .catch(() => {
+        // Refused (the Android phone has no desktop window): nothing changes
+        // and the refusal never enters the shell's error state.
+        if (ticket !== this.#fullscreenOrder) return;
+        this.#fullscreenWanted = this.#fullscreen;
+      });
+  }
+
+  #toggleFullscreen(): void {
+    this.#requestFullscreen(!this.#fullscreenWanted);
+  }
+
+  #reflectFullscreen(): void {
+    this.reflectString("data-fullscreen", this.#fullscreen ? "true" : "false");
+    Workout.reflectFullscreen(this.#fullscreen);
+  }
+
+  /** Leaving the ride screen always leaves the window windowed (issue 794). */
+  #deactivateFullscreen(): void {
+    const active = this.#fullscreen || this.#fullscreenWanted;
+    this.#fullscreenOrder += 1;
+    this.#fullscreen = false;
+    this.#fullscreenWanted = false;
+    this.#reflectFullscreen();
+    if (active) this.#requestFullscreen(false);
+  }
+
+  /**
+   * F11 toggles the window's OS fullscreen on every route (issue 794): the
+   * window state is the shell's, not the ride screen's. Modified combos pass
+   * through, a held key does not repeat-toggle, and an already-handled event
+   * is left alone. F11 types no character, so text inputs need no exception.
+   */
+  private readonly onFullscreenKey = (event: KeyboardEvent): void => {
+    if (event.key !== "F11" || event.repeat || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    this.#toggleFullscreen();
+  };
 
   /** The BE-06 command surface (UI-22) and the workout-screen actions. */
   #handleCommandAction(detail: ActionDetail, unfinishedRideId: string | null): boolean {

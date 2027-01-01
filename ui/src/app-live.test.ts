@@ -139,6 +139,10 @@ function liveBackend(): LiveBackend {
       case "set_screen_awake":
         // The workout screen's display-awake flag (BE-102, PLT-22): a no-op ack.
         return Promise.resolve(null);
+      case "set_fullscreen":
+        // Issue 794: the shell owns the window fullscreen state; the ack is
+        // stateless like the real command.
+        return Promise.resolve(null);
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
       case "cluster_state":
@@ -2064,5 +2068,297 @@ describe("live shell — the mirrored workout (issue 695, CLU-09/10/13)", () => 
     expect(shell.route).toBe("workout");
     expect(shell.querySelector("sb-screen-summary")).toBeNull();
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+});
+
+describe("live shell — window fullscreen ownership (issue 794)", () => {
+  function pressF11(init: KeyboardEventInit = {}): void {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F11", ...init }));
+  }
+
+  async function wideRide(): Promise<{ backend: LiveBackend; shell: SbAppShell }> {
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    return { backend, shell };
+  }
+
+  function toggleOf(shell: SbAppShell): HTMLButtonElement {
+    const button = shell.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen");
+    if (button === null) throw new Error("missing fullscreen toggle");
+    return button;
+  }
+
+  function setFullscreenCalls(backend: LiveBackend): Array<Record<string, unknown> | undefined> {
+    return backend.calls
+      .filter((call) => call.command === "set_fullscreen")
+      .map((call) => call.args);
+  }
+
+  it("lets the wide header toggle drive set_fullscreen through the shell and reflects data-fullscreen", async () => {
+    const { backend, shell } = await wideRide();
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("false");
+
+    click(toggleOf(shell));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("true");
+    expect(toggleOf(shell).getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.exitLabel"));
+
+    click(toggleOf(shell));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("toggles fullscreen with F11 and keeps the mounted header toggle in sync", async () => {
+    const { backend, shell } = await wideRide();
+
+    pressF11();
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("true");
+
+    pressF11();
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("toggles fullscreen with F11 on every route; entering the ride later shows the pressed toggle", async () => {
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+
+    pressF11();
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    shell.navigate("workout");
+    await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("true");
+
+    click(toggleOf(shell));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("ignores modified, repeated, already-handled and other-key F11 keydowns", async () => {
+    const { backend, shell } = await wideRide();
+    for (const init of [
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { shiftKey: true },
+      { repeat: true }
+    ]) {
+      pressF11(init);
+    }
+    const handled = new KeyboardEvent("keydown", { key: "F11", cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "F12" }));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([]);
+    expect(shell.getAttribute("data-fullscreen")).toBeNull();
+  });
+
+  it("swallows a refused set_fullscreen: button, route and screen stay, never the error state", async () => {
+    const { backend, shell } = await wideRide();
+    backend.refuseCommand.set_fullscreen = "this platform has no desktop window to go fullscreen";
+
+    click(toggleOf(shell));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("false");
+    expect(toggleOf(shell).getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(backend.session.state).toBe("running");
+  });
+
+  it("exits fullscreen when the guarded leave finalises the ride to the summary", async () => {
+    const { backend, shell } = await wideRide();
+    click(toggleOf(shell));
+    await flush();
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+
+    click(shell.querySelector(".sb-ride-topbar__exit"));
+    await flush();
+    click(shell.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("exits fullscreen when a short ride is discarded through the end dialog", async () => {
+    const { backend, shell } = await wideRide();
+    backend.endDecision = true;
+    click(toggleOf(shell));
+    await flush();
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.end } }));
+    await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    click(shell.querySelector(".sb-screen-workout__end-shell sb-button-secondary"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("exits fullscreen when the poll observes the session stop and opens the summary", async () => {
+    vi.useFakeTimers();
+    const { backend, shell } = await wideRide();
+    click(toggleOf(shell));
+    await flush();
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+
+    backend.session = { ...backend.session, state: "idle" };
+    backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("exits fullscreen when the ride screen fails into the shell error state", async () => {
+    const { backend, shell } = await wideRide();
+    backend.refuseCommand.finish_ride = "store write failed";
+    click(toggleOf(shell));
+    await flush();
+    expect(shell.getAttribute("data-fullscreen")).toBe("true");
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.leave } }));
+    await flush();
+    await flush();
+    expect(shell.error).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("exits fullscreen when the route leaves the ride screen", async () => {
+    const { backend, shell } = await wideRide();
+    click(toggleOf(shell));
+    await flush();
+    shell.navigate("home");
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("sends no set_fullscreen when leaving a windowed ride", async () => {
+    const { backend, shell } = await wideRide();
+    shell.navigate("home");
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([]);
+  });
+
+  it("shows the unpressed toggle when a fresh ride screen mounts after an exit", async () => {
+    const { backend, shell } = await wideRide();
+    click(toggleOf(shell));
+    await flush();
+    shell.navigate("home");
+    await flush();
+    shell.navigate("workout");
+    await flush();
+    expect(toggleOf(shell).getAttribute("aria-pressed")).toBe("false");
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+  });
+
+  it("serialises an exit behind an in-flight fullscreen request so the window ends windowed", async () => {
+    const { backend, shell } = await wideRide();
+    const held: { command: string; ready?: () => void } = { command: "set_fullscreen" };
+    backend.hold = held;
+    click(toggleOf(shell));
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.leave } }));
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+    expect(setFullscreenCalls(backend)).toEqual([{ fullscreen: true }]);
+
+    held.ready?.();
+    await flush();
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+  });
+
+  it("drops a stale refused fullscreen answer after the ride left", async () => {
+    const { backend, shell } = await wideRide();
+    backend.refuseCommand.set_fullscreen = "this platform has no desktop window to go fullscreen";
+    const held: { command: string; ready?: () => void } = { command: "set_fullscreen" };
+    backend.hold = held;
+    click(toggleOf(shell));
+    await flush();
+
+    shell.navigate("home");
+    await flush();
+    held.ready?.();
+    await flush();
+    await flush();
+    expect(setFullscreenCalls(backend)).toEqual([
+      { fullscreen: true },
+      { fullscreen: false }
+    ]);
+    expect(shell.getAttribute("data-fullscreen")).toBe("false");
+    expect(shell.error).toBeNull();
   });
 });
