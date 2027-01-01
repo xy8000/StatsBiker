@@ -306,7 +306,7 @@ fn the_sim_shell_answers_the_diagnostics_and_exports_both_formats_with_parity() 
             .iter()
             .find(|(key, _)| key == "commit")
             .map(|(_, value)| value.as_str()),
-        Some("unknown")
+        Some(option_env!("GITHUB_SHA").unwrap_or("unknown"))
     );
     assert_eq!(from_json[1].entry, "platform");
     assert_eq!(
