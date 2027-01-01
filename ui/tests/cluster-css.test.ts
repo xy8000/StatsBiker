@@ -170,6 +170,61 @@ describe("Cluster CSS contract", () => {
     expect(css).not.toMatch(/animation\s*:/);
   });
 
+  it("gives every Cluster list row one box: 16 px inline inset, divider on the row bottom edge (issue 727)", () => {
+    const css = stripComments(readCss("src/screens/Cluster.css"));
+    // Row hosts of both contract rows: 16 px inline inset and the 1 px
+    // divider on the bottom edge (DeviceRow precedent); 8 px block padding
+    // stays the contract components' own.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__list\s+sb-cluster-row-wide,\s*\.sb-screen-cluster__list\s+sb-cluster-row-phone\s*\{[^}]*padding-inline:\s*var\(--space-4\);[^}]*border-block-end:\s*1px solid var\(--color-border-subtle\);[^}]*\}/
+    );
+    // The components' own in-row rule is hidden inside the lists.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__list\s+\.sb-cluster-row-wide__rule,\s*\.sb-screen-cluster__list\s+\.sb-cluster-row-phone__rule\s*\{\s*display:\s*none;\s*\}/
+    );
+    // The phone list grid drops the rule area row.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__list\s+sb-cluster-row-phone\s*\{[^}]*grid-template-areas:\s*"name trail"\s*"meta trail";/
+    );
+    expect(css).not.toContain('"rule rule"');
+    // Every screen-level row box and status line carries the same inset.
+    expect(css).toMatch(
+      /\.sb-screen-cluster__columns\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__lease-row\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__remembered\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__empty,\s*\.sb-screen-cluster__scan\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__action-error\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-cluster__session-empty\s*\{[^}]*padding-inline:\s*var\(--space-4\);/
+    );
+    // The lease caption and the wide lease row share the device tables' 16 px
+    // column gap; the wide remembered row stacks name/meta with no gap (56 px).
+    expect(css).toMatch(
+      /\.sb-screen-cluster__lease-columns\s*\{[^}]*column-gap:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\]\s+\.sb-screen-cluster__lease-row\s*\{[^}]*column-gap:\s*var\(--space-4\);/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\]\s+\.sb-screen-cluster__remembered\s*\{[^}]*gap:\s*0;/
+    );
+    // The compact row-action padding override is gone: the contract button
+    // keeps its master 16 px padding at both densities.
+    expect(css).not.toMatch(
+      /\[data-layout="compact"\]\s+\.sb-screen-cluster__row-action/
+    );
+    expect(css).not.toMatch(/__row-action\s*\{[^}]*padding-inline/);
+  });
+
   it("styles the resting status line in the notice row's anatomy (issue 697)", () => {
     const css = stripComments(readCss("src/screens/Cluster.css"));
     // The five dot tones of the head map plus the neutral default, tokens only.

@@ -1277,7 +1277,9 @@ export const strings = {
         degraded: "degraded",
         error: "error"
       },
-      emptyNearby: "No other StatsBiker device on this local network yet.",
+      // DSN-10 (2026-12-31, issue 727): 42 chars — 271.9 px in the 326 px row-content
+      // box at 390, one 18 px line beside Scanning (issue 499 no-shift rule).
+      emptyNearby: "No other device on this local network yet.",
       // The discovery status word while the core's always-on look runs
       // (issue 499, issue 509; CLU-01): one state, one word — the same word Pair
       // uses for its scan window (`screens.pair.capability.scanning`).

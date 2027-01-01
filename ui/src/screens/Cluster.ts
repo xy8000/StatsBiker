@@ -2311,7 +2311,10 @@ export class ScreenCluster extends SbElement {
     rememberedRule.setAttribute("aria-hidden", "true");
     const rememberedList = document.createElement("ul");
     rememberedList.className = "sb-screen-cluster__list sb-screen-cluster__remembered-list";
-    rememberedSection.append(rememberedHead, rememberedRule, rememberedList);
+    const rememberedTable = document.createElement("div");
+    rememberedTable.className = "sb-screen-cluster__remembered-table sb-table-surface";
+    rememberedTable.append(rememberedList);
+    rememberedSection.append(rememberedHead, rememberedRule, rememberedTable);
 
     // ---- LEASES (CLU-15, CLU-19; CS-12) ----------------------------------
     const leasesSection = document.createElement("section");
