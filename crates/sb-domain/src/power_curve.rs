@@ -13,7 +13,11 @@
 //!   ([`POWER_CURVE_DURATIONS_S`]: 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90,
 //!   120, 180, 300, 450, 600, 900, 1 200, 1 800, 2 700, 3 600, 5 400, 7 200,
 //!   10 800, 14 400, 18 000, 21 600 s), reported in ascending order. A
-//!   duration longer than the ride is never reported.
+//!   duration longer than the ride is never reported. **The ride's own length
+//!   is the final duration** when it is not on the ladder (capped at 6 h;
+//!   its best effort is the whole-ride mean), so the curve always reaches the
+//!   ride's end — a 29:52 ride ends at 29:52, not at 20 min. A ride shorter
+//!   than 1 s has no duration and no curve point.
 //! * **Power series.** The stored power samples as recorded (DATA-01): one
 //!   value per distinct ride-relative time, the later stored sample winning
 //!   (the same merge the ride graph does). Samples carrying no power are
@@ -83,9 +87,10 @@ pub struct PowerCurvePoint {
 ///
 /// `duration_ms` is the ride's duration (its end marker, the same duration
 /// the summary uses); `samples` is the ride's raw stored series, not the
-/// decimated graph. Covers every standard duration up to
-/// `min(duration_ms, 6 h)` with gap time weighing 0 W. Empty when the ride
-/// recorded no power at all — never a zero point.
+/// decimated graph. Covers every ladder duration up to `min(duration_ms, 6 h)`
+/// with gap time weighing 0 W, plus the ride's own length as the final point
+/// when it is not on the ladder (whole-ride mean, capped at 6 h). Empty when
+/// the ride recorded no power at all — never a zero point.
 pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint> {
     let Some(timeline) = power_timeline(samples, duration_ms) else {
         return Vec::new();
@@ -97,21 +102,50 @@ pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint>
         if length_ms > duration_ms {
             continue;
         }
-        let best_watt_ms = timeline.best_window(length_ms);
-        // Half-up mean over the window's length, the summary's rounding.
-        let length_ms = u64::try_from(length_ms).unwrap_or(u64::MAX);
-        let raw_watts = (best_watt_ms + length_ms / 2) / length_ms;
-        let raw_watts = u16::try_from(raw_watts).unwrap_or(u16::MAX);
-        // The monotone envelope over the ascending ladder (DATA-15, issue
-        // 700): round first, clamp after, so the emitted curve never rises.
-        let watts = previous.map_or(raw_watts, |prev| raw_watts.min(prev));
-        previous = Some(watts);
-        curve.push(PowerCurvePoint {
-            duration_s,
-            best_power_w: Watt::saturating(watts),
-        });
+        push_curve_point(&mut curve, &mut previous, &timeline, duration_s, length_ms);
+    }
+    // DATA-15 (operator ask 788): the ride's own length is the final duration
+    // when it is not on the ladder (capped at 6 h, where the ladder already
+    // ends), so the curve reaches the ride's end; its best effort is the
+    // whole-ride mean and the monotone envelope applies as everywhere.
+    let ride_end_s = u32::try_from(duration_ms / 1_000).unwrap_or(u32::MAX);
+    let max_duration_s = POWER_CURVE_DURATIONS_S[POWER_CURVE_DURATIONS_S.len() - 1];
+    if ride_end_s >= 1
+        && ride_end_s <= max_duration_s
+        && !POWER_CURVE_DURATIONS_S.contains(&ride_end_s)
+    {
+        push_curve_point(
+            &mut curve,
+            &mut previous,
+            &timeline,
+            ride_end_s,
+            duration_ms,
+        );
     }
     curve
+}
+
+/// Append one curve point for `length_ms`: the best window's half-up mean,
+/// capped by the previous reported point (the monotone envelope, DATA-15
+/// issue 700 — round first, clamp after, so the emitted curve never rises).
+fn push_curve_point(
+    curve: &mut Vec<PowerCurvePoint>,
+    previous: &mut Option<u16>,
+    timeline: &PowerTimeline,
+    duration_s: u32,
+    length_ms: i64,
+) {
+    let best_watt_ms = timeline.best_window(length_ms);
+    // Half-up mean over the window's length, the summary's rounding.
+    let length_ms = u64::try_from(length_ms).unwrap_or(u64::MAX);
+    let raw_watts = (best_watt_ms + length_ms / 2) / length_ms;
+    let raw_watts = u16::try_from(raw_watts).unwrap_or(u16::MAX);
+    let watts = previous.map_or(raw_watts, |prev| raw_watts.min(prev));
+    *previous = Some(watts);
+    curve.push(PowerCurvePoint {
+        duration_s,
+        best_power_w: Watt::saturating(watts),
+    });
 }
 
 /// The all-workouts Max curve (DATA-15, issue 788): the pointwise maximum of
@@ -494,10 +528,15 @@ mod tests {
                 (3, 233),
                 // The best 5 s window runs from 3 s to 8 s — 1 s at 300 W +
                 // 2 s at 100 W + 2 s at 300 W = 1 100 W·s / 5 s = 220 W.
-                (5, 220)
+                (5, 220),
+                // The ride's own 8 s length closes the curve: the whole ride
+                // weighs 2×100 + 2×300 + 2×100 + 2×300 = 1 600 W·s over 8 s =
+                // 200 W, below the 5 s point (220 W).
+                (8, 200)
             ],
             "a 1 s window sits on a 300 W sample; the longer windows are the \
-             time-weighted mean of the segments they span"
+             time-weighted mean of the segments they span, and the ride's own \
+             8 s length is the final point"
         );
     }
 
@@ -521,10 +560,15 @@ mod tests {
                 // monotone envelope caps them at 133 W.
                 (5, 133),
                 (10, 133),
+                // The ride's own 12 s length: the whole-ride mean is 8 covered
+                // seconds at 200 W / 12 s = 133 W (rounded), capped at the
+                // 10 s point.
+                (12, 133),
             ],
             "3 s apart is past the 2 s horizon: every sample stands 2 s and \
              the uncovered second weighs 0 W — longer windows are diluted and \
-             capped by the envelope, not dropped"
+             capped by the envelope, not dropped; the ride's own length ends \
+             the curve"
         );
     }
 
@@ -568,9 +612,14 @@ mod tests {
                 (1_200, 195),
                 (1_800, 195),
                 (2_700, 195),
+                // The ride's own 50 min (3 000 s) length closes the curve:
+                // the whole-ride mean is 2 925 covered seconds at 200 W over
+                // 3 000 s = 195 W.
+                (3_000, 195),
             ],
             "50 min ride with 4 s silences every 2 min: every ladder duration \
-             up to 45 min is reported, none above the ride's length"
+             up to 45 min is reported, none above the ride's length, and the \
+             ride's own 50 min ends the curve"
         );
     }
 
@@ -735,9 +784,9 @@ mod tests {
         samples.push(power_sample(99, 12_000, 900));
         assert_eq!(
             curve_at_pairs(&samples, 12_000),
-            vec![(1, 250), (2, 250), (3, 250), (5, 250), (10, 250)],
-            "a 12 s ride reports 1, 2, 3, 5 and 10 s only; the sample at the \
-             ride's end covers no time"
+            vec![(1, 250), (2, 250), (3, 250), (5, 250), (10, 250), (12, 250)],
+            "a 12 s ride reports 1, 2, 3, 5 and 10 s plus its own 12 s length \
+             as the last point; the sample at the ride's end covers no time"
         );
     }
 
@@ -779,6 +828,64 @@ mod tests {
         assert!(
             curve.iter().all(|&(_, power_w)| power_w == 200),
             "a constant 200 W ride: every point is 200 W"
+        );
+        assert_eq!(
+            curve.last(),
+            Some(&(21_600, 200)),
+            "no point past the 6 h cap: the 7 h ride's own length is not appended"
+        );
+    }
+
+    /// DATA-15 (operator feedback #788): the ride's own length closes the
+    /// curve when it is not on the ladder — a 29:52 ride ends at 29:52 with
+    /// the whole-ride mean, so the span reaches the ride's end and the last
+    /// point shows the ride's average even after the athlete rode down.
+    #[test]
+    fn data_15_the_rides_own_length_is_the_final_duration_when_not_on_the_ladder() {
+        // 29:52 = 1 792 s: 1 000 s at 220 W, then 792 s at 140 W (rode down).
+        let powers: Vec<u16> = (0..1_792u32)
+            .map(|second| if second < 1_000 { 220 } else { 140 })
+            .collect();
+        let curve = curve_of_hz_ride(&powers);
+        let durations: Vec<u32> = curve.iter().map(|&(duration_s, _)| duration_s).collect();
+        assert_eq!(
+            durations,
+            vec![
+                1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_792
+            ],
+            "every ladder duration up to the ride's length (1 200 s), then the \
+             ride's own 1 792 s (29:52) as the final point"
+        );
+        let whole_ride_mean = (u32::from(1_000u16) * 220 + u32::from(792u16) * 140 + 896) / 1_792;
+        let whole_ride_mean = u16::try_from(whole_ride_mean).unwrap();
+        assert_eq!(
+            curve.last(),
+            Some(&(1_792, whole_ride_mean)),
+            "the last point is the whole-ride mean, half-up ((1 000×220 + \
+             792×140) W·s / 1 792 s = 185 W), below the 20 min best effort \
+             (207 W) — the curve reaches the ride's end"
+        );
+        assert!(
+            curve.windows(2).all(|pair| pair[1].1 <= pair[0].1),
+            "the envelope still holds over the appended ride-length point"
+        );
+
+        // A ride whose own length is on the ladder gets no duplicate point.
+        assert_eq!(
+            curve_of_hz_ride(&[200; 10]).last(),
+            Some(&(10, 200)),
+            "a 10 s ride ends at the 10 s ladder point, appended once"
+        );
+    }
+
+    /// DATA-15: a ride shorter than the smallest ladder duration (1 s) has no
+    /// curve point — no zero-duration point is invented.
+    #[test]
+    fn data_15_a_sub_second_ride_has_no_curve_point() {
+        let samples = vec![power_sample(1, 0, 400)];
+        assert!(
+            power_curve(&samples, 500).is_empty(),
+            "a 500 ms ride has no duration on the 1 s ladder"
         );
     }
 
