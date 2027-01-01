@@ -8,6 +8,35 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.33 — 2027-01-01
+
+### Features
+
+- **ui**: Summary power curve — Ride and Max lines, legend, mean-max caption and the 6 h ladder (#788) (`768c5943`)
+- **ui**: laptop fullscreen — ending a workout exits fullscreen; F11 toggles it (#794) (`9a24db73`)
+
+### Fixes
+
+- **cluster**: apply a remote ride delete of an unknown ride without failing the content_hash CHECK (#784) (`8fa8d061`)
+
+### Documentation
+
+- record the mean-max caption in DATA-15 and fix the power-curve comment (#797) (`1175ba50`)
+
+### Other changes
+
+- Power curve: dense 1-2-3-5 ladder — 23 durations, whole minutes after 60 s (#788) (`461b8ece`)
+- Power curve: close the curve at the ride's own length when not on the ladder (#788) (`eb1778c4`)
+- UI docs: amend ui/README.md wide L03 footer rows to the #789 arrangement (#789) (`3ee0df70`)
+- Fix history_export rehearsal: deleting a ride reshapes the all-workouts Max curve (#788) (`97ac2e62`)
+- Power curve: all-workouts Max series and the 27-duration ladder to 6 h (#788) (`c21fef4d`)
+- wide workout footer — centre device chips, SCALE right of chips, ERG|SIM rightmost (#789) (`d8359999`)
+- generic bounded failure-context ring for every subsystem error (#781) (`acb19c40`)
+- Serialize the real-time two-node tests in sync_convergence so snapshot polling cannot slow another test's pairing (#782) (`600433a2`)
+- Make the fail-once self-heal test deterministic: gate the joiner digest so the syncing head is observed (#782) (`d310b153`)
+- Cluster self-heals: reopen a failed replication lane on the same link with bounded backoff (#782) (`2d89c154`)
+- cluster_link: catch-up test proves keepalives without reading Ping from the pinned trace (#779) (`19c5d006`)
+- apply failure names the failing record and store text; Rep frames pinned in the trace (#779) (`d777833d`)
 ## v0.1.32 — 2027-01-01
 
 ### Features

@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*/src-tauri"]
 # THE one version source of the app (scripts/export-version.py,
 # scripts/release-version.py, .github/workflows/release.yml). The laptop app
 # counts up patch by patch: 0.0.1, 0.0.2, 0.0.3, ... — see README "Releases".
-version = "0.1.32"
+version = "0.1.33"
 edition = "2024"
 # The runtime bump of issue 563 sets the MSRV: tauri 2.13 / tauri-runtime-wry
 # 2.14 / wry 0.58 / tao 0.38 declare rust-version 1.92 and tauri-plugin-dialog
