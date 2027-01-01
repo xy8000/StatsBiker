@@ -97,7 +97,16 @@ import {
   type PreRideDto,
   type SaveSettingsDto
 } from "../ipc";
-import { SbElement, type BoolProps, type TextProps } from "../lib/element";
+import {
+  SbElement,
+  reconcileKeyedChildren,
+  removeAttributeIfPresent,
+  setAttributeIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged,
+  type BoolProps,
+  type TextProps
+} from "../lib/element";
 import { createMountedRefresh, type MountedRefresh } from "../lib/mountedRefresh";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import {
@@ -516,8 +525,22 @@ export class ScreenPreRideCheck extends SbElement {
     parts.contention.textContent = contention?.label ?? "";
     parts.contention.dataset.contention = contention?.word ?? "";
 
-    parts.deviceList.replaceChildren(
-      ...dto.devices.map((device) => this.createDeviceLine(device))
+    // Keyed reconcile: an unchanged device row (and its busy ring) keeps its
+    // node across a poll that changed another field (issue 731).
+    const seenRoles = new Map<string, number>();
+    reconcileKeyedChildren(
+      parts.deviceList,
+      dto.devices.map((device) => {
+        const occurrence = seenRoles.get(device.role) ?? 0;
+        seenRoles.set(device.role, occurrence + 1);
+        return {
+          key: occurrence === 0 ? device.role : `${device.role}#${occurrence}`,
+          signature: `${device.role}|${device.name}|${device.state}|${
+            device.ready ? 1 : 0
+          }|${deviceTone(device)}`,
+          build: () => this.createDeviceLine(device)
+        };
+      })
     );
     parts.missing.replaceChildren(
       ...dto.missingMetrics.map((metric) => this.createMissingLine(metric))
@@ -541,43 +564,43 @@ export class ScreenPreRideCheck extends SbElement {
   private renderCluster(parts: PreRideParts): void {
     const words = clusterHeadWords(this.#cluster);
     const visible = words.status !== "";
-    parts.cluster.hidden = !visible;
+    setHiddenIfChanged(parts.cluster, !visible);
     if (!visible) {
-      delete parts.cluster.dataset.status;
-      parts.clusterWord.textContent = "";
-      parts.clusterSepA.hidden = true;
-      parts.clusterSepA.textContent = "";
-      parts.clusterRole.hidden = true;
-      parts.clusterRole.textContent = "";
-      parts.clusterSepB.hidden = true;
-      parts.clusterSepB.textContent = "";
-      parts.clusterChip.hidden = true;
-      parts.clusterChip.textContent = "";
-      delete parts.clusterChip.dataset.held;
-      parts.clusterCaption.hidden = true;
-      parts.clusterCaption.textContent = "";
+      removeAttributeIfPresent(parts.cluster, "data-status");
+      setTextIfChanged(parts.clusterWord, "");
+      setHiddenIfChanged(parts.clusterSepA, true);
+      setTextIfChanged(parts.clusterSepA, "");
+      setHiddenIfChanged(parts.clusterRole, true);
+      setTextIfChanged(parts.clusterRole, "");
+      setHiddenIfChanged(parts.clusterSepB, true);
+      setTextIfChanged(parts.clusterSepB, "");
+      setHiddenIfChanged(parts.clusterChip, true);
+      setTextIfChanged(parts.clusterChip, "");
+      removeAttributeIfPresent(parts.clusterChip, "data-held");
+      setHiddenIfChanged(parts.clusterCaption, true);
+      setTextIfChanged(parts.clusterCaption, "");
       return;
     }
     const join = t("screens.cluster.words.join");
     const hasRole = words.role !== "";
     const hasChip = words.chip !== "";
-    parts.cluster.dataset.status = words.status;
-    parts.clusterWord.textContent = words.word;
-    parts.clusterSepA.hidden = !hasRole;
-    parts.clusterSepA.textContent = hasRole ? join : "";
-    parts.clusterRole.hidden = !hasRole;
-    parts.clusterRole.textContent = words.role;
-    parts.clusterSepB.hidden = !hasChip;
-    parts.clusterSepB.textContent = hasChip ? join : "";
-    parts.clusterChip.hidden = !hasChip;
-    parts.clusterChip.textContent = words.chip;
+    setAttributeIfChanged(parts.cluster, "data-status", words.status);
+    setTextIfChanged(parts.clusterWord, words.word);
+    setHiddenIfChanged(parts.clusterSepA, !hasRole);
+    setTextIfChanged(parts.clusterSepA, hasRole ? join : "");
+    setHiddenIfChanged(parts.clusterRole, !hasRole);
+    setTextIfChanged(parts.clusterRole, words.role);
+    setHiddenIfChanged(parts.clusterSepB, !hasChip);
+    setTextIfChanged(parts.clusterSepB, hasChip ? join : "");
+    setHiddenIfChanged(parts.clusterChip, !hasChip);
+    setTextIfChanged(parts.clusterChip, words.chip);
     if (hasChip) {
-      parts.clusterChip.dataset.held = words.held ? "true" : "false";
+      setAttributeIfChanged(parts.clusterChip, "data-held", words.held ? "true" : "false");
     } else {
-      delete parts.clusterChip.dataset.held;
+      removeAttributeIfPresent(parts.clusterChip, "data-held");
     }
-    parts.clusterCaption.hidden = words.caption === "";
-    parts.clusterCaption.textContent = words.caption;
+    setHiddenIfChanged(parts.clusterCaption, words.caption === "");
+    setTextIfChanged(parts.clusterCaption, words.caption);
   }
 
   /** Fill the wide L02 FTP control and the shell header. */

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { t } from "../copy/strings";
 import type { DeviceLineDto } from "../ipc";
 import {
+  applyDeviceStatus,
   createDeviceStatus,
   deviceRoleLabel,
   deviceStateBusy,
@@ -140,5 +141,45 @@ describe("shared connecting presentation", () => {
     expect(rail.querySelector(".sb-nav-rail__device-label")?.textContent).toBe(
       "Trainer · Wahoo Kickr · Connecting"
     );
+  });
+});
+
+describe("applyDeviceStatus in place (issue 731)", () => {
+  it("keeps the ring node while busy stays true, removes it when busy turns false and hides on an empty word", () => {
+    const host = createDeviceStatus({ state: "connecting" });
+    document.body.append(host);
+    const ring = host.querySelector(".sb-spinner");
+    expect(ring).not.toBeNull();
+
+    // Re-applying while busy keeps the exact ring node and updates the word.
+    applyDeviceStatus(host, { word: "Reconnecting", busy: true, state: "reconnecting" });
+    expect(host.querySelector(".sb-spinner")).toBe(ring);
+    expect(host.querySelector(".sb-device-status__word")?.textContent).toBe("Reconnecting");
+    expect(host.getAttribute("data-state")).toBe("reconnecting");
+
+    // busy -> false removes the ring and the busy/state attributes.
+    applyDeviceStatus(host, { word: "Ready", busy: false });
+    expect(host.querySelector(".sb-spinner")).toBeNull();
+    expect(host.hasAttribute("data-busy")).toBe(false);
+    expect(host.hasAttribute("data-state")).toBe(false);
+
+    // busy false -> true creates a fresh ring before the word.
+    applyDeviceStatus(host, { word: "Connecting", busy: true });
+    const created = host.querySelector(".sb-spinner");
+    expect(created).not.toBeNull();
+    expect(host.firstElementChild).toBe(created);
+
+    // An empty word hides the word span and removes the ring.
+    applyDeviceStatus(host, { word: "", busy: true });
+    expect(host.querySelector(".sb-spinner")).toBeNull();
+    const word = host.querySelector<HTMLElement>(".sb-device-status__word");
+    expect(word?.hidden).toBe(true);
+    expect(word?.textContent).toBe("");
+
+    // A word-class override updates the same word span node.
+    applyDeviceStatus(host, { word: "Go", wordClass: "sb-x__word" });
+    const labelled = host.querySelector<HTMLElement>(".sb-device-status__word");
+    expect(labelled).toBe(word);
+    expect(labelled?.className).toBe("sb-device-status__word sb-x__word");
   });
 });

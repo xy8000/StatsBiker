@@ -186,3 +186,29 @@ describe("DeviceRow stylesheet", () => {
     expect(css).toContain(".sb-device-row [hidden]");
   });
 });
+
+describe("DeviceRow busy ring identity (issue 731)", () => {
+  it("keeps the same ring node across a re-render while busy stays true", async () => {
+    const el = create({ name: "Row", meta: "Meta", state: "Connecting", busy: true });
+    await flush();
+    const ring = el.querySelector(".sb-spinner");
+    expect(ring).not.toBeNull();
+
+    el.meta = "Other meta";
+    await flush();
+    expect(el.querySelector(".sb-spinner")).toBe(ring);
+    expect(el.querySelector(".sb-device-row__meta")?.textContent).toBe("Other meta");
+
+    el.busy = false;
+    await flush();
+    expect(el.querySelector(".sb-spinner")).toBeNull();
+    el.busy = true;
+    await flush();
+    expect(el.querySelector(".sb-spinner")).not.toBeNull();
+
+    el.state = "";
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-device-row__state")?.hidden).toBe(true);
+    expect(el.querySelector(".sb-spinner")).toBeNull();
+  });
+});

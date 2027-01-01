@@ -237,11 +237,18 @@ export abstract class SbElement extends HTMLElement {
    */
   applyProps(props: Record<string, unknown>): void {
     const record = this as unknown as Record<string, unknown>;
+    let changed = false;
     for (const [name, value] of Object.entries(props)) {
       if (value === undefined) continue;
+      const before = record[name];
       record[name] = value;
+      // Reading before/after covers declared text/bool props, hand-written
+      // setters (which early-return on an unchanged value) and plain fields
+      // alike: a poll that re-assigns identical props neither renders nor
+      // reparents a child's busy ring.
+      if (record[name] !== before) changed = true;
     }
-    this.requestRender();
+    if (changed) this.requestRender();
   }
 
   /** Reflect a string property into its attribute without echoing back. */
@@ -316,4 +323,51 @@ export function setSlotText(slot: HTMLElement, text: string): void {
 /** Add or remove one class only when its presence differs. */
 export function setClassIfChanged(element: Element, name: string, on: boolean): void {
   if (element.classList.contains(name) !== on) element.classList.toggle(name, on);
+}
+
+/** One row of a keyed child list: its identity key, a content signature and the builder. */
+export interface KeyedRow {
+  readonly key: string;
+  readonly signature: string;
+  build: () => HTMLElement;
+}
+
+/**
+ * Keyed child reconcile: keep a child when its key and signature match (never
+ * moving or rebuilding it), replace a child whose signature changed, build a
+ * child for a new key, and drop children whose key vanished. Each built child
+ * is stamped with `data-row-key` / `data-row-signature`.
+ *
+ * A poll that re-renders a list must not re-attach an unchanged row: moving a
+ * node in the DOM restarts its CSS animations (issue 731), so a busy ring
+ * inside a kept row would flicker.
+ */
+export function reconcileKeyedChildren(host: HTMLElement, rows: readonly KeyedRow[]): void {
+  const existing = Array.from(host.children) as HTMLElement[];
+  const byKey = new Map<string, HTMLElement>();
+  for (const child of existing) {
+    const key = child.dataset.rowKey;
+    if (key !== undefined) byKey.set(key, child);
+  }
+  const wanted: HTMLElement[] = [];
+  for (const row of rows) {
+    const found = byKey.get(row.key);
+    byKey.delete(row.key);
+    if (found !== undefined && found.dataset.rowSignature === row.signature) {
+      wanted.push(found);
+      continue;
+    }
+    const node = row.build();
+    node.dataset.rowKey = row.key;
+    node.dataset.rowSignature = row.signature;
+    wanted.push(node);
+  }
+  for (const child of existing) {
+    if (!wanted.includes(child)) child.remove();
+  }
+  for (let i = 0; i < wanted.length; i += 1) {
+    const node = wanted[i]!;
+    if (host.children[i] === node) continue;
+    host.insertBefore(node, host.children[i] ?? null);
+  }
 }

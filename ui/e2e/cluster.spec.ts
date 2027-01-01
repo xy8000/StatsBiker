@@ -610,6 +610,35 @@ test("the discovery scanning line shows the shared ring and the word and swaps t
     }));
     expect(running).toEqual({ name: "sb-spin", moving: true });
 
+    // issue 731: the ring keeps its node and its animation across several
+    // 100 ms polls — no reparent of the sections, no reset of currentTime.
+    const continuity = await scan.locator(".sb-spinner").evaluate(async (element) => {
+      const sections = element.closest(".sb-screen-cluster__sections");
+      const mutations: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => mutations.push(...records));
+      if (sections !== null) observer.observe(sections, { childList: true });
+      const animation = element.getAnimations()[0];
+      const before = Number(animation?.currentTime ?? 0);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const after = element.getAnimations()[0];
+      observer.disconnect();
+      return {
+        connected: element.isConnected,
+        same: after === animation,
+        before,
+        after: Number(after?.currentTime ?? 0),
+        name: (after as CSSAnimation | undefined)?.animationName ?? "",
+        state: after?.playState ?? "",
+        mutations: mutations.length
+      };
+    });
+    expect(continuity.connected).toBe(true);
+    expect(continuity.same).toBe(true);
+    expect(continuity.name).toBe("sb-spin");
+    expect(continuity.state).toBe("running");
+    expect(continuity.after).toBeGreaterThan(continuity.before);
+    expect(continuity.mutations).toBe(0);
+
     const scanLine = await nearbyLine(scan);
 
     await page.goto("/?route=cluster&fixture=cluster-empty");

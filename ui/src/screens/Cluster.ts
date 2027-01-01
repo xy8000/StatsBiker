@@ -96,7 +96,7 @@ import {
   type ErrorDto
 } from "../ipc";
 import { createLinkBars, deviceLinkLabel, linkBarsLevel, scoreLinkLabel } from "../lib/linkBars";
-import { SbElement } from "../lib/element";
+import { SbElement, removeAttributeIfPresent, setAttributeIfChanged, setHiddenIfChanged, setTextIfChanged } from "../lib/element";
 import { ErrorDialog } from "../lib/errorDialog";
 import { formatClockTime } from "../lib/format";
 import { createSpinner } from "../lib/spinner";
@@ -930,6 +930,8 @@ export class ScreenCluster extends SbElement {
   #appliedWide: boolean | null = null;
   #parts: ClusterParts | null = null;
   #dto: ClusterStateDto | null = null;
+  #dtoJson = "";
+  #sectionOrder = "";
   #error: ErrorDto | null = null;
   #busy = false;
   #enterCode: ClusterPeerDto | null = null;
@@ -1038,6 +1040,14 @@ export class ScreenCluster extends SbElement {
 
   /** Take a fresh DTO: the read error clears and the admitting session follows it. */
   private applyDto(dto: ClusterStateDto): void {
+    // The 100 ms poll answers the same snapshot most of the time: an unchanged
+    // DTO causes no render, so the sections are not re-attached and their busy
+    // rings keep their node and animation (issue 731). The JSON snapshot is
+    // compared as text so an in-place mutation of the same DTO object still
+    // counts as a change.
+    const json = JSON.stringify(dto);
+    if (json === this.#dtoJson) return;
+    this.#dtoJson = json;
     this.#dto = dto;
     this.#error = null;
     this.admitOutcome(dto);
@@ -1174,7 +1184,22 @@ export class ScreenCluster extends SbElement {
       blocks.push(parts.leasesSection);
       if (clusterRememberedRows(dto).length > 0) blocks.push(parts.rememberedSection);
     }
-    parts.sections.replaceChildren(...blocks);
+    const remembered = clusterRememberedRows(dto);
+    const order = [
+      "status",
+      session !== null ? "band" : "",
+      session !== null && memberRows.length > 0 ? "members" : "",
+      nonmemberRows.length > 0 ? "nonmembers" : "",
+      session !== null ? "leases" : "",
+      session !== null && remembered.length > 0 ? "remembered" : ""
+    ].join("|");
+    // Only touch the section container when the set of attached blocks
+    // changed: re-attaching a persistent block would restart the busy ring of
+    // the status head and the scanning line (issue 731).
+    if (order !== this.#sectionOrder) {
+      this.#sectionOrder = order;
+      parts.sections.replaceChildren(...blocks);
+    }
     if (session !== null) this.renderSession(parts, session, statusRaw);
   }
 
@@ -1191,40 +1216,43 @@ export class ScreenCluster extends SbElement {
   private renderStatus(parts: ClusterParts, dto: ClusterStateDto): void {
     const words = clusterHeadWords(dto);
     const raw = words.status;
-    parts.status.hidden = words.word === "";
+    setHiddenIfChanged(parts.status, words.word === "");
     if (words.word === "") {
-      delete parts.status.dataset.status;
-      delete parts.status.dataset.mark;
-      parts.statusDot.hidden = true;
-      parts.statusSpinner.hidden = true;
-      parts.statusWord.textContent = "";
-      parts.statusCaption.hidden = true;
-      parts.statusCaption.textContent = "";
-      parts.statusRole.hidden = true;
-      parts.statusRole.textContent = "";
-      parts.statusChip.hidden = true;
-      parts.statusChip.textContent = "";
-      parts.statusSub.hidden = true;
+      removeAttributeIfPresent(parts.status, "data-status");
+      removeAttributeIfPresent(parts.status, "data-mark");
+      setHiddenIfChanged(parts.statusDot, true);
+      setHiddenIfChanged(parts.statusSpinner, true);
+      setTextIfChanged(parts.statusWord, "");
+      setHiddenIfChanged(parts.statusCaption, true);
+      setTextIfChanged(parts.statusCaption, "");
+      setHiddenIfChanged(parts.statusRole, true);
+      setTextIfChanged(parts.statusRole, "");
+      setHiddenIfChanged(parts.statusChip, true);
+      setTextIfChanged(parts.statusChip, "");
+      setHiddenIfChanged(parts.statusSub, true);
       return;
     }
     const mark = clusterStatusMark(raw);
-    parts.status.dataset.status = raw;
-    parts.status.dataset.mark = mark;
-    parts.statusDot.hidden = mark !== "dot";
-    parts.statusSpinner.hidden = mark === "dot";
-    parts.statusWord.textContent = words.word;
+    setAttributeIfChanged(parts.status, "data-status", raw);
+    setAttributeIfChanged(parts.status, "data-mark", mark);
+    setHiddenIfChanged(parts.statusDot, mark !== "dot");
+    setHiddenIfChanged(parts.statusSpinner, mark === "dot");
+    setTextIfChanged(parts.statusWord, words.word);
     const role =
       words.role === "" ? "" : `${words.role}${t("screens.cluster.words.join")}`;
-    parts.statusCaption.hidden = words.caption === "";
-    parts.statusCaption.textContent = words.caption;
-    parts.statusRole.hidden = role === "";
-    parts.statusRole.textContent = role;
-    parts.statusChip.hidden = words.chip === "";
-    parts.statusChip.textContent = words.chip;
+    setHiddenIfChanged(parts.statusCaption, words.caption === "");
+    setTextIfChanged(parts.statusCaption, words.caption);
+    setHiddenIfChanged(parts.statusRole, role === "");
+    setTextIfChanged(parts.statusRole, role);
+    setHiddenIfChanged(parts.statusChip, words.chip === "");
+    setTextIfChanged(parts.statusChip, words.chip);
     if (words.chip !== "") {
-      parts.statusChip.dataset.held = words.held ? "true" : "false";
+      setAttributeIfChanged(parts.statusChip, "data-held", words.held ? "true" : "false");
     }
-    parts.statusSub.hidden = words.caption === "" && role === "" && words.chip === "";
+    setHiddenIfChanged(
+      parts.statusSub,
+      words.caption === "" && role === "" && words.chip === ""
+    );
   }
 
   // ---- the two device lists (issue 668, design comment §4) -----------------
