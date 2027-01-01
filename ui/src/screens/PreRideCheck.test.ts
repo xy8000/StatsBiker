@@ -2176,3 +2176,59 @@ describe("pre-ride check mounted refresh (issue 714)", () => {
     ).toBe("245 W");
   });
 });
+
+describe("pre-ride busy ring node identity (issue 731)", () => {
+  it("keeps an unchanged device row and its ring across applyRefreshed", async () => {
+    const dto = withDto({
+      devices: [
+        device({ id: "ble:t", name: "Wahoo Kickr", role: "control", state: "ready", control: true, power: true, ready: true }),
+        device({ id: "ble:h", name: "Polar H10", role: "heartRate", state: "connecting", heartRate: true, ready: false })
+      ]
+    });
+    const screen = await renderDto(dto);
+    const row = screen.querySelector(".sb-screen-pre-ride-check__device[data-role=\"heartRate\"]");
+    const ring = row?.querySelector(".sb-device-row__state .sb-spinner");
+    expect(ring).not.toBeNull();
+
+    const next = structuredClone(dto);
+    next.name = `${next.name} changed`;
+    screen.applyRefreshed(next);
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__device[data-role=\"heartRate\"]")).toBe(
+      row
+    );
+    expect(screen.querySelector(".sb-device-row__state .sb-spinner")).toBe(ring);
+
+    // A new state on the busy device replaces its row and ring.
+    const flipped = structuredClone(next);
+    const busyDevice = flipped.devices.find((entry) => entry.role === "heartRate");
+    if (busyDevice === undefined) throw new Error("busy device missing");
+    busyDevice.state = "reconnecting";
+    screen.applyRefreshed(flipped);
+    await flush();
+    const after = screen.querySelector(".sb-device-row__state .sb-spinner");
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(ring);
+  });
+
+  it("repaints the cluster line without touching the device rows", async () => {
+    const dto = withDto({
+      devices: [
+        device({ id: "ble:h", name: "Polar H10", role: "heartRate", state: "connecting", heartRate: true, ready: false }),
+        device({ id: "ble:s", name: "Garmin strap", role: "heartRate", state: "ready", heartRate: true, ready: true })
+      ]
+    });
+    const screen = await renderDto(dto);
+    const row = screen.querySelector(".sb-screen-pre-ride-check__device");
+    const ring = row?.querySelector(".sb-spinner");
+    expect(ring).not.toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__device")).toHaveLength(2);
+    screen.cluster = structuredClone(clusterStateFixture) as unknown as ClusterStateDto;
+    await flush();
+    screen.cluster = structuredClone(clusterStateMirrorFixture) as unknown as ClusterStateDto;
+    await flush();
+    expect(screen.querySelector(".sb-screen-pre-ride-check__device")).toBe(row);
+    expect(screen.querySelector(".sb-device-row__state .sb-spinner")).toBe(ring);
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__device")).toHaveLength(2);
+  });
+});

@@ -804,3 +804,43 @@ test("the header band differs from hovered and selected rows and the cells keep 
   await assertLayout(page, "devices after ISSUE-259/260");
   expect(errors).toEqual([]);
 });
+
+test("the wide rail foot keeps its busy ring node and animation across the rail poll (issue 731)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=devices&fixture=devices-connecting");
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+  await expect(rail.locator(".sb-nav-rail__devices")).toBeVisible();
+  const ring = rail.locator(".sb-nav-rail__device .sb-spinner").first();
+  await expect(ring).toHaveCount(1);
+
+  const continuity = await ring.evaluate(async (element) => {
+    const host = element.closest(".sb-nav-rail__devices");
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    if (host !== null) observer.observe(host, { childList: true });
+    const animation = element.getAnimations()[0];
+    const before = Number(animation?.currentTime ?? 0);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const after = element.getAnimations()[0];
+    observer.disconnect();
+    return {
+      connected: element.isConnected,
+      same: after === animation,
+      before,
+      after: Number(after?.currentTime ?? 0),
+      name: (after as CSSAnimation | undefined)?.animationName ?? "",
+      state: after?.playState ?? "",
+      mutations: mutations.length
+    };
+  });
+  expect(continuity.connected).toBe(true);
+  expect(continuity.same).toBe(true);
+  expect(continuity.name).toBe("sb-spin");
+  expect(continuity.state).toBe("running");
+  expect(continuity.after).toBeGreaterThan(continuity.before);
+  expect(continuity.mutations).toBe(0);
+  expect(errors).toEqual([]);
+});

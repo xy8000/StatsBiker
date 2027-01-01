@@ -47,7 +47,7 @@ import {
   type ErrorDto,
   type HomeDto
 } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, reconcileKeyedChildren } from "../lib/element";
 import { createMountedRefresh, type MountedRefresh } from "../lib/mountedRefresh";
 import { contentionNote, deviceLimitNote } from "../lib/contention";
 import { formatDuration } from "../lib/format";
@@ -85,6 +85,7 @@ interface HomeParts {
 
 export class ScreenHome extends SbElement {
   #dto: HomeDto | null = null;
+  #blockOrder = "";
   #error: ErrorDto | null = null;
   #parts: HomeParts | null = null;
 
@@ -177,8 +178,23 @@ export class ScreenHome extends SbElement {
     parts.contention.textContent = contention?.label ?? "";
     parts.contention.dataset.contention = contention?.word ?? "";
 
-    parts.deviceList.replaceChildren(
-      ...dto.devices.map((device) => this.createDeviceLine(device))
+    // Keyed reconcile: an unchanged device row (and its busy ring) keeps its
+    // node across a poll that changed another field (issue 731).
+    const seenRoles = new Map<string, number>();
+    reconcileKeyedChildren(
+      parts.deviceList,
+      dto.devices.map((device) => {
+        const occurrence = seenRoles.get(device.role) ?? 0;
+        seenRoles.set(device.role, occurrence + 1);
+        const limit = deviceLimitNote(device);
+        return {
+          key: occurrence === 0 ? device.role : `${device.role}#${occurrence}`,
+          signature: `${device.role}|${device.name}|${device.state}|${
+            device.ready ? 1 : 0
+          }|${limit}`,
+          build: () => this.createDeviceLine(device)
+        };
+      })
     );
 
     this.composeBlocks(parts, dto, entry);
@@ -232,13 +248,25 @@ export class ScreenHome extends SbElement {
     // unfinished-ride offer is the FIRST block (issue 462 finding 11): the waiting
     // ride sits above Start workout, the planned entry and the devices.
     const blocks: HTMLElement[] = [];
+    const order: string[] = [];
     if (dto.unfinishedRideId !== null) {
       parts.offer.rideId = dto.unfinishedRideId;
       blocks.push(parts.offer);
+      order.push("offer");
     }
     blocks.push(parts.actions);
-    if (entry !== null) blocks.push(parts.planned);
+    order.push("actions");
+    if (entry !== null) {
+      blocks.push(parts.planned);
+      order.push("planned");
+    }
     blocks.push(parts.devices);
+    order.push("devices");
+    // Only touch the body when the set of attached blocks changed: moving a
+    // persistent block would restart its busy ring (issue 731).
+    const key = order.join("|");
+    if (key === this.#blockOrder) return;
+    this.#blockOrder = key;
     parts.body.replaceChildren(...blocks);
   }
 

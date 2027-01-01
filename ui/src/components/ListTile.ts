@@ -25,8 +25,14 @@
 
 import "./ListTile.css";
 import { t } from "../copy/strings";
-import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement, setSlotText, type BoolProps, type TextProps } from "../lib/element";
+import { applyDeviceStatus } from "../lib/deviceStatus";
+import {
+  SbElement,
+  setHiddenIfChanged,
+  setSlotText,
+  type BoolProps,
+  type TextProps
+} from "../lib/element";
 import { clearNameCell, writeNameCell } from "../lib/nameCell";
 
 interface ListTileParts {
@@ -34,6 +40,7 @@ interface ListTileParts {
   title: HTMLSpanElement;
   meta: HTMLSpanElement;
   status: HTMLSpanElement;
+  statusLine: HTMLSpanElement;
 }
 
 export class ListTile extends SbElement {
@@ -91,17 +98,12 @@ export class ListTile extends SbElement {
     setSlotText(parts.meta, this.meta);
 
     const statusHidden = this.status === "";
-    parts.status.hidden = statusHidden;
-    if (statusHidden) {
-      parts.status.replaceChildren();
-    } else {
-      // The shared status line (word + busy ring while the status is in
-      // progress; ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
-      parts.status.replaceChildren(
-        createDeviceStatus({ word: this.status, busy: this.statusBusy })
-      );
-    }
-    parts.dot.hidden = statusHidden;
+    setHiddenIfChanged(parts.status, statusHidden);
+    // The shared status line (word + busy ring while the status is in
+    // progress; ui/src/lib/deviceStatus.ts, §20 rules 3 and 8): drawn into the
+    // persistent host so a re-render keeps the ring node (issue 731).
+    applyDeviceStatus(parts.statusLine, { word: this.status, busy: this.statusBusy });
+    setHiddenIfChanged(parts.dot, statusHidden);
 
     if (this.activatable) {
       this.setAttribute("role", "button");
@@ -127,9 +129,12 @@ export class ListTile extends SbElement {
 
     const status = document.createElement("span");
     status.className = "sb-list-tile__status";
+    const statusLine = document.createElement("span");
+    statusLine.className = "sb-device-status";
+    status.append(statusLine);
 
     this.replaceChildren(dot, title, meta, status);
-    this.#parts = { dot, title, meta, status };
+    this.#parts = { dot, title, meta, status, statusLine };
     return this.#parts;
   }
 

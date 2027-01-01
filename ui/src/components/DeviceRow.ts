@@ -31,8 +31,8 @@
 
 import "./DeviceRow.css";
 import { t } from "../copy/strings";
-import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement, type BoolProps, type TextProps } from "../lib/element";
+import { applyDeviceStatus } from "../lib/deviceStatus";
+import { SbElement, setHiddenIfChanged, type BoolProps, type TextProps } from "../lib/element";
 import { writeNameCell } from "../lib/nameCell";
 
 export type DeviceTone = "brand" | "success" | "warning" | "danger";
@@ -49,6 +49,7 @@ interface DeviceRowParts {
   name: HTMLSpanElement;
   meta: HTMLSpanElement;
   state: HTMLSpanElement;
+  status: HTMLSpanElement;
 }
 
 export class DeviceRow extends SbElement {
@@ -109,15 +110,12 @@ export class DeviceRow extends SbElement {
     writeNameCell(parts.name, this.name);
 
     const stateHidden = this.state === "";
-    parts.state.hidden = stateHidden;
-    if (stateHidden) {
-      parts.state.replaceChildren();
-    } else {
-      // The shared status line (state word + busy ring while connecting;
-      // ui/src/lib/deviceStatus.ts, §20 rules 3 and 8).
-      parts.state.replaceChildren(createDeviceStatus({ word: this.state, busy: this.busy }));
-    }
-    parts.dot.hidden = stateHidden;
+    setHiddenIfChanged(parts.state, stateHidden);
+    // The shared status line (state word + busy ring while connecting;
+    // ui/src/lib/deviceStatus.ts, §20 rules 3 and 8): drawn into the
+    // persistent host so a re-render keeps the ring node (issue 731).
+    applyDeviceStatus(parts.status, { word: this.state, busy: this.busy });
+    setHiddenIfChanged(parts.dot, stateHidden);
   }
 
   private ensureParts(): DeviceRowParts {
@@ -135,9 +133,12 @@ export class DeviceRow extends SbElement {
 
     const state = document.createElement("span");
     state.className = "sb-device-row__state";
+    const status = document.createElement("span");
+    status.className = "sb-device-status";
+    state.append(status);
 
     this.replaceChildren(dot, name, meta, state);
-    this.#parts = { dot, name, meta, state };
+    this.#parts = { dot, name, meta, state, status };
     return this.#parts;
   }
 }

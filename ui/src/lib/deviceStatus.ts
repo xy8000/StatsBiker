@@ -28,6 +28,12 @@ import "./deviceStatus.css";
 import type { DeviceTone } from "../components/DeviceRow";
 import { t, type StringKey } from "../copy/strings";
 import type { DeviceLineDto } from "../ipc";
+import {
+  removeAttributeIfPresent,
+  setAttributeIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged
+} from "./element";
 import { createSpinner } from "./spinner";
 
 const ROLE_KEYS: Readonly<Record<string, StringKey>> = {
@@ -86,7 +92,7 @@ export function deviceStateBusy(state: string): boolean {
 export type DeviceStatusView = {
   /** DEV-05 state key: drives the busy ring and, without `word`, the word. */
   state?: string | undefined;
-  /** The printed word; defaults to `deviceStateLabel(state)`. */
+  /** The word; an empty word hides the word span and draws no ring. */
   word?: string | undefined;
   /** Busy override; defaults to `deviceStateBusy(state)`. */
   busy?: boolean | undefined;
@@ -102,22 +108,56 @@ export type DeviceStatusView = {
  * typography; the wrapper is the one inline-flex line every surface mounts.
  */
 export function createDeviceStatus(view: DeviceStatusView): HTMLSpanElement {
-  const state = view.state ?? "";
-  const busy = view.busy ?? deviceStateBusy(state);
-  const word = view.word ?? deviceStateLabel(state);
   const host = document.createElement("span");
   host.className = "sb-device-status";
-  if (state !== "") host.dataset.state = state;
-  if (busy) {
-    host.dataset.busy = "true";
-    host.append(createSpinner("sb-device-status__ring"));
+  applyDeviceStatus(host, view);
+  return host;
+}
+
+/**
+ * Draw a view into an existing `.sb-device-status` host without replacing the
+ * busy ring: the ring node is created only when `busy` turns true and removed
+ * when it turns false, so a re-render while busy keeps the same node and its
+ * CSS animation keeps running (issue 731). The ring stays before the word.
+ */
+export function applyDeviceStatus(host: HTMLSpanElement, view: DeviceStatusView): void {
+  const state = view.state ?? "";
+  const word = view.word ?? deviceStateLabel(state);
+  // An empty word means the line is hidden: no ring beside nothing.
+  const busy = (view.busy ?? deviceStateBusy(state)) && word !== "";
+  host.classList.add("sb-device-status");
+  if (state === "") removeAttributeIfPresent(host, "data-state");
+  else setAttributeIfChanged(host, "data-state", state);
+  let ring: HTMLElement | null = null;
+  let label: HTMLSpanElement | null = null;
+  for (const child of Array.from(host.children)) {
+    const element = child as HTMLElement;
+    if (element.classList.contains("sb-device-status__ring")) ring = element;
+    else if (element.classList.contains("sb-device-status__word")) {
+      label = element as HTMLSpanElement;
+    }
   }
-  const label = document.createElement("span");
-  label.className =
+  if (busy) {
+    setAttributeIfChanged(host, "data-busy", "true");
+    if (ring === null) {
+      ring = createSpinner("sb-device-status__ring");
+      host.insertBefore(ring, label);
+    }
+  } else {
+    removeAttributeIfPresent(host, "data-busy");
+    if (ring !== null) ring.remove();
+  }
+  if (label === null) {
+    label = document.createElement("span");
+    host.append(label);
+  }
+  setAttributeIfChanged(
+    label,
+    "class",
     view.wordClass === undefined
       ? "sb-device-status__word"
-      : `sb-device-status__word ${view.wordClass}`;
-  label.textContent = word;
-  host.append(label);
-  return host;
+      : `sb-device-status__word ${view.wordClass}`
+  );
+  setTextIfChanged(label, word);
+  setHiddenIfChanged(label, word === "");
 }

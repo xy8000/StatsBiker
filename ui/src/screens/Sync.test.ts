@@ -2266,3 +2266,39 @@ describe("one Sync page per connection (issue 657)", () => {
     expect(visibleSections(screen)).toEqual([]);
   });
 });
+
+describe("sync provider busy ring node identity (issue 731)", () => {
+  const destinationLine = (screen: ScreenSync): HTMLElement =>
+    screen.querySelector<HTMLElement>(".sb-screen-sync__destination") as HTMLElement;
+
+  it("keeps the provider row's ring node across a re-render while busy", async () => {
+    const base = await defaultStatus();
+    const empty = withCredential(base, "none", null);
+    const saved = withCredential(base, "saved", "9f3c");
+    const pending = deferred<SyncProbeDto>();
+    const { screen } = await mountScreen({
+      overrides: {
+        sync_status: () => empty,
+        set_credential: () => saved,
+        probe_credential: () => pending.promise
+      }
+    });
+    click(screen.querySelector(".sb-screen-sync__credential-action"));
+    await flush();
+    typeKey(screen, "dummy-key-9f3c");
+    click(dialogButton(screen, "Save key"));
+    await flush();
+    const destination = destinationLine(screen);
+    const ring = destination.querySelector(".sb-screen-sync__spinner");
+    expect(ring).not.toBeNull();
+    expect(destination.getAttribute("data-busy")).toBe("true");
+
+    screen.wide = true;
+    await flush();
+    expect(destinationLine(screen).querySelector(".sb-screen-sync__spinner")).toBe(ring);
+    expect(destinationLine(screen).getAttribute("data-busy")).toBe("true");
+
+    pending.resolve({ status: saved, outcome: "accepted", httpStatus: 200, errorText: null });
+    await flush();
+  });
+});
