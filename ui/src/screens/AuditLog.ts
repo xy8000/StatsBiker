@@ -9,7 +9,7 @@
 // the bottom right) and the card's scope:
 //
 //   - the wide view inside the LaptopShell (its back chevron returns to the
-//     Sync surface): the `AUDIT LOG` overline with the count (`<N> entries`
+//     Sync surface): the `Audit log` section heading with the count (`<N> entries`
 //     from `SyncAuditDto.totalCount`) right-aligned, the five-column table
 //     (header band + 48 px rows, 1 px rules) and `Export log` (contract
 //     ButtonSecondary) at the bottom right;
@@ -339,8 +339,8 @@ export class ScreenAuditLog extends SbElement {
     const parts = this.ensureParts();
     if (this.wide) {
       // The LaptopShell owns the header and the rail; its back chevron returns
-      // to the Sync surface. The frame itself carries the `AUDIT LOG`
-      // overline and the count in the content column.
+      // to the Sync surface. The frame itself carries the `Audit log`
+      // section heading and the count in the content column.
       this.setHeader?.(t("screens.sync.title"), "");
     } else {
       parts.header.applyProps({

@@ -48,7 +48,7 @@ test("compact 390: the audit log renders every field and the manual actor", asyn
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "compact");
   await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Audit log");
-  await expect(screen.locator(".sb-screen-audit-log__overline")).toHaveText("AUDIT LOG");
+  await expect(screen.locator(".sb-screen-audit-log__overline")).toHaveText("Audit log");
   await expect(screen.locator(".sb-screen-audit-log__count")).toHaveText("6 entries");
 
   const rows = screen.locator(".sb-screen-audit-log__list .sb-screen-audit-log__row");

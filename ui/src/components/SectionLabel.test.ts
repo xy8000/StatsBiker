@@ -1,6 +1,7 @@
-// cmp / section-label DOM tests (UI-05): the overline renders the label prop
-// (catalogue default), is a heading naming the block below it, uppercases by
-// CSS and styles only from tokens.
+// cmp / section-label DOM tests (UI-05): the section heading renders the label
+// prop (catalogue default), is a heading naming the block below it, draws
+// type.title.section 18/600 in color.text.primary (sentence case, #758) and
+// styles only from tokens.
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -104,24 +105,25 @@ describe("SectionLabel rendering", () => {
 });
 
 describe("SectionLabel stylesheet", () => {
-  it("carries no colour or size literal beyond the type.label tracking", () => {
+  it("carries no colour or size literal", () => {
     expect(colourLiterals(css)).toEqual([]);
-    const withoutTracking = css.replace(/letter-spacing:\s*[^;]*;/g, "");
-    expect(withoutTracking).not.toMatch(/\b\d+(?:\.\d+)?(?:px|rem|em|ms)\b/);
+    expect(css).not.toMatch(/\b\d+(?:\.\d+)?(?:px|rem|em|ms)\b/);
   });
 
-  it("is the uppercased type.label overline in color.text.secondary", () => {
-    expect(css).toContain("font-size: var(--type-label);");
+  it("is the type.title.section heading in color.text.primary, sentence case", () => {
+    expect(css).toContain("font-size: var(--type-title-section);");
     expect(css).toContain("font-weight: 600;");
-    expect(css).toContain("text-transform: uppercase;");
-    expect(css).toContain("color: var(--color-text-secondary);");
-    expect(css).toContain("letter-spacing: 0.02em;");
+    expect(css).toContain("line-height: 1.3334;");
+    expect(css).toContain("color: var(--color-text-primary);");
+    expect(css).not.toContain("text-transform");
+    expect(css).not.toContain("letter-spacing");
+    expect(css).not.toContain("--type-label");
   });
 
   it("is fluid and never a fixed page width", () => {
     expect(css).toContain("inline-size: 100%;");
     expect(css).toContain("min-inline-size: 0;");
-    expect(css).toContain("min-block-size: calc(var(--space-4) + var(--space-1));");
+    expect(css).toContain("min-block-size: calc(var(--space-5) + var(--space-1));");
     expect(unresolvedVars(css)).toEqual([]);
   });
 });
