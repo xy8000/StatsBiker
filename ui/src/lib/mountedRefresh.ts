@@ -13,7 +13,7 @@
 export const MOUNTED_REFRESH_MS = 100;
 
 /** Structural equality for DTOs read from the same command serialiser. */
-function sameJson(left: unknown, right: unknown): boolean {
+export function sameJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 

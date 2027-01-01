@@ -522,6 +522,13 @@ impl Inner {
                         .then(|| "keepalive silence".to_string())
                 })
             };
+            // Issue 738: a lost link names how old the peer's last frame is.
+            let reason = match (link.connected, reason, link.last_seen_age_ms) {
+                (false, Some(cause), Some(age)) => {
+                    Some(format!("{cause}, last seen {} ago", age_phrase(age)))
+                }
+                (_, reason, _) => reason,
+            };
             let device_name = state
                 .names
                 .get(&link.device_id)
@@ -541,9 +548,10 @@ impl Inner {
     }
 
     /// Record the session lane's lifecycle events in the cluster log (issue
-    /// 670): formed, adopted and leader changed. The lane stamps none itself —
-    /// the service stamps them with the injected clock when it moves them out
-    /// of the lane's queue.
+    /// 670): formed, adopted, leader changed, the quorum and membership
+    /// changes and the permit answers (issue 738). The lane stamps none
+    /// itself — the service stamps them with the injected clock when it moves
+    /// them out of the lane's queue.
     #[cfg(feature = "session")]
     fn note_session_events(
         state: &mut ServiceState,
@@ -564,10 +572,11 @@ impl Inner {
         }
     }
 
-    /// Record one `syncState` entry per CLU-23 word change of a paired peer
-    /// (issue 639, PLT-20, CLU-23): blocked → `error`, stale → `degraded`,
-    /// pending → `syncing`, current → `synced`. The first observation seeds
-    /// the word without an event.
+    /// Record one `syncState` entry per CLU-23 word of a paired peer (issue
+    /// 639, PLT-20, CLU-23): blocked → `error`, stale → `degraded`, pending →
+    /// `syncing`, current → `synced`. Issue 738: the first observation is
+    /// logged too, and the reason names the cause with the pending count and
+    /// the last convergence instant.
     fn note_sync_transitions(
         state: &mut ServiceState,
         replication: &[PeerReplicationState],
@@ -580,9 +589,6 @@ impl Inner {
                 continue;
             }
             state.sync_states.insert(row.device_id.clone(), word);
-            if previous.is_none() {
-                continue;
-            }
             let device_name = state
                 .names
                 .get(&row.device_id)
@@ -595,7 +601,7 @@ impl Inner {
                     kind: ClusterLogKind::SyncState,
                     device_name,
                     state: Some(word.to_string()),
-                    reason: sync_state_reason(row),
+                    reason: sync_state_reason(row, now_ms),
                 },
             );
         }
@@ -678,21 +684,35 @@ impl Inner {
         // Issue 639 (PLT-20, CLU-01): a pairing outcome is one of the named
         // cluster-log events — `paired` on success, `pairing refused` with its
         // reason word on a refusal or a failed attempt.
-        let event = match outcome {
+        // Issue 738: a wrong code, an expired window and a cancel are named
+        // events too (the wrong code carries its attempt count, never the
+        // code itself).
+        let event: Option<(ClusterLogKind, Option<String>)> = match outcome {
             PairingOutcome::Paired => Some((ClusterLogKind::Paired, None)),
-            PairingOutcome::Refused { reason } => {
-                Some((ClusterLogKind::PairingRefused, Some(reason.word())))
-            }
-            PairingOutcome::Failed { reason } => {
-                Some((ClusterLogKind::PairingRefused, Some(reason.word())))
-            }
-            PairingOutcome::WrongCode { .. }
-            | PairingOutcome::Expired
-            | PairingOutcome::Cancelled => None,
+            PairingOutcome::Refused { reason } => Some((
+                ClusterLogKind::PairingRefused,
+                Some(reason.word().to_string()),
+            )),
+            PairingOutcome::Failed { reason } => Some((
+                ClusterLogKind::PairingRefused,
+                Some(reason.word().to_string()),
+            )),
+            PairingOutcome::WrongCode { attempts_left } => Some((
+                ClusterLogKind::PairingCodeRejected,
+                Some(format!("wrong code, {attempts_left} attempts left")),
+            )),
+            PairingOutcome::Expired => Some((
+                ClusterLogKind::PairingRefused,
+                Some("code expired".to_string()),
+            )),
+            PairingOutcome::Cancelled => Some((
+                ClusterLogKind::PairingRefused,
+                Some("code cancelled".to_string()),
+            )),
         };
         let entry = event
             .filter(|_| !device_name.is_empty())
-            .map(|(kind, reason)| self.log_entry(kind, device_name, None, reason));
+            .map(|(kind, reason)| self.log_entry(kind, device_name, None, reason.as_deref()));
         if let Ok(mut state) = self.state.lock() {
             state.pairing_outcome = Some(outcome);
             state.pairing_failure_detail = None;
@@ -2571,12 +2591,16 @@ impl Inner {
         let Some(trusted) = self.paired_peer(device_id) else {
             return false;
         };
+        // Issue 738: every failed dial names the attempt number (the counter
+        // `note_dial_finished` increments after a failed automatic pass and
+        // `install_link` clears on success).
+        let attempt = self.dial_attempt(device_id);
         let Some(peer) = self.nearby_peer(device_id) else {
             self.record_event(
                 ClusterLogKind::DialFailed,
                 &trusted.name,
                 None,
-                Some("not nearby"),
+                Some(&format!("not nearby, attempt {attempt}")),
             );
             return false;
         };
@@ -2591,7 +2615,7 @@ impl Inner {
                     ClusterLogKind::DialFailed,
                     &peer.name,
                     None,
-                    Some(failure.word()),
+                    Some(&format!("{}, attempt {attempt}", failure.word())),
                 );
                 return false;
             }
@@ -2606,7 +2630,7 @@ impl Inner {
                     ClusterLogKind::DialFailed,
                     &peer.name,
                     None,
-                    Some("no reply"),
+                    Some(&format!("no reply, attempt {attempt}")),
                 );
                 return false;
             }
@@ -2630,7 +2654,7 @@ impl Inner {
                     ClusterLogKind::DialFailed,
                     &peer.name,
                     None,
-                    Some(&format!("refused: {}", reason.word())),
+                    Some(&format!("refused: {}, attempt {attempt}", reason.word())),
                 );
                 false
             }
@@ -2639,11 +2663,26 @@ impl Inner {
                     ClusterLogKind::DialFailed,
                     &peer.name,
                     None,
-                    Some("unexpected frame"),
+                    Some(&format!("unexpected frame, attempt {attempt}")),
                 );
                 false
             }
         }
+    }
+
+    /// The attempt number of the next dial to a paired peer (issue 738): the
+    /// failed attempts so far plus one, `1` when no backoff row exists yet.
+    fn dial_attempt(&self, device_id: &str) -> u32 {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|state| {
+                state
+                    .redial
+                    .get(device_id)
+                    .map(|redial| redial.failed_attempts.saturating_add(1))
+            })
+            .unwrap_or(1)
     }
 
     fn close_link(&self, device_id: &str, refuse: Option<RefusalReason>) {
@@ -2715,6 +2754,7 @@ impl Inner {
 
     fn start_pairing(&self) -> ClusterSnapshot {
         let issued_at_ms = self.now_ms();
+        let mut started = None;
         if let Ok(session) = PairingSession::start(issued_at_ms)
             && let Ok(mut state) = self.state.lock()
         {
@@ -2722,23 +2762,41 @@ impl Inner {
             // A fresh session starts without a previous outcome.
             state.pairing_outcome = None;
             state.pairing_failure_detail = None;
+            started = Some(state.device.name.clone());
+        }
+        // Issue 738: the opened pairing window is a named event of this device.
+        if let Some(name) = started {
+            self.record_event(ClusterLogKind::PairingStarted, &name, None, None);
         }
         self.snapshot()
     }
 
     fn cancel_pairing(&self) -> ClusterSnapshot {
         let now_ms = self.now_ms();
+        let mut ended = None;
         if let Ok(mut state) = self.state.lock()
             && let Some(session) = state.pairing.take()
         {
             // A session that already passed its 120 s window ended `expired`;
             // a cancel never turns that into `cancelled`.
-            state.pairing_outcome = Some(if session.is_expired(now_ms) {
+            let expired = session.is_expired(now_ms);
+            state.pairing_outcome = Some(if expired {
                 PairingOutcome::Expired
             } else {
                 PairingOutcome::Cancelled
             });
             state.pairing_failure_detail = None;
+            // Issue 738: no peer is connected at that moment, so the entry
+            // names this device and the reason of the stored outcome.
+            let reason = if expired {
+                "code expired"
+            } else {
+                "code cancelled"
+            };
+            ended = Some((state.device.name.clone(), reason));
+        }
+        if let Some((name, reason)) = ended {
+            self.record_event(ClusterLogKind::PairingRefused, &name, None, Some(reason));
         }
         self.snapshot()
     }
@@ -2903,12 +2961,35 @@ fn sync_state_word(state: ReplicationState) -> &'static str {
 /// word — the pending count while cursors still differ (`syncing`), no link
 /// while the peer is not present (`degraded`), a blocked cursor (`error`);
 /// `synced` needs no cause.
-fn sync_state_reason(row: &PeerReplicationState) -> Option<String> {
+fn sync_state_reason(row: &PeerReplicationState, now_ms: i64) -> Option<String> {
+    let mut parts = Vec::new();
     match row.state {
-        ReplicationState::Blocked => Some("blocked".to_string()),
-        ReplicationState::Stale => Some("no link".to_string()),
-        ReplicationState::Pending => Some(format!("pending {}", row.pending_count)),
-        ReplicationState::Current => None,
+        ReplicationState::Blocked => parts.push("blocked".to_string()),
+        ReplicationState::Stale => parts.push("no link".to_string()),
+        ReplicationState::Pending if row.pending_count > 0 => {
+            parts.push(format!("pending {}", row.pending_count));
+        }
+        ReplicationState::Pending => parts.push("not converged".to_string()),
+        ReplicationState::Current => return None,
+    }
+    if row.pending_count > 0 && row.state != ReplicationState::Pending {
+        parts.push(format!("pending {}", row.pending_count));
+    }
+    // CLU-23: the last successful convergence stays visible beside the cause.
+    parts.push(match row.last_converged_at_ms {
+        Some(at) => format!("converged {} ago", age_phrase((now_ms - at).max(0) as u64)),
+        None => "never converged".to_string(),
+    });
+    Some(parts.join(", "))
+}
+
+/// A compact age phrase for one cluster-log detail (issue 738): whole
+/// milliseconds under one second, whole seconds (floored) from there on.
+fn age_phrase(age_ms: u64) -> String {
+    if age_ms < 1_000 {
+        format!("{age_ms} ms")
+    } else {
+        format!("{} s", age_ms / 1_000)
     }
 }
 
@@ -4296,6 +4377,56 @@ mod tests {
         assert_eq!(
             observe_cluster_status(&mut latch, 4, None, &replication, &links),
             ClusterStatus::NoSession
+        );
+    }
+
+    /// Issue 738: the age phrase reads milliseconds under one second and
+    /// floored seconds from there on.
+    #[test]
+    fn issue738_the_age_phrase_reads_milliseconds_then_floored_seconds() {
+        assert_eq!(age_phrase(0), "0 ms");
+        assert_eq!(age_phrase(999), "999 ms");
+        assert_eq!(age_phrase(1_000), "1 s");
+        assert_eq!(age_phrase(6_000), "6 s");
+        assert_eq!(age_phrase(6_999), "6 s");
+    }
+
+    /// Issue 738, CLU-23: a sync reason names the cause, the pending count
+    /// and the last convergence (or its absence); `synced` carries none.
+    #[test]
+    fn issue738_the_sync_reason_names_cause_pending_count_and_convergence() {
+        let row =
+            |state: ReplicationState, pending_count: u32, last_converged_at_ms: Option<i64>| {
+                PeerReplicationState {
+                    device_id: "peer".to_string(),
+                    state,
+                    pending_count,
+                    last_converged_at_ms,
+                    last_hlc: None,
+                }
+            };
+        let now = 100_000;
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Stale, 3, Some(now - 42_000)), now).as_deref(),
+            Some("no link, pending 3, converged 42 s ago")
+        );
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Pending, 3, Some(now - 42_000)), now)
+                .as_deref(),
+            Some("pending 3, converged 42 s ago")
+        );
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Pending, 0, None), now).as_deref(),
+            Some("not converged, never converged")
+        );
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Blocked, 1, Some(now - 2_000)), now)
+                .as_deref(),
+            Some("blocked, pending 1, converged 2 s ago")
+        );
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Current, 0, Some(now)), now),
+            None
         );
     }
 }

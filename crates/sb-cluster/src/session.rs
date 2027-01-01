@@ -716,21 +716,48 @@ enum LaneEvent {
 
 /// One session lifecycle event the lane reports to the cluster service for the
 /// Diagnostics cluster log (issue 670): what happened, the display name of the
-/// device it is about and the reason word where one applies (the
-/// leader-change basis).
+/// device it is about, the state word (issue 738: the quorum, membership or
+/// permit word) and the reason word where one applies (the leader-change
+/// basis, the quorum census, the member role, the permit detail).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionLogEvent {
-    /// `sessionFormed` | `sessionAdopted` | `leaderChanged` | the command and
-    /// desired-value kinds (issue 734).
+    /// The contract kind word of the entry.
     pub kind: ClusterLogKind,
     /// The display name of the device the event is about.
     pub device_name: String,
-    /// The state word where the kind carries one (the desired key or
-    /// `set_target`); `None` otherwise.
+    /// The state word of a `sessionQuorum`, `sessionMember` or
+    /// `sessionPermit` event (issue 738) or the desired key / `set_target` of
+    /// the command and desired-value kinds (issue 734); `None` otherwise.
     pub state: Option<String>,
-    /// The basis word of a `leaderChanged` event or the reason of a command /
-    /// desired-value event; `None` otherwise.
+    /// The basis word of a `leaderChanged` event, the detail of the quorum,
+    /// membership and permit events, or the reason of a command /
+    /// desired-value event (issue 734); `None` otherwise.
     pub reason: Option<String>,
+}
+
+/// The state word and reason a permit answer records in the cluster log
+/// (issue 738): `None` for `Unchanged` (no event), else the permit word and
+/// `<peripheral>, <detail>`.
+fn permit_log_event(peripheral: &str, outcome: &PermitOutcome) -> Option<(&'static str, String)> {
+    match outcome {
+        PermitOutcome::Unchanged => None,
+        PermitOutcome::Granted(permit) => {
+            Some(("granted", format!("{peripheral}, fence {}", permit.fence)))
+        }
+        PermitOutcome::Renewed(permit) => {
+            Some(("renewed", format!("{peripheral}, fence {}", permit.fence)))
+        }
+        PermitOutcome::Refused(GrantRefusal::NoQuorum) => {
+            Some(("refused", format!("{peripheral}, no quorum")))
+        }
+        PermitOutcome::Refused(GrantRefusal::NotPermitted) => {
+            Some(("refused", format!("{peripheral}, not permitted")))
+        }
+        PermitOutcome::NoPermit => Some(("refused", format!("{peripheral}, no permit"))),
+        PermitOutcome::FailedRenewal(_) => Some(("failed", format!("{peripheral}, no quorum"))),
+        PermitOutcome::Failed(_) => Some(("failed", format!("{peripheral}, not committed"))),
+        PermitOutcome::Released => Some(("released", peripheral.to_string())),
+    }
 }
 
 /// The synchronous side of the lane: every method returns at once (a channel
@@ -1453,6 +1480,7 @@ fn run_session_lane(
             last_held: None,
             last_role: None,
             last_main: None,
+            last_members: BTreeMap::new(),
             notice: None,
             left: false,
             published_peripherals: BTreeMap::new(),
@@ -1733,6 +1761,9 @@ struct Lane {
     last_held: Option<bool>,
     last_role: Option<SessionRole>,
     last_main: Option<String>,
+    /// The live membership set of the last publication (issue 738): device id
+    /// → alive, so a join or a loss is one `sessionMember` event.
+    last_members: BTreeMap<String, bool>,
     notice: Option<ClusterSessionNotice>,
     left: bool,
     published_peripherals: BTreeMap<String, PeripheralRow>,
@@ -2243,13 +2274,8 @@ impl Lane {
 
     /// Record one session lifecycle event for the cluster log (issue 670): the
     /// service drains it into the ring and stamps it with the injected clock.
-    fn log_event(&self, kind: ClusterLogKind, device_name: String, reason: Option<&str>) {
-        self.log_event_full(kind, device_name, None, reason);
-    }
-
-    /// Record one named cluster event with a state word (issue 734: the
-    /// desired-value and command path).
-    fn log_event_full(
+    /// Issue 738: the event carries its state word where it has one.
+    fn log_event(
         &self,
         kind: ClusterLogKind,
         device_name: String,
@@ -2264,6 +2290,18 @@ impl Lane {
                 reason: reason.map(str::to_owned),
             });
         }
+    }
+
+    /// Record one named cluster event with a state word (issue 734: the
+    /// desired-value and command path).
+    fn log_event_full(
+        &self,
+        kind: ClusterLogKind,
+        device_name: String,
+        state: Option<&str>,
+        reason: Option<&str>,
+    ) {
+        self.log_event(kind, device_name, state, reason);
     }
 
     /// The display name of a device for the cluster-log entries (issue 670):
@@ -2307,7 +2345,7 @@ impl Lane {
         // of forming its own group.
         if let Some(smallest) = adopted_from {
             let name = self.display_name(&smallest);
-            self.log_event(ClusterLogKind::SessionAdopted, name, None);
+            self.log_event(ClusterLogKind::SessionAdopted, name, None, None);
         }
         let smallest_peer_is_smaller = self
             .status
@@ -2756,6 +2794,31 @@ impl Lane {
         self.published_known = devices.to_vec();
     }
 
+    /// Answer one permit operation and record the named `sessionPermit` event
+    /// for the cluster log (issue 738): `Unchanged` is not an event; every
+    /// other outcome carries its state word and the peripheral detail.
+    fn permit_reply(
+        &mut self,
+        peripheral_id: &str,
+        outcome: PermitOutcome,
+        reply: Sender<PermitOutcome>,
+    ) {
+        let peripheral = self
+            .published_peripherals
+            .get(peripheral_id)
+            .map(|row| row.name.clone())
+            .unwrap_or_else(|| peripheral_id.to_string());
+        if let Some((state, reason)) = permit_log_event(&peripheral, &outcome) {
+            self.log_event(
+                ClusterLogKind::SessionPermit,
+                self.own.name.clone(),
+                Some(state),
+                Some(&reason),
+            );
+        }
+        let _ = reply.send(outcome);
+    }
+
     /// CLU-07: one permit request at this member's own lane. Checked against
     /// the table and the quorum before anything is proposed: without quorum
     /// there is no permit (record only), and a permit is never granted to a
@@ -2767,15 +2830,27 @@ impl Lane {
         let table = self.machine.membership();
         let derived = view(&table, &self.own.device_id, &self.last_heard, now);
         let Some(row) = table.peripherals.get(peripheral_id) else {
-            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            self.permit_reply(
+                peripheral_id,
+                PermitOutcome::Refused(GrantRefusal::NotPermitted),
+                reply,
+            );
             return;
         };
         if row.owner_device_id != self.own.device_id {
-            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            self.permit_reply(
+                peripheral_id,
+                PermitOutcome::Refused(GrantRefusal::NotPermitted),
+                reply,
+            );
             return;
         }
         if !derived.held {
-            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NoQuorum));
+            self.permit_reply(
+                peripheral_id,
+                PermitOutcome::Refused(GrantRefusal::NoQuorum),
+                reply,
+            );
             return;
         }
         let own_kind = table
@@ -2784,7 +2859,11 @@ impl Lane {
             .map(MemberRow::kind)
             .unwrap_or(MemberKind::Standard);
         if !may_hold_permit(derived.own_role, own_kind, derived.quorum.members) {
-            let _ = reply.send(PermitOutcome::Refused(GrantRefusal::NotPermitted));
+            self.permit_reply(
+                peripheral_id,
+                PermitOutcome::Refused(GrantRefusal::NotPermitted),
+                reply,
+            );
             return;
         }
         if let Some(permit) = row.active_permit.as_ref().filter(|permit| {
@@ -2792,7 +2871,7 @@ impl Lane {
                 && permit.is_valid_at(epoch)
                 && self.lapsed_permits.get(peripheral_id) != Some(&permit.fence)
         }) {
-            let _ = reply.send(PermitOutcome::Granted(permit.clone()));
+            self.permit_reply(peripheral_id, PermitOutcome::Granted(permit.clone()), reply);
             return;
         }
         self.permit_waiters.insert(
@@ -2822,7 +2901,7 @@ impl Lane {
         reply: Sender<PermitOutcome>,
     ) {
         if !values_changed {
-            let _ = reply.send(PermitOutcome::Unchanged);
+            self.permit_reply(peripheral_id, PermitOutcome::Unchanged, reply);
             return;
         }
         let now = self.uptime_ms();
@@ -2836,13 +2915,17 @@ impl Lane {
                 permit.holder_device_id == self.own.device_id && permit.is_valid_at(epoch)
             })
         else {
-            let _ = reply.send(PermitOutcome::NoPermit);
+            self.permit_reply(peripheral_id, PermitOutcome::NoPermit, reply);
             return;
         };
         if !derived.held || self.lapsed_permits.get(peripheral_id) == Some(&permit.fence) {
             // A renewal that cannot reach the quorum is a failed renewal; a
             // permit that lapsed with the quorum loss has nothing to renew.
-            let _ = reply.send(PermitOutcome::FailedRenewal("no quorum".to_string()));
+            self.permit_reply(
+                peripheral_id,
+                PermitOutcome::FailedRenewal("no quorum".to_string()),
+                reply,
+            );
             return;
         }
         self.permit_waiters.insert(
@@ -2872,7 +2955,7 @@ impl Lane {
             .active_permit(peripheral_id)
             .is_some_and(|permit| permit.holder_device_id == self.own.device_id);
         if !held {
-            let _ = reply.send(PermitOutcome::Released);
+            self.permit_reply(peripheral_id, PermitOutcome::Released, reply);
             return;
         }
         self.permit_waiters.insert(
@@ -3389,16 +3472,18 @@ impl Lane {
                 && now - waiter.queued_at_ms >= sb_domain::cluster_session::STOP_WRITES_MS
             {
                 if let Some(waiter) = self.permit_waiters.remove(&peripheral_id) {
-                    let _ = waiter
-                        .reply
-                        .send(PermitOutcome::FailedRenewal("no quorum".to_string()));
+                    self.permit_reply(
+                        &peripheral_id,
+                        PermitOutcome::FailedRenewal("no quorum".to_string()),
+                        waiter.reply,
+                    );
                 }
                 continue;
             }
             if let Some(outcome) = outcome
                 && let Some(waiter) = self.permit_waiters.remove(&peripheral_id)
             {
-                let _ = waiter.reply.send(outcome);
+                self.permit_reply(&peripheral_id, outcome, waiter.reply);
             }
         }
     }
@@ -3866,7 +3951,12 @@ impl Lane {
                 Ok(true) => {
                     self.formed = true;
                     // Issue 670: the group of this member is formed.
-                    self.log_event(ClusterLogKind::SessionFormed, self.own.name.clone(), None);
+                    self.log_event(
+                        ClusterLogKind::SessionFormed,
+                        self.own.name.clone(),
+                        None,
+                        None,
+                    );
                 }
                 Ok(false) => {
                     let creator = self.creator;
@@ -3890,6 +3980,7 @@ impl Lane {
                                 self.log_event(
                                     ClusterLogKind::SessionFormed,
                                     self.own.name.clone(),
+                                    None,
                                     None,
                                 );
                                 self.join_requests.insert(self.own.device_id.clone());
@@ -4335,9 +4426,56 @@ impl Lane {
         {
             let basis = table.basis.unwrap_or(LeaderBasis::WeightElection);
             let name = self.display_name(&new_main);
-            self.log_event(ClusterLogKind::LeaderChanged, name, Some(basis.word()));
+            self.log_event(
+                ClusterLogKind::LeaderChanged,
+                name,
+                None,
+                Some(basis.word()),
+            );
         }
         self.record_notice(&derived, epoch, no_eligible, record_only_now);
+        // Issue 738: one `sessionMember` event per change of the live
+        // membership set (the same presence rule as the voter plan); the
+        // first observation logs each alive row as `joined`.
+        let mut live_members: BTreeMap<String, bool> = BTreeMap::new();
+        for row in table.members.values() {
+            let alive =
+                membership::presence_of(&row.device_id, &self.own.device_id, &self.last_heard, now)
+                    != Presence::Lost;
+            live_members.insert(row.device_id.clone(), alive);
+        }
+        let mut member_events: Vec<(String, &'static str, String)> = Vec::new();
+        for (member_id, alive) in &live_members {
+            let previous = self.last_members.get(member_id).copied().unwrap_or(false);
+            if previous == *alive {
+                continue;
+            }
+            let state = if *alive { "joined" } else { "left" };
+            let role = derived
+                .members
+                .iter()
+                .find(|member| &member.device_id == member_id)
+                .map(|member| {
+                    let kind = if member.display_only {
+                        MemberKind::DisplayOnly
+                    } else {
+                        MemberKind::Standard
+                    };
+                    SessionMemberRole::from_parts(member.role, kind).word()
+                })
+                .unwrap_or("lost");
+            member_events.push((self.display_name(member_id), state, format!("role {role}")));
+        }
+        // A row that left the table is dropped from the comparison set.
+        self.last_members = live_members;
+        for (name, state, reason) in member_events {
+            self.log_event(
+                ClusterLogKind::SessionMember,
+                name,
+                Some(state),
+                Some(&reason),
+            );
+        }
         // CLU-16 / LIVE-06: the proxied readings held for other members'
         // peripherals, aged against the clock — an entry of a peripheral that
         // left the inventory is dropped; a stream older than `PROXY_STALE_MS`
@@ -4495,6 +4633,18 @@ impl Lane {
         }
         self.last_role = Some(view.own_role);
         self.last_main = view.main_device_id.clone();
+        // Issue 738: the quorum of N is one `sessionQuorum` event on the first
+        // observation and on every held/lost change.
+        if self.last_held != Some(view.held) {
+            let state = if view.held { "held" } else { "lost" };
+            let reason = format!("members {} of {}", view.quorum.members, view.quorum.quorum);
+            self.log_event(
+                ClusterLogKind::SessionQuorum,
+                self.own.name.clone(),
+                Some(state),
+                Some(&reason),
+            );
+        }
         self.last_held = Some(view.held);
         self.last_no_eligible = Some(no_eligible);
         self.last_record_only = Some(record_only);
@@ -6090,5 +6240,50 @@ mod tests {
         assert_eq!(none.leases[0].via_device_name, None);
         assert_eq!(none.leases[0].received_age_ms, None);
         assert_eq!(none.leases[0].state, PeripheralState::Permit);
+    }
+
+    /// Issue 738: every permit answer maps to its state word and the
+    /// `<peripheral>, <detail>` reason; `Unchanged` records nothing.
+    #[test]
+    fn issue738_every_permit_outcome_maps_to_its_log_event() {
+        let permit = PermitRow {
+            holder_device_id: "a".to_string(),
+            fence: 7,
+            issued_at_ms: 1_000,
+            expires_at_ms: 4_000,
+        };
+        assert_eq!(permit_log_event("Kickr", &PermitOutcome::Unchanged), None);
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Granted(permit.clone())),
+            Some(("granted", "Kickr, fence 7".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Renewed(permit)),
+            Some(("renewed", "Kickr, fence 7".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Refused(GrantRefusal::NoQuorum)),
+            Some(("refused", "Kickr, no quorum".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Refused(GrantRefusal::NotPermitted)),
+            Some(("refused", "Kickr, not permitted".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::NoPermit),
+            Some(("refused", "Kickr, no permit".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::FailedRenewal("x".to_string())),
+            Some(("failed", "Kickr, no quorum".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Failed("x".to_string())),
+            Some(("failed", "Kickr, not committed".to_string()))
+        );
+        assert_eq!(
+            permit_log_event("Kickr", &PermitOutcome::Released),
+            Some(("released", "Kickr".to_string()))
+        );
     }
 }

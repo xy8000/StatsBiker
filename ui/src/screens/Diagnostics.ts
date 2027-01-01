@@ -298,6 +298,7 @@ export function diagnosticsClusterLogText(log: ClusterLogDto | null | undefined)
 
 /** The cluster-log copy groups of the catalogue (issue 639, 670). */
 const CLUSTER_LOG_EVENTS: Record<string, string> = strings.screens.diagnostics.clusterLog.events;
+const CLUSTER_LOG_STATES: Record<string, string> = strings.screens.diagnostics.clusterLog.states;
 const CLUSTER_LOG_REASONS: Record<string, string> = strings.screens.diagnostics.clusterLog.reasons;
 
 /**
@@ -309,20 +310,18 @@ export function clusterLogEventWord(kind: string): string {
   return CLUSTER_LOG_EVENTS[kind] ?? kind;
 }
 
-/** The CLU-23 cluster-state word of a `sync` line; an unknown word prints as-is. */
-function clusterLogStateWord(word: string | null): string {
-  switch (word) {
-    case "synced":
-      return t("screens.diagnostics.clusterLog.states.synced");
-    case "syncing":
-      return t("screens.diagnostics.clusterLog.states.syncing");
-    case "degraded":
-      return t("screens.diagnostics.clusterLog.states.degraded");
-    case "error":
-      return t("screens.diagnostics.clusterLog.states.error");
-    default:
-      return word ?? "";
-  }
+/**
+ * The state word of one cluster-log entry (`entry.state`, issue 738): the
+ * CLU-23 sync word of a `syncState` event, the quorum word of a
+ * `sessionQuorum`, the membership word of a `sessionMember` or the permit
+ * word of a `sessionPermit`. The word names its
+ * `screens.diagnostics.clusterLog.states.*` key; an unknown word prints as-is
+ * and a blank one prints nothing.
+ */
+export function clusterLogStateWord(word: string | null): string {
+  const trimmed = (word ?? "").trim();
+  if (trimmed === "") return "";
+  return CLUSTER_LOG_STATES[trimmed] ?? trimmed;
 }
 
 /** The refusal-word prefix of a `refused: <refusal word>` cause (issue 670). */
@@ -348,25 +347,34 @@ function clusterLogCauseCopy(word: string): string {
  * clusterLog.reasons.*` key (`peer closed` → `peerClosed`, `weight_election`
  * → `weightElection`), so the copy comes from the catalogue and the machine
  * word never reaches the line; a `refused: <refusal word>` cause composes both
- * words from the catalogue too. A blank or absent cause prints nothing; an
- * unmapped cause prints as-is, so a new core cause is never swallowed.
+ * words from the catalogue too. Issue 738: a detail tail after the first
+ * `, ` (attempt count, last-seen age, pending count, convergence age, quorum
+ * census, role, permit detail) is printed verbatim after the mapped head. A
+ * blank or absent cause prints nothing; an unmapped cause prints as-is, so a
+ * new core cause is never swallowed.
  */
 export function clusterLogReasonWord(reason: string | null): string {
-  const word = reason === null ? "" : reason.trim();
-  if (word === "") return "";
-  if (word.startsWith(CLUSTER_LOG_REFUSED_PREFIX)) {
-    const refusal = clusterLogCauseCopy(word.slice(CLUSTER_LOG_REFUSED_PREFIX.length).trim());
-    return `${t("screens.diagnostics.clusterLog.reasons.refused")}: ${refusal}`;
+  const raw = reason === null ? "" : reason.trim();
+  if (raw === "") return "";
+  const split = raw.indexOf(", ");
+  const head = split === -1 ? raw : raw.slice(0, split);
+  const tail = split === -1 ? "" : raw.slice(split);
+  let mapped: string;
+  if (head.startsWith(CLUSTER_LOG_REFUSED_PREFIX)) {
+    const refusal = clusterLogCauseCopy(head.slice(CLUSTER_LOG_REFUSED_PREFIX.length).trim());
+    mapped = `${t("screens.diagnostics.clusterLog.reasons.refused")}: ${refusal}`;
+  } else {
+    mapped = clusterLogCauseCopy(head);
   }
-  return clusterLogCauseCopy(word);
+  return `${mapped}${tail}`;
 }
 
 /**
  * One cluster-log line (issue 639): `HH:MM:SS · <event> · <device name>` plus
- * ` · <detail>` where it applies — the CLU-23 state word of a `sync` event
- * (`synced`/`syncing`/`degraded`/`error`) and the cause word (`reason`, issue
- * 670) of every other event that carries one (link lost/restored, dial
- * failed, the session events, a refusal).
+ * ` · <state>` and ` · <cause>` where they apply. Issue 738: the state word
+ * (the CLU-23 sync word of a `sync` event, the quorum, membership or permit
+ * word of a session event) and the cause word (`reason`, issue 670) are both
+ * printed for every kind, joined by the same separator.
  */
 export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const joined = t("screens.diagnostics.logs.joined");
@@ -374,11 +382,9 @@ export function clusterLogLineText(entry: ClusterLogEntryDto): string {
   const kind = typeof entry.kind === "string" ? entry.kind : "";
   const event = clusterLogEventWord(kind);
   const device = typeof entry.deviceName === "string" ? entry.deviceName.trim() : "";
-  const detail =
-    kind === "syncState"
-      ? clusterLogStateWord(entry.state ?? null)
-      : clusterLogReasonWord(entry.reason ?? null);
-  return [clock, event, device, detail].filter((part) => part !== "").join(joined);
+  const state = clusterLogStateWord(entry.state ?? null);
+  const reason = clusterLogReasonWord(entry.reason ?? null);
+  return [clock, event, device, state, reason].filter((part) => part !== "").join(joined);
 }
 
 /**

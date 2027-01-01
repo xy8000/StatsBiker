@@ -34,7 +34,10 @@ struct Node {
 }
 
 fn node_with(id: &str, name: &str, platform: ClusterPlatform) -> Node {
-    let clock = Arc::new(StepClock::new(2_000_000));
+    node_with_clock(id, name, platform, Arc::new(StepClock::new(2_000_000)))
+}
+
+fn node_with_clock(id: &str, name: &str, platform: ClusterPlatform, clock: Arc<StepClock>) -> Node {
     let mut trust = InMemoryClusterTrust::new();
     trust
         .save_self_identity(&ThisDevice {
@@ -290,19 +293,38 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
         }),
         "the live link is recorded as linkRestored"
     );
-    // Before the silence the only sync word ever recorded is `syncing`: the
-    // first observation only seeds the word (a startup snapshot may seed
-    // `degraded` and then record the one `syncing` transition on connect).
-    let before: Vec<String> = node
+    // Issue 738: the first observation of a peer is logged too — the sync
+    // sequence starts with the initial word (`degraded`, the peer is not
+    // linked yet) and turns `syncing` once the link is up, never two identical
+    // words in a row.
+    let before: Vec<(String, Option<String>)> = node
         .cluster_log()
         .iter()
         .filter(|entry| entry.kind == ClusterLogKind::SyncState)
-        .filter_map(|entry| entry.state.clone())
+        .map(|entry| {
+            (
+                entry.state.clone().unwrap_or_default(),
+                entry.reason.clone(),
+            )
+        })
         .collect();
     assert!(
-        before.iter().all(|word| word == "syncing"),
-        "no sync transition before the silence: {before:?}"
+        !before.is_empty(),
+        "the first sync observation is logged: {before:?}"
     );
+    assert!(
+        before.windows(2).all(|pair| pair[0].0 != pair[1].0),
+        "no sync word twice in a row: {before:?}"
+    );
+    let (first_word, first_reason) = before.last().expect("a sync entry");
+    assert_eq!(first_word, "degraded");
+    assert_eq!(
+        first_reason.as_deref(),
+        Some("no link, never converged"),
+        "the first observation names its cause"
+    );
+    let (last_word, _) = before.first().expect("a sync entry");
+    assert_eq!(last_word, "syncing", "the connected peer reads syncing");
 
     // 5 s without an answered keepalive: the link is lost and the sync word
     // turns `degraded`.
@@ -316,8 +338,12 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
         .expect("linkLost is recorded");
     assert_eq!(link_lost.device_name, "Scripted");
     assert_eq!(link_lost.at_ms, 3_006_000);
-    // Issue 670: the link-lost entry names its cause.
-    assert_eq!(link_lost.reason.as_deref(), Some("keepalive silence"));
+    // Issue 670 + 738: the link-lost entry names its cause and the age of the
+    // peer's last frame (6 s of advanced silence).
+    assert_eq!(
+        link_lost.reason.as_deref(),
+        Some("keepalive silence, last seen 6 s ago")
+    );
     let degraded = log
         .iter()
         .find(|entry| entry.kind == ClusterLogKind::SyncState && entry.at_ms == 3_006_000)
@@ -325,8 +351,9 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
     assert_eq!(degraded.device_name, "Scripted");
     assert_eq!(degraded.state.as_deref(), Some("degraded"));
     assert_eq!(degraded.at_ms, 3_006_000);
-    // Issue 730: the sync word names its cause — the link is gone.
-    assert_eq!(degraded.reason.as_deref(), Some("no link"));
+    // Issue 730 + 738: the sync word names its cause — the link is gone, and
+    // no convergence was seen yet.
+    assert_eq!(degraded.reason.as_deref(), Some("no link, never converged"));
 
     // The first answered keepalive restores the link and the `syncing` word.
     let _ = ping_tx.send(());
@@ -341,7 +368,7 @@ fn plt20_clu01_link_lost_and_sync_state_transitions_are_logged() {
                         && entry
                             .reason
                             .as_deref()
-                            .is_some_and(|reason| reason.starts_with("pending "))
+                            .is_some_and(|reason| reason.starts_with("not converged"))
                         && entry.at_ms == 3_006_000
                 })
         }),
@@ -492,7 +519,7 @@ fn plt20_clu01_a_link_lost_names_the_peer_close() {
         wait_until(3_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::LinkLost
-                    && entry.reason.as_deref() == Some("peer closed")
+                    && entry.reason.as_deref() == Some("peer closed, last seen 0 ms ago")
             })
         }),
         "the link loss names the peer close: {:?}",
@@ -523,7 +550,8 @@ fn plt20_clu01_a_link_lost_names_the_refusal_word() {
         wait_until(3_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::LinkLost
-                    && entry.reason.as_deref() == Some("refused: protocol version")
+                    && entry.reason.as_deref()
+                        == Some("refused: protocol version, last seen 0 ms ago")
             })
         }),
         "the link loss names the refusal word: {:?}",
@@ -554,7 +582,7 @@ fn plt20_clu01_a_link_lost_names_the_frame_error() {
         wait_until(3_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::LinkLost
-                    && entry.reason.as_deref() == Some("frame error")
+                    && entry.reason.as_deref() == Some("frame error, last seen 0 ms ago")
             })
         }),
         "the link loss names the frame error: {:?}",
@@ -575,7 +603,7 @@ fn plt20_clu01_a_manual_disconnect_is_logged_as_the_link_lost_cause() {
             host.log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::LinkLost
                     && entry.device_name == "Pixel 8"
-                    && entry.reason.as_deref() == Some("disconnect")
+                    && entry.reason.as_deref() == Some("disconnect, last seen 0 ms ago")
             })
         }),
         "the manual disconnect is the cause: {:?}",
@@ -629,7 +657,7 @@ fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::DialFailed
                     && entry.device_name == "Scripted"
-                    && entry.reason.as_deref() == Some("not nearby")
+                    && entry.reason.as_deref() == Some("not nearby, attempt 1")
             })
         }),
         "a dial without an advert is named: {:?}",
@@ -653,10 +681,21 @@ fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
         wait_until(10_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::DialFailed
-                    && entry.reason.as_deref() == Some("unreachable")
+                    && entry.reason.as_deref() == Some("unreachable, attempt 1")
             })
         }),
-        "the unreachable dial is named: {:?}",
+        "the unreachable dial is named with its attempt: {:?}",
+        node.cluster_log()
+    );
+    // Issue 738: the next redial pass counts on.
+    assert!(
+        wait_until(10_000, || {
+            node.cluster_log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::DialFailed
+                    && entry.reason.as_deref() == Some("unreachable, attempt 2")
+            })
+        }),
+        "the failed redial counts its attempts: {:?}",
         node.cluster_log()
     );
 }
@@ -737,7 +776,7 @@ fn plt20_clu01_a_failed_dial_names_the_refusal_word() {
         wait_until(5_000, || {
             node.cluster_log().iter().any(|entry| {
                 entry.kind == ClusterLogKind::DialFailed
-                    && entry.reason.as_deref() == Some("refused: not in the trust list")
+                    && entry.reason.as_deref() == Some("refused: not in the trust list, attempt 1")
             })
         }),
         "the refused dial is named: {:?}",
@@ -775,7 +814,8 @@ fn plt20_clu01_a_join_refusal_names_the_version_word() {
                     && entry.reason.as_deref() == Some("protocol version")
             }) && log.iter().any(|entry| {
                 entry.kind == ClusterLogKind::LinkLost
-                    && entry.reason.as_deref() == Some("refused: protocol version")
+                    && entry.reason.as_deref()
+                        == Some("refused: protocol version, last seen 0 ms ago")
             })
         }),
         "the join refusal and the link loss name the version word: {:?}",
@@ -815,4 +855,134 @@ fn plt20_clu01_the_session_lifecycle_is_logged_formed_adopted_and_leader_changed
         host.log(),
         joiner.log()
     );
+}
+
+/// Issue 738: opening a pairing window is a `pairingStarted` entry of this
+/// device, and every wrong code is a `pairingCodeRejected` entry carrying the
+/// remaining attempts (never the code itself) — down to zero on the tenth.
+#[test]
+fn issue738_pairing_started_and_a_wrong_code_are_logged() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    host.discover(&joiner);
+    let host_id = host.id.clone();
+    let code = host
+        .service
+        .start_pairing()
+        .pairing
+        .expect("the host shows a code")
+        .code;
+    let started = host
+        .log()
+        .into_iter()
+        .find(|entry| entry.kind == ClusterLogKind::PairingStarted)
+        .expect("the opened window is logged");
+    assert_eq!(started.device_name, "LP-XPS 15");
+    assert_eq!(started.state, None);
+    assert_eq!(started.reason, None);
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let state = joiner.service.pair_with_code(&host_id, wrong);
+    assert_eq!(
+        state.pairing_outcome,
+        Some(sb_ports::PairingOutcome::WrongCode { attempts_left: 9 }),
+        "the first wrong code leaves nine attempts"
+    );
+    assert!(
+        wait_until(2_000, || {
+            host.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::PairingCodeRejected
+                    && entry.device_name == "Pixel 8"
+                    && entry.state.is_none()
+                    && entry.reason.as_deref() == Some("wrong code, 9 attempts left")
+            })
+        }),
+        "the host logs the rejected code: {:?}",
+        host.log()
+    );
+    assert!(
+        joiner.log().iter().any(|entry| {
+            entry.kind == ClusterLogKind::PairingCodeRejected
+                && entry.device_name == "LP-XPS 15"
+                && entry.reason.as_deref() == Some("wrong code, 9 attempts left")
+        }),
+        "the joiner logs the rejected code: {:?}",
+        joiner.log()
+    );
+    // The wrong code counts down to one remaining attempt; the tenth wrong
+    // code closes the window (`PairingOutcome::wrong_code(0)` is the existing
+    // contract's `Cancelled`, so both sides log `pairingRefused` with
+    // `code cancelled`).
+    for attempts_left in (1..=8u8).rev() {
+        let state = joiner.service.pair_with_code(&host_id, wrong);
+        assert_eq!(
+            state.pairing_outcome,
+            Some(sb_ports::PairingOutcome::WrongCode { attempts_left }),
+            "each wrong code counts down"
+        );
+    }
+    let last = joiner.service.pair_with_code(&host_id, wrong);
+    assert_eq!(
+        last.pairing_outcome,
+        Some(sb_ports::PairingOutcome::Cancelled),
+        "the tenth wrong code cancels the window"
+    );
+    assert!(
+        wait_until(2_000, || {
+            host.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::PairingRefused
+                    && entry.device_name == "Pixel 8"
+                    && entry.reason.as_deref() == Some("code cancelled")
+            })
+        }),
+        "the host logs the cancelled window: {:?}",
+        host.log()
+    );
+    assert!(
+        joiner.log().iter().any(|entry| {
+            entry.kind == ClusterLogKind::PairingRefused
+                && entry.device_name == "LP-XPS 15"
+                && entry.reason.as_deref() == Some("code cancelled")
+        }),
+        "the joiner logs the cancelled window: {:?}",
+        joiner.log()
+    );
+}
+
+/// Issue 738: cancelling a pairing window records `pairingRefused` with this
+/// device's name and the reason of the stored outcome — `code cancelled`
+/// inside the 120 s window, `code expired` after it.
+#[test]
+fn issue738_a_cancelled_or_expired_pairing_window_is_logged() {
+    let clock = Arc::new(StepClock::new(2_000_000));
+    let host = node_with_clock(ONE, "LP-XPS 15", ClusterPlatform::Laptop, clock.clone());
+    host.service.start_pairing();
+    host.service.cancel_pairing();
+    let cancelled = host
+        .log()
+        .into_iter()
+        .find(|entry| {
+            entry.kind == ClusterLogKind::PairingRefused
+                && entry.reason.as_deref() == Some("code cancelled")
+        })
+        .expect("a cancelled pairing is logged");
+    assert_eq!(cancelled.device_name, "LP-XPS 15");
+    assert_eq!(cancelled.state, None);
+    host.service.start_pairing();
+    let started = host
+        .log()
+        .into_iter()
+        .filter(|entry| entry.kind == ClusterLogKind::PairingStarted)
+        .count();
+    assert_eq!(started, 2, "a second opened window is logged too");
+    clock.advance(121_000);
+    host.service.cancel_pairing();
+    let expired = host
+        .log()
+        .into_iter()
+        .find(|entry| {
+            entry.kind == ClusterLogKind::PairingRefused
+                && entry.reason.as_deref() == Some("code expired")
+        })
+        .expect("an expired pairing window is logged");
+    assert_eq!(expired.device_name, "LP-XPS 15");
 }

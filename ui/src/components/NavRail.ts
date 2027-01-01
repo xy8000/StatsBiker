@@ -48,7 +48,15 @@
 import "./NavRail.css";
 import { t } from "../copy/strings";
 import { createDeviceStatus } from "../lib/deviceStatus";
-import { SbElement, type BoolProps, type TextProps } from "../lib/element";
+import {
+  SbElement,
+  reconcileKeyedChildren,
+  setAttributeIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged,
+  type BoolProps,
+  type TextProps
+} from "../lib/element";
 
 /** The sb-action name a nav item emits; detail carries `{ item }`. */
 export const NAV_RAIL_ACTION = "nav";
@@ -216,14 +224,14 @@ export class NavRail extends SbElement {
       const keys = ITEM_KEYS[entry.id];
       const label = t(keys.label);
       const active = entry.id === this.active;
-      entry.icon.textContent = t(keys.icon);
-      entry.label.textContent = label;
-      entry.label.hidden = collapsed;
-      entry.button.setAttribute("aria-label", label);
+      setTextIfChanged(entry.icon, t(keys.icon));
+      setTextIfChanged(entry.label, label);
+      setHiddenIfChanged(entry.label, collapsed);
+      setAttributeIfChanged(entry.button, "aria-label", label);
       entry.button.dataset.item = entry.id;
-      entry.button.dataset.active = active ? "true" : "false";
-      entry.button.dataset.collapsed = collapsed ? "true" : "false";
-      if (active) entry.button.setAttribute("aria-current", "page");
+      setAttributeIfChanged(entry.button, "data-active", active ? "true" : "false");
+      setAttributeIfChanged(entry.button, "data-collapsed", collapsed ? "true" : "false");
+      if (active) setAttributeIfChanged(entry.button, "aria-current", "page");
       else entry.button.removeAttribute("aria-current");
     }
   }
@@ -232,10 +240,20 @@ export class NavRail extends SbElement {
     // A strip with no row is not rendered at all (ISSUE-234): no caption
     // above an empty list and never a sample row — the app passes the real
     // `devices_state()` rows (`[]` when nothing is live).
-    parts.caption.textContent = t("components.navRail.caption");
-    parts.caption.hidden = collapsed || !showStrip;
-    parts.devices.hidden = collapsed || !showStrip;
-    parts.devices.replaceChildren(...this.#devices.map(deviceRowElement));
+    setTextIfChanged(parts.caption, t("components.navRail.caption"));
+    setHiddenIfChanged(parts.caption, collapsed || !showStrip);
+    setHiddenIfChanged(parts.devices, collapsed || !showStrip);
+    // Reconcile the rows by index + content signature: a render caused by
+    // `active`/`collapsed` (or an equal device poll) leaves every row node and
+    // its busy ring where it is (issue 731).
+    reconcileKeyedChildren(
+      parts.devices,
+      this.#devices.map((entry, index) => ({
+        key: String(index),
+        signature: `${entry.label}|${entry.tone}|${entry.state ?? ""}`,
+        build: () => deviceRowElement(entry)
+      }))
+    );
   }
 
   #renderAthlete(parts: NavRailParts, showStrip: boolean, collapsed: boolean): void {

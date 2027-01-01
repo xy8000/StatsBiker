@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SbElement,
+  reconcileKeyedChildren,
   removeAttributeIfPresent,
   setAttributeIfChanged,
   setClassIfChanged,
@@ -238,5 +239,67 @@ describe("SbElement emit", () => {
     expect(seen).toHaveLength(2);
     expect(seen[1]?.detail).toBeNull();
     parent.remove();
+  });
+});
+
+describe("change-aware applyProps and keyed reconcile (issue 731)", () => {
+  it("does not queue a render when applyProps re-assigns unchanged props", async () => {
+    const el = create();
+    el.applyProps({ title: "Card", disabled: true, dataCount: "9" });
+    await flush();
+    expect(el.renders).toBe(1);
+    el.applyProps({ title: "Card", disabled: true, dataCount: "9" });
+    await flush();
+    expect(el.renders).toBe(1);
+    el.applyProps({ title: "Next" });
+    await flush();
+    expect(el.renders).toBe(2);
+  });
+
+  it("keeps, replaces, reorders and drops keyed children without touching kept nodes", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const rows = [
+      { key: "a", signature: "a1", build: () => document.createElement("span") },
+      { key: "b", signature: "b1", build: () => document.createElement("span") }
+    ];
+    reconcileKeyedChildren(host, rows);
+    const first = host.children[0];
+    const second = host.children[1];
+    expect([...host.children].map((c) => (c as HTMLElement).dataset.rowKey)).toEqual(["a", "b"]);
+
+    // Same keys + signatures: nodes are left untouched.
+    reconcileKeyedChildren(host, rows);
+    expect(host.children[0]).toBe(first);
+    expect(host.children[1]).toBe(second);
+
+    // A changed signature replaces only that row.
+    reconcileKeyedChildren(host, [
+      { key: "a", signature: "a2", build: () => document.createElement("span") },
+      rows[1]!
+    ]);
+    expect(host.children[0]).not.toBe(first);
+    expect(host.children[1]).toBe(second);
+    const replaced = host.children[0];
+
+    // A reordered list moves the kept nodes (no rebuild).
+    reconcileKeyedChildren(host, [
+      { key: "b", signature: "b1", build: () => document.createElement("span") },
+      { key: "a", signature: "a2", build: () => document.createElement("span") }
+    ]);
+    expect(host.children[0]).toBe(second);
+    expect(host.children[1]).toBe(replaced);
+
+    // A vanished key is dropped; a new key is built at its position.
+    const stale = document.createElement("span");
+    host.append(stale);
+    reconcileKeyedChildren(host, [
+      { key: "b", signature: "b1", build: () => document.createElement("span") },
+      { key: "c", signature: "c1", build: () => document.createElement("span") }
+    ]);
+    expect([...host.children].map((c) => (c as HTMLElement).dataset.rowKey)).toEqual(["b", "c"]);
+    expect(host.children[0]).toBe(second);
+    expect(stale.isConnected).toBe(false);
+    host.remove();
   });
 });

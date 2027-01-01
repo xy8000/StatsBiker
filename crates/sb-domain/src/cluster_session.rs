@@ -833,6 +833,26 @@ pub enum GrantRefusal {
     NotPermitted,
 }
 
+impl GrantRefusal {
+    /// The contract word of the refusal (`no quorum` | `not permitted`),
+    /// carried in the cluster log's `reason` (issue 738).
+    pub fn word(self) -> &'static str {
+        match self {
+            GrantRefusal::NoQuorum => "no quorum",
+            GrantRefusal::NotPermitted => "not permitted",
+        }
+    }
+
+    /// Parse a refusal word; an unknown word is `None`, never a fallback.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "no quorum" => Some(GrantRefusal::NoQuorum),
+            "not permitted" => Some(GrantRefusal::NotPermitted),
+            _ => None,
+        }
+    }
+}
+
 /// The answer to a permit request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GrantOutcome {
@@ -4185,5 +4205,22 @@ mod tests {
         assert_eq!(TRAINER_KIND, "trainer");
         assert_eq!(CAPABILITY_CONTROL, "control");
         assert_eq!(CAPABILITY_READ, "read");
+    }
+
+    /// Issue 738 (CLU-07): a grant refusal rounds trips its contract word; an
+    /// unknown word is `None`, never a fallback.
+    #[test]
+    fn issue738_a_grant_refusal_round_trips_its_word() {
+        assert_eq!(GrantRefusal::NoQuorum.word(), "no quorum");
+        assert_eq!(GrantRefusal::NotPermitted.word(), "not permitted");
+        assert_eq!(
+            GrantRefusal::parse("no quorum"),
+            Some(GrantRefusal::NoQuorum)
+        );
+        assert_eq!(
+            GrantRefusal::parse("not permitted"),
+            Some(GrantRefusal::NotPermitted)
+        );
+        assert_eq!(GrantRefusal::parse("unknown"), None);
     }
 }

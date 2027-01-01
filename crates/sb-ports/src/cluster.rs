@@ -133,7 +133,8 @@ pub enum ClusterLogKind {
     /// The 5 s presence rule lost the link (CLU-01); the entry carries the
     /// cause word (issue 670): `peer closed` | `read error` | `frame error` |
     /// `write error` | `keepalive silence` | `refused: <refusal word>` |
-    /// `disconnect` | `replaced`.
+    /// `disconnect` | `replaced`, plus issue 738's `, last seen <age> ago`
+    /// tail while the peer was seen in this process.
     LinkLost,
     /// A pairing attempt succeeded on this device.
     Paired,
@@ -149,7 +150,7 @@ pub enum ClusterLogKind {
     /// A dial to a paired peer did not install a link (issue 670); the entry
     /// carries the failure word: `not nearby` | `unreachable` | `tls error` |
     /// `hello failed` | `no reply` | `unexpected frame` |
-    /// `refused: <refusal word>`.
+    /// `refused: <refusal word>`, plus issue 738's `, attempt <n>` tail.
     DialFailed,
     /// This member formed the session group (issue 670, the creator
     /// initialised the raft group).
@@ -172,6 +173,26 @@ pub enum ClusterLogKind {
     /// state reads unavailable, and the lane comes back without an app
     /// restart.
     SessionFault,
+    /// A pairing window opened on this device (`start_pairing`, issue 738);
+    /// the entry names this device.
+    PairingStarted,
+    /// A pairing code attempt was rejected (issue 738); the entry names the
+    /// peer and carries the reason `wrong code, <n> attempts left`.
+    PairingCodeRejected,
+    /// The quorum of the session was held or lost (issue 738); the entry
+    /// names this device, carries the state word `held` | `lost` and the
+    /// reason `members <n> of <q>`.
+    SessionQuorum,
+    /// A member joined or left the live session membership (issue 738); the
+    /// entry names the member, carries the state word `joined` | `left` and
+    /// the reason `role <role word>`.
+    SessionMember,
+    /// One permit operation of this device answered (issue 738); the entry
+    /// names this device, carries the state word `granted` | `renewed` |
+    /// `refused` | `failed` | `released` and the reason
+    /// `<peripheral>, <detail>` (`fence <n>` | `no quorum` | `not permitted`
+    /// | `no permit` | `not committed`).
+    SessionPermit,
     /// A member proposed a desired value (`scale` | `watts` | `gear`); the
     /// entry carries the writing member, the key as state and
     /// `base=<b> delta=<±d> value=<v>` as reason (issue 734).
@@ -200,8 +221,10 @@ impl ClusterLogKind {
     /// The contract word (`linkRestored`, `linkLost`, `paired`,
     /// `pairingRefused`, `unpaired`, `syncState`, `dialFailed`,
     /// `sessionFormed`, `sessionAdopted`, `leaderChanged`, `joinRefused`,
-    /// `sessionFault`, `desiredProposed`, `desiredApplied`, `desiredRefused`,
-    /// `commandSent`, `commandAcked`, `commandRefused`, `commandWritten`).
+    /// `sessionFault`, `pairingStarted`, `pairingCodeRejected`,
+    /// `sessionQuorum`, `sessionMember`, `sessionPermit`, `desiredProposed`,
+    /// `desiredApplied`, `desiredRefused`, `commandSent`, `commandAcked`,
+    /// `commandRefused`, `commandWritten`).
     pub fn word(self) -> &'static str {
         match self {
             ClusterLogKind::LinkRestored => "linkRestored",
@@ -216,6 +239,11 @@ impl ClusterLogKind {
             ClusterLogKind::LeaderChanged => "leaderChanged",
             ClusterLogKind::JoinRefused => "joinRefused",
             ClusterLogKind::SessionFault => "sessionFault",
+            ClusterLogKind::PairingStarted => "pairingStarted",
+            ClusterLogKind::PairingCodeRejected => "pairingCodeRejected",
+            ClusterLogKind::SessionQuorum => "sessionQuorum",
+            ClusterLogKind::SessionMember => "sessionMember",
+            ClusterLogKind::SessionPermit => "sessionPermit",
             ClusterLogKind::DesiredProposed => "desiredProposed",
             ClusterLogKind::DesiredApplied => "desiredApplied",
             ClusterLogKind::DesiredRefused => "desiredRefused",
@@ -241,6 +269,11 @@ impl ClusterLogKind {
             "leaderChanged" => Some(ClusterLogKind::LeaderChanged),
             "joinRefused" => Some(ClusterLogKind::JoinRefused),
             "sessionFault" => Some(ClusterLogKind::SessionFault),
+            "pairingStarted" => Some(ClusterLogKind::PairingStarted),
+            "pairingCodeRejected" => Some(ClusterLogKind::PairingCodeRejected),
+            "sessionQuorum" => Some(ClusterLogKind::SessionQuorum),
+            "sessionMember" => Some(ClusterLogKind::SessionMember),
+            "sessionPermit" => Some(ClusterLogKind::SessionPermit),
             "desiredProposed" => Some(ClusterLogKind::DesiredProposed),
             "desiredApplied" => Some(ClusterLogKind::DesiredApplied),
             "desiredRefused" => Some(ClusterLogKind::DesiredRefused),
@@ -254,13 +287,16 @@ impl ClusterLogKind {
 }
 
 /// One timestamped cluster event of the in-memory log (issue 639, PLT-20,
-/// CLU-01; issue 670 adds the cause). `device_name` is the display name
-/// captured with the entry (a removed device keeps its name); `state` is the
-/// cluster-state word of a `syncState` event (`synced` | `syncing` |
-/// `degraded` | `error`); `reason` is the cause word of the event where it
-/// applies — the link-lost cause, the link-restored origin, the dial failure,
-/// the leader-change basis, the refusal word of a `pairingRefused` or
-/// `joinRefused` event (`None` where the kind names no cause). Local only,
+/// CLU-01; issue 670 adds the cause, issue 738 the state words beside
+/// `syncState` and the `<word>, <detail>` tails). `device_name` is the display
+/// name captured with the entry (a removed device keeps its name); `state` is
+/// the state word of the event where it carries one (the CLU-23 word of a
+/// `syncState`, the quorum, membership or permit word of a session event);
+/// `reason` is the cause word of the event where it applies — the link-lost
+/// cause, the link-restored origin, the dial failure, the leader-change
+/// basis, the refusal word of a `pairingRefused` or `joinRefused` event, the
+/// sync cause with its pending count and convergence age and the permit or
+/// membership detail (`None` where the kind names no cause). Local only,
 /// read-only, nothing uploaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterLogEntry {
@@ -270,7 +306,8 @@ pub struct ClusterLogEntry {
     pub kind: ClusterLogKind,
     /// The display name of the device the event is about.
     pub device_name: String,
-    /// The cluster-state word of a `syncState` event; `None` otherwise.
+    /// The state word of the event where it applies (issue 738); `None`
+    /// otherwise.
     pub state: Option<String>,
     /// The cause word of the event where it applies; `None` otherwise.
     pub reason: Option<String>,
@@ -1524,6 +1561,11 @@ mod tests {
             (ClusterLogKind::LeaderChanged, "leaderChanged"),
             (ClusterLogKind::JoinRefused, "joinRefused"),
             (ClusterLogKind::SessionFault, "sessionFault"),
+            (ClusterLogKind::PairingStarted, "pairingStarted"),
+            (ClusterLogKind::PairingCodeRejected, "pairingCodeRejected"),
+            (ClusterLogKind::SessionQuorum, "sessionQuorum"),
+            (ClusterLogKind::SessionMember, "sessionMember"),
+            (ClusterLogKind::SessionPermit, "sessionPermit"),
             (ClusterLogKind::DesiredProposed, "desiredProposed"),
             (ClusterLogKind::DesiredApplied, "desiredApplied"),
             (ClusterLogKind::DesiredRefused, "desiredRefused"),

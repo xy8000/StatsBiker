@@ -54,6 +54,7 @@ async function nearbyLine(locator: Locator) {
     const paddingTop = parseFloat(style.paddingTop);
     const row = document.querySelector("sb-cluster-row-phone, sb-cluster-row-wide");
     const rowStyle = row === null ? null : getComputedStyle(row);
+    const name = row?.querySelector(".sb-cluster-row-phone__name, .sb-cluster-row-wide__name");
     return {
       top: box.top,
       height: box.height,
@@ -65,8 +66,11 @@ async function nearbyLine(locator: Locator) {
       ruleLeft: rule === undefined ? 0 : rule.left,
       paddingTop,
       paddingBottom: parseFloat(style.paddingBottom),
+      paddingLeft: parseFloat(style.paddingLeft),
       rowPaddingTop: rowStyle === null ? 0 : parseFloat(rowStyle.paddingTop),
-      rowPaddingBottom: rowStyle === null ? 0 : parseFloat(rowStyle.paddingBottom)
+      rowPaddingBottom: rowStyle === null ? 0 : parseFloat(rowStyle.paddingBottom),
+      rowPaddingLeft: rowStyle === null ? 0 : parseFloat(rowStyle.paddingLeft),
+      rowNameLeft: name === undefined || name === null ? 0 : name.getBoundingClientRect().left
     };
   });
 }
@@ -610,12 +614,41 @@ test("the discovery scanning line shows the shared ring and the word and swaps t
     }));
     expect(running).toEqual({ name: "sb-spin", moving: true });
 
+    // issue 731: the ring keeps its node and its animation across several
+    // 100 ms polls — no reparent of the sections, no reset of currentTime.
+    const continuity = await scan.locator(".sb-spinner").evaluate(async (element) => {
+      const sections = element.closest(".sb-screen-cluster__sections");
+      const mutations: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => mutations.push(...records));
+      if (sections !== null) observer.observe(sections, { childList: true });
+      const animation = element.getAnimations()[0];
+      const before = Number(animation?.currentTime ?? 0);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const after = element.getAnimations()[0];
+      observer.disconnect();
+      return {
+        connected: element.isConnected,
+        same: after === animation,
+        before,
+        after: Number(after?.currentTime ?? 0),
+        name: (after as CSSAnimation | undefined)?.animationName ?? "",
+        state: after?.playState ?? "",
+        mutations: mutations.length
+      };
+    });
+    expect(continuity.connected).toBe(true);
+    expect(continuity.same).toBe(true);
+    expect(continuity.name).toBe("sb-spin");
+    expect(continuity.state).toBe("running");
+    expect(continuity.after).toBeGreaterThan(continuity.before);
+    expect(continuity.mutations).toBe(0);
+
     const scanLine = await nearbyLine(scan);
 
     await page.goto("/?route=cluster&fixture=cluster-empty");
     const note = screen.locator(".sb-screen-cluster__empty");
     await expect(note).toBeVisible();
-    await expect(note).toHaveText("No other StatsBiker device on this local network yet.");
+    await expect(note).toHaveText("No other device on this local network yet.");
     await expect(screen.locator(".sb-screen-cluster__scan")).toBeHidden();
     const noteLine = await nearbyLine(note);
 
@@ -627,10 +660,17 @@ test("the discovery scanning line shows the shared ring and the word and swaps t
     expect(scanLine.paddingBottom).toBe(scanLine.rowPaddingBottom);
     expect(scanLine.contentInset).toBeCloseTo(scanLine.rowPaddingTop, 0);
     expect(scanLine.left).toBeCloseTo(scanLine.ruleLeft, 0);
+    // Issue 727: the line carries the rows' 16 px inline inset, so its ink
+    // starts on the row text's own left edge.
+    expect(scanLine.paddingLeft).toBeGreaterThan(0);
+    expect(scanLine.paddingLeft).toBe(scanLine.rowPaddingLeft);
+    expect(scanLine.left + scanLine.paddingLeft).toBeCloseTo(scanLine.rowNameLeft, 0);
     expect(noteLine.paddingTop).toBe(noteLine.rowPaddingTop);
     expect(noteLine.paddingBottom).toBe(noteLine.rowPaddingBottom);
     expect(noteLine.contentInset).toBeCloseTo(noteLine.rowPaddingTop, 0);
     expect(noteLine.left).toBeCloseTo(noteLine.ruleLeft, 0);
+    expect(noteLine.paddingLeft).toBe(noteLine.rowPaddingLeft);
+    expect(noteLine.left + noteLine.paddingLeft).toBeCloseTo(noteLine.rowNameLeft, 0);
 
     // One 18 px line inside that padding, in the same slot in both states:
     // the switch moves nothing (style-guide §11 rule 2).
@@ -686,6 +726,7 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
           hasSubline: subline !== null && !(subline as HTMLElement).hidden,
           children: li.children.length,
           rowBox: row === null ? null : box(row),
+          rowPaddingRight: row === null ? 0 : parseFloat(getComputedStyle(row).paddingRight),
           slotButtons: slot?.querySelectorAll("sb-button-secondary").length ?? 0,
           buttons: [...li.querySelectorAll("sb-button-secondary")].map(box),
           nameClipped: clipped(name ?? null),
@@ -712,23 +753,140 @@ test("the row action sits on the row at the six widths (issue 513)", async ({ pa
           rowBox.bottom + 0.5
         );
         if (index === row.buttons.length - 1) {
+          // Issue 727: the trailing action is flush with the row's content
+          // edge, 16 px inside the row rule (the row's own inline inset).
           expect(button.right, `${label}: trailing action flush right`).toBeCloseTo(
-            rowBox.right,
+            rowBox.right - row.rowPaddingRight,
             0
           );
         }
         expect(button.height, `${label}: 44 px target`).toBeGreaterThanOrEqual(44);
       }
       if (row.buttons.length === 0) {
-        const base = row.wide ? 56 : 64;
-        // Issue 632/638: the this-device row (and a name-collision row) carries
-        // the DEVICE second line, which grows the wide row past 56 px; every
-        // other action-less row keeps the 64 / 56 px rhythm.
-        const ceiling = row.hasSubline ? base + 12 : base + 1;
-        expect(rowBox.height, `${label}: row rhythm`).toBeGreaterThanOrEqual(base);
-        expect(rowBox.height, `${label}: row rhythm`).toBeLessThanOrEqual(ceiling);
+        // Issue 727: every action-less row is the 64 / 56 px box at rest —
+        // the wide row carrying the `this device` subline included (61 before).
+        expect(rowBox.height, `${label}: row rhythm`).toBeCloseTo(row.wide ? 56 : 64, 0);
+      } else {
+        // An action row grows by its density control (56 compact / 44 wide)
+        // between the 8 px block paddings plus the 1 px rule: 73 / 61.
+        expect(rowBox.height, `${label}: action row rhythm`).toBeCloseTo(
+          row.wide ? 61 : 73,
+          0
+        );
       }
     }
+  }
+  expect(errors).toEqual([]);
+});
+
+// Issue 727: one row box for every Cluster list — 16 px inline inset, the
+// contract button's own 16 px padding at both densities (same label, same
+// width), the divider on the row's bottom edge so every table card ends on
+// the line, and the Remembered list on the shared table surface.
+test("one row box for every cluster list at 390 and 1440: inset, action padding and the card edge (issue 727)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  const perWidth: Record<
+    number,
+    {
+      buttons: { label: string; paddingLeft: number; paddingRight: number; width: number }[];
+      tablesEndOnRow: { selector: string; endsOnRow: boolean }[];
+      textLeft: { row: number; remembered: number; lease: number; caption: number };
+      rememberedSurfaced: boolean;
+    }
+  > = {};
+  for (const width of [390, 1440] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=cluster&fixture=cluster");
+    const screen = page.locator("sb-screen-cluster");
+    await expect(screen.locator(".sb-screen-cluster__row").first()).toBeVisible();
+    perWidth[width] = await screen.evaluate((element) => {
+      const round = (value: number): number => Math.round(value * 10) / 10;
+      const leftOf = (el: Element | null): number =>
+        el === null ? -1 : round(el.getBoundingClientRect().left);
+      const row = element.querySelector("sb-cluster-row-phone, sb-cluster-row-wide");
+      const buttons = [...element.querySelectorAll(".sb-screen-cluster__row-action")].map(
+        (button) => {
+          const style = getComputedStyle(button);
+          return {
+            label: (button.textContent ?? "").trim(),
+            paddingLeft: parseFloat(style.paddingLeft),
+            paddingRight: parseFloat(style.paddingRight),
+            width: round(button.getBoundingClientRect().width)
+          };
+        }
+      );
+      const tablesEndOnRow = [
+        ".sb-screen-cluster__devices-table",
+        ".sb-screen-cluster__leases-table",
+        ".sb-screen-cluster__remembered-table"
+      ].map((selector) => {
+        const table = element.querySelector(selector);
+        const rows = table === null ? [] : [...table.querySelectorAll(":scope > ul > li")];
+        const last = rows.at(-1) ?? null;
+        const actual = table?.getBoundingClientRect().bottom;
+        return {
+          selector,
+          endsOnRow:
+            last !== null &&
+            actual !== undefined &&
+            Math.abs(round(actual - last.getBoundingClientRect().bottom)) <= 0.1
+        };
+      });
+      return {
+        buttons,
+        tablesEndOnRow,
+        textLeft: {
+          row: leftOf(
+            row?.querySelector(".sb-cluster-row-phone__name, .sb-cluster-row-wide__name") ?? null
+          ),
+          remembered: leftOf(element.querySelector(".sb-screen-cluster__remembered-name")),
+          lease: leftOf(element.querySelector(".sb-screen-cluster__lease-name")),
+          caption: leftOf(element.querySelector(".sb-screen-cluster__columns .sb-screen-cluster__column-device"))
+        },
+        rememberedSurfaced: element.querySelector(
+          ".sb-screen-cluster__remembered-table.sb-table-surface .sb-screen-cluster__remembered-list"
+        ) !== null
+      };
+    });
+  }
+  const compact = perWidth[390];
+  const wide = perWidth[1440];
+  expect(compact).toBeDefined();
+  expect(wide).toBeDefined();
+  if (compact === undefined || wide === undefined) return;
+
+  for (const entry of [...compact.buttons, ...wide.buttons]) {
+    expect(entry.paddingLeft, `${entry.label}: button padding`).toBe(16);
+    expect(entry.paddingRight, `${entry.label}: button padding`).toBe(16);
+  }
+  expect(compact.buttons.map((entry) => entry.label).sort()).toEqual(
+    wide.buttons.map((entry) => entry.label).sort()
+  );
+  for (const button of compact.buttons) {
+    const match = wide.buttons.find((entry) => entry.label === button.label);
+    expect(match, `${button.label} at 1440`).toBeDefined();
+    expect(match?.width, `${button.label}: same label, same width`).toBeCloseTo(button.width, 0);
+  }
+
+  for (const [label, metrics] of [
+    ["390", compact],
+    ["1440", wide]
+  ] as const) {
+    for (const table of metrics.tablesEndOnRow) {
+      expect(table.endsOnRow, `${label} ${table.selector}: card ends on the last row`).toBe(true);
+    }
+    expect(metrics.textLeft.remembered, `${label}: remembered inset`).toBe(metrics.textLeft.row);
+    expect(metrics.textLeft.lease, `${label}: lease inset`).toBe(metrics.textLeft.row);
+    // The caption row exists on the wide layout only.
+    if (label === "1440") {
+      expect(metrics.textLeft.caption, `${label}: caption present`).toBeGreaterThan(0);
+      expect(metrics.textLeft.caption, `${label}: caption inset`).toBe(metrics.textLeft.row);
+    } else {
+      expect(metrics.textLeft.caption, `${label}: no caption row`).toBe(-1);
+    }
+    expect(metrics.rememberedSurfaced, `${label}: remembered on the table surface`).toBe(true);
   }
   expect(errors).toEqual([]);
 });
@@ -798,7 +956,7 @@ test("the refused set keeps one row per refused peer and the empty set shows the
   const empty = page.locator("sb-laptop-shell sb-screen-cluster");
   await expect(empty.locator(".sb-section-label__label")).toHaveText(["Not in the cluster"]);
   await expect(empty.locator(".sb-screen-cluster__empty")).toHaveText(
-    "No other StatsBiker device on this local network yet."
+    "No other device on this local network yet."
   );
   await expect(empty.locator(".sb-screen-cluster__row")).toHaveCount(1);
   expect(errors).toEqual([]);

@@ -5046,14 +5046,20 @@ PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
   button, no export, nothing uploaded) with one line per entry newest first
   (`HH:MM:SS · <event> · <device name>[ · <detail>]`, event vocabulary
   `screens.diagnostics.clusterLog.events.*`: `link restored`, `link lost`,
-  `paired`, `pairing refused`, `unpaired`, `sync` with the four CLU-23 state
+  `paired`, `pairing refused`, `unpaired`, `sync` with the CLU-23 state
   words; issue 670 adds `dial failed`, `session formed`, `session adopted`,
-  `leader changed` and `join refused`). The detail is the CLU-23 state word of
-  a `sync` event and the entry's cause word (`reason`, issue 670) of every
-  other event that carries one: the link-lost cause, the link-restored origin,
-  the dial failure, the leader-change basis and the refusal word. All of them
-  read `screens.diagnostics.clusterLog.reasons.*` (`clusterLogReasonWord`), so
-  a `weight_election` basis prints `weight election` and a
+  `leader changed` and `join refused`; issue 738 adds `session fault`,
+  `pairing started`, `pairing code rejected`, `session quorum`,
+  `session member` and `session permit`). The line prints the entry's state
+  word (`screens.diagnostics.clusterLog.states.*`: the four CLU-23 words,
+  `held`/`lost`, `joined`/`left`, `granted`/`renewed`/`refused`/`failed`/
+  `released`) and its cause word (`reason`, issue 670) for every kind: the
+  link-lost cause, the link-restored origin, the dial failure, the
+  leader-change basis, the refusal word and the issue 738 details. The cause
+  maps `screens.diagnostics.clusterLog.reasons.*` (`clusterLogReasonWord`)
+  and prints a detail tail after the first `, ` verbatim (`keepalive
+  silence, last seen 6 s ago`, `wrong code, 9 attempts left`), so a
+  `weight_election` basis prints `weight election` and a
   `refused: <refusal word>` cause composes both words from the catalogue; an
   unmapped cause still prints as-is. The core ring keeps 256 entries in memory
   (`CLUSTER_LOG_LIMIT`), the
@@ -7371,6 +7377,63 @@ beside it.
   animation), `e2e/cluster.spec.ts` (resting line on `cluster-mirror` and `cluster-reconnecting`,
   notice wins on `cluster-record-only`, band height 56 at both widths, 0 px band/members shift).
 
+## Cluster row rhythm (issue 727)
+
+- **One row box for every Cluster list row** (device wide, device phone, lease, remembered):
+  `padding-block: var(--space-2)` (8/8), `padding-inline: var(--space-4)` (16, style-guide §4
+  "list row inset 16"), a 1 px `--color-border-subtle` divider **on the row's bottom edge** (the
+  `DeviceRow` pattern), min-block-size 56 wide / 64 compact — so every row type is 56 / 64 px at
+  rest and an action row grows only by its density control height (44 wide → 61, 56 compact → 73).
+- **Contract row components untouched (recorded conflicts).** The screen hides the `ClusterRow*`
+  in-row `__rule` (`.sb-screen-cluster__list .sb-cluster-row-wide__rule, …-phone__rule { display:
+  none }`) and draws `border-block-end` on the row host; the phone list grid override drops the
+  `rule` area row (`grid-template-areas: "name trail" "meta trail"`), since the hidden rule's
+  area row would otherwise keep its 4 px row-gap. The row action buttons lose the compact
+  `padding-inline: 8` override, so the contract `sb-button-secondary` keeps its master 16 px
+  padding at both densities (the same `Unpair` label was 66.8 px on the phone vs 82.8 px wide;
+  now the same width at both); the row's 16 px inset is the only action inset and the button's
+  right edge is flush with the row's content edge (16 px inside the rule).
+- **Screen-level rows and lines take the same inset.** `.sb-screen-cluster__columns` (wide
+  caption) gets `padding-inline: var(--space-4)`; the lease caption `.sb-screen-cluster__lease-columns`
+  and the wide `.sb-screen-cluster__lease-row` move from an 8 px to the 16 px column gap the device
+  tables use; `.sb-screen-cluster__lease-row`, `.sb-screen-cluster__remembered`, `__empty`,
+  `__scan`, `__action-error` and `__session-empty` get `padding-inline: var(--space-4)`; the wide
+  remembered row sets `gap: 0` so it is the 56 px box (was 57). `__loading` stays centred.
+- **Remembered on the shared table surface.** The `Remembered` list is wrapped in
+  `div.sb-screen-cluster__remembered-table.sb-table-surface` like the other three list blocks
+  (style-guide §19 "the table block is a rounded card surface"); the section is still attached
+  only while there are remembered rows.
+- **Table cards end on the divider.** Every device, lease and remembered table card's bottom edge
+  is its last row's bottom edge (before: the device card showed an 8 px strip under the last
+  `__rule`, which sat inside the row box).
+- **Before / after (built `ui/dist`, fixture `cluster`, 390 × 844 / 1440 × 900):**
+
+  | | before 390 / 1440 | after 390 / 1440 |
+  |---|---|---|
+  | row heights (no action / action) | 65, 81 / 61, 69 | 64, 73 / 56, 61 |
+  | text left (row / lease / remembered / caption) | 16 / 289 | 32 / 305 |
+  | action button padding / width (`Unpair`) | 8, 66.8 / 16, 82.8 | 16, 82.8 / 16, 82.8 |
+  | divider vs row box bottom | 9 px above | on the bottom edge |
+  | clipped text / horizontal overflow | 0 / none | 0 / none |
+
+  Measured after at 600/768: rows 64/73, text left 40; at 1200/1920: rows 56/61, text left
+  129 / 545. Screen column height: 993 compact (was 1018), 876 wide (was 906).
+- **Empty-note copy (issue 727):** the 16 px inset left a 326 px content box at 390 and the old
+  53-char note (`No other StatsBiker device on this local network yet.`, 342.1 px) wrapped to two
+  lines (52 px), breaking the issue 499 no-layout-shift switch by 18 px. `screens.cluster.emptyNearby`
+  is now `No other device on this local network yet.` (271.9 px → one 18 px line, 34 px box = the
+  `Scanning` line, same top) — verified at 390/600/1440; `local network` kept per the issue 516 record.
+- **Unchanged:** page gutter, `.sb-screen-cluster__body` padding, status head, band, section gap
+  (24), section rule, `DeviceRow` (Pair / Pre-ride check screens are untouched), the token files
+  and the component sheets/baseline.
+- **Tests:** `ui/tests/cluster-css.test.ts` (rhythm test: host inset + bottom-edge divider,
+  hidden rules, two-row phone areas, the screen-level insets, lease 16 px gaps, wide remembered
+  gap 0, no compact action padding override), `ui/src/screens/Cluster.test.ts` (remembered list on
+  the surface block in both layouts, none when `known` is empty), `ui/e2e/cluster.spec.ts` (six-
+  width row action test: button flush with the row content edge, exact 64/56 and 73/61 heights;
+  `nearbyLine` inset check; new "one row box" test: button padding 16 + width parity across
+  densities, every table card ends on its last row, one text left edge for row/caption/lease/
+  remembered, remembered on `.sb-table-surface`).
 ## Long device names — one-line truncation (issue 732)
 
 - **One shared rule**: `ui/src/lib/nameCell.{css,ts}` (`.sb-name-cell` = `min-inline-size: 0`,
