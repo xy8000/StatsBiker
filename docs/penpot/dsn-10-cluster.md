@@ -846,7 +846,7 @@ paused since 2026-12-20).
   padding is what makes it fit — with the 24 px padding the body was 637 px in the 627 px frame
   (document 854, 10 px scroll, body bottom 741 under the footer); the footer pins unchanged;
   wide `default`
-  card 484–572 (88 px, grid 104–572), `cluster-empty` card 484–588 (104 px, grid 104–588),
-  `reconnecting` card 484–592 (108 px). The `reconnecting` chip wraps to its own line at 390
-  (row 46, section 621–695 without insets).
+  card 460–548 (88 px, grid 104–548), `cluster-empty` card 460–564 (104 px, grid 104–564),
+  `reconnecting` card 460–568 (108 px). The `reconnecting` chip wraps to its own line at 390
+  (row 46, section 597–671 without insets).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
