@@ -147,7 +147,7 @@ Quelle: DSN-10 (Cluster-Screen, Header-Wortlaut, Zeilen-Geometrie) + DSN-13 (Pai
 - **Ablehnung**: `NoticeDialog` `Cannot join — data version` (oder `— protocol version`), Text mit beiden Versionen, `Nothing was written · your store stays usable`, ein `Close`. Die Entscheidung fällt am `pairingOutcome` (`refused` + `reason`), nicht an einem Fehlertext.
 - **`PAIRED DEVICES`**: je Zeile `Unpair` auf der Zeile (rechts), Zustandswort `connected` / `not reachable`; `not reachable`, wenn `lastSeenAgeMs` > 3000 oder keine Verbindung.
 - **`REFUSED`-Zeilen**: Gerät, `askedAtMs` als Uhrzeit (24-h), Grund (`not in the trust list`, `code expired`, `code cancelled`, `protocol version`, `data version`).
-- **Zustände**: leer (`EmptyState` `No other StatsBiker device on this local network yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt. Pairing-Ergebnis als `pairingOutcome` (falscher Code + verbleibende Versuche, abgelaufen, abgebrochen, abgelehnt mit Grund) — kein Raten aus Fehlertexten.
+- **Zustände**: leer (`EmptyState` `No other device on this local network yet.` + `Pairing code`-Aktion), laden (erster `cluster_state()`-Aufruf ausstehend), Fehler (`Notice`/Textzeile mit dem `ErrorDto.message`, Karte bleibt bedienbar), gefüllt. Pairing-Ergebnis als `pairingOutcome` (falscher Code + verbleibende Versuche, abgelaufen, abgebrochen, abgelehnt mit Grund) — kein Raten aus Fehlertexten.
 - **Keine Cluster-Peers im BLE-`Devices`-Screen** (DSN-10/CLU-19): `Devices.ts` bleibt unberührt.
 
 ### 4.5 Beleg (Messwerte liefert Karte 3, nicht dieser Plan)

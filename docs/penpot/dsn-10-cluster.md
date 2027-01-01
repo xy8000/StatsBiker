@@ -513,7 +513,7 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   (`CLUSTER_POLL_MS`) renews the look when the interval has passed. No manual Scan button.
 - **Visibility rule**: the status line shows the shared spinner and the word `Scanning` while
   `discovery` is `scanning` and `nearby` is empty — with the always-on look that is the whole
-  time until a peer appears; the unchanged `No other StatsBiker device on this local network yet.` shows
+  time until a peer appears; the quiet `No other device on this local network yet.` shows
   only if the core reports `settled` (the look was not refreshed for an interval); found rows
   win.
 - **Status line** (`.sb-screen-cluster__scan`, issue 499): in the slot of the empty note —
@@ -579,7 +579,8 @@ of the device itself, not the name of the network.
   length as the 2026-12-15 wording, so the 1-line measurement at 390 and the 2-line fit at 320
   above are unchanged).
 - `screens.cluster.loading`: `Looking for devices on this local network…`.
-- `screens.cluster.emptyNearby`: `No other StatsBiker device on this local network yet.`.
+- `screens.cluster.emptyNearby`: `No other device on this local network yet.` (271.9 px at 13/400
+  in the 326 px row-content box at 390, one 18 px line beside `Scanning`).
 - `screens.cluster.trust.lan`: `No server, no account, no internet — both devices are on the
   same local network.`.
 
@@ -792,3 +793,24 @@ bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) 
   1152 × 26 at (264, 104) wide with a session (`358 × 58` / `1152 × 40` in `no session`); the
   rest of the check and the footer bars are unchanged (details in `ui/README.md`).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
+
+## 2026-12-31 — one row box for the cluster lists (issue 727)
+
+Every Cluster list row — device wide, device phone, lease, remembered — now shares one box:
+`padding-block: var(--space-2)` (8/8), `padding-inline: var(--space-4)` (16, style-guide §4
+"list row inset 16"), a 1 px `--color-border-subtle` divider on the row's bottom edge
+(`DeviceRow` precedent), min-block-size 56 wide / 64 compact. An action row grows by its density
+control only (44 wide → 61, 56 compact → 73). The wide caption row carries the same 16 px inline
+inset; the lease caption and wide lease row use the device tables' 16 px column gap; the empty /
+scan / row-failure / session-empty lines take the 16 px inset; the compact row-action padding
+override (8 px) is removed so the contract button keeps its master 16 px padding at both
+densities. The `Remembered` list sits on the shared `.sb-table-surface` block like the other
+three lists, and each table card now ends on its last row's bottom edge (the contract `__rule`
+is hidden in the lists, the row host draws the divider — recorded conflict; the phone list grid
+areas drop the rule row). No Penpot frame is redrawn — Penpot is paused since 2026-12-20; this
+record is the source.
+- The 16 px inset made the old 53-char empty note (342.1 px) wrap to 52 px in the 326 px compact
+  box and broke the issue 499 switch by 18 px → the copy drops the redundant `StatsBiker` (the app's
+  own Cluster screen, title `Cluster`, subtitle `on local network · no server, no internet`);
+  `local network` is kept per the 2026-12-28 issue 516 record. The "No layout shift" bullet stands
+  unchanged: both notes are one 18 px line, 34 px box, at 390.

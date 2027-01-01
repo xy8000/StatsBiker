@@ -240,6 +240,7 @@
   column-gap: var(--space-4);
   min-inline-size: 0;
   padding-block-start: var(--space-2);
+  padding-inline: var(--space-4);
   /* type.caption 11/600; the 16 px line box keeps the caption row one line. */
   font-size: var(--type-caption);
   font-weight: 600;
@@ -283,8 +284,24 @@
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "name trail"
-    "meta trail"
-    "rule rule";
+    "meta trail";
+}
+
+/* Issue 727 — one row box for every Cluster list row: 8 px block padding,
+ * 16 px inline inset (style-guide §4 "list row inset 16"), a 1 px divider
+ * on the row's bottom edge (DeviceRow precedent), 56 / 64 px at rest. The
+ * contract ClusterRow* keep their geometry; the screen hides the in-row
+ * rule and draws the box line, so device, lease and remembered rows share
+ * one divider position and each table card ends on the line. */
+.sb-screen-cluster__list sb-cluster-row-wide,
+.sb-screen-cluster__list sb-cluster-row-phone {
+  padding-inline: var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-cluster__list .sb-cluster-row-wide__rule,
+.sb-screen-cluster__list .sb-cluster-row-phone__rule {
+  display: none;
 }
 
 .sb-screen-cluster__column {
@@ -311,7 +328,7 @@
 .sb-screen-cluster__lease-columns {
   grid-template-columns: var(--cluster-lease-columns);
   grid-template-areas: "name bars owner permit state";
-  column-gap: var(--space-2);
+  column-gap: var(--space-4);
 }
 
 .sb-screen-cluster__column-peripheral {
@@ -339,14 +356,9 @@
   min-block-size: var(--density-target-min);
 }
 
-/* issue 513: at compact widths the action shares the row's trailing end with
- * the name column, so it takes the dense inline padding (space-2 instead of the
- * button master's space-4) — the text column keeps its width and the button
- * keeps the full 56 px workout height (NFR-63). The wide row has the room and
- * keeps the master padding. */
-.sb-screen-cluster[data-layout="compact"] .sb-screen-cluster__row-action {
-  padding-inline: var(--space-2);
-}
+/* Issue 727: the button keeps the contract master padding at both densities;
+ * the row's own 16 px inline inset (see the list row box above) is the only
+ * action inset, so the same label has the same width on phone and desktop. */
 
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan,
@@ -375,6 +387,7 @@
 .sb-screen-cluster__empty,
 .sb-screen-cluster__scan {
   padding-block: var(--space-2);
+  padding-inline: var(--space-4);
 }
 
 /* The scanning line in the slot of the empty note (issue 499, DSN-10): the
@@ -400,6 +413,7 @@
  * control failed — in the rows' padding rhythm and in the danger tone. */
 .sb-screen-cluster__action-error {
   padding-block: var(--space-2);
+  padding-inline: var(--space-4);
   color: var(--color-status-danger);
 }
 
@@ -647,6 +661,7 @@
 .sb-screen-cluster__session-empty {
   margin: 0;
   padding-block: var(--space-2);
+  padding-inline: var(--space-4);
   /* type.body.small 13/400/18 (style-guide §3). */
   font-size: var(--type-small);
   font-weight: var(--type-body-small-weight);
@@ -686,11 +701,13 @@
   min-inline-size: 0;
   min-block-size: var(--space-8);
   padding-block: var(--space-2);
+  padding-inline: var(--space-4);
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
 .sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__remembered {
   min-block-size: 56px;
+  gap: 0;
 }
 
 .sb-screen-cluster__remembered-name {
@@ -743,12 +760,14 @@
   min-inline-size: 0;
   min-block-size: 64px;
   padding-block: var(--space-2);
+  padding-inline: var(--space-4);
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
 .sb-screen-cluster[data-layout="wide"] .sb-screen-cluster__lease-row {
   grid-template-columns: var(--cluster-lease-columns);
   grid-template-areas: "name bars owner permit state";
+  column-gap: var(--space-4);
   min-block-size: 56px;
 }
 

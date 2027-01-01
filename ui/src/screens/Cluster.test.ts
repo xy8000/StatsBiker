@@ -612,6 +612,11 @@ describe("Cluster mounting and states", () => {
     );
     expect(remembered[0]?.querySelector("sb-button-secondary")).toBeNull();
     expect(remembered[0]?.querySelector(".sb-link-bars")).toBeNull();
+    // Issue 727: the Remembered list sits on the shared table surface block
+    // like the three other lists.
+    expect(remembered[0]?.parentElement?.parentElement?.className).toBe(
+      "sb-screen-cluster__remembered-table sb-table-surface"
+    );
     expect(screen.querySelector(".sb-screen-cluster__row[data-kind=\"remembered\"]")).toBeNull();
 
     // No caption row and no table roles on compact (issue 634).
@@ -787,6 +792,10 @@ describe("Cluster mounting and states", () => {
     expect(remembered[0]?.querySelector(".sb-screen-cluster__remembered-meta")?.textContent).toBe(
       "Trainer · remembered by LP-XPS 15"
     );
+    // Issue 727: the Remembered list sits on the shared table surface block.
+    expect(remembered[0]?.parentElement?.parentElement?.className).toBe(
+      "sb-screen-cluster__remembered-table sb-table-surface"
+    );
 
     // The busy pairing session disables the footer primary.
     screen.applyState(pairingState());
@@ -872,7 +881,7 @@ describe("Cluster mounting and states", () => {
     const { screen } = await mountReady(clusterStateEmptyFixture);
     const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
     expect(empty?.hidden).toBe(false);
-    expect(empty?.textContent).toBe("No other StatsBiker device on this local network yet.");
+    expect(empty?.textContent).toBe("No other device on this local network yet.");
     // issue 512 / 668: the note stays a child of the `Not in the cluster`
     // section, after the table — not an item of the list slot.
     const section = empty?.closest("section");
@@ -942,7 +951,7 @@ describe("Cluster mounting and states", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__scan")?.hidden).toBe(true);
     const empty = screen.querySelector<HTMLElement>(".sb-screen-cluster__empty");
     expect(empty?.hidden).toBe(false);
-    expect(empty?.textContent).toBe("No other StatsBiker device on this local network yet.");
+    expect(empty?.textContent).toBe("No other device on this local network yet.");
   });
 
   it("lets found nearby rows win over the scanning line (issue 499)", async () => {
@@ -3364,6 +3373,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(screen.querySelectorAll('.sb-screen-cluster__lease[data-kind="lease"]')).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-cluster__remembered")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-cluster__remembered-list")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-cluster__remembered-table")).toHaveLength(0);
     // CLU-15: the standing record-only notice words itself in the band.
     expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
       t("screens.cluster.session.notice.record_only")
