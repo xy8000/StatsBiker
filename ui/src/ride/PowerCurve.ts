@@ -1,40 +1,45 @@
-// The power-curve chart of the finished-ride page (issue 551, design comment
-// 2026-12-29; DATA-15): the pure builders behind the one uPlot chart the 05
-// Summary screen mounts through `ui/src/ride/uplot.ts`. No DOM element and no
-// DTO arithmetic — the points come from `SummaryDto.powerCurve` as the domain
-// computed them (best effort, 1 s … 60 min) and are plotted as returned: no
-// recompute, no gap filling, no extrapolation past the last point and no zero
-// padding up to 60 min.
+// The power-curve chart of the finished-ride page (issues 551 and 788;
+// DATA-15): the pure builders behind the one uPlot chart the 05 Summary screen
+// mounts through `ui/src/ride/uplot.ts`. No DOM element and no DTO arithmetic —
+// the points come from `SummaryDto.powerCurve` (the ride's own best effort) and
+// `SummaryDto.powerCurveMax` (the all-workouts best) as the domain computed
+// them (the 23-duration 1-2-3-5 ladder 1 s … 6 h plus the ride's own length)
+// and are plotted as returned: no recompute, no gap filling, no extrapolation
+// past the last point.
 //
-// Chart anatomy (design comment, binding):
-//   - x axis logarithmic in a fixed 1 s … 60 min domain (`distr: 3, log: 10`,
-//     `range: [1, 3600]`) so two rides' curves compare and a shorter curve
-//     ends at its last point on the fixed axis; tick marks at the 13 standard
-//     durations, labels only at 1 s, 10 s, 1 min, 10 min and 60 min (the nulls
-//     of `values` suppress the other eight labels, the marks stay);
-//   - y axis linear from 0 W to the next 50 W-rounded ceiling, one labelled
-//     `color.data.grid` gridline every 50 W, axis title `Power (W)`;
-//   - one series only (`series.power`, the ride graph's power blue), 2 px
-//     solid straight segments, a 3 px marker on each standard-duration point,
-//     no fill, no smoothing, no hover cursor and no readout.
+// Chart anatomy (issue 788, DATA-15):
+//   - x axis logarithmic (`distr: 3, log: 10`) over the data-derived domain
+//     `[1, xMax]` where `xMax` is the longest duration of either curve (clamped
+//     to 6 h); labelled tick marks at the six family durations (`1 s`, `10 s`,
+//     `1 min`, `10 min`, `1 h`, `6 h`) plus the end label when `xMax` is not
+//     one of them;
+//   - y axis linear from 0 W to an escalating 50/100/200/500 W step ceiling
+//     (at most six intervals), one `color.data.grid` gridline at every step,
+//     axis title `Power (W)`;
+//   - two lines when the all-workouts Max curve has at least two points: the
+//     ride's `Ride` line (`series.power`, 2 px solid, 3 px point markers) and
+//     the `Max` line (`series.aux`, 1.5 px, 8-3 dash, no markers); the legend
+//     is screen-owned DOM above the plot, no fill, no smoothing, no uPlot
+//     cursor and no readout.
 //
 // The y ceiling keeps a positive span for a degenerate curve without positive
-// watts (`Math.max(50, …)`): the axis never collapses to [0, 0].
+// watts (`Math.max(step, …)`): the axis never collapses to [0, 0].
 
 import { t, type StringKey } from "../copy/strings";
 import type { PowerCurvePointDto } from "../ipc";
 import { formatDuration } from "../lib/format";
 import { plotTheme, type PlotAxis, type PlotData, type PlotOptions, type PlotScales } from "./uplot";
 
-/** The standard durations the x axis draws a tick mark at (seconds, DATA-15). */
-export const POWER_CURVE_SPLITS: readonly number[] = [
-  1, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600
-];
+/** The 6 h cap of the duration ladder (DATA-15). */
+export const POWER_CURVE_MAX_DURATION_S = 21_600;
 
-/** The fixed x domain: 1 s … 60 min (a ride's curve never auto-scales it). */
-export const POWER_CURVE_X_RANGE: readonly [number, number] = [1, 3600];
+/** The y gridline step ladder in watts: first step giving at most six intervals. */
+export const POWER_CURVE_STEPS_W: readonly number[] = [50, 100, 200, 500];
 
-/** The y gridline step in watts (every 50 W gridline carries its label). */
+/** The maximum number of y intervals above zero. */
+export const POWER_CURVE_MAX_INTERVALS = 6;
+
+/** The default y gridline step in watts (the narrowest step of the ladder). */
 export const POWER_CURVE_STEP_W = 50;
 
 /** The laptop plot height (half the wide ride graph's 520 px; design comment). */
@@ -46,14 +51,18 @@ export const POWER_CURVE_WIDE_FALLBACK_WIDTH = 726;
 /** type.caption 11/400 on the canvas — the summary graph's PLOT_AXIS_FONT. */
 const POWER_CURVE_AXIS_FONT = "11px sans-serif";
 
-/** The durations that carry a label, and the unit each is written with. */
+/** The family durations that carry a label, and the unit each is written with. */
 const POWER_CURVE_TICK_LABELS: Readonly<Record<number, { value: number; unit: StringKey }>> = {
   1: { value: 1, unit: "screens.summary.powerCurve.seconds" },
   10: { value: 10, unit: "screens.summary.powerCurve.seconds" },
   60: { value: 1, unit: "screens.summary.powerCurve.minutes" },
   600: { value: 10, unit: "screens.summary.powerCurve.minutes" },
-  3600: { value: 60, unit: "screens.summary.powerCurve.minutes" }
+  3600: { value: 1, unit: "screens.summary.powerCurve.hours" },
+  21600: { value: 6, unit: "screens.summary.powerCurve.hours" }
 };
+
+/** The six labelled duration families, ascending. */
+const POWER_CURVE_FAMILY_TICKS: readonly number[] = [1, 10, 60, 600, 3600, 21600];
 
 /**
  * The presence gate of the card (design comment): a line needs two points.
@@ -66,87 +75,176 @@ export function powerCurveHasCurve(
   return Array.isArray(points) && points.length >= 2;
 }
 
-/**
- * The plotted columns, aligned with uPlot's positional series: `[durationS…,
- * bestPowerW…]` — the DTO points as returned.
- */
-export function powerCurveData(points: readonly PowerCurvePointDto[]): PlotData {
-  return [points.map((point) => point.durationS), points.map((point) => point.bestPowerW)];
-}
-
-/**
- * The y ceiling of the curve: the peak best effort rounded up to the next
- * 50 W step (`207 W` ⇒ `250 W`). Never below one step, so a degenerate curve
- * without positive watts still keeps a positive axis span.
- */
-export function powerCurveCeiling(points: readonly PowerCurvePointDto[]): number {
-  let max = 0;
+/** The y axis peak over both curves; 0 when neither holds a point. */
+export function powerCurvePeakW(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): number {
+  let peak = 0;
   for (const point of points) {
-    if (point.bestPowerW > max) max = point.bestPowerW;
+    if (point.bestPowerW > peak) peak = point.bestPowerW;
   }
-  return Math.max(POWER_CURVE_STEP_W, Math.ceil(max / POWER_CURVE_STEP_W) * POWER_CURVE_STEP_W);
+  for (const point of max) {
+    if (point.bestPowerW > peak) peak = point.bestPowerW;
+  }
+  return peak;
 }
 
-/** The y tick ladder: every 50 W from 0 W to the ceiling, each one labelled. */
-export function powerCurveYSplits(points: readonly PowerCurvePointDto[]): number[] {
-  const ceiling = powerCurveCeiling(points);
+/** The first 50/100/200/500 W step giving at most six intervals; 500 W otherwise. */
+export function powerCurveYStep(peakW: number): number {
+  for (const step of POWER_CURVE_STEPS_W) {
+    if (Math.ceil(peakW / step) <= POWER_CURVE_MAX_INTERVALS) return step;
+  }
+  return 500;
+}
+
+/**
+ * The y ceiling of the curve: the peak over both curves rounded up to the
+ * next step of the 50/100/200/500 W ladder. Never below one step, so a
+ * degenerate curve without positive watts still keeps a positive axis span.
+ */
+export function powerCurveCeiling(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): number {
+  const peak = powerCurvePeakW(points, max);
+  const step = powerCurveYStep(peak);
+  return Math.max(step, Math.ceil(peak / step) * step);
+}
+
+/** The y tick ladder: every step from 0 W to the ceiling, each one labelled. */
+export function powerCurveYSplits(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): number[] {
+  const ceiling = powerCurveCeiling(points, max);
+  const step = powerCurveYStep(powerCurvePeakW(points, max));
   const splits: number[] = [];
-  for (let watts = 0; watts <= ceiling; watts += POWER_CURVE_STEP_W) splits.push(watts);
+  for (let watts = 0; watts <= ceiling; watts += step) splits.push(watts);
   return splits;
 }
 
 /**
- * One x tick label: `1 s`, `10 s`, `1 min`, `10 min` and `60 min` at their
- * durations, null for the other tick marks (the mark stays, the label is
- * suppressed). The unit suffixes are catalogue copy, never literals.
+ * The plotted columns, aligned with uPlot's positional series:
+ * `[durationS…, rideBestPowerW…]` plus the Max column when the Max curve is
+ * drawn (uPlot needs `series.length === data.length`). Missing points are
+ * `null`; nothing is interpolated or padded.
  */
-export function powerCurveTickLabel(seconds: number): string | null {
-  const label = POWER_CURVE_TICK_LABELS[seconds];
-  return label === undefined ? null : `${label.value}${t(label.unit)}`;
+export function powerCurveData(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): PlotData {
+  const rideByDuration = new Map<number, number>();
+  for (const point of points) rideByDuration.set(point.durationS, point.bestPowerW);
+  const maxByDuration = new Map<number, number>();
+  for (const point of max) maxByDuration.set(point.durationS, point.bestPowerW);
+  const durations = [...new Set([...rideByDuration.keys(), ...maxByDuration.keys()])].sort(
+    (a, b) => a - b
+  );
+  const rideColumn = durations.map((duration) => rideByDuration.get(duration) ?? null);
+  if (!powerCurveHasCurve(max)) return [durations, rideColumn];
+  const maxColumn = durations.map((duration) => maxByDuration.get(duration) ?? null);
+  return [durations, rideColumn, maxColumn];
 }
 
-/** A curve duration as the design writes it: `N s` under a minute, `m:ss` from 60 s. */
-export function powerCurveDurationText(seconds: number): string {
-  return seconds < 60
-    ? `${seconds}${t("screens.summary.powerCurve.seconds")}`
-    : formatDuration(seconds * 1000);
+/** The longest duration over both curves, clamped to `[1, 6 h]`. */
+export function powerCurveXMax(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): number {
+  let longest = 0;
+  for (const point of points) {
+    if (point.durationS > longest) longest = point.durationS;
+  }
+  for (const point of max) {
+    if (point.durationS > longest) longest = point.durationS;
+  }
+  return Math.min(POWER_CURVE_MAX_DURATION_S, Math.max(1, longest));
 }
 
 /**
- * The laptop panel's meta line: the covered span of the curve, first – last
- * duration (`1 s – 45:00` on the fixture) joined by the graph's span dash.
- * An empty curve has no span.
+ * The x tick marks: the labelled family durations up to the domain end, plus
+ * the domain end itself when it is not one of them.
  */
-export function powerCurveSpanText(points: readonly PowerCurvePointDto[]): string {
+export function powerCurveXTicks(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): number[] {
+  const xMax = powerCurveXMax(points, max);
+  const ticks = POWER_CURVE_FAMILY_TICKS.filter((duration) => duration <= xMax);
+  if (!ticks.includes(xMax)) ticks.push(xMax);
+  return ticks;
+}
+
+/**
+ * A curve duration as the design writes it: `N s` under a minute, whole hours
+ * as `N h`, everything else `formatDuration` (`01:00`, `45:00`, `1:30:00`).
+ */
+export function powerCurveDurationText(seconds: number): string {
+  if (seconds < 60) return `${seconds}${t("screens.summary.powerCurve.seconds")}`;
+  if (seconds % 3600 === 0) return `${seconds / 3600}${t("screens.summary.powerCurve.hours")}`;
+  return formatDuration(seconds * 1000);
+}
+
+/**
+ * One x tick label: the six family labels (`1 s`, `10 s`, `1 min`, `10 min`,
+ * `1 h`, `6 h`) at their durations, any other tick (the data-derived end
+ * label) as the duration text. The unit suffixes are catalogue copy.
+ */
+export function powerCurveTickLabel(seconds: number): string {
+  const label = POWER_CURVE_TICK_LABELS[seconds];
+  return label === undefined
+    ? powerCurveDurationText(seconds)
+    : `${label.value}${t(label.unit)}`;
+}
+
+/**
+ * The laptop panel's meta line: the covered span of both curves, first – last
+ * duration over the union (`1 s – 6 h` on the fixture) joined by the graph's
+ * span dash. An empty ride curve has no span.
+ */
+export function powerCurveSpanText(
+  points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = []
+): string {
   const first = points[0];
   const last = points.at(-1);
   if (first === undefined || last === undefined) return "";
-  return `${powerCurveDurationText(first.durationS)}${t("screens.summary.graph.spanDash")}${powerCurveDurationText(last.durationS)}`;
+  let low = first.durationS;
+  let high = last.durationS;
+  for (const point of max) {
+    if (point.durationS < low) low = point.durationS;
+    if (point.durationS > high) high = point.durationS;
+  }
+  return `${powerCurveDurationText(low)}${t("screens.summary.graph.spanDash")}${powerCurveDurationText(high)}`;
 }
 
 /**
- * The power curve's uPlot options (design comment): logarithmic x axis fixed
- * to 1 s … 60 min with the standard-duration marks and five labels, linear
- * y axis 0 W … 50 W-rounded ceiling with a labelled gridline every 50 W, one
- * `series.power` line with 3 px point markers, no fill, no smoothing and no
- * hover cursor.
+ * The power curve's uPlot options (issues 551 and 788): logarithmic x axis
+ * over the data-derived `[1, xMax]` domain with the family tick labels plus
+ * the end label, linear y axis 0 W … step ceiling, the `Ride` line
+ * (`series.power`, 2 px, 3 px markers) and — when the Max curve has at least
+ * two points — the `Max` line (`series.aux`, 1.5 px, 8-3 dash, no markers),
+ * no fill, no smoothing and no hover cursor.
  */
 export function powerCurveOptions(
   points: readonly PowerCurvePointDto[],
+  max: readonly PowerCurvePointDto[] = [],
   width: number,
   height: number
 ): PlotOptions {
   const theme = plotTheme();
   const powerAxisTitle = t("screens.summary.graph.powerAxis");
+  const xMax = powerCurveXMax(points, max);
 
   const scales: PlotScales = {
     x: {
       time: false,
       distr: 3,
       log: 10,
-      range: [POWER_CURVE_X_RANGE[0], POWER_CURVE_X_RANGE[1]]
+      range: [1, xMax]
     },
-    power: { range: [0, powerCurveCeiling(points)] }
+    power: { range: [0, powerCurveCeiling(points, max)] }
   };
 
   const axes: PlotAxis[] = [
@@ -161,10 +259,9 @@ export function powerCurveOptions(
       grid: { show: false },
       ticks: { show: true, stroke: theme.axis, width: 1 },
       border: { show: true, stroke: theme.axis },
-      splits: [...POWER_CURVE_SPLITS],
+      splits: powerCurveXTicks(points, max),
       // uPlot's default for a base-10 log scale is `log10AxisValsFilt`, which
-      // would drop some of the 13 custom standard-duration splits; keep every
-      // mark and let the `values` nulls suppress the eight labels.
+      // would drop some of the custom splits; keep every mark.
       filter: (_self, splits) => splits,
       values: (_self, splits) => splits.map((value) => powerCurveTickLabel(value))
     },
@@ -179,9 +276,31 @@ export function powerCurveOptions(
       grid: { show: true, stroke: theme.grid, width: 1 },
       ticks: { show: true, stroke: theme.axis, width: 1 },
       border: { show: true, stroke: theme.axis },
-      splits: powerCurveYSplits(points)
+      splits: powerCurveYSplits(points, max)
     }
   ];
+
+  const rideSeries = {
+    label: powerAxisTitle,
+    scale: "power",
+    stroke: theme.power,
+    width: 2,
+    points: {
+      show: true,
+      size: 3,
+      width: 0,
+      fill: theme.power,
+      stroke: theme.power
+    }
+  };
+  const maxSeries = {
+    label: t("screens.summary.powerCurve.seriesMax"),
+    scale: "power",
+    stroke: theme.aux,
+    width: 1.5,
+    dash: [8, 3],
+    points: { show: false }
+  };
 
   return {
     width: Math.max(1, Math.floor(width)),
@@ -190,21 +309,6 @@ export function powerCurveOptions(
     cursor: { show: false },
     scales,
     axes,
-    series: [
-      {},
-      {
-        label: powerAxisTitle,
-        scale: "power",
-        stroke: theme.power,
-        width: 2,
-        points: {
-          show: true,
-          size: 3,
-          width: 0,
-          fill: theme.power,
-          stroke: theme.power
-        }
-      }
-    ]
+    series: [{}, rideSeries, ...(powerCurveHasCurve(max) ? [maxSeries] : [])]
   };
 }

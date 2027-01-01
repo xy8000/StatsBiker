@@ -360,8 +360,23 @@ test("the power curve card renders directly under the ride graph with the raised
     throw new Error("a chart card has no box");
   }
   expect(Math.round(cardBox.y - (labelBox.y + labelBox.height))).toBe(12);
-  expect(Math.round(graphCardBox.height)).toBe(Math.round(cardBox.height));
-  expect(Math.round(cardBox.height)).toBe(180);
+  // The graph card stays 180 px; the power card carries the legend row, the
+  // plot and the mean-max caption: 8 + 14 + 8 + 164 + 8 + 14 + 8 = 224 px.
+  expect(Math.round(graphCardBox.height)).toBe(180);
+  expect(Math.round(cardBox.height)).toBe(224);
+
+  // The Ride / Max legend above the plot and the caption under it.
+  const legend = card.locator(".sb-screen-summary__power-legend");
+  await expect(legend.locator(".sb-screen-summary__power-legend-item")).toHaveText(["Ride", "Max"]);
+  const swatches = legend.locator(".sb-screen-summary__power-legend-swatch");
+  await expect(swatches).toHaveCount(2);
+  await expect(swatches.nth(0)).toHaveAttribute("data-series", "ride");
+  await expect(swatches.nth(1)).toHaveAttribute("data-series", "max");
+  const legendBox = await legend.boundingBox();
+  const caption = card.locator(".sb-screen-summary__power-caption");
+  await expect(caption).toHaveText("Best average power per duration (mean-max).");
+  if (legendBox === null) throw new Error("power legend has no box");
+  expect(Math.round(legendBox.height)).toBe(14);
 
   // Same raised card: colour and 8 px padding as the ride graph card.
   const cardStyle = await card.evaluate((node) => {

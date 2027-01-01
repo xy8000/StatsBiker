@@ -506,10 +506,68 @@
   min-inline-size: 0;
 }
 
+/* The Ride / Max legend above the power-curve plot and the mean-max helper
+ * line under it (issue 788): caption type 11/400 on the secondary text
+ * colour; the Ride swatch is the solid series.power line, the Max swatch the
+ * 8-3 dash of series.aux (style-guide §10). */
+.sb-screen-summary__power-legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-screen-summary__power-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-summary__power-legend-swatch {
+  inline-size: 16px;
+  block-size: 2px;
+  flex: none;
+}
+
+.sb-screen-summary__power-legend-swatch[data-series="ride"] {
+  background-color: var(--series-power);
+}
+
+.sb-screen-summary__power-legend-swatch[data-series="max"] {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--series-aux) 0 8px,
+    transparent 8px 11px
+  );
+}
+
+.sb-screen-summary__power-caption {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
 /* The power curve's own section in the content column (issue 551): directly
- * under the ride graph's ChartPanel, 16 px apart (the wide-main gap). */
+ * under the ride graph's ChartPanel, 16 px apart (the wide-main gap); the
+ * legend and the caption sit in the same flex column, 8 px from the panel and
+ * inset 16 px like the ChartPanel's own padding (issue 788). */
 .sb-screen-summary__wide-power-curve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   min-inline-size: 0;
+}
+
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__power-legend,
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__power-caption {
+  padding-inline: var(--space-4);
 }
 
 /* The power curve's ChartPanel (Wide) is ≈322 px tall with its 726 x 260

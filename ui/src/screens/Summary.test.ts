@@ -787,28 +787,42 @@ describe("summary power curve card (issue 551, DATA-15, design comment 2026-12-2
     expect(axes[0]?.label).toBe("Duration");
     expect(axes[1]?.label).toBe("Power (W)");
 
-    // x logarithmic and fixed to 1 s … 60 min — never auto-scaled to the ride.
-    expect(plot.options.scales?.x).toEqual({ time: false, distr: 3, log: 10, range: [1, 3600] });
-    // y linear from 0 W to the 50 W-rounded ceiling (207 W ⇒ 250 W).
-    expect(plot.options.scales?.power?.range).toEqual([0, 250]);
-    expect(axes[1]?.splits).toEqual([0, 50, 100, 150, 200, 250]);
+    // x logarithmic over the data-derived 1 s … 6 h domain (the Max curve
+    // reaches 21 600 s), ticked at the six family durations.
+    expect(plot.options.scales?.x).toEqual({ time: false, distr: 3, log: 10, range: [1, 21600] });
+    expect(axes[0]?.splits).toEqual([1, 10, 60, 600, 3600, 21600]);
+    // y linear from 0 W to the 100 W step ceiling (Max peak 320 W ⇒ 400 W).
+    expect(plot.options.scales?.power?.range).toEqual([0, 400]);
+    expect(axes[1]?.splits).toEqual([0, 100, 200, 300, 400]);
     expect(axes[1]?.grid?.show).toBe(true);
     expect(axes[0]?.grid?.show).toBe(false);
 
-    // One series only: series.power, 2 px, 3 px markers, no fill, no cursor.
-    expect(plot.options.series.map((series) => series.scale)).toEqual([undefined, "power"]);
+    // Ride + Max: series.power (2 px, 3 px markers) and series.aux (1.5 px,
+    // 8-3 dash, no markers), no fill, no cursor, no uPlot legend.
+    expect(plot.options.series.map((series) => series.scale)).toEqual([
+      undefined,
+      "power",
+      "power"
+    ]);
     expect(plot.options.series[1]?.width).toBe(2);
     expect(plot.options.series[1]?.points).toMatchObject({ show: true, size: 3 });
     expect(plot.options.series[1]?.fill).toBeUndefined();
+    expect(plot.options.series[2]?.width).toBe(1.5);
+    expect(plot.options.series[2]?.dash).toEqual([8, 3]);
+    expect(plot.options.series[2]?.points).toMatchObject({ show: false });
     expect(plot.options.cursor?.show).toBe(false);
     expect(plot.options.legend?.show).toBe(false);
 
-    // The plotted values equal the DTO points: no recompute, no extrapolation
-    // past the last point and no zero padding up to 60 min.
-    expect(plot.data[0]).toEqual(fixture.powerCurve.map((point) => point.durationS));
-    expect(plot.data[1]).toEqual(fixture.powerCurve.map((point) => point.bestPowerW));
-    expect(plot.data[0]).toHaveLength(12);
-    expect(plot.data[0]).not.toContain(3600);
+    // The plotted columns equal the DTO points: the ride's 16 durations plus
+    // the Max curve's longer ladder, null past the ride's own end.
+    expect(plot.data[0]).toEqual(fixture.powerCurveMax.map((point) => point.durationS));
+    expect(plot.data[1]).toEqual([
+      ...fixture.powerCurve.map((point) => point.bestPowerW),
+      ...Array(fixture.powerCurveMax.length - fixture.powerCurve.length).fill(null)
+    ]);
+    expect(plot.data[2]).toEqual(fixture.powerCurveMax.map((point) => point.bestPowerW));
+    expect(plot.data[0]).toHaveLength(23);
+    expect(plot.data[0]?.[22]).toBe(21600);
 
     expect(plot.options.width).toBe(SUMMARY_GRAPH_FALLBACK_WIDTH);
     expect(plot.options.height).toBe(SUMMARY_GRAPH_HEIGHT);
@@ -835,7 +849,8 @@ describe("summary power curve card (issue 551, DATA-15, design comment 2026-12-2
         powerCurve: [
           { durationS: 60, bestPowerW: 185 },
           { durationS: 120, bestPowerW: 182 }
-        ]
+        ],
+        powerCurveMax: []
       })
     );
     expect(two.querySelector(".sb-screen-summary__power-curve")).not.toBeNull();
@@ -844,7 +859,51 @@ describe("summary power curve card (issue 551, DATA-15, design comment 2026-12-2
     if (curve === undefined) throw new Error("two-point curve plot not created");
     expect(curve.data[0]).toEqual([60, 120]);
     expect(curve.data[1]).toEqual([185, 182]);
+    expect(curve.data).toHaveLength(2);
     expect(curve.options.scales?.power?.range).toEqual([0, 200]);
+    // No Max curve: no legend row in the card.
+    expect(two.querySelector(".sb-screen-summary__power-legend")).toBeNull();
+  });
+
+  it("puts the Ride / Max legend above the plot and the mean-max caption under it", async () => {
+    const screen = await renderDto(fixtureDto());
+    const card = screen.querySelector(".sb-screen-summary__power-curve-card");
+    const children = [...(card?.children ?? [])];
+    expect(children.map((child) => child.className)).toEqual([
+      "sb-screen-summary__power-legend",
+      "sb-screen-summary__power-plot",
+      "sb-screen-summary__power-caption"
+    ]);
+    const legend = children[0] as HTMLUListElement;
+    expect(legend.tagName).toBe("UL");
+    const items = [...legend.querySelectorAll("li.sb-screen-summary__power-legend-item")];
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.textContent)).toEqual(["Ride", "Max"]);
+    const swatches = [...legend.querySelectorAll(".sb-screen-summary__power-legend-swatch")];
+    expect(swatches.map((swatch) => swatch.getAttribute("data-series"))).toEqual(["ride", "max"]);
+    expect(swatches.every((swatch) => swatch.getAttribute("aria-hidden") === "true")).toBe(true);
+    const caption = children[2] as HTMLParagraphElement;
+    expect(caption.tagName).toBe("P");
+    expect(caption.textContent).toBe(t("screens.summary.powerCurve.caption"));
+    expect(caption.textContent).toContain("Best average power per duration");
+  });
+
+  it("omits the legend when the Max curve is empty or the field is absent, keeping the caption", async () => {
+    const empty = await renderDto(withDto({ powerCurveMax: [] }));
+    const emptyCard = empty.querySelector(".sb-screen-summary__power-curve-card");
+    expect([...(emptyCard?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-summary__power-plot",
+      "sb-screen-summary__power-caption"
+    ]);
+    expect(empty.querySelector(".sb-screen-summary__power-legend")).toBeNull();
+    expect(plots[1]?.data).toHaveLength(2);
+
+    const missing = fixtureDto();
+    delete (missing as Partial<SummaryDto>).powerCurveMax;
+    const bare = await renderDto(missing);
+    expect(bare.querySelector(".sb-screen-summary__power-legend")).toBeNull();
+    expect(bare.querySelector(".sb-screen-summary__power-caption")).not.toBeNull();
+    expect(plots[1]?.data).toHaveLength(2);
   });
 
   it("mounts the power curve as a ChartPanel (Wide) directly under the graph panel with the covered span as meta", async () => {
@@ -871,20 +930,46 @@ describe("summary power curve card (issue 551, DATA-15, design comment 2026-12-2
     const panel = panels[1];
     expect(panel?.getAttribute("data-bp")).toBe("wide");
     expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Power curve");
-    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe("1 s – 45:00");
+    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe("1 s – 6 h");
     expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
     const plotEl = panel?.querySelector(".sb-screen-summary__power-plot");
     expect(plotEl?.getAttribute("data-series")).toBe("power");
     expect(plotEl?.getAttribute("aria-label")).toBe("Power curve");
 
-    // The wide plot: 726 x 260 (half the graph's 520), 12 DTO points.
+    // The wide section holds the legend, the panel and the caption in order.
+    const section = screen.querySelector(".sb-screen-summary__wide-power-curve");
+    expect([...(section?.children ?? [])].map((child) => child.className || child.tagName)).toEqual([
+      "sb-screen-summary__power-legend",
+      "sb-screen-summary__wide-power-panel sb-chart-panel",
+      "sb-screen-summary__power-caption"
+    ]);
+
+    // The wide plot: 726 x 260 (half the graph's 520), 23 DTO points.
     expect(plots).toHaveLength(2);
     const curve = plots.find((plot) => plot.options.height === POWER_CURVE_WIDE_HEIGHT);
     if (curve === undefined) throw new Error("no wide power curve plot");
     expect(curve.options.width).toBe(POWER_CURVE_WIDE_FALLBACK_WIDTH);
     expect(curve.target).toBe(plotEl);
-    expect(curve.data[0]).toHaveLength(12);
-    expect(curve.data[0]?.[11]).toBe(2700);
+    expect(curve.data[0]).toHaveLength(23);
+    expect(curve.data[0]?.[22]).toBe(21600);
+  });
+
+  it("omits the wide legend when the Max curve is empty, keeping the caption and the ride span", async () => {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    screen.wide = true;
+    document.body.append(screen);
+    screen.dto = withDto({ powerCurveMax: [] });
+    await flush();
+    const section = screen.querySelector(".sb-screen-summary__wide-power-curve");
+    expect([...(section?.children ?? [])].map((child) => child.className || child.tagName)).toEqual([
+      "sb-screen-summary__wide-power-panel sb-chart-panel",
+      "sb-screen-summary__power-caption"
+    ]);
+    expect(screen.querySelector(".sb-screen-summary__power-legend")).toBeNull();
+    const panel = screen.querySelector(".sb-screen-summary__wide-power-panel");
+    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe("1 s – 50:00");
+    const curve = plots.find((plot) => plot.options.height === POWER_CURVE_WIDE_HEIGHT);
+    expect(curve?.data).toHaveLength(2);
   });
 
   it("attaches no power-curve panel on the laptop for an empty curve", async () => {

@@ -184,6 +184,8 @@ describe("issue 547 one blue for the table band and the ride-graph power trace",
     // The one chart seam: uPlot colours arrive resolved from the custom property.
     const uplot = readRepo("ui/src/ride/uplot.ts");
     expect(uplot).toContain('power: cssToken("--series-power"');
+    // The power curve's Max line reads series.aux through the same seam.
+    expect(uplot).toContain('aux: cssToken("--series-aux"');
     // The live graph and the finished-ride graph both paint through that seam.
     const rideGraph = readRepo("ui/src/ride/RideGraph.ts");
     expect((rideGraph.match(/stroke: theme\.power/g) ?? []).length).toBeGreaterThanOrEqual(2);
@@ -211,9 +213,11 @@ describe("issue 547 one blue for the table band and the ride-graph power trace",
       const surface = generatedToken(attr, "--color-bg-surface");
       const canvas = generatedToken(attr, "--color-bg-canvas");
       const target = generatedToken(attr, "--series-target");
+      const aux = generatedToken(attr, "--series-aux");
       // §10: every series keeps 4.48:1 against the surface; §2 rule 2: a
       // graphical object keeps 3:1 against what it actually sits on.
       expect(contrast(power, surface), `${theme} power on surface`).toBeGreaterThanOrEqual(4.48);
+      expect(contrast(aux, surface), `${theme} aux on surface`).toBeGreaterThanOrEqual(4.48);
       expect(contrast(power, canvas), `${theme} power on canvas`).toBeGreaterThanOrEqual(3);
       expect(contrast(target, canvas), `${theme} target on canvas`).toBeGreaterThanOrEqual(3);
       // The two blues of one chart stay apart (and target stays dashed, §10 rule 2).

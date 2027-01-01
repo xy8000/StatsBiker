@@ -47,6 +47,7 @@ export interface PlotTheme {
   readonly grid: string;
   readonly axis: string;
   readonly power: string;
+  readonly aux: string;
   readonly heartRate: string;
   readonly target: string;
 }
@@ -78,6 +79,7 @@ export function plotTheme(): PlotTheme {
     grid: cssToken("--color-data-grid", "GrayText"),
     axis: cssToken("--color-border-strong", "GrayText"),
     power: cssToken("--series-power", "CanvasText"),
+    aux: cssToken("--series-aux", "CanvasText"),
     heartRate: cssToken("--series-hr", "CanvasText"),
     target: cssToken("--series-target", "CanvasText")
   };

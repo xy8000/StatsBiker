@@ -962,16 +962,21 @@ export const strings = {
         spanDot: " · ",
         spanDash: " – "
       },
-      // The power-curve card on the finished-ride page (issue #551 design
-      // comment, 2026-12-29; DATA-15): the overline, the x-axis title and the
-      // two unit suffixes the x tick labels (`1 s`, `10 s`, `1 min`,
-      // `10 min`, `60 min`) and the covered span (`1 s – 45:00`) are built
-      // from — no literal unit string in the screen or the chart builder.
+      // The power-curve card on the finished-ride page (issues #551 and #788;
+      // DATA-15): the overline, the x-axis title, the unit suffixes the x tick
+      // labels (`1 s`, `10 s`, `1 min`, `10 min`, `1 h`, `6 h`) and the
+      // covered span (`1 s – 6 h`) are built from, the Ride / Max legend
+      // words and the mean-max helper line — no literal copy in the screen or
+      // the chart builder.
       powerCurve: {
         label: "Power curve",
         durationAxis: "Duration",
         seconds: " s",
-        minutes: " min"
+        minutes: " min",
+        hours: " h",
+        seriesRide: "Ride",
+        seriesMax: "Max",
+        caption: "Best average power per duration (mean-max)."
       },
       devicesUsed: "Devices used",
       deviceRole: {

@@ -483,6 +483,34 @@ describe("ride-details block and L11 actions on the one ride screen (UI-27, v0.1
     );
   });
 
+  it(`${SUMMARY_CSS} draws the Ride / Max legend and the mean-max caption (issue 788)`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-legend\s*\{[^}]*display:\s*flex[^}]*gap:\s*var\(--space-4\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-legend-item\s*\{[^}]*font-size:\s*var\(--type-caption\)[^}]*color:\s*var\(--color-text-secondary\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-legend-swatch\s*\{[^}]*inline-size:\s*16px[^}]*block-size:\s*2px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-legend-swatch\[data-series="ride"\]\s*\{[^}]*background-color:\s*var\(--series-power\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-legend-swatch\[data-series="max"\]\s*\{[^}]*repeating-linear-gradient[\s\S]*var\(--series-aux\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__power-caption\s*\{[^}]*font-size:\s*var\(--type-caption\)[^}]*color:\s*var\(--color-text-secondary\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-power-curve\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*var\(--space-2\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary\[data-layout="wide"\]\s+\.sb-screen-summary__power-legend,\s*\.sb-screen-summary\[data-layout="wide"\]\s+\.sb-screen-summary__power-caption\s*\{[^}]*padding-inline:\s*var\(--space-4\)/
+    );
+  });
+
   it("mounts the detail graph at the frame's 520 px on the wide ride screen", () => {
     const graphCss = stripComments(readCss("src/ride/RideGraph.css"));
     expect(graphCss).toMatch(
