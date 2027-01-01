@@ -2063,6 +2063,88 @@ describe("app shell system back (issue 437)", () => {
   });
 });
 
+describe("back origin across the Error reports detour (issue 757)", () => {
+  it("keeps Settings as the diagnostics origin: Settings → Diagnostics → Error reports → Back → Diagnostics → Back → Settings", async () => {
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+
+    click(shell.querySelector(".sb-screen-settings .sb-screen-settings__diagnostics"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    const errorRow = shell.querySelector(
+      "sb-screen-diagnostics .sb-screen-diagnostics__error-row"
+    );
+    expect(errorRow?.getAttribute("data-kind")).toBe("errorReports");
+    click(errorRow);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("errorReports");
+    expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
+
+    click(
+      shell.querySelector(
+        "sb-screen-error-reports sb-screen-header-phone .sb-screen-header-phone__back"
+      )
+    );
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    // The Error reports detour did not overwrite the diagnostics origin.
+    click(
+      shell.querySelector(
+        "sb-screen-diagnostics sb-screen-header-phone .sb-screen-header-phone__back"
+      )
+    );
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+    shell.remove();
+    await flush();
+  });
+
+  it("system back walks the same edges: Settings → Diagnostics → Error reports → back → Diagnostics → back → Settings", async () => {
+    const back = fakeSystemBack();
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+
+    click(shell.querySelector(".sb-screen-settings .sb-screen-settings__diagnostics"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    click(shell.querySelector("sb-screen-diagnostics .sb-screen-diagnostics__error-row"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("errorReports");
+
+    back.press();
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    back.press();
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    shell.remove();
+    await flush();
+  });
+});
+
 describe("back origin across the audit-log detour (issue 409)", () => {
   const pressBack = (shell: SbAppShell): void => {
     shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));

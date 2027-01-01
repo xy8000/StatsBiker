@@ -191,6 +191,32 @@ describe("back edges on a direct boot (no origin known)", () => {
       expect(direct.route).toBe(expected);
     });
   }
+
+  it("returns to home after a direct diagnostics → errorReports detour (issue 757)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const direct = directBoot("diagnostics");
+    await flush();
+    expect(direct.route).toBe("diagnostics");
+
+    const errorRow = direct.querySelector(
+      "sb-screen-diagnostics .sb-screen-diagnostics__error-row"
+    );
+    expect(errorRow).not.toBeNull();
+    errorRow?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flush();
+    expect(direct.route).toBe("errorReports");
+
+    // No origin was recorded on the direct boot: the detour must not invent one.
+    act(direct, { name: "back" });
+    await flush();
+    expect(direct.route).toBe("diagnostics");
+
+    act(direct, { name: "back" });
+    await flush();
+    expect(direct.route).toBe("home");
+    direct.remove();
+    await flush();
+  });
 });
 
 describe("wide chrome writers — driven by a stub screen module", () => {

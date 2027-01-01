@@ -553,9 +553,10 @@ export class SbAppShell extends SbElement {
   // The diagnostics screen's back edge (UI-45): Settings when entered through
   // its entry (`#diagnosticsOrigin`, home when unknown — the settings rule).
   #diagnosticsOrigin: RouteName | null = null;
-  // The Error reports screen's back edge (PLT-25): Diagnostics, Settings or
-  // the failed-start state when entered from one (`#errorReportsOrigin`, home
-  // when unknown).
+  // The Error reports screen's back edge (PLT-25): Diagnostics when entered
+  // through its row (`#errorReportsOrigin`, home when unknown). The
+  // failed-start entry does not walk this origin: back while the error state
+  // shows closes it to Home with a fresh boot (issue 463).
   #errorReportsOrigin: RouteName | null = null;
   // The setup screen's back edge (UI-47, PLT-21): Settings when re-opened
   // through its card, Home on the first-run entry (`#setupOrigin`, home when
@@ -684,12 +685,16 @@ export class SbAppShell extends SbElement {
         return;
       case "diagnostics":
         // The diagnostics screen remembers where it was opened from (Settings;
-        // UI-45, the settings rule).
-        this.#diagnosticsOrigin = origin;
+        // UI-45, the settings rule). Returning from the Error reports screen is
+        // not a new origin (issue 757): `errorReports`' back edge lands on
+        // `diagnostics`, so the surface keeps the origin it was entered from and
+        // Back walks Settings → Diagnostics → Error reports → Diagnostics →
+        // Settings instead of looping.
+        if (origin !== "errorReports") this.#diagnosticsOrigin = origin;
         return;
       case "errorReports":
         // The Error reports screen remembers where it was opened from (Diagnostics,
-        // Settings, or the startup-failure state; PLT-25).
+        // or the failed-start state; PLT-25).
         this.#errorReportsOrigin = origin;
         return;
       case "setup":

@@ -1013,6 +1013,42 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
   });
 
+  it("keeps Settings as the diagnostics origin across the wide Error reports detour (issue 757)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    await flush();
+    await flush();
+
+    click(shell.querySelector("sb-laptop-shell sb-screen-settings .sb-screen-settings__diagnostics"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    click(shell.querySelector("sb-laptop-shell sb-screen-diagnostics .sb-screen-diagnostics__error-row"));
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("errorReports");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-error-reports")).not.toBeNull();
+
+    click(shell.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("diagnostics");
+
+    // The Error reports detour did not overwrite the diagnostics origin.
+    click(shell.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__back") ?? null);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("settings");
+    shell.remove();
+    await flush();
+  });
+
   it("renders the setup screen wide inside the LaptopShell from the Settings card and completes with the footer Continue (UI-47)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "setup-rows", route: "settings" });
