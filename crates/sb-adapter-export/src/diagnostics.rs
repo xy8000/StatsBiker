@@ -414,6 +414,88 @@ mod tests {
         }
     }
 
+    /// Issue 756: the three new entry groups (platform, process, startup and
+    /// one `startup_stage` per trail step) render the same ordered fields in
+    /// both export formats (DEV-10 parity).
+    #[test]
+    fn the_platform_process_and_startup_entries_render_the_same_in_both_formats() {
+        let entries = vec![
+            diagnostics_report_entry(
+                "platform",
+                vec![
+                    ("shell", "phone".to_owned()),
+                    ("os", "android".to_owned()),
+                    ("osRelease", "Android 15 (API 35)".to_owned()),
+                    ("arch", "aarch64".to_owned()),
+                    ("deviceModel", "Pixel 9".to_owned()),
+                ],
+            ),
+            diagnostics_report_entry(
+                "process",
+                vec![
+                    ("pid", "12345".to_owned()),
+                    ("uptimeMs", "341000".to_owned()),
+                ],
+            ),
+            diagnostics_report_entry(
+                "startup",
+                vec![
+                    ("state", "opening".to_owned()),
+                    ("stage", "store-lock-wait".to_owned()),
+                    ("elapsedMs", "19820".to_owned()),
+                ],
+            ),
+            diagnostics_report_entry(
+                "startup_stage",
+                vec![
+                    ("name", "store-lock-wait".to_owned()),
+                    ("atMs", "2".to_owned()),
+                ],
+            ),
+        ];
+        let from_text = parse_text(&to_text(&entries)).expect("the text report parses");
+        let json: serde_json::Value = serde_json::from_str(&to_json(&entries)).expect("valid JSON");
+        let json_entries = json["entries"].as_array().expect("an entries array");
+        let mut from_json: Vec<ParsedReportEntry> = json_entries
+            .iter()
+            .map(|entry| {
+                let mut fields: Vec<(String, String)> = entry["fields"]
+                    .as_object()
+                    .expect("a fields object")
+                    .iter()
+                    .map(|(key, value)| {
+                        (
+                            key.clone(),
+                            value.as_str().expect("a string value").to_owned(),
+                        )
+                    })
+                    .collect();
+                fields.sort();
+                ParsedReportEntry {
+                    entry: entry["entry"].as_str().expect("an entry word").to_owned(),
+                    fields,
+                }
+            })
+            .collect();
+        let mut sorted_text: Vec<ParsedReportEntry> = from_text
+            .iter()
+            .map(|entry| {
+                let mut fields = entry.fields.clone();
+                fields.sort();
+                ParsedReportEntry {
+                    entry: entry.entry.clone(),
+                    fields,
+                }
+            })
+            .collect();
+        sorted_text.sort_by(|a, b| a.entry.cmp(&b.entry).then_with(|| a.fields.cmp(&b.fields)));
+        from_json.sort_by(|a, b| a.entry.cmp(&b.entry).then_with(|| a.fields.cmp(&b.fields)));
+        assert_eq!(
+            from_json, sorted_text,
+            "both formats carry the same entries — DEV-10 parity"
+        );
+    }
+
     #[test]
     fn an_empty_report_has_an_empty_header_in_both_formats() {
         assert_eq!(

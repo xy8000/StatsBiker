@@ -100,21 +100,10 @@ impl ErrorReportsState {
     /// carry; a start that finished calls nothing here. A port failure is a
     /// loud, non-retryable error (the shell's error state stays on screen).
     pub fn record_boot_failure(&self, failure: &BootFailureDto) -> Result<(), ErrorDto> {
-        let boot = sb_app::BootFailure {
-            message: failure.message.clone(),
-            action: failure.action.clone(),
-            route: failure.route.clone(),
-            version: failure.version.clone(),
-            time: failure.time.clone(),
-            phases: failure
-                .phases
-                .iter()
-                .map(|phase| sb_app::BootPhase {
-                    name: phase.name.clone(),
-                    at_ms: phase.at_ms,
-                })
-                .collect(),
-        };
+        let host = crate::build_info::host_facts();
+        let process = crate::build_info::process_facts();
+        let startup = crate::build_info::startup_facts();
+        let boot = boot_failure_from_dto(failure, &host, &process, startup.as_ref());
         let epoch = sb_adapter_export::error_reports::epoch_ms(SystemTime::now());
         sb_app::record_boot_failure(self.port.as_ref(), epoch, &boot)
             .map(|_| ())
@@ -172,6 +161,41 @@ fn app_error(error: &sb_app::AppError) -> ErrorDto {
     ErrorDto::from(error)
 }
 
+/// Map the UI's failed-start payload onto the report model (issue 756): the
+/// six UI fields, the five optional error-context fields and the host, build,
+/// process and startup facts the shell edge read. Pure — the caller hands in
+/// the facts so the mapping is tested with explicit inputs.
+pub(crate) fn boot_failure_from_dto(
+    failure: &BootFailureDto,
+    host: &sb_app::HostFacts,
+    process: &sb_app::ProcessFacts,
+    startup: Option<&sb_app::StartupFacts>,
+) -> sb_app::BootFailure {
+    sb_app::BootFailure {
+        message: failure.message.clone(),
+        action: failure.action.clone(),
+        route: failure.route.clone(),
+        version: failure.version.clone(),
+        time: failure.time.clone(),
+        phases: failure
+            .phases
+            .iter()
+            .map(|phase| sb_app::BootPhase {
+                name: phase.name.clone(),
+                at_ms: phase.at_ms,
+            })
+            .collect(),
+        retryable: failure.retryable,
+        reason: failure.reason.clone(),
+        copy_key: failure.copy_key.clone(),
+        boot_attempts: failure.boot_attempts,
+        boot_elapsed_ms: failure.boot_elapsed_ms,
+        host: Some(host.clone()),
+        process: Some(process.clone()),
+        startup: startup.cloned(),
+    }
+}
+
 fn message_error(message: impl Into<String>) -> ErrorDto {
     ErrorDto {
         reason: None,
@@ -187,6 +211,22 @@ mod tests {
     use sb_ipc::BootPhaseDto;
     use sb_ports::{ERROR_KIND_RUST_PANIC, ERROR_KIND_START_ERROR, ErrorReportFile};
     use sb_testkit::InMemoryErrorReports;
+
+    fn empty_boot_dto() -> BootFailureDto {
+        BootFailureDto {
+            message: String::new(),
+            action: String::new(),
+            route: String::new(),
+            version: String::new(),
+            time: String::new(),
+            phases: Vec::new(),
+            retryable: None,
+            reason: None,
+            copy_key: None,
+            boot_attempts: None,
+            boot_elapsed_ms: None,
+        }
+    }
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -367,6 +407,8 @@ mod tests {
                     at_ms: 20_440,
                 },
             ],
+
+            ..empty_boot_dto()
         };
         state
             .record_boot_failure(&failure)
@@ -430,5 +472,141 @@ mod tests {
             .export(None, "/tmp/sb-error-store-never-written.txt")
             .expect_err("the export fails");
         assert!(export.message.contains("unreadable"));
+    }
+
+    /// Issue 756: the mapping from the UI payload and the shell-edge facts to
+    /// the report model is pure and explicit — the five error-context fields
+    /// and the host/build/process/startup facts land unchanged.
+    #[test]
+    fn issue756_the_boot_failure_mapping_carries_the_context_and_shell_facts() {
+        let dto = BootFailureDto {
+            message: "the store is still opening — another StatsBiker window may be using it"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.31".to_owned(),
+            time: "2027-01-01T14:15:08.968Z".to_owned(),
+            phases: vec![BootPhaseDto {
+                name: "js-boot-entry".to_owned(),
+                at_ms: 123,
+            }],
+            retryable: Some(true),
+            reason: Some("storeStillOpening".to_owned()),
+            copy_key: Some("app.error.stillOpening".to_owned()),
+            boot_attempts: Some(4),
+            boot_elapsed_ms: Some(24_890),
+        };
+        let host = sb_app::HostFacts {
+            shell: "phone".to_owned(),
+            os: "android".to_owned(),
+            os_release: "Android 15 (API 35)".to_owned(),
+            arch: "aarch64".to_owned(),
+            device_model: "Pixel 9".to_owned(),
+            build_commit: "5d7b9b93".to_owned(),
+        };
+        let process = sb_app::ProcessFacts {
+            pid: 12_345,
+            uptime_ms: 341_000,
+        };
+        let startup = sb_app::StartupFacts {
+            state: "opening".to_owned(),
+            stage: "store-lock-wait".to_owned(),
+            elapsed_ms: 19_820,
+            stages: vec![
+                sb_app::StartupStage {
+                    name: "worker-started".to_owned(),
+                    at_ms: 0,
+                },
+                sb_app::StartupStage {
+                    name: "store-lock-wait".to_owned(),
+                    at_ms: 2,
+                },
+            ],
+        };
+        let mapped = boot_failure_from_dto(&dto, &host, &process, Some(&startup));
+        assert_eq!(mapped.message, dto.message);
+        assert_eq!(mapped.action, "capabilities");
+        assert_eq!(mapped.retryable, Some(true));
+        assert_eq!(mapped.reason.as_deref(), Some("storeStillOpening"));
+        assert_eq!(mapped.copy_key.as_deref(), Some("app.error.stillOpening"));
+        assert_eq!(mapped.boot_attempts, Some(4));
+        assert_eq!(mapped.boot_elapsed_ms, Some(24_890));
+        assert_eq!(mapped.host.as_ref(), Some(&host));
+        assert_eq!(mapped.process.as_ref(), Some(&process));
+        assert_eq!(mapped.startup.as_ref(), Some(&startup));
+        assert_eq!(mapped.phases.len(), 1);
+
+        // Without a shell start the startup group is absent and the text
+        // carries no start line.
+        let no_start = boot_failure_from_dto(&dto, &host, &process, None);
+        assert_eq!(no_start.startup, None);
+        let text = sb_app::boot_failure_report(1_798_812_908_977, &no_start);
+        assert!(!text.contains("startState:"));
+        assert!(text.contains("shell: phone\n"));
+    }
+
+    /// Issue 756: a boot failure recorded on the live path carries the shell's
+    /// own platform, build and process facts and the startup state line, and
+    /// none of those lines carries a path.
+    #[test]
+    fn issue756_the_recorded_report_carries_shell_facts_and_no_path() {
+        let port = InMemoryErrorReports::new(vec![]);
+        let state = ErrorReportsState::new(Arc::new(port));
+        let failure = BootFailureDto {
+            message: "the store is still opening — another StatsBiker window may be using it"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.31".to_owned(),
+            time: "2027-01-01T14:15:08.968Z".to_owned(),
+            phases: vec![],
+            ..empty_boot_dto()
+        };
+        state
+            .record_boot_failure(&failure)
+            .expect("the failure records");
+        let answer = state.read().expect("the read answers");
+        let text = &answer.reports[0].text;
+        for line_start in [
+            "shell: ",
+            "os: ",
+            "osRelease: ",
+            "arch: ",
+            "buildCommit: ",
+            "pid: ",
+            "processUptimeMs: ",
+        ] {
+            let line = text
+                .lines()
+                .find(|line| line.starts_with(line_start))
+                .unwrap_or_else(|| panic!("missing {line_start} line in:\n{text}"));
+            // The OS release word can name a distribution ("Debian GNU/Linux"),
+            // so only a filesystem path is refused there; the other lines carry
+            // fixed words, numbers or a commit sha and no slash at all.
+            if text_contains_path_like(line) {
+                panic!("a path in {line_start}: {line}");
+            }
+            if line_start != "osRelease: " {
+                assert!(!line.contains('/'), "no path in {line_start}: {line}");
+            }
+        }
+        // The shell's own facts are non-empty words.
+        assert!(text.contains("os: "));
+        assert!(!text.contains("os: \n"), "the OS word is present");
+        assert!(!text.contains("arch: \n"), "the arch word is present");
+        assert!(!text.contains("pid: \n"), "the pid is present");
+        assert!(
+            !text.contains("buildCommit: \n"),
+            "the commit word is present"
+        );
+    }
+
+    /// A filesystem path looks like an absolute path token (`/x`, `/home/...`)
+    /// or a `~/` prefix — never the distribution name in an OS release word.
+    fn text_contains_path_like(line: &str) -> bool {
+        let value = line.split_once(':').map(|(_, value)| value).unwrap_or(line);
+        value
+            .split_whitespace()
+            .any(|word| word.starts_with('/') || word.starts_with("~/"))
     }
 }

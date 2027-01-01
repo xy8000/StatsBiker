@@ -159,6 +159,12 @@ fn stable_value(key: &str, value: String) -> String {
         assert!(bytes > 0, "the free space is read, never a zero");
         return "<free>".to_owned();
     }
+    // Issue 756: `uptimeMs` is the live process uptime, so the second export
+    // reads a slightly later number; it must still be a millisecond count.
+    if key == "uptimeMs" {
+        let _ms: u64 = value.parse().expect("uptimeMs is a millisecond count");
+        return "<uptime>".to_owned();
+    }
     value
 }
 
@@ -311,8 +317,34 @@ fn a_fresh_shell_answers_diagnostics_and_exports_both_formats_with_parity() {
         from_text, from_json,
         "both exports carry the same entries — DEV-10 parity"
     );
-    assert_eq!(from_json[0].fields[0].1, env!("CARGO_PKG_VERSION"));
-    assert_eq!(from_json[1].fields[0].1, CURRENT_SCHEMA_VERSION.to_string());
+    assert_eq!(
+        from_json[0]
+            .fields
+            .iter()
+            .find(|(key, _)| key == "version")
+            .map(|(_, value)| value.as_str()),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        from_json[0]
+            .fields
+            .iter()
+            .find(|(key, _)| key == "commit")
+            .map(|(_, value)| value.as_str()),
+        Some(option_env!("GITHUB_SHA").unwrap_or("unknown"))
+    );
+    assert_eq!(from_json[1].entry, "platform");
+    assert_eq!(
+        from_json[1]
+            .fields
+            .iter()
+            .find(|(key, _)| key == "shell")
+            .map(|(_, value)| value.as_str()),
+        Some("laptop")
+    );
+    assert_eq!(from_json[2].entry, "process");
+    assert_eq!(from_json[3].entry, "startup");
+    assert_eq!(from_json[4].fields[0].1, CURRENT_SCHEMA_VERSION.to_string());
     assert!(text_str.starts_with("# statsbiker diagnostics report v1\n"));
     assert!(text_str.contains("capability\trow=ble\tstate=available"));
     assert!(text_str.contains("capability\trow=backgroundRecording\tstate=allowed"));

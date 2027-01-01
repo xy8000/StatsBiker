@@ -486,6 +486,14 @@ fn state_of(
         .map_or(OsState::Denied, OsState::from_word)
 }
 
+/// Read a no-argument `-> String` static method of `Probe` (issue 756: the OS
+/// release and the device model); a failed call is the empty string.
+fn string_answer(
+    call: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<String>,
+) -> String {
+    with_probe(call).unwrap_or_default()
+}
+
 impl AndroidBridge for JniBridge {
     fn api_level(&self) -> u32 {
         let level = with_probe(|env, class| {
@@ -494,6 +502,34 @@ impl AndroidBridge for JniBridge {
         })
         .unwrap_or(0);
         u32::try_from(level).unwrap_or(0)
+    }
+
+    fn os_release(&self) -> String {
+        string_answer(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("osRelease"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
+    }
+
+    fn device_model(&self) -> String {
+        string_answer(|env, class| {
+            let answer = env.call_static_method(
+                class,
+                jni_str!("deviceModel"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let object = answer.l()?;
+            let text: JString = env.cast_local::<JString>(object)?;
+            text.try_to_string(env)
+        })
     }
 
     fn permission_state(&self, permission: &str) -> OsState {

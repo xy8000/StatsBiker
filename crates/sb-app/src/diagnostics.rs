@@ -155,6 +155,59 @@ pub struct DiagnosticsView {
     /// One measurement per linked peer (issue 698): diagnostics-export only
     /// (NFR-55 exception).
     pub cluster_links: Vec<ClusterPeerLinkView>,
+    /// The host, build, process and startup facts the shell edge read
+    /// (issue 756): platform, build commit, pid, process uptime and the shell
+    /// start stage trail. Plain words only — no path, no secret, no ride data.
+    pub context: DiagnosticsContext,
+}
+
+/// The host and build facts of this process (issue 756): the shell kind
+/// (`laptop` | `phone`), the OS, its release, the architecture, the device
+/// model and the build commit. Read at the shell edge; no path and no secret.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HostFacts {
+    pub shell: String,
+    pub os: String,
+    pub os_release: String,
+    pub arch: String,
+    pub device_model: String,
+    pub build_commit: String,
+}
+
+/// The process facts (issue 756): the process id and its uptime in
+/// milliseconds since the shared shell's entry — not kernel uptime.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProcessFacts {
+    pub pid: u32,
+    pub uptime_ms: u64,
+}
+
+/// One stage mark of the shell start trail (issue 755, issue 756): the stage
+/// word and the monotonic ms since the startup worker started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupStage {
+    pub name: String,
+    pub at_ms: u64,
+}
+
+/// The latest shell start's progress (issue 755, issue 756): the state word
+/// (`opening` | `ready` | `failed`), the current stage word, the ms since the
+/// worker started and the deduped stage trail.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StartupFacts {
+    pub state: String,
+    pub stage: String,
+    pub elapsed_ms: u64,
+    pub stages: Vec<StartupStage>,
+}
+
+/// The host, build, process and startup facts the shell edge hands to the
+/// diagnostics read and the failed-start report (issue 756).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DiagnosticsContext {
+    pub host: HostFacts,
+    pub process: ProcessFacts,
+    pub startup: StartupFacts,
 }
 
 /// This device's own cluster reach for the diagnostics export only (issue 698,
@@ -261,6 +314,7 @@ pub fn diagnostics(
     ignored_adverts: &[sb_ports::IgnoredAdvert],
     cluster_log: &[sb_ports::ClusterLogEntry],
     link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
+    context: DiagnosticsContext,
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
     let schema_version = schema.schema_status()?.version;
@@ -312,6 +366,7 @@ pub fn diagnostics(
         cluster_log: cluster_log.to_vec(),
         cluster_reach,
         cluster_links,
+        context,
     })
 }
 
@@ -327,18 +382,61 @@ pub fn diagnostics(
 /// value: the sync summary carries `lastFour` and `state` only (D-V4-12).
 pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
     let mut entries = vec![
-        diagnostics_report_entry("build", vec![("version", view.version.clone())]),
-        diagnostics_report_entry("schema", vec![("version", view.schema_version.to_string())]),
         diagnostics_report_entry(
-            "storage",
+            "build",
             vec![
-                ("database_bytes", view.storage.database_bytes.to_string()),
-                ("free_bytes", view.storage.free_bytes.to_string()),
-                ("ride_count", view.storage.ride_count.to_string()),
-                ("template_count", view.storage.template_count.to_string()),
+                ("version", view.version.clone()),
+                ("commit", view.context.host.build_commit.clone()),
+            ],
+        ),
+        diagnostics_report_entry(
+            "platform",
+            vec![
+                ("shell", view.context.host.shell.clone()),
+                ("os", view.context.host.os.clone()),
+                ("osRelease", view.context.host.os_release.clone()),
+                ("arch", view.context.host.arch.clone()),
+                ("deviceModel", view.context.host.device_model.clone()),
+            ],
+        ),
+        diagnostics_report_entry(
+            "process",
+            vec![
+                ("pid", view.context.process.pid.to_string()),
+                ("uptimeMs", view.context.process.uptime_ms.to_string()),
+            ],
+        ),
+        diagnostics_report_entry(
+            "startup",
+            vec![
+                ("state", view.context.startup.state.clone()),
+                ("stage", view.context.startup.stage.clone()),
+                ("elapsedMs", view.context.startup.elapsed_ms.to_string()),
             ],
         ),
     ];
+    for stage in &view.context.startup.stages {
+        entries.push(diagnostics_report_entry(
+            "startup_stage",
+            vec![
+                ("name", stage.name.clone()),
+                ("atMs", stage.at_ms.to_string()),
+            ],
+        ));
+    }
+    entries.push(diagnostics_report_entry(
+        "schema",
+        vec![("version", view.schema_version.to_string())],
+    ));
+    entries.push(diagnostics_report_entry(
+        "storage",
+        vec![
+            ("database_bytes", view.storage.database_bytes.to_string()),
+            ("free_bytes", view.storage.free_bytes.to_string()),
+            ("ride_count", view.storage.ride_count.to_string()),
+            ("template_count", view.storage.template_count.to_string()),
+        ],
+    ));
     for row in &view.capabilities {
         entries.push(diagnostics_report_entry(
             "capability",
@@ -643,6 +741,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -698,6 +797,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(
@@ -756,6 +856,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.version, "0.1.17");
@@ -792,6 +893,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(empty.connection_log.ride_id, None);
@@ -829,6 +931,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -895,6 +998,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         let entries = report_entries(&view);
@@ -903,6 +1007,9 @@ mod tests {
             words,
             vec![
                 "build",
+                "platform",
+                "process",
+                "startup",
                 "schema",
                 "storage",
                 "capability",
@@ -913,10 +1020,35 @@ mod tests {
                 "connection_log",
             ]
         );
-        assert_eq!(entries[0].fields, vec![("version", "0.1.17".to_owned())]);
-        assert_eq!(entries[1].fields, vec![("version", "28".to_owned())]);
+        assert_eq!(
+            entries[0].fields,
+            vec![("version", "0.1.17".to_owned()), ("commit", String::new()),]
+        );
+        assert_eq!(
+            entries[1].fields,
+            vec![
+                ("shell", String::new()),
+                ("os", String::new()),
+                ("osRelease", String::new()),
+                ("arch", String::new()),
+                ("deviceModel", String::new()),
+            ]
+        );
         assert_eq!(
             entries[2].fields,
+            vec![("pid", "0".to_owned()), ("uptimeMs", "0".to_owned())]
+        );
+        assert_eq!(
+            entries[3].fields,
+            vec![
+                ("state", String::new()),
+                ("stage", String::new()),
+                ("elapsedMs", "0".to_owned()),
+            ]
+        );
+        assert_eq!(entries[4].fields, vec![("version", "28".to_owned())]);
+        assert_eq!(
+            entries[5].fields,
             vec![
                 ("database_bytes", "432128000".to_owned()),
                 ("free_bytes", "1600000000".to_owned()),
@@ -925,11 +1057,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            entries[3].fields,
+            entries[6].fields,
             vec![("row", "ble".to_owned()), ("state", "available".to_owned())]
         );
         assert_eq!(
-            entries[8].fields,
+            entries[11].fields,
             vec![
                 ("format", "json".to_owned()),
                 ("ride_id", "ride-1792596000000".to_owned()),
@@ -1030,6 +1162,7 @@ mod tests {
             &[],
             &cluster_log,
             &link_diagnostics,
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         let entries = report_entries(&view);
@@ -1128,6 +1261,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         let words: Vec<String> = report_entries(&empty)
@@ -1218,6 +1352,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         let summary = view
@@ -1302,6 +1437,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect_err("the refusing schema fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
@@ -1341,6 +1477,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert!(empty.errors.is_empty());
@@ -1349,6 +1486,9 @@ mod tests {
             words,
             vec![
                 "build",
+                "platform",
+                "process",
+                "startup",
                 "schema",
                 "storage",
                 "capability",
@@ -1393,6 +1533,7 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.errors.len(), 2);
@@ -1462,6 +1603,7 @@ mod tests {
             &ignored,
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
         assert_eq!(view.cluster_ignored, ignored);
@@ -1535,9 +1677,140 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            DiagnosticsContext::default(),
         )
         .expect_err("the refusing port fails the read");
         assert!(matches!(error, AppError::Port(PortError::Store(_))));
         assert!(error.to_string().contains("unreadable"));
+    }
+
+    /// Issue 756: the report entries carry the host, build, process and
+    /// startup facts from the context in the fixed order — `build.commit`,
+    /// `platform`, `process`, `startup`, then one `startup_stage` per trail
+    /// step, before the schema entry — and never a path or a secret.
+    #[test]
+    fn issue756_the_report_entries_carry_the_platform_build_process_and_startup_context() {
+        let log = InMemoryLog::default();
+        let switches = InMemorySyncSwitches::new();
+        let records = InMemorySyncCredentials::new();
+        let secrets = InMemorySecrets::new();
+        let schema = FixedSchema { version: 28 };
+        let context = DiagnosticsContext {
+            host: HostFacts {
+                shell: "phone".to_owned(),
+                os: "android".to_owned(),
+                os_release: "Android 15 (API 35)".to_owned(),
+                arch: "aarch64".to_owned(),
+                device_model: "Pixel 9".to_owned(),
+                build_commit: "5d7b9b93".to_owned(),
+            },
+            process: ProcessFacts {
+                pid: 12_345,
+                uptime_ms: 341_000,
+            },
+            startup: StartupFacts {
+                state: "opening".to_owned(),
+                stage: "store-lock-wait".to_owned(),
+                elapsed_ms: 19_820,
+                stages: vec![
+                    StartupStage {
+                        name: "worker-started".to_owned(),
+                        at_ms: 0,
+                    },
+                    StartupStage {
+                        name: "store-lock-wait".to_owned(),
+                        at_ms: 2,
+                    },
+                ],
+            },
+        };
+        let view = diagnostics(
+            &probe(),
+            "0.1.31",
+            &storage(),
+            &schema,
+            &preview(),
+            DiagnosticsSyncPorts {
+                switches: &switches,
+                queue: &log.sync,
+                records: &records,
+                secrets: &secrets,
+                log: &log,
+                links: &InMemoryClusterReplication::new(),
+                trust: &InMemoryClusterTrust::new(),
+            },
+            &InMemoryErrorReports::default(),
+            &[],
+            &[],
+            &sb_ports::ClusterLinkDiagnostics::default(),
+            context,
+        )
+        .expect("the diagnostics read answers");
+        let entries = report_entries(&view);
+        let words: Vec<&str> = entries.iter().map(|entry| entry.entry).collect();
+        assert_eq!(
+            &words[..8],
+            &[
+                "build",
+                "platform",
+                "process",
+                "startup",
+                "startup_stage",
+                "startup_stage",
+                "schema",
+                "storage",
+            ]
+        );
+        assert_eq!(
+            entries[0].fields,
+            vec![
+                ("version", "0.1.31".to_owned()),
+                ("commit", "5d7b9b93".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entries[1].fields,
+            vec![
+                ("shell", "phone".to_owned()),
+                ("os", "android".to_owned()),
+                ("osRelease", "Android 15 (API 35)".to_owned()),
+                ("arch", "aarch64".to_owned()),
+                ("deviceModel", "Pixel 9".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entries[2].fields,
+            vec![
+                ("pid", "12345".to_owned()),
+                ("uptimeMs", "341000".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entries[3].fields,
+            vec![
+                ("state", "opening".to_owned()),
+                ("stage", "store-lock-wait".to_owned()),
+                ("elapsedMs", "19820".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entries[4].fields,
+            vec![
+                ("name", "worker-started".to_owned()),
+                ("atMs", "0".to_owned()),
+            ]
+        );
+        assert_eq!(
+            entries[5].fields,
+            vec![
+                ("name", "store-lock-wait".to_owned()),
+                ("atMs", "2".to_owned()),
+            ]
+        );
+        for entry in &entries {
+            for (_, value) in &entry.fields {
+                assert!(!value.contains('/'), "no path in the export: {value}");
+            }
+        }
     }
 }

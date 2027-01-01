@@ -115,8 +115,9 @@ pub use devices::{
 pub use devices_state::{DevicesState, MetricPriorityRow, ResolvedSourceRow};
 pub use diagnostics::{
     CAPABILITY_ROW_ANT, CAPABILITY_ROW_BACKGROUND_RECORDING, CAPABILITY_ROW_BLE,
-    CAPABILITY_ROW_NOTIFICATIONS, CapabilityRow, DiagnosticsSyncPorts, DiagnosticsView,
-    NOT_CONFIGURED_STATE, StorageHealth, capability_rows, diagnostics, report_entries,
+    CAPABILITY_ROW_NOTIFICATIONS, CapabilityRow, DiagnosticsContext, DiagnosticsSyncPorts,
+    DiagnosticsView, HostFacts, NOT_CONFIGURED_STATE, ProcessFacts, StartupFacts, StartupStage,
+    StorageHealth, capability_rows, diagnostics, report_entries,
 };
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;

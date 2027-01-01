@@ -234,6 +234,18 @@ impl AndroidProbe {
         }
     }
 
+    /// The Android release and API level the report and diagnostics export
+    /// carry (`<RELEASE> (API <n>)`, issue 756).
+    pub fn os_release(&self) -> String {
+        self.bridge.os_release()
+    }
+
+    /// The device model (`Build.MODEL`, issue 756): the empty string when the
+    /// bridge has no answer.
+    pub fn device_model(&self) -> String {
+        self.bridge.device_model()
+    }
+
     /// The rows this phone can ask for, in PLT-21's order, with the state the
     /// OS reports now.
     fn rows(&self) -> Vec<SetupPermission> {
@@ -496,6 +508,14 @@ mod tests {
     impl AndroidBridge for FakeBridge {
         fn api_level(&self) -> u32 {
             self.api_level
+        }
+
+        fn os_release(&self) -> String {
+            format!("Android 15 (API {})", self.api_level)
+        }
+
+        fn device_model(&self) -> String {
+            "Pixel 9".to_owned()
         }
 
         fn permission_state(&self, permission: &str) -> OsState {

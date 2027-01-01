@@ -1116,6 +1116,7 @@ impl ShellInner {
             ignored_adverts,
             cluster_log,
             link_diagnostics,
+            crate::build_info::diagnostics_context(),
         )
         .map_err(|error| to_error(&error))
     }

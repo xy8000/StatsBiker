@@ -87,6 +87,14 @@ object Probe {
     @JvmStatic
     fun apiLevel(): Int = Build.VERSION.SDK_INT
 
+    /** The Android release and API level, `"<RELEASE> (API <n>)"` (issue 756). */
+    @JvmStatic
+    fun osRelease(): String = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+
+    /** `Build.MODEL` — the device model (issue 756). */
+    @JvmStatic
+    fun deviceModel(): String = Build.MODEL ?: ""
+
     /**
      * The running activity, for the recording foreground service bridge
      * (BE-100): `RideRecordingService` starts/stops the service from the

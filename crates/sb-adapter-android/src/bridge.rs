@@ -52,6 +52,12 @@ pub(crate) trait AndroidBridge {
     /// `Build.VERSION.SDK_INT` of the device.
     fn api_level(&self) -> u32;
 
+    /// The Android release and API level (`<RELEASE> (API <n>)`) (issue 756).
+    fn os_release(&self) -> String;
+
+    /// `Build.MODEL` — the device model (issue 756).
+    fn device_model(&self) -> String;
+
     /// The state the OS reports for one Android permission name
     /// (`android.permission.BLUETOOTH_SCAN`, …).
     fn permission_state(&self, permission: &str) -> OsState;

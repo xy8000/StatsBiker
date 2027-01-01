@@ -2486,7 +2486,28 @@ time: string,
 /**
  * The boot phase trail, in the order the phases happened.
  */
-phases: Array<BootPhaseDto>, };
+phases: Array<BootPhaseDto>, 
+/**
+ * Whether the error the UI received was retryable; absent when the
+ * failure carried no error answer (a boot deadline).
+ */
+retryable?: boolean | null, 
+/**
+ * The error reason word the UI received (`storeStillOpening`, …).
+ */
+reason?: string | null, 
+/**
+ * The copy key of the error the UI received (`app.error.stillOpening`, …).
+ */
+copyKey?: string | null, 
+/**
+ * How many `capabilities` invokes the boot issued before it gave up.
+ */
+bootAttempts?: number | null, 
+/**
+ * Milliseconds from the boot's `js-boot-entry` mark to the failure.
+ */
+bootElapsedMs?: number | null, };
 
 export type SetupPermissionRowDto = { 
 /**
