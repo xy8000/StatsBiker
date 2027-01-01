@@ -178,6 +178,27 @@ impl PortError {
             _ => None,
         }
     }
+
+    /// One bounded lowercase word for a diagnostics note: the error's kind
+    /// only, never its message text (which may quote stored values, #764).
+    pub fn short_word(&self) -> &'static str {
+        match self {
+            PortError::Unavailable(_) | PortError::UnavailableReason(_) => "unavailable",
+            PortError::NotFound(_) => "not found",
+            PortError::Timeout(_) => "timeout",
+            PortError::Rejected { .. } => "rejected",
+            PortError::Disconnected(_) => "disconnected",
+            PortError::Unsupported(_) => "unsupported",
+            PortError::Busy(_) => "busy",
+            PortError::Device { .. } => "device",
+            PortError::Store(_) => "store",
+            PortError::SecretUnavailable => "secret unavailable",
+            PortError::ExportWrite(_) => "export write",
+            PortError::BackupFile(_) => "backup file",
+            PortError::RemoteRead(_) => "remote read",
+            PortError::Cluster(_) => "cluster",
+        }
+    }
 }
 
 /// Human-readable cause for the ride log and the notice text.
@@ -195,4 +216,44 @@ impl fmt::Display for RetryAdvice {
 pub enum RetryAdvice {
     RetryAfter(u64),
     DoNotRetry,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_port_error_answers_one_bounded_short_word() {
+        let errors = [
+            PortError::Unavailable("ble"),
+            PortError::UnavailableReason("no activity".to_string()),
+            PortError::NotFound("strap".to_string()),
+            PortError::Timeout(2_000),
+            PortError::Rejected {
+                code: 3,
+                permanent: true,
+            },
+            PortError::Disconnected("lost".to_string()),
+            PortError::Unsupported("erg"),
+            PortError::Busy("access denied"),
+            PortError::Device {
+                reason: DeviceFailure::Timeout,
+                detail: Some("os text".to_string()),
+            },
+            PortError::Store("corrupt row".to_string()),
+            PortError::SecretUnavailable,
+            PortError::ExportWrite("denied".to_string()),
+            PortError::BackupFile("missing".to_string()),
+            PortError::RemoteRead("status 500".to_string()),
+            PortError::Cluster("tls".to_string()),
+        ];
+        for error in errors {
+            let word = error.short_word();
+            assert!(!word.is_empty());
+            assert!(word.len() <= 32, "one short word: {word}");
+            assert!(!word.contains("corrupt"), "never the error text");
+            assert_eq!(word, word.to_lowercase());
+        }
+        assert_eq!(PortError::Store("x".to_string()).short_word(), "store");
+    }
 }

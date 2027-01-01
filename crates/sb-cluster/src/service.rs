@@ -1842,7 +1842,7 @@ impl Inner {
                 Err(_) => Err(PortError::Cluster("secrets lock".to_string())),
             };
             if deleted.is_err() {
-                engine.mark_key_release_failed();
+                let _ = self.with_replication(|store| engine.mark_key_release_failed(store));
                 return;
             }
         }
