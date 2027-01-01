@@ -124,7 +124,7 @@ test("the wide cluster screen shows the status head, the two captioned lists, th
   await expect(status).toBeVisible();
   await expect(status).toHaveAttribute("data-status", "synced");
   await expect(status).toHaveAttribute("data-mark", "dot");
-  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("Synced");
   await expect(screen.locator(".sb-section-label__label")).toHaveText([
     "Cluster members",
     "Not in the cluster",
@@ -327,7 +327,7 @@ test("the session rows read the mirrored member, the drop rule and the record-on
     // remembered section — then a permitted trainer row and a proxied read row.
     await page.goto("/?route=cluster&fixture=cluster-mirror");
     const status = screen.locator(".sb-screen-cluster__status");
-    await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+    await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("Synced");
     await expect(status.locator(".sb-screen-cluster__status-role")).toHaveText("Mirrored · ");
     await expect(screen.locator(".sb-screen-cluster__quorum-chip")).toHaveText(
       "Quorum 1 of 2 · pair"
@@ -382,7 +382,7 @@ test("the session rows read the mirrored member, the drop rule and the record-on
     // no button, no Take over.
     await page.goto("/?route=cluster&fixture=cluster-reconnecting");
     await expect(screen.locator(".sb-screen-cluster__status-word")).toHaveText(
-      "reconnecting cluster"
+      "Reconnecting cluster"
     );
     await expect(screen.locator(".sb-screen-cluster__status-role")).toHaveText("Mirrored · ");
     // Issue 697: the resting line follows the drop rule's settled word.
@@ -980,7 +980,7 @@ test("the cluster screen shows the big status head and no per-device state word 
   const status = screen.locator(".sb-screen-cluster__status");
   await expect(status).toHaveAttribute("data-status", "synced");
   await expect(status).toHaveAttribute("data-mark", "dot");
-  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  await expect(status.locator(".sb-screen-cluster__status-word")).toHaveText("Synced");
   const member = screen.locator(
     '.sb-screen-cluster__members-list .sb-screen-cluster__row[data-kind="member"] sb-cluster-row-wide'
   );
@@ -1003,7 +1003,7 @@ test("the cluster screen shows the big status head and no per-device state word 
   const compact = page.locator("sb-screen-cluster");
   await expect(compact.locator('[role="columnheader"]')).toHaveCount(0);
   const compactStatus = compact.locator(".sb-screen-cluster__status");
-  await expect(compactStatus.locator(".sb-screen-cluster__status-word")).toHaveText("synced");
+  await expect(compactStatus.locator(".sb-screen-cluster__status-word")).toHaveText("Synced");
   const compactMember = compact.locator(
     '.sb-screen-cluster__row[data-kind="member"] sb-cluster-row-phone'
   );
@@ -1020,7 +1020,7 @@ test("the cluster screen shows the big status head and no per-device state word 
     "data-status",
     "degraded"
   );
-  await expect(connected.locator(".sb-screen-cluster__status-word")).toHaveText("degraded");
+  await expect(connected.locator(".sb-screen-cluster__status-word")).toHaveText("Degraded");
   await expect(
     connected.locator(".sb-screen-cluster__row .sb-cluster-row-wide__controls")
   ).toHaveText(["", "", ""]);
@@ -1032,7 +1032,19 @@ test("the cluster screen shows the big status head and no per-device state word 
     "data-status",
     "error"
   );
-  await expect(replication.locator(".sb-screen-cluster__status-word")).toHaveText("error");
+  await expect(replication.locator(".sb-screen-cluster__status-word")).toHaveText("Error");
+  // Issue 763: the `error` status outranks the open notice (`role_change`) —
+  // the resting band states the fault and the notice stays queued.
+  const replicationBand = replication.locator(".sb-screen-cluster__band");
+  await expect(replicationBand).toHaveAttribute("data-notice", "role_change");
+  await expect(replicationBand).toHaveAttribute("data-state", "resting");
+  await expect(replication.locator(".sb-screen-cluster__notice")).toBeHidden();
+  const replicationResting = replication.locator(".sb-screen-cluster__resting");
+  await expect(replicationResting).toBeVisible();
+  await expect(replicationResting).toHaveAttribute("data-status", "error");
+  await expect(replication.locator(".sb-screen-cluster__resting-label")).toHaveText(
+    "Sync error · an exchange with a device failed"
+  );
   const replicationRows = await replication
     .locator(".sb-screen-cluster__row")
     .evaluateAll((nodes) => nodes.map((node) => node.textContent ?? "").join("\n"));
@@ -1118,7 +1130,7 @@ test("Settings reaches the cluster route and walks back", async ({ page }) => {
   const row = page.locator("sb-laptop-shell .sb-screen-settings__cluster");
   await expect(row).toBeVisible();
   await expect(row).toContainText("Cluster");
-  await expect(row).toContainText("1 paired · 1 connected · synced");
+  await expect(row).toContainText("1 paired · 1 connected · Synced");
   await expect(row).toHaveAttribute("action", "openCluster");
   await expect(row).toHaveAttribute("role", "button");
   await row.click();

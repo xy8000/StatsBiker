@@ -772,7 +772,7 @@ The `03 Pre-ride check` and `L02 Ready to ride` compositions now carry one quiet
 session's cluster state above the plan (compact) / above the two columns (wide). It is one DOM
 block, `.sb-screen-pre-ride-check__cluster`, moved by `applyLayout` — never duplicated — and
 rendered from `clusterHeadWords()` (the Cluster screen head's own helper, so the wording cannot
-drift): `word · role · quorum chip`, e.g. `synced · Main · Quorum 1 of 2 · pair`, the chip a
+drift): `word · role · quorum chip`, e.g. `Synced · Main · Quorum 1 of 2 · pair`, the chip a
 bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) like the head's
 `.sb-screen-cluster__quorum-chip`.
 
@@ -785,7 +785,7 @@ bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) 
   as the Cluster screen) on the `preRide` route; each answer repaints only this line, the plan and device nodes
   keep their identity.
 - **Accessibility:** the two ` · ` separator spans are ordinary visible nodes (not
-  `aria-hidden`), so `ariaSnapshot()` of the block reads `synced · Main · Quorum 1 of 2 · pair`
+  `aria-hidden`), so `ariaSnapshot()` of the block reads `Synced · Main · Quorum 1 of 2 · pair`
   at 390 and 1440 (issue 716; before the fix the tree read `syncedMain Quorum 1 of 2 · pair`).
 - **Tokens:** word `--color-text-primary` 13/600, role/separators/caption
   `--color-text-secondary`, chip `--color-border-subtle` border and `--color-text-primary`,
@@ -850,3 +850,25 @@ paused since 2026-12-20).
   `reconnecting` card 460–568 (108 px). The `reconnecting` chip wraps to its own line at 390
   (row 46, section 597–671 without insets).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
+
+## 2027-01-01 — the error status outranks a notice (issue 763)
+
+The Cluster screen's head words are sentence-case display words (the lowercase contract words stay
+in `data-status`, `band[data-status]` and the Diagnostics cluster log), and the reserved 56 px band
+gives a settled `error` status precedence over an open notice. No frame redrawn (Penpot paused
+since 2026-12-20); this record is the source.
+
+- **Head words (`clusterStatus` → display word):** `no session` → `No session yet`; `joining` →
+  `Joining` (new key `screens.cluster.status.joining`; `roles.joining` stays the ROLE cell word);
+  `reconnecting` → `Reconnecting cluster`; `no quorum` → `No quorum`; `synced` → `Synced`;
+  `syncing` → `Syncing`; `degraded` → `Degraded`; `error` → `Error`. `data-status`, `data-mark`
+  and `data-tone` keep the raw lowercase word; the pre-ride line inherits the same words
+  (`Synced · Main · Quorum 1 of 2 · pair`).
+- **Band precedence:** error status row > open notice > resting row > empty. While
+  `clusterStatus === "error"` and a notice is open, the resting row
+  (`screens.cluster.session.resting.error` = `Sync error · an exchange with a device failed`)
+  takes the band; the notice row hides, its label empties and the notice stays queued
+  (`band[data-notice]`), returning when the status leaves `error`. Every other status keeps
+  notice-first. No new DOM node, no CSS change.
+- **Boxes (unchanged; 390 × 844 / 1440 × 900):** head 99 px; band 358 × 56 compact and
+  1104 × 56 wide.

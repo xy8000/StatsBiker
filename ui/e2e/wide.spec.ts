@@ -427,7 +427,7 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
     "sb-screen-pre-ride-check__cluster"
   );
   await expect(page.locator(".sb-screen-pre-ride-check__cluster")).toContainText(
-    "synced · Main · Quorum 1 of 2 · pair"
+    "Synced · Main · Quorum 1 of 2 · pair"
   );
   await expect(
     page.locator("sb-nav-rail .sb-nav-rail__button[data-item='ride']")

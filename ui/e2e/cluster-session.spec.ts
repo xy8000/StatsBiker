@@ -459,12 +459,12 @@ test("the pre-ride check carries the one-line cluster state on phone and laptop 
     // issue 736: the section label is the new CLUSTER overline; the line text
     // starts with it.
     await expect(line).toContainText("Cluster");
-    await expect(line).toContainText("synced · Main · Quorum 1 of 2 · pair");
+    await expect(line).toContainText("Synced · Main · Quorum 1 of 2 · pair");
     // issue 716: the accessible text carries the same joins (the separator
     // spans must stay in the accessibility tree).
     const snapshot = await line.ariaSnapshot();
     expect(snapshot).toContain("heading \"Cluster\"");
-    expect(snapshot).toContain("synced · Main · Quorum 1 of 2 · pair");
+    expect(snapshot).toContain("Synced · Main · Quorum 1 of 2 · pair");
 
     await page.goto("/?route=preRide&fixture=cluster-empty");
     await expect(line).toBeVisible();
