@@ -18,7 +18,7 @@ const repoRoot = resolve(process.cwd(), "..");
 const read = (relativePath: string): string =>
   readFileSync(resolve(repoRoot, relativePath), "utf8");
 
-/** `BOOT_READ_DEADLINE_MS = 20_000` from ui/src/app.ts, in milliseconds. */
+/** `BOOT_READ_DEADLINE_MS = 25_000` from ui/src/app.ts, in milliseconds. */
 function uiReadBudgetMs(): number {
   const match = /const BOOT_READ_DEADLINE_MS = ([0-9_]+);/.exec(read("ui/src/app.ts"));
   if (match?.[1] === undefined) throw new Error("ui/src/app.ts has no BOOT_READ_DEADLINE_MS");
@@ -55,5 +55,14 @@ describe("issue 543 the UI boot budget sits above the core's own bound for one r
     // a cold start after a force-stop, the pending read named `capabilities`
     // (Pixel 9, Android 17, v0.1.25); a Retry ran all three reads in 1.6 s.
     expect(uiReadBudgetMs()).toBeGreaterThan(8_000);
+  });
+
+  it("has a STARTUP_WAIT that covers the store's SQLite busy timeout (#755)", () => {
+    const startupWait = coreDurationMs(
+      read("crates/sb-shell-core/src/startup.rs"),
+      "STARTUP_WAIT"
+    );
+    const busyTimeout = coreDurationMs(read("crates/sb-adapter-store/src/db.rs"), "BUSY_TIMEOUT");
+    expect(startupWait).toBeGreaterThan(busyTimeout);
   });
 });

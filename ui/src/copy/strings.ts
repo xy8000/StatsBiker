@@ -23,6 +23,10 @@ export const strings = {
     error: {
       title: "Could not reach the app shell",
       body: "The app bridge did not answer.",
+      // #755: the error-state body when the start budget ran out while the
+      // store was still opening (`reason: storeStillOpening`).
+      stillOpening:
+        "The store is still opening — another StatsBiker window may be using it. Wait a moment, then Retry.",
       retry: "Retry",
       // issue 463 (findings 12-13): the visible Close/Back action of the error
       // state — clears the error and returns to Home with a fresh boot (the

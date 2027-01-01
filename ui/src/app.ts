@@ -417,18 +417,28 @@ interface ShellParts {
  * of issue 507/543, so a promise that never settles can never take the first
  * screen away).
  *
- * Why 20 s — the core's own bound for one read plus the measured cold start:
- * - the shell answers one read on its own, within `STARTUP_WAIT` 2.5 s for a
+ * Why 25 s — the core's own bound for one read plus the retry headroom for a
+ * still-opening store (#755):
+ * - the shell answers one read on its own, within `STARTUP_WAIT` 4 s for a
  *   shell that is still opening (`crates/sb-shell-core/src/startup.rs`) plus
  *   `LANE_CALL_TIMEOUT` 15 s for the session-lane call behind it
- *   (`crates/sb-shell-core/src/lane_runtime.rs`) = 17.5 s until the core answers a
+ *   (`crates/sb-shell-core/src/lane_runtime.rs`) = 19 s until the core answers a
  *   named error of its own. The UI budget sits above that, so the core's answer
  *   (the value or its own named error) always arrives first: the budget is
  *   left for an IPC answer that is not coming at all (a lost first invoke, an
  *   unresponsive bridge) and only records it.
- * 20 s = 17.5 s core bound + 2.5 s transport margin.
+ * 25 s = 19 s core bound + 6 s retry headroom.
  */
-const BOOT_READ_DEADLINE_MS = 20_000;
+const BOOT_READ_DEADLINE_MS = 25_000;
+/**
+ * #755: the `reason` word of the shell's still-opening answer
+ * (`crates/sb-shell-core/src/startup.rs` `STILL_OPENING_REASON`). A rejection
+ * is retried inside `BOOT_READ_DEADLINE_MS` only when it is retryable AND
+ * carries this reason — never by matching the message text.
+ */
+const STILL_OPENING_REASON = "storeStillOpening";
+/** #755: the pause between two `capabilities` asks while the store opens. */
+const STILL_OPENING_RETRY_MS = 250;
 
 export class SbAppShell extends SbElement {
   static readonly observedAttributes = ["route", "fixture", "theme", "density"];
@@ -454,6 +464,10 @@ export class SbAppShell extends SbElement {
    * the Details block; dropped when the boot finishes.
    */
   #bootPhases: BootPhaseDto[] = [];
+  /** #756: `performance.now()` at this boot's `js-boot-entry` mark. */
+  #bootStartedAt = 0;
+  /** #756: how many `capabilities` invokes this boot issued. */
+  #bootAttempts = 0;
   // ISSUE-261: what the error details block reports about the failure — the
   // command/action that failed, the route in force and the failure time
   // (captured once in #fail so a re-render does not move it).
@@ -826,6 +840,8 @@ export class SbAppShell extends SbElement {
   async boot(): Promise<void> {
     const token = ++this.#bootToken;
     this.#bootPhases = [];
+    this.#bootStartedAt = performance.now();
+    this.#bootAttempts = 0;
     this.#markBoot("js-boot-entry");
     this.#endBootReads();
     // issue 507/543: the reads of one boot share a single "this boot ended"
@@ -833,9 +849,14 @@ export class SbAppShell extends SbElement {
     // boot (a failure, a newer boot, a disconnect), which wakes the read still
     // pending so it stops without touching the shell. The report budget is
     // armed per read in `step` below, so a slow read only spends its own.
+    let bootEnded = false;
+    let readBudgetSpent = false;
     let endDeadline!: () => void;
     const deadline = new Promise<null>((resolve) => {
-      endDeadline = () => resolve(null);
+      endDeadline = () => {
+        bootEnded = true;
+        resolve(null);
+      };
     });
     this.#endBootDeadline = endDeadline;
     /**
@@ -857,6 +878,7 @@ export class SbAppShell extends SbElement {
       const budget = new Promise<null>((resolve) => {
         this.#bootReadTimer = setTimeout(() => {
           this.#bootReadTimer = null;
+          readBudgetSpent = true;
           this.#markBoot("deadline-fired");
           this.#recordStuckStart(command);
           resolve(null);
@@ -914,9 +936,30 @@ export class SbAppShell extends SbElement {
     try {
       // The probe is a liveness check only — its answer is awaited and
       // discarded (capability-truth.test.ts pins that shape).
+      //
+      // #755: a retryable still-opening answer (`reason === "storeStillOpening"`)
+      // is retried inside this read's share of `BOOT_READ_DEADLINE_MS` while
+      // the startup worker keeps opening the store; the painted first screen
+      // stays (issue 563). Any other answer — or running out of budget —
+      // fails the start as before.
       const alive = await step("capabilities", async () => {
-        await capabilities();
-        return true;
+        const readStart = performance.now();
+        const sleep = (ms: number): Promise<void> =>
+          new Promise((resolve) => setTimeout(resolve, ms));
+        for (;;) {
+          this.#bootAttempts += 1;
+          try {
+            await capabilities();
+            return true;
+          } catch (error: unknown) {
+            const dto = toErrorDto(error);
+            if (dto.retryable !== true || dto.reason !== STILL_OPENING_REASON) throw dto;
+            const remaining = BOOT_READ_DEADLINE_MS - (performance.now() - readStart);
+            if (remaining <= STILL_OPENING_RETRY_MS) throw dto;
+            await sleep(STILL_OPENING_RETRY_MS);
+            if (bootEnded || readBudgetSpent) throw dto;
+          }
+        }
       });
       if (alive === null) return;
       this.#markBoot("capabilities answered");
@@ -1152,7 +1195,10 @@ export class SbAppShell extends SbElement {
       parts.errorReportsButton.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
-        body: `${t("app.error.body")} (${this.#error.message})`,
+        body:
+          this.#error.reason === STILL_OPENING_REASON
+            ? t("app.error.stillOpening")
+            : `${t("app.error.body")} (${this.#error.message})`,
         actionLabel: t("app.error.retry"),
         actionName: RETRY_ACTION
       });
@@ -2260,7 +2306,18 @@ export class SbAppShell extends SbElement {
    */
   #failBoot(error: ErrorDto, action: string): void {
     this.#fail(error, action);
-    this.#recordBootFailure(error.message, this.#errorAction, this.#errorRoute, this.#errorTime);
+    this.#recordBootFailure(
+      error,
+      error.message,
+      this.#errorAction,
+      this.#errorRoute,
+      this.#errorTime
+    );
+  }
+
+  /** #756: milliseconds from this boot's `js-boot-entry` mark to now. */
+  #bootElapsedMs(): number {
+    return Math.max(0, Math.round(performance.now() - this.#bootStartedAt));
   }
 
   /**
@@ -2270,9 +2327,12 @@ export class SbAppShell extends SbElement {
    * it, with the phase trail ending in `deadline-fired`), and the shell stays
    * on the screen it already painted: no error state, no dialog, no unmount.
    * A read that answers after the budget is still applied when it lands.
+   * #756: the deadline carries no error answer, so `retryable`, `reason` and
+   * `copyKey` are recorded as null, next to the attempt count and elapsed ms.
    */
   #recordStuckStart(command: string): void {
     this.#recordBootFailure(
+      null,
       `the start did not finish within ${BOOT_READ_DEADLINE_MS} ms — ${command} did not answer`,
       command,
       this.#route,
@@ -2280,15 +2340,32 @@ export class SbAppShell extends SbElement {
     );
   }
 
-  /** Send one failed-start report (PLT-25, DSN-09); fire-and-forget. */
-  #recordBootFailure(message: string, action: string, route: string, time: string): void {
+  /**
+   * Send one failed-start report (PLT-25, DSN-09, #756); fire-and-forget.
+   * `error` is the `ErrorDto` that failed the start, or `null` on a deadline
+   * (no answer at all). Carries the error's `retryable` / `reason` / `copyKey`
+   * and the boot's `capabilities` attempt count and elapsed ms, so the report
+   * tells a still-opening answer from a genuinely failed start.
+   */
+  #recordBootFailure(
+    error: ErrorDto | null,
+    message: string,
+    action: string,
+    route: string,
+    time: string
+  ): void {
     void recordBootFailure({
       message,
       action,
       route,
       version: APP_VERSION,
       time,
-      phases: this.#bootPhases.map((phase) => ({ ...phase }))
+      phases: this.#bootPhases.map((phase) => ({ ...phase })),
+      retryable: error === null ? null : error.retryable,
+      reason: error?.reason ?? null,
+      copyKey: error?.copyKey ?? null,
+      bootAttempts: this.#bootAttempts,
+      bootElapsedMs: this.#bootElapsedMs()
     }).catch(() => undefined);
   }
 
