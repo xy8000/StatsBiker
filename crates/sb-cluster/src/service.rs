@@ -98,8 +98,17 @@ const PING_TIMEOUT: Duration = Duration::from_secs(3);
 /// CLU-01 (issue 633): how often the reconnect driver looks at the paired
 /// peers — the existing 1 s lane cadence, never faster.
 const RECONNECT_TICK: Duration = Duration::from_secs(1);
-/// The frame log keeps the newest entries for tests and diagnostics.
+/// The frame log keeps the newest entries for tests and diagnostics; the
+/// newest 256 replication (`Rep*`) frames are pinned — only the oldest
+/// non-replication entry is evicted while one exists (issue 779).
 const FRAME_LOG_LIMIT: usize = 256;
+
+/// Whether a frame-kind word names a replication frame (#779): the five
+/// `RepHello`/`RepRecord`/`RepChunk`/`RepAck`/`RepDigest` words of the closed
+/// frame list are the only ones starting with `Rep`.
+fn is_replication_kind(kind: &str) -> bool {
+    kind.starts_with("Rep")
+}
 /// The plaintext one outbound pump step hands to the TLS layer at most, so
 /// one loop turn never holds the connection lock for a whole catch-up
 /// (issue 669).
@@ -426,10 +435,32 @@ impl Inner {
         true
     }
 
+    /// Append one payload-free frame to the in-memory trace (issue 766).
+    /// The ring keeps at most [`FRAME_LOG_LIMIT`] entries, oldest first; when
+    /// it is full a replication frame (`Rep*`) is evicted only when every
+    /// slot holds a replication frame — otherwise the oldest non-replication
+    /// entry goes first, so a keepalive / `SessMsg` flood cannot overwrite the
+    /// exchange around a failing apply (issue 779). Traffic with no replication
+    /// frame behaves as a plain ring (index 0 is popped).
     fn log_frame(&self, direction: ClusterFrameDirection, frame: &Frame) {
         if let Ok(mut state) = self.state.lock() {
             if state.frames.len() == FRAME_LOG_LIMIT {
-                state.frames.pop_front();
+                // Issue 779: a replication frame is evicted only when every
+                // slot is a replication frame; otherwise the oldest
+                // non-replication entry goes first, so a keepalive/SessMsg
+                // flood cannot overwrite the exchange around a failing apply.
+                match state
+                    .frames
+                    .iter()
+                    .position(|entry| !is_replication_kind(&entry.kind))
+                {
+                    Some(index) => {
+                        let _ = state.frames.remove(index);
+                    }
+                    None => {
+                        state.frames.pop_front();
+                    }
+                }
             }
             state.frames.push_back(ClusterFrameTraceEntry {
                 direction,
@@ -2990,7 +3021,9 @@ impl Inner {
             .unwrap_or_default()
     }
 
-    /// The in-memory frame trace, oldest first (issue 766).
+    /// The in-memory frame trace, oldest first (issue 766), at most 256
+    /// entries: replication (`Rep*`) frames are pinned, so the newest 256
+    /// replication frames survive any keepalive flood (issue 779).
     fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
         self.state
             .lock()
@@ -3660,7 +3693,11 @@ impl ClusterService {
     }
 
     /// The in-memory frame trace, oldest first (issue 766): direction word
-    /// and closed frame-kind word, payload-free — diagnostics export only.
+    /// and closed frame-kind word, payload-free, at most 256 entries.
+    /// Replication (`Rep*`) frames are pinned: a replication frame is evicted
+    /// only when every slot holds one, so the newest 256 replication frames
+    /// survive any keepalive/`SessMsg` flood (issue 779). Diagnostics export
+    /// only.
     pub fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
         self.inner.frame_trace()
     }
@@ -5000,6 +5037,168 @@ mod tests {
         assert_eq!(log[255], "rx>LinkProbeReply");
         assert_eq!(ClusterFrameDirection::Tx.word(), "tx");
         assert_eq!(ClusterFrameDirection::Rx.word(), "rx");
+    }
+
+    /// Issue 779: replication frames survive a keepalive flood in the one
+    /// 256-entry ring — the oldest non-replication entry is evicted first and
+    /// arrival order is kept.
+    #[test]
+    fn issue779_rep_frames_survive_a_keepalive_flood() {
+        let service = issue766_service("LP-XPS 15");
+        service.inner.log_frame(
+            ClusterFrameDirection::Tx,
+            &Frame::RepHello {
+                rep: sb_ports::REP_VERSION,
+                applied_seq: 0,
+            },
+        );
+        assert_eq!(service.frame_trace().len(), 1);
+        service.inner.log_frame(
+            ClusterFrameDirection::Rx,
+            &Frame::RepRecord {
+                seq: 1,
+                kind: "ride".to_string(),
+                entity_id: "r-1".to_string(),
+                hlc: crate::protocol::RepHlc {
+                    phys_ms: 1,
+                    logical: 0,
+                    device_id: "aa".to_string(),
+                },
+                op: "upsert".to_string(),
+                byte_len: 0,
+            },
+        );
+        for index in 0..600u64 {
+            match index % 4 {
+                0 => service
+                    .inner
+                    .log_frame(ClusterFrameDirection::Tx, &Frame::Ping),
+                1 => service
+                    .inner
+                    .log_frame(ClusterFrameDirection::Tx, &Frame::LinkProbe { id: index }),
+                2 => service.inner.log_frame(
+                    ClusterFrameDirection::Rx,
+                    &Frame::LinkProbeReply { id: index },
+                ),
+                _ => service
+                    .inner
+                    .log_frame(ClusterFrameDirection::Rx, &Frame::Accepted),
+            }
+        }
+        let trace = service.frame_trace();
+        assert_eq!(trace.len(), 256);
+        assert_eq!(trace[0].direction, ClusterFrameDirection::Tx);
+        assert_eq!(trace[0].kind, "RepHello");
+        assert_eq!(trace[1].direction, ClusterFrameDirection::Rx);
+        assert_eq!(trace[1].kind, "RepRecord");
+        assert_eq!(
+            trace.iter().filter(|e| e.kind.starts_with("Rep")).count(),
+            2,
+            "both replication frames survived the flood"
+        );
+        // Index 599 (599 % 4 == 3) is the last flood frame: Rx Accepted.
+        assert_eq!(trace[255].direction, ClusterFrameDirection::Rx);
+        assert_eq!(trace[255].kind, "Accepted");
+    }
+
+    /// Issue 779: when every slot holds a replication frame the oldest one is
+    /// evicted — a plain ring over `Rep*` frames, oldest first.
+    #[test]
+    fn issue779_all_rep_frames_overflow_oldest_first() {
+        let service = issue766_service("LP-XPS 15");
+        for index in 1..=300u64 {
+            if index % 2 == 0 {
+                service.inner.log_frame(
+                    ClusterFrameDirection::Tx,
+                    &Frame::RepAck { applied_seq: index },
+                );
+            } else {
+                service.inner.log_frame(
+                    ClusterFrameDirection::Rx,
+                    &Frame::RepChunk {
+                        seq: index,
+                        index: 0,
+                        total: 1,
+                        hex: "00".to_string(),
+                    },
+                );
+            }
+        }
+        let trace = service.frame_trace();
+        assert_eq!(trace.len(), 256);
+        // 1-based index 45 is the first kept entry (odd -> Rx RepChunk),
+        // 300 is the last (even -> Tx RepAck).
+        assert_eq!(trace[0].direction, ClusterFrameDirection::Rx);
+        assert_eq!(trace[0].kind, "RepChunk");
+        assert_eq!(trace[255].direction, ClusterFrameDirection::Tx);
+        assert_eq!(trace[255].kind, "RepAck");
+        assert_eq!(trace.iter().filter(|e| e.kind == "RepChunk").count(), 128);
+    }
+
+    /// Issue 779: the kind classification names exactly the five `Rep*` words
+    /// of the closed frame list.
+    #[test]
+    fn issue779_is_replication_kind_pins_the_five_rep_words() {
+        let rep = [
+            Frame::RepHello {
+                rep: sb_ports::REP_VERSION,
+                applied_seq: 0,
+            },
+            Frame::RepRecord {
+                seq: 1,
+                kind: "ride".to_string(),
+                entity_id: "r-1".to_string(),
+                hlc: crate::protocol::RepHlc {
+                    phys_ms: 1,
+                    logical: 0,
+                    device_id: "aa".to_string(),
+                },
+                op: "upsert".to_string(),
+                byte_len: 0,
+            },
+            Frame::RepChunk {
+                seq: 1,
+                index: 0,
+                total: 1,
+                hex: "00".to_string(),
+            },
+            Frame::RepAck { applied_seq: 1 },
+            Frame::RepDigest {
+                kind: "ride".to_string(),
+                count: 0,
+                newest_hlc: None,
+            },
+        ];
+        for frame in &rep {
+            assert!(is_replication_kind(frame.kind()), "{}", frame.kind());
+        }
+        let other = [
+            Frame::Ping,
+            Frame::LinkProbe { id: 1 },
+            Frame::LinkProbeReply { id: 1 },
+            Frame::SessMsg {
+                kind: crate::protocol::SessKind::Raft,
+                index: 0,
+                total: 1,
+                hex: "00".to_string(),
+            },
+            Frame::Hello {
+                proto: 1,
+                data: 0,
+                device_id: "aa".to_string(),
+                name: "A".to_string(),
+                platform: "laptop".to_string(),
+                port: 0,
+                intent: crate::protocol::HelloIntent::Rejoin,
+            },
+            Frame::Accepted,
+            Frame::Refuse {
+                reason: "protocol version".to_string(),
+            },
+        ];
+        for frame in &other {
+            assert!(!is_replication_kind(frame.kind()), "{}", frame.kind());
+        }
     }
 
     /// Issue 766: the lane notes are per peer, sorted by peer device id, the

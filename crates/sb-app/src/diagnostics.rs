@@ -44,10 +44,12 @@
 //!   plus the ring total).
 //! * **Frame trace and lane notes.** The caller passes the cluster service's
 //!   in-memory frame trace (oldest first, at most 256 payload-free direction +
-//!   frame-kind entries) and the per-peer replication lane notes (oldest
-//!   first, at most 64 per peer, each note clamped to 256 chars) (issue 766).
-//!   Diagnostics-export only: the report carries one `cluster_frame` entry per
-//!   frame and one `cluster_note` entry per note; no DTO maps these fields.
+//!   frame-kind entries; replication `Rep*` frames are pinned — the newest 256
+//!   survive any keepalive flood, issue 779) and the per-peer replication lane
+//!   notes (oldest first, at most 64 per peer, each note clamped to 256 chars)
+//!   (issue 766). Diagnostics-export only: the report carries one
+//!   `cluster_frame` entry per frame and one `cluster_note` entry per note; no
+//!   DTO maps these fields.
 //! * **Sync summary.** The existing RC-11 [`sync_status`](crate::sync_status)
 //!   while a destination is configured (its aggregate state is not
 //!   `notConfigured`), `None` otherwise. The credential record is
@@ -391,8 +393,9 @@ pub fn diagnostics(
 /// renders (BE-78, PLT-10, DEV-10): the build, the schema, the storage, one
 /// `capability` entry per row (five), the connection-log entry, the cluster
 /// entries (`cluster_advert`, `cluster_reach`, `cluster_link`,
-/// `cluster_event`, then `cluster_frame` and `cluster_note` — issues 514, 698,
-/// 766) and — while a destination is configured — the `sync` entry, its four
+/// `cluster_event`, then `cluster_frame` (at most 256 entries, replication
+/// frames pinned, issue 779) and `cluster_note` — issues 514, 698, 766) and —
+/// while a destination is configured — the `sync` entry, its four
 /// `sync_switch` entries and one `sync_queue` entry per queued ride.
 ///
 /// Both export formats render this one list, so neither can omit an entry the
@@ -1223,6 +1226,7 @@ mod tests {
             notes: vec![
                 "upsert ride ride-1792596000000: applied (digest 1a2b3c4d)".to_owned(),
                 "ride conflict on ride-1792596000000 kept local, incoming digest abcdef".to_owned(),
+                "apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.0.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id".to_owned(),
             ],
         }];
         let view = diagnostics(
@@ -1367,7 +1371,7 @@ mod tests {
             .iter()
             .filter(|entry| entry.entry == "cluster_note")
             .collect();
-        assert_eq!(notes.len(), 2, "one cluster_note per note");
+        assert_eq!(notes.len(), 3, "one cluster_note per note");
         assert_eq!(
             notes[0].fields,
             vec![
@@ -1390,6 +1394,19 @@ mod tests {
                         .to_owned()
                 ),
             ]
+        );
+        assert_eq!(
+            notes[2].fields,
+            vec![
+                ("peer_device_id", "dev-b".to_owned()),
+                ("peer_name", "Phone".to_owned()),
+                (
+                    "note",
+                    "apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.0.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id"
+                        .to_owned()
+                ),
+            ],
+            "the failing-record note reaches the export verbatim (#779)"
         );
         let position = |word: &str| {
             entries

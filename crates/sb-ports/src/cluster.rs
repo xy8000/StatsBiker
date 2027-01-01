@@ -333,8 +333,10 @@ impl ClusterFrameDirection {
 }
 
 /// One payload-free entry of the in-memory cluster frame trace (issue #766):
-/// the direction word and the closed `Frame::kind()` word. Diagnostics export
-/// only — no DTO maps it.
+/// the direction word and the closed `Frame::kind()` word. The trace holds at
+/// most 256 entries oldest first; replication (`Rep*`) frames are pinned — a
+/// replication frame is evicted only when every slot holds one (issue 779).
+/// Diagnostics export only — no DTO maps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterFrameTraceEntry {
     /// The direction the frame travelled.
@@ -1135,7 +1137,9 @@ pub trait ClusterServicePort {
 
     /// The in-memory frame trace, oldest first (issue #766): direction word
     /// and closed frame-kind word, payload-free, at most 256 entries.
-    /// Diagnostics export only — a service that traces none answers empty.
+    /// Replication (`Rep*`) frames are pinned — the newest 256 replication
+    /// frames survive any keepalive flood (issue 779). Diagnostics export
+    /// only — a service that traces none answers empty.
     fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
         Vec::new()
     }
