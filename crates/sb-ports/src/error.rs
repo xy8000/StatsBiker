@@ -201,6 +201,23 @@ impl PortError {
     }
 }
 
+/// Human-readable cause for the ride log and the notice text.
+impl fmt::Display for RetryAdvice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RetryAdvice::RetryAfter(ms) => write!(f, "retry after {ms} ms"),
+            RetryAdvice::DoNotRetry => f.write_str("do not retry"),
+        }
+    }
+}
+
+/// What a caller may do about a `PortError`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryAdvice {
+    RetryAfter(u64),
+    DoNotRetry,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,21 +256,4 @@ mod tests {
         }
         assert_eq!(PortError::Store("x".to_string()).short_word(), "store");
     }
-}
-
-/// Human-readable cause for the ride log and the notice text.
-impl fmt::Display for RetryAdvice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            RetryAdvice::RetryAfter(ms) => write!(f, "retry after {ms} ms"),
-            RetryAdvice::DoNotRetry => f.write_str("do not retry"),
-        }
-    }
-}
-
-/// What a caller may do about a `PortError`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetryAdvice {
-    RetryAfter(u64),
-    DoNotRetry,
 }
