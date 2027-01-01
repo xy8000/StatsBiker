@@ -29,10 +29,11 @@ use sb_domain::{
     RideIntervention, StartModeSource, Watt,
 };
 use sb_ports::{
-    AthleteValueProposal, AthleteValueSource, ClockPort, ClusterPlatform,
-    ClusterReplicationStorePort, ClusterServicePort, ClusterTransportKind, LinkRecord,
-    ReplicationState, RideLogPort, Secret, SecretPort, SettingsPort, SyncAthleteValuesPort,
-    SyncCredentialsPort, SyncDestination, SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
+    ApplyOutcome, AthleteValueProposal, AthleteValueSource, ClockPort, ClusterPlatform,
+    ClusterReplicationStorePort, ClusterServicePort, ClusterTransportKind, DeletionReason,
+    EntityKind, Hlc, LinkRecord, ReplicatedRecord, ReplicationState, RetentionPort, RideLogPort,
+    Secret, SecretPort, SettingsPort, SyncAthleteValuesPort, SyncCredentialsPort, SyncDestination,
+    SyncQueuePort, SyncSwitchKind, SyncSwitchesPort,
 };
 use sb_testkit::{FakeRideFile, FakeUpload, InMemoryClusterDiscovery, InMemorySecrets};
 
@@ -854,5 +855,78 @@ fn an_athlete_value_proposal_and_its_decline_converge_across_two_nodes() {
     assert_eq!(
         b.store.load().expect("the settings read").ftp_w,
         Watt::new(265).unwrap()
+    );
+}
+
+/// Issue 784: the phone applies a delete of a ride it never had. The laptop
+/// opens a ride, deletes it with the retention reason while it is the only
+/// holder, and the phone's first contact carries only the tombstone — the
+/// apply must not fail on the `ride_deletions.content_hash` CHECK. The phone
+/// stores the tombstone with the `absent` sentinel and the remote reason,
+/// the lane ends `Current` (not blocked), and the ride id stays un-reusable.
+#[test]
+fn a_delete_of_a_ride_the_peer_never_had_applies_and_keeps_the_id_unusable() {
+    let clock_a = Arc::new(StepClock::new(10_000_000));
+    let clock_b = Arc::new(StepClock::new(10_000_000));
+    let dir_a = TempDir::new("delete-unknown-a");
+    let dir_b = TempDir::new("delete-unknown-b");
+    let mut a = Node::open("LP-XPS 15", &dir_a, clock_a);
+    let b = Node::open("Pixel 8", &dir_b, clock_b);
+    let ride = RideId::new(RIDE).unwrap();
+    let header = RideHeader::at_start(
+        ride.clone(),
+        10_000_000,
+        Watt::new(200).unwrap(),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    )
+    .with_free_ride();
+    a.store.open_ride(&header).expect("the ride opens");
+    a.clock.advance(1_000);
+    a.store
+        .delete_ride(&ride, true, DeletionReason::Retention, 10_001_000)
+        .expect("the ride deletes on the laptop");
+
+    pair_and_converge(&a, &b);
+
+    let deletion = b
+        .store
+        .ride_deletion(&ride)
+        .expect("the deletion reads")
+        .expect("the phone stored the tombstone");
+    assert_eq!(deletion.content_hash, "absent");
+    assert_eq!(deletion.reason, DeletionReason::Retention);
+    assert!(
+        b.store
+            .read_record(&ride)
+            .expect("the record reads")
+            .is_none()
+    );
+    let tombstone = b
+        .store
+        .changes_after(0)
+        .expect("the chain reads")
+        .into_iter()
+        .find(|change| change.entity_id == RIDE && change.op == sb_ports::ChangeOp::Delete)
+        .expect("the phone's chain carries the tombstone");
+    assert_eq!(tombstone.reason, Some(DeletionReason::Retention));
+    // A later upsert of the ride id does not bring it back.
+    let mut b_store = b.store.reopen().expect("a write connection");
+    let resurrect = ReplicatedRecord {
+        kind: EntityKind::Ride,
+        entity_id: RIDE.to_string(),
+        hlc: Hlc {
+            phys_ms: 10_002_000,
+            logical: 0,
+            device_id: a.device_id(),
+        },
+        payload: b"{}".to_vec(),
+    };
+    assert_eq!(
+        b_store
+            .apply_remote(&resurrect, &b.device_id(), 10_002_100)
+            .expect("the upsert answers"),
+        ApplyOutcome::RejectedTombstoned
     );
 }

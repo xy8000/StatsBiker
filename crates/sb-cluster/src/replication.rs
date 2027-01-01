@@ -28,7 +28,7 @@
 use std::collections::BTreeMap;
 
 use sb_ports::{
-    ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, PeerCursor,
+    ChangeOp, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc, KindDigest, PeerCursor,
     REP_CHUNK_RAW_BYTES, REP_VERSION, RefusalReason, RepChange, ReplicatedRecord, ReplicationState,
 };
 
@@ -101,6 +101,7 @@ struct RecordHeader<'a> {
     hlc: &'a RepHlc,
     op: &'a str,
     byte_len: u32,
+    reason: Option<&'a str>,
 }
 
 /// The fields of one `RepChunk` frame of the peer.
@@ -244,6 +245,7 @@ impl ReplicationEngine {
                 hlc,
                 op,
                 byte_len,
+                reason,
             } => {
                 let header = RecordHeader {
                     seq: *seq,
@@ -252,6 +254,7 @@ impl ReplicationEngine {
                     hlc,
                     op,
                     byte_len: *byte_len,
+                    reason: reason.as_deref(),
                 };
                 self.on_record(&header, store, now_ms, out)
             }
@@ -327,6 +330,17 @@ impl ReplicationEngine {
         let Some(op) = ChangeOp::parse(header.op) else {
             return self.fail(store, out, FailStep::Record, None);
         };
+        // Only a delete carries a reason; an unknown word or a reason on an
+        // upsert is a malformed record (issue 784).
+        let reason = match (op, header.reason) {
+            (ChangeOp::Delete, None) => Some(DeletionReason::Athlete),
+            (ChangeOp::Delete, Some(word)) => match DeletionReason::parse(word) {
+                Some(reason) => Some(reason),
+                None => return self.fail(store, out, FailStep::Record, None),
+            },
+            (ChangeOp::Upsert, None) => None,
+            (ChangeOp::Upsert, Some(_)) => return self.fail(store, out, FailStep::Record, None),
+        };
         let change = RepChange {
             local_seq: header.seq,
             kind,
@@ -337,6 +351,7 @@ impl ReplicationEngine {
                 device_id: header.hlc.device_id.clone(),
             },
             op,
+            reason,
         };
         match op {
             ChangeOp::Delete => {
@@ -645,6 +660,7 @@ impl ReplicationEngine {
                         hlc: hlc_to_wire(&change.hlc),
                         op: change.op.word().to_string(),
                         byte_len: 0,
+                        reason: change.reason.map(|r| r.word().to_string()),
                     });
                 }
                 ChangeOp::Upsert => {
@@ -665,6 +681,7 @@ impl ReplicationEngine {
                             hlc: hlc_to_wire(&change.hlc),
                             op: change.op.word().to_string(),
                             byte_len: stored.payload.len() as u32,
+                            reason: None,
                         });
                         for (index, hex) in chunks.into_iter().enumerate() {
                             out.frames.push(Frame::RepChunk {
@@ -1088,6 +1105,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(3_000, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 3,
+                reason: None,
             },
             &mut store,
             2_000,
@@ -1128,6 +1146,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(9_000, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 5,
+                reason: None,
             },
             &mut store,
             2_000,
@@ -1170,6 +1189,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(9_000, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 5,
+                reason: None,
             },
             &mut store,
             2_000,
@@ -1402,6 +1422,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(1, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 1,
+                reason: None,
             }]
         });
         malformed(&|| {
@@ -1412,6 +1433,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(1, 0, "bb")),
                 op: "zap".to_string(),
                 byte_len: 4,
+                reason: None,
             }]
         });
         // An upsert of zero bytes.
@@ -1423,6 +1445,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(1, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 0,
+                reason: None,
             }]
         });
         // An unknown digest kind.
@@ -1440,6 +1463,7 @@ mod tests {
             hlc: hlc_to_wire(&hlc(1, 0, "bb")),
             op: "upsert".to_string(),
             byte_len,
+            reason: None,
         };
         // A chunk with total 0, an index past the total, a changed total.
         malformed(&|| {
@@ -1556,6 +1580,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
                 op: "delete".to_string(),
                 byte_len: 0,
+                reason: None,
             },
             &mut store,
             200,
@@ -1575,6 +1600,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 3,
+                reason: None,
             },
             &mut store,
             200,
@@ -1674,6 +1700,7 @@ mod tests {
             hlc: hlc_to_wire(&hlc(1, 0, "bb")),
             op: "upsert".to_string(),
             byte_len: 4,
+            reason: None,
         };
         let _ = engine.on_frame(&record, &mut store, 200);
         // Two chunks announced for a total of two, but with the indices 0 and
@@ -1887,6 +1914,7 @@ mod tests {
                 hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
                 op: "upsert".to_string(),
                 byte_len: 3,
+                reason: None,
             },
             &mut store,
             200,
@@ -2015,5 +2043,86 @@ mod tests {
         let exact = "x".repeat(256);
         engine.note(exact.clone());
         assert_eq!(engine.notes()[1], exact, "256 chars stay unchanged");
+    }
+
+    /// Issue 784: a delete frame carries the tombstone's reason to the store;
+    /// an unknown word and a reason on an upsert are malformed records that
+    /// stop the lane in the `record` step.
+    #[test]
+    fn issue784_a_delete_reason_reaches_the_store_and_a_bad_reason_fails_the_record_step() {
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 1,
+                kind: "ride".to_string(),
+                entity_id: "ride-x".to_string(),
+                hlc: hlc_to_wire(&hlc(3_000, 0, "bb")),
+                op: "delete".to_string(),
+                byte_len: 0,
+                reason: Some("retention".to_string()),
+            },
+            &mut store,
+            2_100,
+        );
+        assert_eq!(out.applied, vec![EntityKind::Ride]);
+        assert_eq!(
+            store.tombstone_reason(EntityKind::Ride, "ride-x"),
+            Some(DeletionReason::Retention)
+        );
+        // A reason word outside the two known ones fails the lane.
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 2,
+                kind: "ride".to_string(),
+                entity_id: "ride-y".to_string(),
+                hlc: hlc_to_wire(&hlc(3_100, 0, "bb")),
+                op: "delete".to_string(),
+                byte_len: 0,
+                reason: Some("bogus".to_string()),
+            },
+            &mut store,
+            2_200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("record"));
+        assert!(!store.is_tombstoned(EntityKind::Ride, "ride-y"));
+
+        // A reason on an upsert is malformed too.
+        let mut store = InMemoryClusterReplication::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 1,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(3_200, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 3,
+                reason: Some("athlete".to_string()),
+            },
+            &mut store,
+            2_300,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("record"));
     }
 }

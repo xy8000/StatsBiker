@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sb_ports::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PortError, RepChange, ReplicatedRecord, decide_apply, decide_delete,
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc,
+    KindDigest, LinkRecord, PeerCursor, PortError, RepChange, ReplicatedRecord, decide_apply,
+    decide_delete,
 };
 
 #[derive(Debug, Clone)]
@@ -28,6 +29,7 @@ struct TombRow {
     hlc: Hlc,
     local_seq: u64,
     deleted_at_ms: i64,
+    reason: DeletionReason,
 }
 
 #[derive(Debug, Default)]
@@ -91,8 +93,21 @@ impl InMemoryClusterReplication {
         seq
     }
 
-    /// Simulate one local delete at `hlc`.
+    /// Simulate one local delete at `hlc` (the athlete's own delete).
     pub fn delete_local(&self, kind: EntityKind, entity_id: &str, hlc: &Hlc, now_ms: i64) -> u64 {
+        self.delete_local_with_reason(kind, entity_id, hlc, now_ms, DeletionReason::Athlete)
+    }
+
+    /// Simulate one local delete at `hlc` with its deletion `reason` (issue
+    /// 784: the tombstone carries `athlete` or `retention` to the peer).
+    pub fn delete_local_with_reason(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        now_ms: i64,
+        reason: DeletionReason,
+    ) -> u64 {
         let Ok(mut data) = self.data.lock() else {
             return 0;
         };
@@ -108,6 +123,7 @@ impl InMemoryClusterReplication {
                 hlc: hlc.clone(),
                 local_seq: seq,
                 deleted_at_ms: now_ms,
+                reason,
             },
         );
         seq
@@ -149,6 +165,15 @@ impl InMemoryClusterReplication {
             data.tombstones
                 .get(&(kind, entity_id.to_string()))
                 .map(|row| row.deleted_at_ms)
+        })
+    }
+
+    /// The deletion reason of the tombstone of one entity, if any (issue 784).
+    pub fn tombstone_reason(&self, kind: EntityKind, entity_id: &str) -> Option<DeletionReason> {
+        self.data.lock().ok().and_then(|data| {
+            data.tombstones
+                .get(&(kind, entity_id.to_string()))
+                .map(|row| row.reason)
         })
     }
 
@@ -270,6 +295,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                     entity_id: entity_id.clone(),
                     hlc: row.hlc.clone(),
                     op: ChangeOp::Upsert,
+                    reason: None,
                 });
             }
         }
@@ -281,6 +307,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                     entity_id: entity_id.clone(),
                     hlc: row.hlc.clone(),
                     op: ChangeOp::Delete,
+                    reason: Some(row.reason),
                 });
             }
         }
@@ -393,6 +420,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                 hlc: change.hlc.clone(),
                 local_seq: seq,
                 deleted_at_ms: now_ms,
+                reason: change.reason.unwrap_or(DeletionReason::Athlete),
             },
         );
         Ok(ApplyOutcome::Applied)
@@ -427,6 +455,7 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
                         hlc: hlc.clone(),
                         local_seq: seq,
                         deleted_at_ms: hlc.phys_ms as i64,
+                        reason: DeletionReason::Athlete,
                     },
                 );
             }
@@ -604,6 +633,7 @@ mod tests {
             entity_id: "w@2026-12-27".to_string(),
             hlc: hlc(40, 0, "bb"),
             op: ChangeOp::Delete,
+            reason: None,
         };
         assert_eq!(
             store.apply_remote_delete(&delete, "aa", 40).unwrap(),
@@ -772,6 +802,7 @@ mod tests {
             entity_id: "r-1".to_string(),
             hlc: hlc(4_000, 0, "bb"),
             op: ChangeOp::Delete,
+            reason: None,
         };
         assert_eq!(
             store.apply_remote_delete(&delete, "aa", 4_100).unwrap(),

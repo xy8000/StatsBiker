@@ -259,7 +259,7 @@ CREATE TABLE cluster_replication_replaced (
 | Frame | Felder | Bedeutung |
 |---|---|---|
 | `RepHello` | `rep: u16`, `applied_seq: u64` | erste Replikationsnachricht je Kanal, **nur nach `Accepted`**; `applied_seq` = höchste `local_seq` der Gegenseite, die der Sender angewendet hat |
-| `RepRecord` | `seq: u64`, `kind`, `entity_id`, `hlc {phys_ms, logical, device_id}`, `op`, `byte_len: u32` | Kopf eines Log-Eintrags; `byte_len = 0` bei `delete` |
+| `RepRecord` | `seq: u64`, `kind`, `entity_id`, `hlc {phys_ms, logical, device_id}`, `op`, `byte_len: u32`, optional `reason` (issue 784) | Kopf eines Log-Eintrags; `byte_len = 0` bei `delete`, `reason` nur bei `delete` (`athlete`/`retention`, fehlt = `athlete`) |
 | `RepChunk` | `seq: u64`, `index: u32`, `total: u32`, `hex: String` | Nutzlast in Chunks; **`REP_CHUNK_RAW_BYTES = 1900`** roh = 3800 Hex-Zeichen, Sicherheitsabstand unter `CLUSTER_MAX_FRAME_BYTES = 4096`; `seq` ist die Transfer-ID |
 | `RepAck` | `applied_seq: u64` | „alle Einträge bis `applied_seq` sind **committet** angewendet" — erst nach dem Store-Commit, nie davor |
 | `RepDigest` | `kind`, `count: u64`, `newest_hlc: Option<Hlc>` | Abschluss je Entitätsart: Anzahl + jüngste HLC (Metas **und** Tombstones); beide Seiten senden ihn |

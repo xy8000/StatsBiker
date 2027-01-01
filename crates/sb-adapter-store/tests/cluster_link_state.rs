@@ -271,6 +271,7 @@ fn the_link_and_the_upload_record_have_no_delete() {
             entity_id: "intervals".to_string(),
             hlc: hlc(9_000, 0, PEER),
             op: sb_ports::ChangeOp::Delete,
+            reason: None,
         };
         assert_eq!(
             store.apply_remote_delete(&change, OWN, 9_100).unwrap(),
@@ -663,6 +664,7 @@ fn an_upload_record_converges_the_ride_state_and_a_deleted_ride_tombstones_it() 
         entity_id: "ride-a".to_string(),
         hlc: hlc(11_000, 0, PEER),
         op: sb_ports::ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store.apply_remote_delete(&delete, OWN, 11_100).unwrap(),

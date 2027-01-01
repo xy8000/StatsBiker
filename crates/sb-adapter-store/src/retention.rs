@@ -48,6 +48,12 @@ const SELECT_DELETION: &str = "SELECT deleted_at_ms, reason, content_hash \
 pub(crate) const INSERT_DELETION: &str = "INSERT INTO ride_deletions (ride_id, deleted_at_ms, reason, \
      content_hash) VALUES (?1, ?2, ?3, ?4)";
 
+/// The `ride_deletions.content_hash` sentinel of a ride deleted on a peer this
+/// device never stored (issue 784): the tombstone has no record to hash, and
+/// the column CHECK (`length(trim(content_hash)) > 0`, migration 18) needs a
+/// non-empty value. `absent` can never collide with a real `fnv1a64:` hash.
+pub(crate) const ABSENT_RIDE_CONTENT_HASH: &str = "absent";
+
 /// The ride's rows, deleted in foreign-key order (children before the header)
 /// inside the transaction that wrote the tombstone, plus the ride's working
 /// sync rows (`sync_queue`, `ride_sync_state`, the conflict row and its field
@@ -224,12 +230,12 @@ impl RetentionPort for SqliteStore {
         // The deletion travels as the cluster tombstone of the same
         // transaction (replication plan §4.3, CLU-21).
         if let Some(hlc) = &stamp {
-            crate::cluster_replication::record_local_change_in(
+            crate::cluster_replication::record_local_delete_in(
                 &tx,
                 sb_ports::EntityKind::Ride,
                 ride.as_str(),
                 hlc,
-                sb_ports::ChangeOp::Delete,
+                reason,
             )?;
         }
         tx.commit().map_err(db_error)?;

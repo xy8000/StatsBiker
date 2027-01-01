@@ -191,6 +191,10 @@ pub enum Frame {
     RepHello { rep: u16, applied_seq: u64 },
     /// The header of one log entry. `byte_len` is 0 for a `delete` (the
     /// tombstone is the record); an `upsert` is followed by `RepChunk`s.
+    /// `reason` is the tombstone's deletion reason (`athlete` or `retention`)
+    /// on a `delete` and omitted on an `upsert`; a peer that does not send it
+    /// is read as `athlete` and a peer that does not know the field ignores
+    /// it (issue 784, additive — no sub-version bump).
     RepRecord {
         seq: u64,
         kind: String,
@@ -198,6 +202,8 @@ pub enum Frame {
         hlc: RepHlc,
         op: String,
         byte_len: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// One payload piece; `seq` is the transfer id of the `RepRecord` it
     /// belongs to.
@@ -668,6 +674,7 @@ mod tests {
                 hlc: hlc.clone(),
                 op: "upsert".to_string(),
                 byte_len: 1900,
+                reason: None,
             },
             Frame::RepChunk {
                 seq: 7,
@@ -706,6 +713,54 @@ mod tests {
         assert_eq!(json["frame"], "rep_digest");
         assert_eq!(json["newest_hlc"]["phys_ms"], 1_798_342_697_318u64);
         assert_eq!(Frame::RepAck { applied_seq: 1 }.kind(), "RepAck");
+        // Issue 784: a delete carries its reason; an upsert omits the field,
+        // and an older peer's frame without it decodes as `None`.
+        let delete = Frame::RepRecord {
+            seq: 8,
+            kind: "ride".to_string(),
+            entity_id: "r-1".to_string(),
+            hlc: RepHlc {
+                phys_ms: 1_798_342_697_320,
+                logical: 0,
+                device_id: "8f3c".to_string(),
+            },
+            op: "delete".to_string(),
+            byte_len: 0,
+            reason: Some("retention".to_string()),
+        };
+        let json = serde_json::to_value(&delete).unwrap();
+        assert_eq!(json["reason"], "retention");
+        round_trip(delete);
+        let upsert = Frame::RepRecord {
+            seq: 9,
+            kind: "ride".to_string(),
+            entity_id: "r-1".to_string(),
+            hlc: RepHlc {
+                phys_ms: 1_798_342_697_321,
+                logical: 0,
+                device_id: "8f3c".to_string(),
+            },
+            op: "upsert".to_string(),
+            byte_len: 3,
+            reason: None,
+        };
+        let json = serde_json::to_value(&upsert).unwrap();
+        assert!(
+            json.get("reason").is_none(),
+            "an upsert omits the reason field"
+        );
+        round_trip(upsert);
+        let legacy = serde_json::json!({
+            "frame": "rep_record",
+            "seq": 10,
+            "kind": "ride",
+            "entity_id": "r-1",
+            "hlc": {"phys_ms": 1_798_342_697_322u64, "logical": 0, "device_id": "8f3c"},
+            "op": "delete",
+            "byte_len": 0
+        });
+        let decoded: Frame = serde_json::from_value(legacy).unwrap();
+        assert!(matches!(decoded, Frame::RepRecord { reason: None, .. }));
     }
 
     #[test]
