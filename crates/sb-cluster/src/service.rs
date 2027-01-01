@@ -791,10 +791,10 @@ impl Inner {
         }
     }
 
-    /// Queue an engine step's frames on the link and log them. Answers
-    /// whether the channel is still usable: a closed step (`Refuse`, a failed
-    /// lane) stops further sends, but its frames still drain from the queue.
-    /// `urgent` puts the step ahead of the bulk queue, which the lane's
+    /// Queue an engine step's frames on the link and log them. A `Refuse`
+    /// frame is queued ahead of the bulk queue; the caller closes the channel
+    /// after a refusal (issue 764). `urgent` puts the step ahead of the bulk
+    /// queue, which the lane's
     /// opening `RepHello` uses to stay the channel's first replication frame
     /// even when the session outbox already holds its `SessHello`.
     ///
@@ -802,12 +802,7 @@ impl Inner {
     /// filled without the connection lock, so no caller holds `conn` across a
     /// step (issue 669: a whole catch-up in one locked write burst starved
     /// the loop's own reader and its keepalive).
-    fn queue_engine_output(
-        &self,
-        outbound: &mut Outbound,
-        output: EngineOutput,
-        urgent: bool,
-    ) -> bool {
+    fn queue_engine_output(&self, outbound: &mut Outbound, output: EngineOutput, urgent: bool) {
         let mut frames = output.frames;
         if let Some(reason) = output.refuse {
             frames.push(Frame::Refuse {
@@ -822,7 +817,6 @@ impl Inner {
                 outbound.push_bulk(frame);
             }
         }
-        !output.close
     }
 
     /// The replication state of every paired peer (replication plan §4.6):
@@ -1375,7 +1369,12 @@ impl Inner {
         // sent `Refuse` just before closing, and that frame still has to be
         // read (the refused row would otherwise never be recorded).
         let mut outbound = Outbound::default();
+        // `can_send` is the channel's writability: a failed write or a refused
+        // sub-version ends it. `lane_open` is the replication lane of this
+        // channel (issue 764): a lane that stopped in an error keeps the
+        // channel's keepalive, session and probe frames flowing.
         let mut can_send = true;
+        let mut lane_open = true;
         let mut engine_inflight: usize = 0;
         let mut want_tick = false;
         let mut end_cause: Option<String> = None;
@@ -1430,6 +1429,7 @@ impl Inner {
                         &mut want_tick,
                         &mut outbound,
                         &mut can_send,
+                        lane_open,
                         &mut last_ping,
                     );
                 }
@@ -1449,6 +1449,7 @@ impl Inner {
                             &mut want_tick,
                             &mut outbound,
                             &mut can_send,
+                            lane_open,
                             &mut last_ping,
                         );
                     }
@@ -1458,20 +1459,30 @@ impl Inner {
             // session frames and the bounded outbound pump.
             while let Ok(reply) = reply_rx.try_recv() {
                 engine_inflight = engine_inflight.saturating_sub(1);
-                if reply.failed {
-                    can_send = false;
+                // Issue 764: a refused replication sub-version still ends the
+                // channel — its `Refuse` frame goes out, then nothing more is
+                // sent on it.
+                let refuses = reply.output.refuse.is_some();
+                // Issue 764: a lane that stopped in an error ends only this
+                // lane's `Rep*` frames. The channel's keepalive, session and
+                // probe frames keep flowing, so the peer does not see a
+                // silent link and close it after the 5 s silence window.
+                if !refuses && (reply.failed || reply.output.close) {
+                    lane_open = false;
                 }
-                if can_send && !self.queue_engine_output(&mut outbound, reply.output, reply.urgent)
-                {
+                if lane_open && can_send {
+                    self.queue_engine_output(&mut outbound, reply.output, reply.urgent);
+                }
+                if refuses {
                     can_send = false;
                 }
             }
-            if want_tick && can_send && outbound.is_empty() && engine_inflight == 0 {
+            if want_tick && lane_open && can_send && outbound.is_empty() && engine_inflight == 0 {
                 want_tick = false;
                 if engine_tx.send(EngineInput::Tick).is_ok() {
                     engine_inflight += 1;
                 }
-            } else if !outbound.is_empty() || !can_send {
+            } else if !outbound.is_empty() || !can_send || !lane_open {
                 want_tick = false;
             }
             #[cfg(feature = "session")]
@@ -1693,8 +1704,10 @@ impl Inner {
 
     /// The lane's periodic tick: ask the replication worker for what the
     /// engine produces (one bounded replication batch at a time, issue 669)
-    /// and queue the keepalive once its interval elapsed. A broken writer
-    /// keeps reading (for the peer's `Refuse`) but stops sending.
+    /// and queue the keepalive once its interval elapsed. A failed
+    /// replication lane (issue 764) stops only its own `Rep*` pump; the
+    /// channel's keepalive keeps flowing while the writer works. A broken
+    /// writer keeps reading (for the peer's `Refuse`) but stops sending.
     #[allow(clippy::too_many_arguments)]
     fn pump_link(
         &self,
@@ -1703,9 +1716,10 @@ impl Inner {
         want_tick: &mut bool,
         outbound: &mut Outbound,
         can_send: &mut bool,
+        lane_open: bool,
         last_ping: &mut Instant,
     ) {
-        if *can_send && outbound.is_empty() {
+        if *can_send && lane_open && outbound.is_empty() {
             if *engine_inflight == 0 {
                 if engine_tx.send(EngineInput::Tick).is_ok() {
                     *engine_inflight += 1;
@@ -3153,8 +3167,9 @@ enum EngineInput {
 }
 
 /// One output of a link's replication worker (issue 730): the produced frames
-/// back to the connection reader, whether the lane is failed (stop sending)
-/// and whether the output is the opening `RepHello` (urgent).
+/// back to the connection reader, whether the lane is failed (stop this
+/// lane's `Rep*` frames, issue 764) and whether the output is the opening
+/// `RepHello` (urgent).
 struct EngineReply {
     output: EngineOutput,
     failed: bool,
