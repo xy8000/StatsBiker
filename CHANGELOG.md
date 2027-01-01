@@ -8,6 +8,36 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.31 — 2027-01-01
+
+### Features
+
+- **cluster**: mirrored ride end, discarded phase and ride-scoped session document (issue 735) (`d2eee28c`)
+- **ui**: pre-ride CLUSTER section below the devices with tone marks (issue 736) (`78cb7448`)
+- **cluster**: richer cluster-log entries — kinds, causes and details (#738) (`98339f63`)
+- **ui**: truncate long device names in rows, chips and titles (issue 732) (`d61c2d48`)
+
+### Fixes
+
+- **ui**: cluster section ack follow-up (issue 736) (`a446f694`)
+- **ui**: compact 48 px device rows on pre-ride and Pair (issue 737) (`6530e51f`)
+- **ui**: tighten the compact pre-ride body gap to fit the inset viewport (issue 736) (`32ff8ea5`)
+- **cluster**: watt +/- reaches the trainer consistently through the cluster (issue #734) (`f760a199`)
+- **ui**: one row box for the Cluster lists (issue 727) (`a58ded7a`)
+- **ui**: right-anchor the wide workout control bar and restore the mode switch track (#733) (`f28e0d94`)
+- **ui**: busy spinners keep their node across poll renders (issue 731) (`c6274517`)
+- **cluster**: keep link presence and sync word off the snapshot store stall (issue 730) (`d07fe49d`)
+- **cluster**: a host not nearby yields the defined host not found outcome (issue 729) (`59c95ffa`)
+- **cluster**: phone publishes and dials every resolved host address (issue 729) (`9b6c262f`)
+- **ui**: keep the History header checkbox cell static so the band rim covers it (#728) (`0b6292b6`)
+
+### Documentation
+
+- **penpot**: fix issue 736 box numbers after issue 737 (issue #736) (`1e0be618`)
+
+### Tests
+
+- **cluster**: cover the desired/command branches and drop a dead check (issue #734) (`a07a52b6`)
 ## v0.1.30 — 2026-12-31
 
 ### Features
