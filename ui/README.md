@@ -5046,14 +5046,20 @@ PLT-12; Q52 = a). One screen with sections, not tabs (DSN-09 decision 1):
   button, no export, nothing uploaded) with one line per entry newest first
   (`HH:MM:SS · <event> · <device name>[ · <detail>]`, event vocabulary
   `screens.diagnostics.clusterLog.events.*`: `link restored`, `link lost`,
-  `paired`, `pairing refused`, `unpaired`, `sync` with the four CLU-23 state
+  `paired`, `pairing refused`, `unpaired`, `sync` with the CLU-23 state
   words; issue 670 adds `dial failed`, `session formed`, `session adopted`,
-  `leader changed` and `join refused`). The detail is the CLU-23 state word of
-  a `sync` event and the entry's cause word (`reason`, issue 670) of every
-  other event that carries one: the link-lost cause, the link-restored origin,
-  the dial failure, the leader-change basis and the refusal word. All of them
-  read `screens.diagnostics.clusterLog.reasons.*` (`clusterLogReasonWord`), so
-  a `weight_election` basis prints `weight election` and a
+  `leader changed` and `join refused`; issue 738 adds `session fault`,
+  `pairing started`, `pairing code rejected`, `session quorum`,
+  `session member` and `session permit`). The line prints the entry's state
+  word (`screens.diagnostics.clusterLog.states.*`: the four CLU-23 words,
+  `held`/`lost`, `joined`/`left`, `granted`/`renewed`/`refused`/`failed`/
+  `released`) and its cause word (`reason`, issue 670) for every kind: the
+  link-lost cause, the link-restored origin, the dial failure, the
+  leader-change basis, the refusal word and the issue 738 details. The cause
+  maps `screens.diagnostics.clusterLog.reasons.*` (`clusterLogReasonWord`)
+  and prints a detail tail after the first `, ` verbatim (`keepalive
+  silence, last seen 6 s ago`, `wrong code, 9 attempts left`), so a
+  `weight_election` basis prints `weight election` and a
   `refused: <refusal word>` cause composes both words from the catalogue; an
   unmapped cause still prints as-is. The core ring keeps 256 entries in memory
   (`CLUSTER_LOG_LIMIT`), the

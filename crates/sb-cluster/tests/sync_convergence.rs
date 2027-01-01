@@ -418,10 +418,12 @@ fn issue730_a_store_stall_keeps_presence_and_sync_green_and_a_link_loss_still_de
                 && entry.state.as_deref() == Some("degraded")
         })
         .expect("a degraded syncState entry with its cause");
-    assert_eq!(
-        degraded.reason.as_deref(),
-        Some("no link"),
-        "issue 730: the degraded entry names its cause"
+    assert!(
+        degraded
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with("no link")),
+        "issue 730 + 738: the degraded entry names its cause: {degraded:?}"
     );
     let link_lost = lost
         .iter()

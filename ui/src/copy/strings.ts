@@ -2605,19 +2605,38 @@ export const strings = {
           sessionFormed: "session formed",
           sessionAdopted: "session adopted",
           leaderChanged: "leader changed",
-          joinRefused: "join refused"
+          joinRefused: "join refused",
+          sessionFault: "session fault",
+          pairingStarted: "pairing started",
+          pairingCodeRejected: "pairing code rejected",
+          sessionQuorum: "session quorum",
+          sessionMember: "session member",
+          sessionPermit: "session permit"
         },
-        // The four cluster-state words of CLU-23 (§635) the `sync` line carries.
+        // The state words an entry carries (issue 738): the four CLU-23
+        // cluster-state words of a `sync` line, the quorum word of a
+        // `sessionQuorum`, the membership word of a `sessionMember` and the
+        // permit word of a `sessionPermit`.
         states: {
           synced: "synced",
           syncing: "syncing",
           degraded: "degraded",
-          error: "error"
+          error: "error",
+          held: "held",
+          lost: "lost",
+          joined: "joined",
+          left: "left",
+          granted: "granted",
+          renewed: "renewed",
+          refused: "refused",
+          failed: "failed",
+          released: "released"
         },
         // issue 670: one display word per cause word an entry carries in
         // `reason` — the link-lost cause, the link-restored origin, the dial
         // failure, the leader-change basis and the refusal words. A
         // `refused: <refusal word>` cause composes the refusal word here too.
+        // Issue 738 adds the sync causes and the permit/refusal details.
         reasons: {
           refused: "refused",
           paired: "paired",
@@ -2642,7 +2661,14 @@ export const strings = {
           protocolVersion: "protocol version",
           dataVersion: "data version",
           codeExpired: "code expired",
-          codeCancelled: "code cancelled"
+          codeCancelled: "code cancelled",
+          noLink: "no link",
+          notConverged: "not converged",
+          blocked: "blocked",
+          wrongCode: "wrong code",
+          noQuorum: "no quorum",
+          notPermitted: "not permitted",
+          noPermit: "no permit"
         }
       },
       // The report preview lines: the same fact words the plain-text export
