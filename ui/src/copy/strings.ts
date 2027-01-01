@@ -661,6 +661,9 @@ export const strings = {
       // (`ui/src/lib/deviceStatus.ts`): Devices, pre-ride check, Home, Pair and
       // the laptop rail foot all read their words from here.
       devicesLabel: "Devices",
+      // issue 736: the CLUSTER section below the devices (same overline
+      // pattern as the devices block — the label names the block beneath it).
+      clusterLabel: "Cluster",
       deviceRole: {
         control: "Trainer",
         power: "Power",

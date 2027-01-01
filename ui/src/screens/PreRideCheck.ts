@@ -107,7 +107,8 @@ import {
   deviceTone
 } from "../lib/deviceStatus";
 import { formatDuration, formatKj, formatWatts } from "../lib/format";
-import { clusterHeadWords, CLUSTER_POLL_MS } from "./Cluster";
+import { clusterHeadWords, clusterStatusMark, clusterStatusTone, CLUSTER_POLL_MS } from "./Cluster";
+import { createSpinner } from "../lib/spinner";
 import {
   fetchUnfinishedRideId,
   SbUnfinishedRideOffer,
@@ -226,7 +227,10 @@ export function summaryCells(dto: PreRideDto): SummaryCell[] {
 interface PreRideParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
-  cluster: HTMLDivElement;
+  cluster: HTMLElement;
+  clusterMark: HTMLSpanElement;
+  clusterDot: HTMLSpanElement;
+  clusterSpinner: HTMLSpanElement;
   clusterWord: HTMLSpanElement;
   clusterSepA: HTMLSpanElement;
   clusterRole: HTMLSpanElement;
@@ -534,9 +538,11 @@ export class ScreenPreRideCheck extends SbElement {
   }
 
   /**
-   * The one-line cluster state of the check (issue 696): the Cluster screen
-   * head's own words (word · role · quorum chip, `no session` caption) drawn
-   * into the persistent block `applyLayout` places above the body / grid.
+   * The one-line cluster state of the check (issue 696), now the CLUSTER
+   * section below the devices (issue 736): the Cluster screen head's own
+   * words (word · role · quorum chip, `no session` caption) with a tone mark
+   * in front of the untoned word. The colour tone is the head's own mapping
+   * (`clusterStatusTone`) so the two surfaces cannot drift.
    */
   private renderCluster(parts: PreRideParts): void {
     const words = clusterHeadWords(this.#cluster);
@@ -544,6 +550,10 @@ export class ScreenPreRideCheck extends SbElement {
     parts.cluster.hidden = !visible;
     if (!visible) {
       delete parts.cluster.dataset.status;
+      delete parts.cluster.dataset.tone;
+      parts.clusterMark.hidden = true;
+      parts.clusterDot.hidden = true;
+      parts.clusterSpinner.hidden = true;
       parts.clusterWord.textContent = "";
       parts.clusterSepA.hidden = true;
       parts.clusterSepA.textContent = "";
@@ -561,7 +571,12 @@ export class ScreenPreRideCheck extends SbElement {
     const join = t("screens.cluster.words.join");
     const hasRole = words.role !== "";
     const hasChip = words.chip !== "";
+    const mark = clusterStatusMark(words.status);
     parts.cluster.dataset.status = words.status;
+    parts.cluster.dataset.tone = clusterStatusTone(words.status);
+    parts.clusterMark.hidden = false;
+    parts.clusterDot.hidden = mark !== "dot";
+    parts.clusterSpinner.hidden = mark === "dot";
     parts.clusterWord.textContent = words.word;
     parts.clusterSepA.hidden = !hasRole;
     parts.clusterSepA.textContent = hasRole ? join : "";
@@ -686,17 +701,17 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.wide) {
       const wide = this.ensureWideParts();
       wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
-      wide.side.append(parts.plan, parts.devices);
+      wide.side.append(parts.plan, parts.devices, parts.cluster);
       wide.grid.append(wide.check, wide.side);
-      wide.layout.replaceChildren(parts.cluster, wide.grid);
+      wide.layout.replaceChildren(wide.grid);
       this.replaceChildren(blocked ? parts.offer : wide.layout, parts.errorView);
     } else {
       parts.body.replaceChildren(
-        parts.cluster,
         parts.plan,
         parts.values,
         parts.mode,
-        parts.devices
+        parts.devices,
+        parts.cluster
       );
       this.replaceChildren(
         parts.header,
@@ -719,13 +734,32 @@ export class ScreenPreRideCheck extends SbElement {
     const body = document.createElement("div");
     body.className = "sb-screen-pre-ride-check__body";
 
-    // issue 696: the one-line cluster state, one DOM block moved by applyLayout
-    // into the compact body / the wide layout (never duplicated). The separator
-    // spans stay in the accessibility tree (issue 716) so the accessible text
-    // reads `synced · Main · Quorum 1 of 2 · pair`, not `syncedMain ...`.
-    const cluster = document.createElement("div");
+    // issue 696 / 736: the CLUSTER section below the devices — one persistent
+    // DOM block moved by applyLayout into the compact body / the wide side
+    // column (never duplicated). The mark is decorative (aria-hidden, colour
+    // never the message alone); the separator spans stay in the accessibility
+    // tree (issue 716) so the accessible text reads
+    // `synced · Main · Quorum 1 of 2 · pair`, not `syncedMain ...`.
+    const cluster = document.createElement("section");
     cluster.className = "sb-screen-pre-ride-check__cluster";
     cluster.hidden = true;
+    const clusterLabel = document.createElement("sb-section-label") as SectionLabel;
+    clusterLabel.classList.add("sb-screen-pre-ride-check__cluster-label");
+    clusterLabel.applyProps({ label: t("screens.preRideCheck.clusterLabel") });
+    const clusterRow = document.createElement("div");
+    clusterRow.className = "sb-screen-pre-ride-check__cluster-row";
+    const clusterLine = document.createElement("div");
+    clusterLine.className = "sb-screen-pre-ride-check__cluster-line";
+    const clusterMark = document.createElement("span");
+    clusterMark.className = "sb-screen-pre-ride-check__cluster-mark";
+    clusterMark.setAttribute("aria-hidden", "true");
+    clusterMark.hidden = true;
+    const clusterDot = document.createElement("span");
+    clusterDot.className = "sb-screen-pre-ride-check__cluster-dot";
+    clusterDot.hidden = true;
+    const clusterSpinner = createSpinner("sb-screen-pre-ride-check__cluster-spinner");
+    clusterSpinner.hidden = true;
+    clusterMark.append(clusterDot, clusterSpinner);
     const clusterWord = document.createElement("span");
     clusterWord.className = "sb-screen-pre-ride-check__cluster-word";
     const clusterSepA = document.createElement("span");
@@ -738,14 +772,16 @@ export class ScreenPreRideCheck extends SbElement {
     clusterChip.className = "sb-screen-pre-ride-check__cluster-chip";
     const clusterCaption = document.createElement("span");
     clusterCaption.className = "sb-screen-pre-ride-check__cluster-caption";
-    cluster.append(
+    clusterLine.append(
+      clusterMark,
       clusterWord,
       clusterSepA,
       clusterRole,
       clusterSepB,
-      clusterChip,
-      clusterCaption
+      clusterChip
     );
+    clusterRow.append(clusterLine, clusterCaption);
+    cluster.append(clusterLabel, clusterRow);
 
     const plan = document.createElement("section");
     plan.className = "sb-screen-pre-ride-check__plan";
@@ -796,7 +832,7 @@ export class ScreenPreRideCheck extends SbElement {
 
     devices.append(devicesLabel, contention, deviceList, missing);
 
-    body.append(plan, values, mode, devices);
+    body.append(plan, values, mode, devices, cluster);
 
     const footer = document.createElement("div");
     // The shared compact pin (ISSUE-438): GO keeps its bar on the screen
@@ -821,6 +857,9 @@ export class ScreenPreRideCheck extends SbElement {
       header,
       body,
       cluster,
+      clusterMark,
+      clusterDot,
+      clusterSpinner,
       clusterWord,
       clusterSepA,
       clusterRole,

@@ -792,3 +792,30 @@ bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) 
   1152 × 26 at (264, 104) wide with a session (`358 × 58` / `1152 × 40` in `no session`); the
   rest of the check and the footer bars are unchanged (details in `ui/README.md`).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
+
+## 2026-12-31 (issue 736) — the pre-ride cluster is a CLUSTER section below the devices
+
+The one-line cluster state moves below the devices section and gains its own overline, a tone
+mark and (wide) a card — superseding the issue 696 placement ("above the plan / above the two
+columns", "no status dot and no spinner"). Design source stays the written record (Penpot
+paused since 2026-12-20).
+
+- **Placement:** compact body order is `plan → values → mode → devices → cluster` (last block,
+  24 px under the devices list); wide is the third card of the side column `plan → devices →
+  cluster` (grid is the layout's only child; same surface card geometry as `__devices`). One
+  persistent DOM node, moved by `applyLayout` — never duplicated.
+- **Section:** contract `SectionLabel` `Cluster` (new key `screens.preRideCheck.clusterLabel`,
+  the `Devices` sibling) over one wrapping flex line: a tone mark (6 px dot on the DeviceRow
+  columns; the shared `.sb-spinner` ring for `joining`/`syncing`), the untoned word in the
+  DeviceRow name step (`--type-body` 15/600), role, quorum chip, then the `no session` caption.
+  The mark is `aria-hidden`; the word always carries the state (§20 rule 3).
+- **One tone mapping:** `clusterStatusTone()` in `screens/Cluster.ts` next to `clusterStatusMark`
+  (`synced` success; `no quorum`/`reconnecting`/`degraded` warning; `error` danger; else
+  neutral). The section carries `data-tone` beside `data-status`; the Cluster head's dot
+  selectors switch to `data-tone` from the same helper (visual-neutral, one table).
+- **Boxes (measured 390 × 844 / 1440 × 900):** compact `default` cluster 653–707 (48 px clear
+  of the footer at 755), `cluster-empty` 653–741 (14 px clear), document 844; wide `default`
+  card 484–572 (88 px, grid 104–572), `cluster-empty` card 484–588 (104 px, grid 104–588),
+  `reconnecting` card 484–592 (108 px). The `reconnecting` chip wraps to its own line at 390
+  (row 46, section 653–727).
+- No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.

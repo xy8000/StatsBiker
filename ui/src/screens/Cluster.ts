@@ -204,6 +204,22 @@ export function clusterStatusMark(status: string | null | undefined): ClusterSta
   return CLUSTER_STATUS_SPINNERS.includes(String(status ?? "").trim()) ? "spinner" : "dot";
 }
 
+/** The cluster status head's colour tone (§3.2); the dot reads it, the word never does. */
+export type ClusterStatusTone = "success" | "warning" | "danger" | "neutral";
+
+const CLUSTER_STATUS_TONES: Readonly<Record<string, ClusterStatusTone>> = {
+  synced: "success",
+  "no quorum": "warning",
+  reconnecting: "warning",
+  degraded: "warning",
+  error: "danger"
+};
+
+/** The tone of `clusterStatus`; unknown words, `no session` and empty are neutral. */
+export function clusterStatusTone(status: string | null | undefined): ClusterStatusTone {
+  return CLUSTER_STATUS_TONES[String(status ?? "").trim()] ?? "neutral";
+}
+
 const CAPABILITY_KEYS: Readonly<Record<string, StringKey>> = {
   control: "screens.cluster.session.capability.control",
   read: "screens.cluster.session.capability.read"
@@ -1195,6 +1211,7 @@ export class ScreenCluster extends SbElement {
     if (words.word === "") {
       delete parts.status.dataset.status;
       delete parts.status.dataset.mark;
+      delete parts.status.dataset.tone;
       parts.statusDot.hidden = true;
       parts.statusSpinner.hidden = true;
       parts.statusWord.textContent = "";
@@ -1210,6 +1227,7 @@ export class ScreenCluster extends SbElement {
     const mark = clusterStatusMark(raw);
     parts.status.dataset.status = raw;
     parts.status.dataset.mark = mark;
+    parts.status.dataset.tone = clusterStatusTone(raw);
     parts.statusDot.hidden = mark !== "dot";
     parts.statusSpinner.hidden = mark === "dot";
     parts.statusWord.textContent = words.word;

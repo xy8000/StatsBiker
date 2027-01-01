@@ -163,17 +163,15 @@
   background-color: var(--color-text-disabled);
 }
 
-.sb-screen-cluster__status[data-status="synced"] .sb-screen-cluster__status-dot {
+.sb-screen-cluster__status[data-tone="success"] .sb-screen-cluster__status-dot {
   background-color: var(--color-status-success);
 }
 
-.sb-screen-cluster__status[data-status="degraded"] .sb-screen-cluster__status-dot,
-.sb-screen-cluster__status[data-status="no quorum"] .sb-screen-cluster__status-dot,
-.sb-screen-cluster__status[data-status="reconnecting"] .sb-screen-cluster__status-dot {
+.sb-screen-cluster__status[data-tone="warning"] .sb-screen-cluster__status-dot {
   background-color: var(--color-status-warning);
 }
 
-.sb-screen-cluster__status[data-status="error"] .sb-screen-cluster__status-dot {
+.sb-screen-cluster__status[data-tone="danger"] .sb-screen-cluster__status-dot {
   background-color: var(--color-status-danger);
 }
 

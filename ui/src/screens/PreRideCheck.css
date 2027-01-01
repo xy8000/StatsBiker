@@ -307,45 +307,101 @@
   overflow-wrap: anywhere;
 }
 
-/* issue 696: one quiet line above the check — `status word · role · quorum`
- * from the Cluster screen head's own words (helpers imported, no second copy).
- * The parts stay in normal inline flow so the join text node keeps its spaces;
- * the caption is a full-width line under the word, as on the head. The chip
- * takes the Cluster head's chip look; no status dot/spinner on this line. */
+/* issue 736: the CLUSTER section under the devices — the Cluster head's own
+ * words (clusterHeadWords) with a tone mark in front of the untoned word. The
+ * mark and the word sit on the DeviceRow columns (row inset 16 px, 6 px mark,
+ * 8 px gap = the device names' x); the caption starts on the word's x. */
 .sb-screen-pre-ride-check__cluster {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   min-inline-size: 0;
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
 }
 
-/* The compact body's 24 px gap plus the line's chip made the 390 x 844 check
- * overflow by 4 px (safe-area gate): the cluster line sits tighter above the
- * plan card (8 px) so the plan, devices and the pinned GO keep their boxes. */
-.sb-screen-pre-ride-check__body > .sb-screen-pre-ride-check__cluster {
-  margin-block-end: calc(var(--space-2) - var(--space-5));
+.sb-screen-pre-ride-check__cluster-row {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__cluster-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  /* the wrapped continuation (chip on line 2) starts on the word's x */
+  padding-inline-start: calc(6px + var(--space-2));
+}
+
+/* 6 px dot (cmp / device-row master — no token step between space-1 and
+ * space-2); the mark box stays 6 px in every state, the ring is centred over it. */
+.sb-screen-pre-ride-check__cluster-mark {
+  flex: 0 0 auto;
+  position: relative;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-start: calc(-1 * (6px + var(--space-2)));
+  margin-inline-end: var(--space-2);
+}
+
+.sb-screen-pre-ride-check__cluster-dot {
+  display: block;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-disabled);
+}
+
+.sb-screen-pre-ride-check__cluster[data-tone="success"] .sb-screen-pre-ride-check__cluster-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-pre-ride-check__cluster[data-tone="warning"] .sb-screen-pre-ride-check__cluster-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-pre-ride-check__cluster[data-tone="danger"] .sb-screen-pre-ride-check__cluster-dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-pre-ride-check__cluster-spinner {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
 }
 
 .sb-screen-pre-ride-check__cluster-word {
+  font-size: var(--type-body);
   font-weight: 600;
+  line-height: 1.3334;
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .sb-screen-pre-ride-check__cluster-role,
 .sb-screen-pre-ride-check__cluster-sep {
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
 }
 
+/* the join " · " keeps its spaces as a flex item */
+.sb-screen-pre-ride-check__cluster-sep {
+  white-space: pre;
+}
+
 .sb-screen-pre-ride-check__cluster-chip {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   padding-inline: var(--space-3);
   padding-block: var(--space-1);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  /* type.label 12/600/16 (style-guide §3). */
   font-size: var(--type-label);
   font-weight: 600;
   line-height: 1.3334;
@@ -357,8 +413,17 @@
 }
 
 .sb-screen-pre-ride-check__cluster-caption {
-  display: block;
   margin-block-start: var(--space-1);
+  margin-inline-start: calc(6px + var(--space-2));
   font-size: var(--type-small);
+  line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
+}
+
+/* wide L02: the third side-column card, the same geometry as __devices */
+.sb-screen-pre-ride-check[data-layout="wide"] .sb-screen-pre-ride-check__cluster {
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
 }
