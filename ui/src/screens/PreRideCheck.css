@@ -44,9 +44,16 @@
   /* issue 736: the CLUSTER section below the devices adds 54 px at the foot of
    * the compact column; the 16 px block gap keeps the 390 x 844 check inside
    * the inset viewport (safe-area: 32 px top + 24 px bottom insets leave
-   * 788 px, the content was 820 px with the 24 px gap). */
+   * 788 px, the content was 820 px with the 24 px gap).
+   * issue 736 ack: the `no session` state adds the two-line caption (cluster
+   * section 88 px instead of 54); with the 24 px bottom padding the body was
+   * 637 px in the 627 px frame (document 854, 10 px scroll) and the body
+   * bottom (741) painted under the pinned footer (top 731). The 8 px bottom
+   * padding keeps that state inside the frame: body 621 px, document 844,
+   * caption bottom 717, 14 px clear of the footer — the default state is
+   * unchanged (the flex body absorbs the space). */
   gap: var(--space-4);
-  padding-block: var(--space-4) var(--space-5);
+  padding-block: var(--space-4) var(--space-2);
   padding-inline: var(--grid-margin);
   min-inline-size: 0;
 }
