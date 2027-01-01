@@ -8,6 +8,47 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.32 — 2027-01-01
+
+### Features
+
+- **diagnostics**: export context — platform, build, process, start stage and error reason (#756) (`eff94886`)
+
+### Fixes
+
+- **ui**: keep the diagnostics origin across the Error reports detour (#757) (`55bfe0ac`)
+- **cluster**: a blocked replication lane names its failing step in the cluster log and diagnostics export (#764) (`13d90c0a`)
+- **ui**: retry a still-opening capabilities answer inside the boot budget and carry error context in the failed-start report (#755, #756) (`a9b4bf95`)
+- **ports**: keep the error test module at the end of error.rs (#764) (`3b03d9ce`)
+- **cluster**: keep the loaded peer cursor when a replication step fails (#764) (`7d9dd950`)
+- **startup**: cover the store busy timeout, report start stages, name the still-opening reason (#755) (`0a59d8d0`)
+
+### Refactoring
+
+- **startup**: thread the stage callback through Shell::build without a duplicate parameter list (#755) (`9a379d6e`)
+
+### Documentation
+
+- **ui**: record the issue 759 Cluster row read states in comments, README and DSN-10 (`48511203`)
+
+### Tests
+
+- **diagnostics**: expect the build commit from GITHUB_SHA in CI (#756) (`38dda04e`)
+- **scripts**: apk_launch_test T9 fixtures carry osRelease and deviceModel (#756) (`c0222b00`)
+
+### Chores
+
+- **ui**: spell issue numbers in comments so the token lint does not read them as colours (`65791ac2`)
+
+### Other changes
+
+- diagnostics export carries the cluster frame trace and replication lane notes (#766) (`243d32fc`)
+- outbound redial prefers the peer's last working address and names the dialled candidates (#764) (`5a0531d1`)
+- Diagnostics cluster-log dialog fits the screen, list scrolls, Close reachable (#765) (`18df62b6`)
+- a failed replication lane keeps the channel keepalive (#764) (`2e40bef8`)
+- cluster error status word and band precedence (issue 763) (`fa39f972`)
+- Settings Cluster row always shown with its read state (#759) (`efd67777`)
+- section heading hierarchy — one 18/600 type.title.section heading component (#758) (`68193ff1`)
 ## v0.1.31 — 2027-01-01
 
 ### Features
