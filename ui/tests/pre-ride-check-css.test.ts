@@ -38,6 +38,30 @@ describe("pre-ride check screen stylesheet", () => {
     expect(css).toMatch(/display\s*:\s*none/);
   });
 
+  it(`${PATH} lays the CLUSTER section out as one wrapping flex line (issue 736)`, () => {
+    const css = stripComments(readCss(PATH));
+    // One flex line keeps the mark centred on the word's line in every state;
+    // the grid variant added 4 px to the session row and overflowed 844 px.
+    expect(css).toMatch(
+      /\.sb-screen-pre-ride-check__cluster-line\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/
+    );
+    // The drawn 6 px dot (cmp / device-row master — same size as the device dot).
+    expect(css).toMatch(
+      /\.sb-screen-pre-ride-check__cluster-dot\s*\{[^}]*inline-size:\s*6px[^}]*block-size:\s*6px/
+    );
+    expect(css).toContain("white-space: pre");
+    // The old top-of-body negative-margin hack is gone.
+    expect(css).not.toContain(
+      ".sb-screen-pre-ride-check__body > .sb-screen-pre-ride-check__cluster"
+    );
+    // The busy ring is the shared .sb-spinner — no local animation/keyframes.
+    expect(css).not.toContain("@keyframes");
+    expect(css).not.toContain("animation");
+    expect(css).toContain(".sb-screen-pre-ride-check__cluster[data-tone=\"success\"]");
+    expect(css).toContain(".sb-screen-pre-ride-check__cluster[data-tone=\"warning\"]");
+    expect(css).toContain(".sb-screen-pre-ride-check__cluster[data-tone=\"danger\"]");
+  });
+
   it(`${PATH} stretches the one control-mode switch and GO to the content column`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain(".sb-screen-pre-ride-check__control");

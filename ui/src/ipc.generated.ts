@@ -2686,7 +2686,7 @@ export type ClusterRideSampleDto = { tMs: number, powerW: number | null, heartRa
 
 export type ClusterRideDto = { rideId: string, 
 /**
- * `running` | `paused` | `finished`.
+ * `running` | `paused` | `finished` | `discarded`.
  */
 phase: string, hostDeviceId: string, hostDeviceName: string | null, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, blockIndex: number | null, blockCount: number, repeatIndex: number | null, elapsedMs: number, remainingMs: number, 
 /**

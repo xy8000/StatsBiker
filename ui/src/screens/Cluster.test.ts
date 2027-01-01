@@ -35,6 +35,7 @@ import {
   clusterNotInClusterRows,
   clusterRememberedRows,
   clusterStatusMark,
+  clusterStatusTone,
   clusterStatusWord,
   deviceKindWord,
   deviceLineText,
@@ -2543,6 +2544,19 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
     ]) {
       expect(clusterStatusMark(word), word).toBe("dot");
     }
+    // issue 736: the one status -> tone mapping the head and the pre-ride
+    // section share (the dot reads it, the word never does).
+    expect(clusterStatusTone("synced")).toBe("success");
+    expect(clusterStatusTone("no quorum")).toBe("warning");
+    expect(clusterStatusTone("reconnecting")).toBe("warning");
+    expect(clusterStatusTone("degraded")).toBe("warning");
+    expect(clusterStatusTone("error")).toBe("danger");
+    for (const word of ["syncing", "joining", "no session", "odd", ""]) {
+      expect(clusterStatusTone(word), word).toBe("neutral");
+    }
+    expect(clusterStatusTone(null)).toBe("neutral");
+    expect(clusterStatusTone(undefined)).toBe("neutral");
+    expect(clusterStatusTone(" synced ")).toBe("success");
   });
 
   it("builds the DEVICE line from the display name and the platform word (issue 637)", () => {
@@ -2757,16 +2771,16 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
   });
 
   it("renders the big status head from clusterStatus — every word, mark and tone input (issue 668 §3)", async () => {
-    const words: readonly (readonly [string, string, string])[] = [
-      ["synced", "synced", "dot"],
-      ["syncing", "syncing", "spinner"],
-      ["degraded", "degraded", "dot"],
-      ["error", "error", "dot"],
-      ["joining", "joining", "spinner"],
-      ["reconnecting", "reconnecting cluster", "dot"],
-      ["no quorum", "no quorum", "dot"]
+    const words: readonly (readonly [string, string, string, string])[] = [
+      ["synced", "synced", "dot", "success"],
+      ["syncing", "syncing", "spinner", "neutral"],
+      ["degraded", "degraded", "dot", "warning"],
+      ["error", "error", "dot", "danger"],
+      ["joining", "joining", "spinner", "neutral"],
+      ["reconnecting", "reconnecting cluster", "dot", "warning"],
+      ["no quorum", "no quorum", "dot", "warning"]
     ];
-    for (const [word, text, mark] of words) {
+    for (const [word, text, mark, tone] of words) {
       Cluster.unmount();
       document.body.replaceChildren();
       const state = stateOf(clusterStateFixture);
@@ -2776,6 +2790,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
       expect(status?.hidden, word).toBe(false);
       expect(status?.dataset.status, word).toBe(word);
       expect(status?.dataset.mark, word).toBe(mark);
+      expect(status?.dataset.tone, word).toBe(tone);
       const label = status?.querySelector(".sb-screen-cluster__status-word");
       expect(label?.textContent, word).toBe(text);
       // §3.2: the word is the live region, the caption line is not.
@@ -2844,6 +2859,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
     expect(status?.hidden).toBe(true);
     expect(status?.dataset.status).toBeUndefined();
     expect(status?.dataset.mark).toBeUndefined();
+    expect(status?.dataset.tone).toBeUndefined();
     expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("");
     expect(status?.querySelector<HTMLElement>(".sb-screen-cluster__status-sub")?.hidden).toBe(true);
 

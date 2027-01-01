@@ -236,8 +236,8 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .cluster
         .session_desired()
         .into_iter()
-        .filter(|(key, _, _)| key == "scale")
-        .map(|(_, value, _)| value)
+        .filter(|(key, _, _, _)| key == "scale")
+        .map(|(_, value, _, _)| value)
         .collect();
     assert_eq!(scales, vec!["99", "98", "97", "96", "95"]);
 
@@ -254,7 +254,7 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .cluster
         .session_desired()
         .into_iter()
-        .rfind(|(key, _, _)| key == "scale")
+        .rfind(|(key, _, _, _)| key == "scale")
         .expect("a scale write");
     assert_eq!(last.1, "96");
 
@@ -271,7 +271,7 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .cluster
         .session_desired()
         .into_iter()
-        .rfind(|(key, _, _)| key == "scale")
+        .rfind(|(key, _, _, _)| key == "scale")
         .expect("a scale write");
     assert_eq!(last.1, "111");
 
@@ -290,8 +290,8 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .session_desired()
         .into_iter()
         .skip(before)
-        .filter(|(key, _, _)| key == "watts")
-        .map(|(_, value, _)| value)
+        .filter(|(key, _, _, _)| key == "watts")
+        .map(|(_, value, _, _)| value)
         .collect();
     assert_eq!(watts, vec!["255", "260"]);
 
@@ -320,7 +320,7 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
         .cluster
         .session_desired()
         .into_iter()
-        .rfind(|(key, _, _)| key == "scale")
+        .rfind(|(key, _, _, _)| key == "scale")
         .expect("a scale write");
     assert_eq!(last.1, "96");
 
@@ -342,8 +342,8 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
             .cluster
             .session_desired()
             .into_iter()
-            .rfind(|(key, _, _)| key == "gear")
-            .map(|(_, value, _)| value),
+            .rfind(|(key, _, _, _)| key == "gear")
+            .map(|(_, value, _, _)| value),
         Some("4".to_string())
     );
 
@@ -357,7 +357,7 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
             .cluster
             .session_desired()
             .iter()
-            .any(|(key, value, _)| key == "mode" && value == "sim"),
+            .any(|(key, value, _, _)| key == "mode" && value == "sim"),
         "the mirror writes the desired mode"
     );
 
@@ -379,8 +379,8 @@ fn a_mirror_chains_desired_values_on_the_newest_value_it_wrote() {
             .cluster
             .session_desired()
             .into_iter()
-            .rfind(|(key, _, _)| key == "watts")
-            .map(|(_, value, _)| value),
+            .rfind(|(key, _, _, _)| key == "watts")
+            .map(|(_, value, _, _)| value),
         Some("255".to_string())
     );
 
@@ -414,6 +414,7 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         .expect("choose the starter");
     let running = world.shell.go(None).expect("GO starts the ride");
     assert_eq!(running.scale_percent, 100);
+    let host_ride = running.ride_id.clone().expect("the host ride id");
 
     let mut zero = mirror_read(
         "ride-host",
@@ -423,6 +424,8 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         desired(&[("scale", "100")]),
     );
     zero.session.insert("host".to_string(), OWN.to_string());
+    zero.session
+        .insert("ride_id".to_string(), host_ride.clone());
     world.cluster.set_ride_read(Some(zero));
     let state = world.shell.tick().expect("the ride ticks");
     assert_eq!(
@@ -438,6 +441,8 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         desired(&[("scale", "95")]),
     );
     read.session.insert("host".to_string(), OWN.to_string());
+    read.session
+        .insert("ride_id".to_string(), host_ride.clone());
     world.cluster.set_ride_read(Some(read.clone()));
     let state = world.shell.tick().expect("the ride ticks");
     assert_eq!(state.scale_percent, 95, "the host steps its scale by -5");
@@ -499,6 +504,9 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         ]),
     );
     invalid.session.insert("host".to_string(), OWN.to_string());
+    invalid
+        .session
+        .insert("ride_id".to_string(), host_ride.clone());
     world.cluster.set_ride_read(Some(invalid));
     let _ = world.shell.tick().expect("the ride ticks");
     // A gear outside the range is refused as a permanent refusal.
@@ -510,6 +518,8 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
         desired(&[("gear", "12")]),
     );
     gear.session.insert("host".to_string(), OWN.to_string());
+    gear.session
+        .insert("ride_id".to_string(), host_ride.clone());
     world.cluster.set_ride_read(Some(gear));
     let _ = world.shell.tick().expect("the ride ticks");
     // Mode applies without a target ticket.
@@ -523,6 +533,9 @@ fn b_host_applies_desired_once_and_retries_a_paused_value_after_resume() {
     applied_mode
         .session
         .insert("host".to_string(), OWN.to_string());
+    applied_mode
+        .session
+        .insert("ride_id".to_string(), host_ride.clone());
     world.cluster.set_ride_read(Some(applied_mode));
     let _ = world.shell.tick().expect("the ride ticks");
     let events = world.cluster.noted_events();
@@ -545,12 +558,16 @@ fn f_host_free_ride_applies_watts_and_refuses_scale() {
     free.shell
         .pair_device("fake-kickr")
         .expect("the trainer pairs");
-    free.shell.start_free_ride().expect("the free ride starts");
+    let started = free.shell.start_free_ride().expect("the free ride starts");
+    let free_ride = started.ride_id.clone().expect("the free ride id");
     // A free ride starts in SIM: a desired gear value applies there.
     let mut gear_read = mirror_read("ride-free", 100, Some(250), true, desired(&[("gear", "2")]));
     gear_read
         .session
         .insert("host".to_string(), OWN.to_string());
+    gear_read
+        .session
+        .insert("ride_id".to_string(), free_ride.clone());
     free.cluster.set_ride_read(Some(gear_read));
     let _ = free.shell.tick().expect("the free ride ticks");
     assert!(
@@ -579,6 +596,7 @@ fn f_host_free_ride_applies_watts_and_refuses_scale() {
     free_read
         .session
         .insert("host".to_string(), OWN.to_string());
+    free_read.session.insert("ride_id".to_string(), free_ride);
     free.cluster.set_ride_read(Some(free_read));
     let _ = free.shell.tick().expect("the free ride ticks");
     let events = free.cluster.noted_events();

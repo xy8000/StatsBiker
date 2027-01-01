@@ -397,10 +397,15 @@ struct ServiceData {
     ride_read: Option<ClusterRideRead>,
     session_ride: Option<String>,
     session_plan: Option<(String, String, i64)>,
-    session_desired: Vec<(String, String, i64)>,
-    session_events: Vec<(String, sb_domain::cluster_session::SessionAction, i64)>,
+    session_desired: Vec<(String, String, i64, String)>,
+    session_events: Vec<(
+        String,
+        sb_domain::cluster_session::SessionAction,
+        i64,
+        String,
+    )>,
     session_positions: Vec<ClusterRidePosition>,
-    session_metrics: Vec<(String, String, i64, i64)>,
+    session_metrics: Vec<(String, String, i64, i64, String)>,
     /// How often the service was woken after a local store change (issue 692).
     local_change_wakes: u64,
     /// Issue 698: the internal cluster link measurements the fake answers for
@@ -722,7 +727,7 @@ impl FakeClusterService {
     }
 
     /// Issue 695: every desired value the shell published.
-    pub fn session_desired(&self) -> Vec<(String, String, i64)> {
+    pub fn session_desired(&self) -> Vec<(String, String, i64, String)> {
         self.data
             .lock()
             .map(|data| data.session_desired.clone())
@@ -730,7 +735,14 @@ impl FakeClusterService {
     }
 
     /// Issue 695: every action event the shell submitted.
-    pub fn session_events(&self) -> Vec<(String, sb_domain::cluster_session::SessionAction, i64)> {
+    pub fn session_events(
+        &self,
+    ) -> Vec<(
+        String,
+        sb_domain::cluster_session::SessionAction,
+        i64,
+        String,
+    )> {
         self.data
             .lock()
             .map(|data| data.session_events.clone())
@@ -746,7 +758,7 @@ impl FakeClusterService {
     }
 
     /// Issue 695: every 1 Hz metric sample the shell published.
-    pub fn session_metrics(&self) -> Vec<(String, String, i64, i64)> {
+    pub fn session_metrics(&self) -> Vec<(String, String, i64, i64, String)> {
         self.data
             .lock()
             .map(|data| data.session_metrics.clone())
@@ -1145,10 +1157,14 @@ impl ClusterServicePort for FakeClusterService {
         }
     }
 
-    fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
+    fn session_desired(&self, key: &str, value: &str, at_ms: i64, ride_id: &str) {
         if let Ok(mut data) = self.data.lock() {
-            data.session_desired
-                .push((key.to_string(), value.to_string(), at_ms));
+            data.session_desired.push((
+                key.to_string(),
+                value.to_string(),
+                at_ms,
+                ride_id.to_string(),
+            ));
         }
     }
 
@@ -1157,10 +1173,15 @@ impl ClusterServicePort for FakeClusterService {
         id: &str,
         action: sb_domain::cluster_session::SessionAction,
         requested_at_ms: i64,
+        ride_id: &str,
     ) {
         if let Ok(mut data) = self.data.lock() {
-            data.session_events
-                .push((id.to_string(), action, requested_at_ms));
+            data.session_events.push((
+                id.to_string(),
+                action,
+                requested_at_ms,
+                ride_id.to_string(),
+            ));
         }
     }
 
@@ -1170,13 +1191,21 @@ impl ClusterServicePort for FakeClusterService {
         }
     }
 
-    fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+    fn session_metric(
+        &self,
+        peripheral_id: &str,
+        metric: &str,
+        value: i64,
+        at_ms: i64,
+        ride_id: &str,
+    ) {
         if let Ok(mut data) = self.data.lock() {
             data.session_metrics.push((
                 peripheral_id.to_string(),
                 metric.to_string(),
                 value,
                 at_ms,
+                ride_id.to_string(),
             ));
         }
     }

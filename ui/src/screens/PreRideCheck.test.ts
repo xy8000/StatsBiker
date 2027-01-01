@@ -1561,6 +1561,7 @@ describe("pre-ride check cluster line (issue 696)", () => {
     expect(block).not.toBeNull();
     expect(block?.hidden).toBe(false);
     expect(block?.dataset.status).toBe("synced");
+    expect(block?.dataset.tone).toBe("success");
     const word = t("screens.cluster.states.synced");
     const role = t("screens.cluster.roles.main");
     const chip = [
@@ -1569,7 +1570,11 @@ describe("pre-ride check cluster line (issue 696)", () => {
       t("screens.cluster.session.quorum.of"),
       "2"
     ].join(" ") + join + t("screens.cluster.session.quorum.pair");
-    expect(block?.textContent).toBe(`${word}${join}${role}${join}${chip}`);
+    // issue 736: the section label is the new `Cluster` overline.
+    const label = block?.querySelector<HTMLElement>("sb-section-label");
+    expect(label).not.toBeNull();
+    expect(label?.textContent).toBe("Cluster");
+    expect(block?.textContent).toBe(`Cluster${word}${join}${role}${join}${chip}`);
     expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(word);
     expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-role")?.textContent).toBe(role);
     const chipEl = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-chip");
@@ -1585,25 +1590,39 @@ describe("pre-ride check cluster line (issue 696)", () => {
     expect(
       screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-caption")?.hidden
     ).toBe(true);
+    // issue 736: the mark is decorative — the word always carries the state.
+    const mark = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-mark");
+    expect(mark?.getAttribute("aria-hidden")).toBe("true");
+    expect(mark?.hidden).toBe(false);
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-dot")?.hidden
+    ).toBe(false);
+    const spinner = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-spinner");
+    expect(spinner?.hidden).toBe(true);
+    expect(spinner?.classList.contains("sb-spinner")).toBe(true);
 
-    // Compact: first child of the body, above the plan card.
-    expect(screen.querySelector(".sb-screen-pre-ride-check__body")?.firstElementChild).toBe(block);
-    expect(block?.nextElementSibling?.className).toBe("sb-screen-pre-ride-check__plan");
+    // Compact: last body block, below the devices section.
+    const body = screen.querySelector(".sb-screen-pre-ride-check__body");
+    expect(body?.lastElementChild).toBe(block);
+    expect(block?.previousElementSibling?.className).toBe("sb-screen-pre-ride-check__devices");
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
 
-    // Wide: the same node is the first child of the wide layout above the grid.
+    // Wide: the same node is the third side-column card; the grid is the
+    // layout's only child.
     screen.wide = true;
     await flush();
-    expect(screen.querySelector(".sb-screen-pre-ride-check__wide-layout")?.firstElementChild).toBe(
-      block
+    expect(screen.querySelector(".sb-screen-pre-ride-check__wide-layout")?.firstElementChild?.className).toBe(
+      "sb-screen-pre-ride-check__wide-grid"
     );
-    expect(block?.nextElementSibling?.className).toBe("sb-screen-pre-ride-check__wide-grid");
+    const side = screen.querySelector(".sb-screen-pre-ride-check__wide-side");
+    expect(side?.lastElementChild).toBe(block);
+    expect(block?.previousElementSibling?.className).toBe("sb-screen-pre-ride-check__devices");
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
 
-    // Back to compact: still exactly one block, back at the top of the body.
+    // Back to compact: still exactly one block, back at the end of the body.
     screen.wide = false;
     await flush();
-    expect(screen.querySelector(".sb-screen-pre-ride-check__body")?.firstElementChild).toBe(block);
+    expect(screen.querySelector(".sb-screen-pre-ride-check__body")?.lastElementChild).toBe(block);
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__cluster")).toHaveLength(1);
   });
 
@@ -1626,22 +1645,35 @@ describe("pre-ride check cluster line (issue 696)", () => {
     const block = () =>
       screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster");
     const base = clusterDto(clusterStateEmptyFixture);
-    const table: Array<[string, string]> = [
-      ["no quorum", t("screens.cluster.session.quorum.noQuorum")],
-      ["joining", t("screens.cluster.roles.joining")],
-      ["reconnecting", t("screens.cluster.session.reconnecting")],
-      ["syncing", t("screens.cluster.states.syncing")],
-      ["degraded", t("screens.cluster.states.degraded")],
-      ["error", t("screens.cluster.states.error")],
-      ["something-else", "something-else"]
+    const table: Array<[string, string, string, string]> = [
+      ["no quorum", t("screens.cluster.session.quorum.noQuorum"), "warning", "dot"],
+      ["joining", t("screens.cluster.roles.joining"), "neutral", "spinner"],
+      ["reconnecting", t("screens.cluster.session.reconnecting"), "warning", "dot"],
+      ["syncing", t("screens.cluster.states.syncing"), "neutral", "spinner"],
+      ["degraded", t("screens.cluster.states.degraded"), "warning", "dot"],
+      ["error", t("screens.cluster.states.error"), "danger", "dot"],
+      ["something-else", "something-else", "neutral", "dot"]
     ];
-    for (const [status, word] of table) {
+    const spinner = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-spinner");
+    for (const [status, word, tone, mark] of table) {
       screen.cluster = { ...base, clusterStatus: status, session: null };
       expect(block()?.hidden).toBe(false);
       expect(block()?.dataset.status).toBe(status);
+      expect(block()?.dataset.tone).toBe(tone);
       expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
         word
       );
+      // issue 736: exactly one mark kind visible — ring for joining/syncing.
+      expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-mark")?.hidden).toBe(
+        false
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-dot")?.hidden).toBe(
+        mark !== "dot"
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-spinner")).toBe(
+        spinner
+      );
+      expect(spinner?.hidden).toBe(mark !== "spinner");
       // No session: word only, no dangling separator, no role, chip or caption.
       const seps = [
         ...screen.querySelectorAll<HTMLElement>(".sb-screen-pre-ride-check__cluster-sep")
@@ -1661,6 +1693,13 @@ describe("pre-ride check cluster line (issue 696)", () => {
     // `no session`: the word + its existing caption, no role/chip/separators.
     screen.cluster = base;
     expect(block()?.dataset.status).toBe("no session");
+    expect(block()?.dataset.tone).toBe("neutral");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-dot")?.hidden).toBe(
+      false
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-spinner")?.hidden).toBe(
+      true
+    );
     expect(screen.querySelector(".sb-screen-pre-ride-check__cluster-word")?.textContent).toBe(
       t("screens.cluster.status.noSession")
     );
@@ -1676,15 +1715,20 @@ describe("pre-ride check cluster line (issue 696)", () => {
       true
     );
 
-    // No answer and an empty status leave the line out and drop data-status.
+    // No answer and an empty status leave the section out and drop the data.
     screen.cluster = null;
     expect(block()?.hidden).toBe(true);
     expect(block()?.hasAttribute("data-status")).toBe(false);
+    expect(block()?.hasAttribute("data-tone")).toBe(false);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-mark")?.hidden).toBe(
+      true
+    );
     screen.cluster = clusterDto(clusterStateFixture);
     expect(block()?.hidden).toBe(false);
     screen.cluster = { ...base, clusterStatus: "   " };
     expect(block()?.hidden).toBe(true);
     expect(block()?.hasAttribute("data-status")).toBe(false);
+    expect(block()?.hasAttribute("data-tone")).toBe(false);
   });
 
   it("keeps a cluster answer that lands before the first pre-ride read", async () => {

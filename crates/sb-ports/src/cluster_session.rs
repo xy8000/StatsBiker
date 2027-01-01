@@ -615,10 +615,13 @@ pub struct SessionCommandAck {
 /// the ports stay free of sb-cluster and serde types.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ClusterRidePosition {
-    /// The host's ride phase word (`running` | `paused` | `finished`).
+    /// The host's ride phase word (`running` | `paused` | `finished` | `discarded`).
     pub phase: String,
     /// The member whose shell runs the ride (the ride host).
     pub host_device_id: String,
+    /// The ride's start instant (epoch milliseconds); 0 when unknown (older
+    /// host, or a ride continued after a crash with no start instant).
+    pub started_at_ms: i64,
     /// Elapsed ride time at the tick (milliseconds).
     pub elapsed_ms: i64,
     /// Remaining plan time at the tick (milliseconds; 0 on a free ride).

@@ -635,12 +635,16 @@ enum LaneEvent {
         key: String,
         value: String,
         at_ms: i64,
+        /// `None` resolves to the document's current ride id.
+        ride_id: Option<String>,
     },
     /// One one-shot action submitted as an event (CLU-08, CLU-10).
     Event {
         id: String,
         action: SessionAction,
         requested_at_ms: i64,
+        /// `None` resolves to the document's current ride id.
+        ride_id: Option<String>,
     },
     /// The adjusted plan object being executed (CLU-09).
     Plan {
@@ -661,6 +665,8 @@ enum LaneEvent {
         metric: String,
         value: i64,
         at_ms: i64,
+        /// `None` resolves to the document's current ride id.
+        ride_id: Option<String>,
     },
     /// The host's ride position words of one tick (issue 695): every joined
     /// member may write them (no Main gate).
@@ -968,6 +974,17 @@ impl SessionLaneHandle {
             key: key.to_string(),
             value: value.to_string(),
             at_ms,
+            ride_id: None,
+        });
+    }
+
+    /// Write one plain desired value for ride `ride_id` (issue 735).
+    pub fn desired_for(&self, key: &str, value: &str, at_ms: i64, ride_id: &str) {
+        let _ = self.events.send(LaneEvent::Desired {
+            key: key.to_string(),
+            value: value.to_string(),
+            at_ms,
+            ride_id: Some(ride_id.to_string()),
         });
     }
 
@@ -979,6 +996,23 @@ impl SessionLaneHandle {
             id: id.to_string(),
             action,
             requested_at_ms,
+            ride_id: None,
+        });
+    }
+
+    /// Submit one one-shot action as an event of ride `ride_id` (issue 735).
+    pub fn submit_event_for(
+        &self,
+        id: &str,
+        action: SessionAction,
+        requested_at_ms: i64,
+        ride_id: &str,
+    ) {
+        let _ = self.events.send(LaneEvent::Event {
+            id: id.to_string(),
+            action,
+            requested_at_ms,
+            ride_id: Some(ride_id.to_string()),
         });
     }
 
@@ -1013,6 +1047,25 @@ impl SessionLaneHandle {
             metric: metric.to_string(),
             value,
             at_ms,
+            ride_id: None,
+        });
+    }
+
+    /// Publish one 1 Hz sample of ride `ride_id`'s series (issue 735).
+    pub fn publish_metric_for(
+        &self,
+        peripheral_id: &str,
+        metric: &str,
+        value: i64,
+        at_ms: i64,
+        ride_id: &str,
+    ) {
+        let _ = self.events.send(LaneEvent::Metric {
+            peripheral_id: peripheral_id.to_string(),
+            metric: metric.to_string(),
+            value,
+            at_ms,
+            ride_id: Some(ride_id.to_string()),
         });
     }
 
@@ -2104,18 +2157,33 @@ impl Lane {
             LaneEvent::Ride { ride_id } => {
                 self.queue(SessionRequest::Ride { ride_id });
             }
-            LaneEvent::Desired { key, value, at_ms } => {
-                self.write_doc_lww(state::SECTION_DESIRED, &key, &value, at_ms);
+            LaneEvent::Desired {
+                key,
+                value,
+                at_ms,
+                ride_id,
+            } => {
+                if self.joined
+                    && let Some(doc) = self.doc.as_ref()
+                {
+                    let ride_id = ride_id
+                        .unwrap_or_else(|| doc.session(state::KEY_RIDE_ID).unwrap_or_default());
+                    let seq = doc.session_u64(state::KEY_SEQ);
+                    doc.write_desired(&key, &value, at_ms, seq, &self.own.device_id, &ride_id);
+                }
             }
             LaneEvent::Event {
                 id,
                 action,
                 requested_at_ms,
+                ride_id,
             } => {
                 if self.joined
                     && let Some(doc) = self.doc.as_ref()
                 {
-                    doc.submit_event(&id, action, requested_at_ms);
+                    let ride_id = ride_id
+                        .unwrap_or_else(|| doc.session(state::KEY_RIDE_ID).unwrap_or_default());
+                    doc.submit_event(&id, action, requested_at_ms, &ride_id);
                 }
             }
             LaneEvent::Plan {
@@ -2135,18 +2203,28 @@ impl Lane {
                 value,
                 at_ms,
             } => {
-                self.write_doc_lww(&section, &key, &value, at_ms);
+                self.write_doc_lww(&section, &key, &value, at_ms, "");
             }
             LaneEvent::Metric {
                 peripheral_id,
                 metric,
                 value,
                 at_ms,
+                ride_id,
             } => {
                 if self.joined
                     && let Some(doc) = self.doc.as_ref()
                 {
-                    doc.publish_metric(&self.own.device_id, &peripheral_id, &metric, value, at_ms);
+                    let ride_id = ride_id
+                        .unwrap_or_else(|| doc.session(state::KEY_RIDE_ID).unwrap_or_default());
+                    doc.publish_metric(
+                        &ride_id,
+                        &self.own.device_id,
+                        &peripheral_id,
+                        &metric,
+                        value,
+                        at_ms,
+                    );
                 }
             }
             LaneEvent::Position(position) => {
@@ -2517,7 +2595,7 @@ impl Lane {
 
     /// Write one last-writer-wins value into the document with the Main's
     /// sequence as the tie-break of PLT-17.
-    fn write_doc_lww(&mut self, section: &str, key: &str, value: &str, at_ms: i64) {
+    fn write_doc_lww(&mut self, section: &str, key: &str, value: &str, at_ms: i64, ride_id: &str) {
         if !self.joined {
             return;
         }
@@ -2525,7 +2603,15 @@ impl Lane {
             return;
         };
         let seq = doc.session_u64(state::KEY_SEQ);
-        doc.write_lww(section, key, value, at_ms, seq, &self.own.device_id);
+        doc.write_lww(
+            section,
+            key,
+            value,
+            at_ms,
+            seq,
+            &self.own.device_id,
+            ride_id,
+        );
     }
 
     /// One document update (`SessMsg { kind: "crdt" }`) arrived from `from`
@@ -2756,13 +2842,13 @@ impl Lane {
         let Some(doc) = self.doc.as_ref() else {
             return;
         };
-        while let Some((_id, action)) = doc.apply_next_event() {
+        let ride_id = doc.session(state::KEY_RIDE_ID).unwrap_or_default();
+        while let Some((_id, action)) = doc.apply_next_event(&ride_id) {
             match action {
                 SessionAction::Pause => doc.put_session(state::KEY_PHASE, state::PHASE_PAUSED),
                 SessionAction::Resume => doc.put_session(state::KEY_PHASE, state::PHASE_RUNNING),
-                SessionAction::Stop | SessionAction::EndRide => {
-                    doc.put_session(state::KEY_PHASE, state::PHASE_FINISHED)
-                }
+                SessionAction::EndRide => doc.put_session(state::KEY_PHASE, state::PHASE_FINISHED),
+                SessionAction::Stop => doc.put_session(state::KEY_PHASE, state::PHASE_DISCARDED),
                 SessionAction::Next | SessionAction::SkipInterval => {}
             }
             doc.put_session(state::KEY_LAST_ACTION, action.word());
@@ -3739,6 +3825,9 @@ impl Lane {
         };
         if doc.session(state::KEY_RIDE_ID).as_deref() != Some(ride_id.as_str()) {
             doc.put_session(state::KEY_RIDE_ID, &ride_id);
+            // Issue 735: the phase word is per ride — a new ride never
+            // inherits the previous ride's `finished`/`discarded` phase.
+            doc.put_session(state::KEY_PHASE, state::PHASE_RUNNING);
         }
     }
 
@@ -3759,8 +3848,12 @@ impl Lane {
         let Some(ride_id) = doc.session(state::KEY_RIDE_ID) else {
             return;
         };
-        let events = doc.events();
-        let series = doc.metric_series();
+        let events = doc.events_for(&ride_id);
+        let series: Vec<_> = doc
+            .metric_series()
+            .into_iter()
+            .filter(|series| series.ride_id == ride_id)
+            .collect();
         let mut changed = false;
         if self.shadow.as_ref().map(ShadowLog::ride_id) != Some(ride_id.as_str()) {
             let has_rows = events.iter().any(|event| event.applied) || !series.is_empty();
@@ -3838,10 +3931,12 @@ impl Lane {
                 && self.joined
                 && let Some(doc) = self.doc.as_ref()
             {
+                let ride_id = doc.session(state::KEY_RIDE_ID).unwrap_or_default();
                 doc.submit_event(
                     &pending.wait.id,
                     pending.wait.action,
                     pending.wait.requested_at_ms,
+                    &ride_id,
                 );
                 pending.queued = true;
             }

@@ -82,6 +82,19 @@ pub const SESSION_MAX_MESSAGE_BYTES: usize = 1_048_576;
 /// ~5 s it stops spinning and one quiet notice says the action was not applied.
 pub const ACTION_ACK_TIMEOUT_MS: i64 = 5_000;
 
+/// The ride phase words a host publishes into the replicated session document.
+pub const RIDE_PHASE_RUNNING: &str = "running";
+pub const RIDE_PHASE_PAUSED: &str = "paused";
+pub const RIDE_PHASE_FINISHED: &str = "finished";
+/// SYNC-18 discard: the ride ended without being finalised (no trace).
+pub const RIDE_PHASE_DISCARDED: &str = "discarded";
+
+/// Whether a ride document is a ride still being ridden or mirrored: `running`
+/// or `paused`. `finished` and `discarded` end the mirror; any other word too.
+pub fn ride_phase_is_live(phase: &str) -> bool {
+    matches!(phase, RIDE_PHASE_RUNNING | RIDE_PHASE_PAUSED)
+}
+
 // --- §8.7.1 score and reach thresholds --------------------------------------
 
 /// CLU-15: the record-only rule. A session is record-only while its inventory
@@ -4222,5 +4235,21 @@ mod tests {
             Some(GrantRefusal::NotPermitted)
         );
         assert_eq!(GrantRefusal::parse("unknown"), None);
+    }
+
+    #[test]
+    fn cu08_a_ride_document_is_a_live_mirror_only_while_its_phase_is_running_or_paused() {
+        // CLU-08 / CLU-10: running and paused are live; an ended ride is not.
+        assert!(ride_phase_is_live(RIDE_PHASE_RUNNING));
+        assert!(ride_phase_is_live(RIDE_PHASE_PAUSED));
+        assert!(!ride_phase_is_live(RIDE_PHASE_FINISHED));
+        assert!(!ride_phase_is_live(RIDE_PHASE_DISCARDED));
+        assert!(!ride_phase_is_live(""));
+        assert!(!ride_phase_is_live("unknown"));
+        // The contract words themselves.
+        assert_eq!(RIDE_PHASE_RUNNING, "running");
+        assert_eq!(RIDE_PHASE_PAUSED, "paused");
+        assert_eq!(RIDE_PHASE_FINISHED, "finished");
+        assert_eq!(RIDE_PHASE_DISCARDED, "discarded");
     }
 }
