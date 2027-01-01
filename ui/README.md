@@ -7497,3 +7497,70 @@ since 2026-12-20).
   in the component/screen test files, and `e2e/long-device-name.spec.ts` (long name written into
   the mounted name cell: row height equals the stock height, ellipsis active, `title` carries the
   name, no layout violation at 390 / 1200 / 1440).
+
+## Summary power curve — Ride / Max and the 6 h ladder (issue #788)
+
+- **Spec**: the Architect comment on #788 (binding) plus the operator feedback of 2027-01-01
+  (dense 1-2-3-5 ladder in the BE — 23 durations 1 s … 6 h, 60 s explicit, whole minutes after
+  60 s; the ride's own length appended as the final point when off-ladder; the mean-max caption).
+  BE half merged in PRs #791 and #793 (`SummaryDto.powerCurveMax`, `powerCurve` on the dense
+  ladder + ride-length endpoint). UI only: `ui/src/ride/PowerCurve.ts`, `ui/src/ride/uplot.ts`,
+  `ui/src/screens/Summary.ts` / `Summary.css`, `ui/src/copy/strings.ts`, fixtures, tests, e2e.
+- **Piece list**:
+  - `uplot.ts` `PlotTheme.aux` = `cssToken("--series-aux", "CanvasText")` (no token changes).
+  - `PowerCurve.ts`: `powerCurveData(ride, max)` → `[x, ride]` or `[x, ride, max]` over the
+    sorted union of durations with `null` gaps; `powerCurveXMax` (max duration of both, clamped
+    `[1, 21600]`); `powerCurveXTicks` (the six family durations `1, 10, 60, 600, 3600, 21600`
+    ≤ xMax plus the end label when off-family); `powerCurveTickLabel` (never null; `1 s`,
+    `10 s`, `1 min`, `10 min`, `1 h`, `6 h`, else duration text); `powerCurveDurationText`
+    (`N s` under 60 s, `N h` for whole hours, else `formatDuration` → `5400 → "1:30:00"`);
+    `powerCurveYStep` (first of 50/100/200/500 W with ≤ 6 intervals, 500 fallback),
+    `powerCurvePeakW`, `powerCurveCeiling`/`powerCurveYSplits` over both curves;
+    `powerCurveSpanText(ride, max)` over the union; `powerCurveOptions(ride, max, w, h)` with
+    `scales.x = { time: false, distr: 3, log: 10, range: [1, xMax] }`, x `filter` identity,
+    `values` = tick labels, y splits = step ladder, series `Ride` (`theme.power`, 2 px, 3 px
+    markers) + `Max` (`theme.aux`, 1.5 px, `dash [8, 3]`, `points.show: false`) only when
+    `powerCurveHasCurve(max)`.
+  - `Summary.ts`: reads `dto.powerCurveMax` (missing / empty → `[]`); `powerCurveHasCurve`
+    still gates the card on the ride's own curve (Max never alone); screen-owned DOM legend
+    `ul.sb-screen-summary__power-legend` (items `Ride`, `Max`; swatches `data-series="ride"` /
+    `"max"`, `aria-hidden="true"`) and caption `p.sb-screen-summary__power-caption`
+    (`screens.summary.powerCurve.caption` = `Best average power per duration (mean-max).`);
+    one persistent legend + caption node per screen moved between layouts — compact card
+    children `[legend?, plot, caption]`, wide section children `[legend?, sb-chart-panel,
+    caption]`; wide meta `powerCurveSpanText(ride, max)`.
+  - `Summary.css`: legend/caption caption-type rules (`--type-caption` 11/400, line-height
+    1.2728, `--color-text-secondary`), 16 × 2 px swatches (`--series-power` solid;
+    `--series-aux` `repeating-linear-gradient` 8/11 px dash), wide section flex column
+    `gap: var(--space-2)` with 16 px inline padding on legend + caption.
+- **Amended #551 decisions** (recorded, not silent):
+  - the fixed `1 s … 60 min` x domain and the 13 standard-duration tick marks are dropped for
+    the data-derived xMax (clamped 6 h) with six family labels plus an end label;
+  - the every-50 W gridline is replaced by the escalating 50/100/200/500 W step (≤ 6 intervals);
+  - one series → two series (`Ride` / `Max`) with a screen-owned DOM legend above the plot and
+    the mean-max caption under it (uPlot `legend.show` stays `false`);
+  - measured boxes: compact graph card 180 px unchanged, power card 202 px per the Architect
+    spec **+ 22 px for the caption** = 224 px (8 + 14 + 8 + 164 + 8 + 14 + 8); wide section =
+    legend 14 + 8 + panel ≈322 + 8 + caption 14, panel top = section top + 22, section top =
+    graph panel bottom + 16; plot sizes 342 × 164 compact / 726 × 260 wide unchanged.
+  - the 27-duration ladder of the Architect spec was superseded by the BE operator clarification
+    (23 durations, 60 s explicit, whole minutes after 60 s); fixtures carry the 16 ride
+    durations up to the 50:00 ride (`3000 s`) and the 23 Max durations to `21600 s`.
+- **Design conflicts settled in §0/operator thread**: `powerCurveDurationText(5400) = "1:30:00"`
+  (`formatDuration`), `7200 → "2 h"`, `21600 → "6 h"`; the wide legend inset goes on the legend
+  and caption (never the section, so the 726 × 260 plot pin holds); `xMax` is the max duration
+  over both arrays clamped `[1, 21600]`; `powerCurveData` returns 2 columns without Max (uPlot
+  needs `series.length === data.length`).
+- **Fixtures**: `ui/tests/fixtures/{summary,summary-synced,ride-detail,ride-detail-synced}.json`
+  — `powerCurve` 16 durations 1 s 207 W … 3000 s 170 W, `powerCurveMax` 23 durations 1 s 320 W
+  … 21600 s 148 W (peak 320 → y step 100, ceiling 400, splits 0/100/200/300/400; xMax 21600;
+  ticks `1 s`, `10 s`, `1 min`, `10 min`, `1 h`, `6 h`; wide meta `1 s – 6 h`). No transport
+  change.
+- **Tests**: `ui/src/ride/PowerCurve.test.ts` (xMax clamp, ticks + end labels, duration text,
+  union span, 2/3-column data, step ladder, ride + max series options), the `Summary.test.ts`
+  power-curve describe (legend/caption order, absent legend on empty/missing Max, 3-column
+  data, wide section children + meta), `ui/tests/summary-screen-css.test.ts` (legend/caption
+  CSS), `ui/tests/power-blue-contract.test.ts` (`aux: cssToken("--series-aux")`, `series.aux`
+  4.48 floor), `ui/e2e/summary.spec.ts` (224 px power card, 180 px graph card, legend row 14 px,
+  swatches, caption), `ui/e2e/wide.spec.ts` (meta, section gap 16, panel top +22, legend/caption
+  16 px inset, caption 8 px under the panel).

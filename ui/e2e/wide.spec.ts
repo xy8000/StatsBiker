@@ -630,8 +630,15 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   const powerPanel = powerChart.locator("sb-chart-panel");
   await expect(powerPanel).toHaveAttribute("data-bp", "wide");
   await expect(powerPanel.locator(".sb-chart-panel__label")).toHaveText("Power curve");
-  await expect(powerPanel.locator(".sb-chart-panel__meta")).toHaveText("1 s – 45:00");
+  await expect(powerPanel.locator(".sb-chart-panel__meta")).toHaveText("1 s – 6 h");
   await expect(powerPanel.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
+  const powerLegend = powerChart.locator(".sb-screen-summary__power-legend");
+  await expect(powerLegend.locator(".sb-screen-summary__power-legend-item")).toHaveText([
+    "Ride",
+    "Max"
+  ]);
+  await expect(powerLegend.locator(".sb-screen-summary__power-legend-swatch")).toHaveCount(2);
+  await expect(powerChart.locator(".sb-screen-summary__power-caption")).toHaveCount(1);
   const powerPlot = powerChart.locator(".sb-screen-summary__power-plot");
   await expect(powerPlot).toHaveAttribute("data-series", "power");
   await expect(powerPlot.locator("canvas")).toHaveCount(1);
@@ -648,7 +655,24 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   // ≈322 px (the 460 px Wide floor is lifted for this panel only), 16 px gap.
   expect(Math.round(powerPanelBox.height)).toBeLessThanOrEqual(330);
   expect(Math.round(powerPanelBox.height)).toBeGreaterThanOrEqual(300);
-  expect(Math.round(powerPanelBox.y - (graphPanelBox.y + graphPanelBox.height))).toBe(16);
+  const powerChartBox = await powerChart.boundingBox();
+  if (powerChartBox === null) throw new Error("wide power curve section has no box");
+  expect(Math.round(powerChartBox.y - (graphPanelBox.y + graphPanelBox.height))).toBe(16);
+  // The legend row (14 px) sits 8 px above the panel: panel top = section top + 22.
+  const wideLegendBox = await powerLegend.boundingBox();
+  const wideCaptionBox = await powerChart.locator(".sb-screen-summary__power-caption").boundingBox();
+  if (wideLegendBox === null || wideCaptionBox === null) {
+    throw new Error("a wide power-curve part has no box");
+  }
+  expect(Math.round(wideLegendBox.x - powerPanelBox.x)).toBe(0);
+  const wideLegendInset = await powerLegend.evaluate((node) => getComputedStyle(node).paddingLeft);
+  expect(wideLegendInset).toBe("16px");
+  const wideCaptionInset = await powerChart
+    .locator(".sb-screen-summary__power-caption")
+    .evaluate((node) => getComputedStyle(node).paddingLeft);
+  expect(wideCaptionInset).toBe("16px");
+  expect(Math.round(powerPanelBox.y - powerChartBox.y)).toBe(22);
+  expect(Math.round(wideCaptionBox.y - (powerPanelBox.y + powerPanelBox.height))).toBe(8);
   // The ride-details block travels with the summary blocks: the snapshot line
   // and the ANA-10 rule sentence are gone (2026-12-29) and the live read
   // carries no HR bands, so the HR block is not attached there.
