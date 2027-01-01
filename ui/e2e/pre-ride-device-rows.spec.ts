@@ -3,8 +3,9 @@
 // the pre-ride check (390 and 1440) and the Pair connected list (390).
 //
 // Geometry proof in the real layout engine: each row is 48 px, the pitch is
-// 48 with no gap between rows, the devices section is 20 + 8 + 48 * n, and
-// the 390 x 844 document holds without scroll.
+// 48 with no gap between rows, the devices section is 28 + 8 + 48 * n (the
+// 18/600 section heading is a 28 px box, #758), and the 390 x 844 document
+// holds without scroll.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -50,7 +51,7 @@ test("pre-ride device rows measure 48 px at 390 x 844 and the document holds (is
   const section = await page
     .locator(".sb-screen-pre-ride-check__devices")
     .evaluate((node) => node.getBoundingClientRect().height);
-  expect(Math.abs(section - (20 + 8 + ROW_PX * count))).toBeLessThanOrEqual(1);
+  expect(Math.abs(section - (28 + 8 + ROW_PX * count))).toBeLessThanOrEqual(1);
 
   const fits = await page.evaluate(
     () => document.documentElement.scrollHeight === window.innerHeight
@@ -68,11 +69,11 @@ test("pre-ride device rows measure 48 px at 1440 x 900 (issue 737)", async ({ pa
   await assertRows(page, ".sb-screen-pre-ride-check__device", count);
 
   // Wide: the devices card adds 16 px padding top/bottom and a 1 px border
-  // around the label (20), its 8 px gap and the rows.
+  // around the label (28), its 8 px gap and the rows.
   const section = await page
     .locator(".sb-screen-pre-ride-check__devices")
     .evaluate((node) => node.getBoundingClientRect().height);
-  expect(Math.abs(section - (32 + 2 + 20 + 8 + ROW_PX * count))).toBeLessThanOrEqual(1);
+  expect(Math.abs(section - (32 + 2 + 28 + 8 + ROW_PX * count))).toBeLessThanOrEqual(1);
 });
 
 test("Pair connected device rows measure 48 px at 390 (issue 737)", async ({ page }) => {

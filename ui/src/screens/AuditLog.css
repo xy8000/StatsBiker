@@ -3,7 +3,7 @@
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer. The wide composition draws the frame's content column: the
- * `AUDIT LOG` overline with the right-aligned count, the five-column table
+ * `Audit log` section heading with the right-aligned count, the five-column table
  * (48 px rows over 1 px rules, header band 40 px) and `Export log` at the
  * bottom right. The compact composition stacks one row per entry with the
  * same five fields. No @media here: the breakpoints live in theme/base.css

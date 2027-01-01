@@ -202,7 +202,7 @@ describe("audit log screen (compact)", () => {
     expect(screen.getAttribute("data-mode")).toBe("whole");
     expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Audit log");
     expect(screen.querySelector(".sb-screen-audit-log__count")?.textContent).toBe("6 entries");
-    expect(screen.querySelector(".sb-screen-audit-log__overline")?.textContent).toBe("AUDIT LOG");
+    expect(screen.querySelector(".sb-screen-audit-log__overline")?.textContent).toBe("Audit log");
 
     const rows = screen.querySelectorAll<HTMLLIElement>(".sb-screen-audit-log__list .sb-screen-audit-log__row");
     expect(rows).toHaveLength(6);

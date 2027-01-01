@@ -2416,8 +2416,8 @@ export const strings = {
     // load-more control (`scroll to load`).
     auditLog: {
       title: "Audit log",
-      // The wide content overline of `DSN-07 · Audit log — laptop`.
-      overline: "AUDIT LOG",
+      // The wide content section heading of `DSN-07 · Audit log — laptop`.
+      overline: "Audit log",
       // The count line (`412 entries`, from `SyncAuditDto.totalCount`).
       count: {
         entryOne: "entry",

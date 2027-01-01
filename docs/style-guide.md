@@ -102,7 +102,7 @@ timers: the value must not shift sideways when 179 becomes 180.
 | `type.metric.large` | 44 | 600 | 48 (1.09) | −0.5% | the other five workout numbers |
 | `type.metric.medium` | 32 | 600 | 36 | 0 | summary tiles, history cards |
 | `type.title.screen` | 24 | 600 | 30 | 0 | screen title |
-| `type.title.section` | 18 | 600 | 24 | 0 | panel heading |
+| `type.title.section` | 18 | 600 | 24 | 0 | section heading (a section's h2), panel heading |
 | `type.body` | 15 | 400 | 22 | 0 | prose, form labels |
 | `type.body.small` | 13 | 400 | 18 | 0 | secondary rows |
 | `type.label` | 12 | 600 | 16 | +2% | tab bar, chip, overline |
@@ -1075,16 +1075,28 @@ reconciled (open follow-up).
 4. **Every stat carries its unit.** `stat-cell` has a `unit` layer for a reason:
    `42.5 km`, `218 W`, `142 bpm`. A value without a unit is not a stat and belongs
    in prose, not in a cell.
-5. **Section labels are 12/600 uppercase** (`type.label`), one line, naming the
-   block beneath them. They are not 18/600 titles; `type.title.section` is a panel
-   heading, not an overline.
+5. **A section heading is `type.title.section` 18/600** in `color.text.primary`,
+   line box 24 (1.3334), tracking 0, sentence case as the catalogue writes it —
+   never uppercased — and it wraps freely at 200 % text scaling. It is one
+   component, `cmp / section-label` → `SectionLabel`, rendered as an `h2` naming
+   the block beneath it: larger than the entry labels under it (card titles
+   15/600, row labels 15/600 or 13/600) and never smaller than they are, and
+   never the 24/600 screen title. It is a heading, not an overline: the 12/600
+   uppercase `type.label` step belongs to captions, chips and the tab bar, never
+   to the head of a section.
 6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip`
    display state; they never take a tap, a hover or a primary fill. An action is
    `button-primary` or `button-secondary`, and a filter is neither.
-7. **A Settings section is one `section-label` over its items.** One `section-label`
-   (12/600 uppercase, an `h2`) heads a group of cards or `pref-row` rows; a card title
-   is 15/600 as an `h3`, never a second overline. A value that is edited in a dialog is
-   a card; a single status line with one action is a `pref-row-phone` / `pref-row-wide`
+7. **A Settings section is one section heading over its items.** One `SectionLabel`
+   (`h2`, `type.title.section` 18/600 in `color.text.primary`, sentence case) heads
+   a group of cards or `pref-row` rows; a card title is 15/600 as an `h3` — one step
+   below the heading, never a second `SectionLabel` — and a card's value keeps its
+   metric step (`type.metric.medium` 32/600 is a value, not an entry). The same
+   heading heads a section on every other screen (Diagnostics, Error reports, Setup,
+   Cluster, Devices, Pair, Home, the pre-ride check, Sync, Audit log, the finish
+   summary, the workout chooser, the export flow and the dialogs' body sections): no
+   screen draws its own section heading. A value that is edited in a dialog is a
+   card; a single status line with one action is a `pref-row-phone` / `pref-row-wide`
    row and the row itself is the control (09 Settings, DSN-08 decision 1; #497).
 8. **The busy ring is one class, not a per-screen twin.** `.sb-spinner`
    (`ui/src/lib/spinner.css`, issue 499) is the one ring for Pair (`Scan sources`

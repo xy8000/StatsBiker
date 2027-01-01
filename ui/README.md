@@ -4478,8 +4478,8 @@ SYNC-05 / SYNC-07):
 - **The audit log route (`audit`)** — `ui/src/screens/AuditLog.ts` +
   `AuditLog.css` (`<sb-screen-audit-log>`, `mount/update/unmount`):
   - **wide** (inside the LaptopShell, its back chevron returns to the route it
-    was entered from and its header reads `Sync`): the `AUDIT LOG` overline
-    with the right-aligned count (`<N> entries` from `SyncAuditDto.totalCount`),
+    was entered from and its header reads `Sync`): the `Audit log` section
+    heading with the right-aligned count (`<N> entries` from `SyncAuditDto.totalCount`),
     the five-column table `TIME / DESTINATION / CATEGORY / EVENT / RESULT`
     over the frame's 1152 column plan (128/178/218/508/120 px shares; 48 px
     rows, 40 px header band, 1 px rules, the 38 px gap before RESULT) and
@@ -4556,7 +4556,7 @@ SYNC-05 / SYNC-07):
 
 Recorded conflicts / decisions:
 
-- **Wide header title `Sync`**, the overline `AUDIT LOG` + count in the content
+- **Wide header title `Sync`**, the `Audit log` section heading + count in the content
   column (the frame's `overline-log` / `count`), since the frame is a view of
   the sync surface; the Sync screen's link is the laptop entry only (DSN-07:
   the phone column has no audit log entry).

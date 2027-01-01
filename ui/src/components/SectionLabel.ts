@@ -1,15 +1,14 @@
 // cmp / section-label -> SectionLabel (contract: docs/design-system/
-// component-contract.json; master 464 x 20, label 12/600 in
-// color.text.secondary; tokens color.text.secondary).
+// component-contract.json; master redrawn ~464 x 28, label 18/600/24 in
+// color.text.primary; tokens color.text.primary and type.title.section).
 //
 // Light DOM, class `.sb-section-label` on the host. The master is one text
-// layer and no other geometry; style-guide §20 rule 5 fixes the rest: section
-// labels are 12/600 uppercase (type.label), one line, naming the block beneath
-// them — not a type.title.section heading. The screen's own title is its `h1`
-// (the header), so the label is rendered as an `h2`: it names the block that
-// follows it and reads as a heading to assistive technology. The uppercasing
-// is CSS (text-transform), so the DOM text stays the sentence-case catalogue
-// string.
+// layer and no other geometry; style-guide §20 rules 5 and 7 fix the rest:
+// section headings are type.title.section 18/600, sentence case as the
+// catalogue writes it (never uppercased), naming the block beneath them. The
+// screen's own title is its `h1` (the header), so the heading is rendered as
+// an `h2`: it names the block that follows it and reads as a heading to
+// assistive technology.
 //
 // Props: label (string, defaults to the master sample `Preferences`).
 
