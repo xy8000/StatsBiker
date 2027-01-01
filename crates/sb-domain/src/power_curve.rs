@@ -1,16 +1,19 @@
-//! The single-ride power curve: the best-effort (mean-max) average power the
-//! ride sustained over the standard durations (DATA-15, issue 551).
+//! The power curve: the single-ride best-effort (mean-max) average power the
+//! ride sustained over the standard durations (DATA-15, issue 551) and the
+//! all-workouts **Max** curve ([`max_power_curve`], DATA-15, issue 788).
 //!
 //! ANA-01 (a mean-max power curve for a whole date range) was withdrawn on
-//! 2026-12-07 with CAP-05; this is the **single-ride** curve of the finished
-//! ride page and nothing across rides.
+//! 2026-12-07 with CAP-05. The Max curve is a different figure: a fixed
+//! all-time best per duration over the finished rides of one store, recomputed
+//! on read — never a date-range analysis and never stored (DATA-06).
 //!
 //! # Rules this module fixes
 //!
-//! * **Durations.** The standard cycling durations, 1 s to 60 min on the
-//!   logarithmic duration axis ([`POWER_CURVE_DURATIONS_S`]: 1 s, 5 s, 10 s,
-//!   20 s, 30 s, 1 min, 2, 5, 10, 20, 30, 45, 60 min), reported in ascending
-//!   order. A duration longer than the ride is never reported.
+//! * **Durations.** The 27 log-spaced durations, 1 s to 6 h
+//!   ([`POWER_CURVE_DURATIONS_S`]: 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90,
+//!   120, 180, 300, 450, 600, 900, 1 200, 1 800, 2 700, 3 600, 5 400, 7 200,
+//!   10 800, 14 400, 18 000, 21 600 s), reported in ascending order. A
+//!   duration longer than the ride is never reported.
 //! * **Power series.** The stored power samples as recorded (DATA-01): one
 //!   value per distinct ride-relative time, the later stored sample winning
 //!   (the same merge the ride graph does). Samples carrying no power are
@@ -28,7 +31,7 @@
 //!   after the last reading's covered horizon — weighs **0 W**. A window of a
 //!   standard duration slides over the whole ride, so a gap dilutes it like a
 //!   rest would; no duration is dropped because of a gap, and the curve
-//!   covers `min(ride length, 60 min)`.
+//!   covers `min(ride length, 6 h)`.
 //! * **Average.** The half-up mean of the window, `Σ power × Δt / Δ` over
 //!   the window's full length with its zeros included — the same rounding
 //!   the summary's averages use ([`crate::summary`]). The *raw best* of a
@@ -37,22 +40,25 @@
 //! * **Monotonic envelope.** The *reported* point of a duration is the lower
 //!   of its raw best mean and the reported point of the next shorter
 //!   standard duration, so the emitted curve never rises with duration
-//!   (DATA-15, issue 700). Only a non-multiple pair of standard durations
-//!   (20 s→30 s, 2→5 min, 20→30 min, 30→45 min, 45→60 min) can have a raw
-//!   rise — between whole multiples the raw mean cannot rise — and that rise
-//!   is never displayed. Every reported value is a power the ride sustained
-//!   for at least that duration: the cap only understates, never overstates.
+//!   (DATA-15, issue 700). Only a pair of consecutive standard durations
+//!   where the longer is not a whole multiple of the shorter (e.g. 20 s→30 s,
+//!   2 min→5 min, 45 min→60 min, 3 h→4 h) can have a raw rise — between whole
+//!   multiples the raw mean cannot rise — and that rise is never displayed.
+//!   Every reported value is a power the ride sustained for at least that
+//!   duration: the cap only understates, never overstates.
 
 use std::collections::BTreeMap;
 
 use crate::ride::Sample;
 use crate::workout::Watt;
 
-/// The standard durations of the single-ride power curve, seconds: 1 s to
-/// 60 min on the cycling log-duration axis (DATA-15; the operator's answer of
-/// 2026-12-29: best-effort, mean-max over these, log duration axis).
-pub const POWER_CURVE_DURATIONS_S: [u32; 13] = [
-    1, 5, 10, 20, 30, 60, 120, 300, 600, 1_200, 1_800, 2_700, 3_600,
+/// The standard durations of the power curve, seconds: the 27 log-spaced
+/// durations 1 s to 6 h (DATA-15; the operator's answer of 2026-12-29:
+/// best-effort, mean-max over these, log duration axis; extended to 6 h by
+/// issue 788 — the 13 earlier durations stay as a subsequence).
+pub const POWER_CURVE_DURATIONS_S: [u32; 27] = [
+    1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_800, 2_700,
+    3_600, 5_400, 7_200, 10_800, 14_400, 18_000, 21_600,
 ];
 
 /// How long one power reading stands, ms: twice the 1 Hz sample period (the
@@ -78,7 +84,7 @@ pub struct PowerCurvePoint {
 /// `duration_ms` is the ride's duration (its end marker, the same duration
 /// the summary uses); `samples` is the ride's raw stored series, not the
 /// decimated graph. Covers every standard duration up to
-/// `min(duration_ms, 60 min)` with gap time weighing 0 W. Empty when the ride
+/// `min(duration_ms, 6 h)` with gap time weighing 0 W. Empty when the ride
 /// recorded no power at all — never a zero point.
 pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint> {
     let Some(timeline) = power_timeline(samples, duration_ms) else {
@@ -106,6 +112,34 @@ pub fn power_curve(samples: &[Sample], duration_ms: i64) -> Vec<PowerCurvePoint>
         });
     }
     curve
+}
+
+/// The all-workouts Max curve (DATA-15, issue 788): the pointwise maximum of
+/// the given single-ride curves over the shared duration ladder — for every
+/// duration the highest best-effort power any counted ride sustained for it.
+///
+/// The result is in ascending duration order and has no point for a duration
+/// no ride reported (it ends at the longest ride's last duration, never past
+/// 6 h). Empty input, or curves that are all empty, gives an empty list. The
+/// result is non-increasing by construction: every ride's curve is, and the
+/// maximum of non-increasing series over nested duration sets is.
+pub fn max_power_curve(curves: &[Vec<PowerCurvePoint>]) -> Vec<PowerCurvePoint> {
+    let mut best: BTreeMap<u32, u16> = BTreeMap::new();
+    for curve in curves {
+        for point in curve {
+            let watts = point.best_power_w.value();
+            let entry = best.entry(point.duration_s).or_insert(watts);
+            if watts > *entry {
+                *entry = watts;
+            }
+        }
+    }
+    best.into_iter()
+        .map(|(duration_s, best_power_w)| PowerCurvePoint {
+            duration_s,
+            best_power_w: Watt::saturating(best_power_w),
+        })
+        .collect()
 }
 
 /// The ride's whole timeline `[0, duration_ms)` as one contiguous power
@@ -278,6 +312,25 @@ mod tests {
             .collect()
     }
 
+    /// The 27-duration ladder every expectation below re-derives against.
+    #[test]
+    fn data_15_the_ladder_is_27_log_spaced_durations_up_to_six_hours() {
+        assert_eq!(
+            POWER_CURVE_DURATIONS_S,
+            [
+                1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 450, 600, 900, 1_200, 1_800,
+                2_700, 3_600, 5_400, 7_200, 10_800, 14_400, 18_000, 21_600
+            ],
+            "the ladder runs 1 s … 6 h in ascending order"
+        );
+        assert!(POWER_CURVE_DURATIONS_S.is_sorted());
+        assert_eq!(
+            POWER_CURVE_DURATIONS_S.len(),
+            27,
+            "27 durations, the 13 earlier ones a subsequence"
+        );
+    }
+
     /// DATA-15: a ride that held the same power for its whole length has the
     /// same best power at every duration the ride is long enough for, and no
     /// duration longer than the ride.
@@ -288,14 +341,19 @@ mod tests {
             curve,
             vec![
                 (1, 200),
+                (2, 200),
+                (3, 200),
                 (5, 200),
                 (10, 200),
+                (15, 200),
                 (20, 200),
                 (30, 200),
+                (45, 200),
                 (60, 200),
+                (90, 200),
                 (120, 200)
             ],
-            "120 s at 200 W: every standard duration up to 2 min, none longer"
+            "120 s at 200 W: every ladder duration up to 2 min, none longer"
         );
     }
 
@@ -313,12 +371,18 @@ mod tests {
             curve,
             vec![
                 (1, 400),
+                (2, 400),
+                (3, 400),
                 (5, 400),
                 (10, 400),
+                // 10 s at 400 W + 5 s at 100 W over 15 s = 300 W.
+                (15, 300),
                 // 10 s at 400 W + 10 s at 100 W over 20 s = 250 W.
                 (20, 250),
                 // 10 s at 400 W + 20 s at 100 W over 30 s = 200 W.
                 (30, 200),
+                // 10 s at 400 W + 35 s at 100 W over 45 s = 7 500 / 45 = 167 W.
+                (45, 167),
                 // 10 s at 400 W + 50 s at 100 W over 60 s = 150 W.
                 (60, 150),
             ]
@@ -330,8 +394,9 @@ mod tests {
     /// longer durations are diluted, never omitted.
     #[test]
     fn data_15_a_gap_weighs_zero_and_never_ends_the_curve() {
-        // 0 … 19 s at 300 W, a 20 s silence, 40 … 59 s at 100 W: 60 s of ride,
-        // 21 s covered at 300 W, 20 s at 100 W and 19 s at 0 W.
+        // 0 … 19 s at 300 W (the last reading stands 2 s, so 21 s covered),
+        // a silence, 40 … 59 s at 100 W: 60 s of ride, 21 s covered at 300 W,
+        // 20 s at 100 W and 19 s at 0 W.
         let mut samples = hz_ride(&[300; 20]);
         samples.extend((40..60).map(|second| power_sample(second as u64 + 1, second * 1_000, 100)));
         let curve = curve_at_pairs(&samples, 60_000);
@@ -339,16 +404,22 @@ mod tests {
             curve,
             vec![
                 (1, 300),
+                (2, 300),
+                (3, 300),
                 (5, 300),
                 (10, 300),
+                (15, 300),
                 (20, 300),
                 // 21 s at 300 W + 9 s at 0 W over 30 s = 210 W.
                 (30, 210),
+                // The best 45 s window starts at 0: 21 s at 300 W +
+                // 5 s at 100 W + 19 s at 0 W = 6 800 W·s / 45 s = 151 W.
+                (45, 151),
                 // 21 s at 300 W + 20 s at 100 W + 19 s at 0 W over 60 s =
                 // 8 300 W·s / 60 s = 138 W.
                 (60, 138),
             ],
-            "the ride keeps every standard duration up to its length; the \
+            "the ride keeps every ladder duration up to its length; the \
              silence dilutes the window instead of truncating the curve"
         );
     }
@@ -364,11 +435,15 @@ mod tests {
             curve,
             vec![
                 (1, 500),
-                // 2 s at 500 W = 1 000 W·s over each window.
+                (2, 500),
+                // 2 s at 500 W = 1 000 W·s over each longer window.
+                (3, 333),
                 (5, 200),
                 (10, 100),
+                (15, 67),
                 (20, 50),
                 (30, 33),
+                (45, 22),
                 (60, 17),
             ],
             "the reading stands 2 s; the rest of the 60 s ride weighs 0 W — \
@@ -389,10 +464,14 @@ mod tests {
             curve_at_pairs(&samples, 60_000),
             vec![
                 (1, 200),
+                (2, 200),
+                (3, 200),
                 (5, 200),
                 (10, 200),
+                (15, 200),
                 (20, 200),
                 (30, 200),
+                (45, 200),
                 (60, 200)
             ],
             "2 s spacing is within the 2 s horizon: one continuous series"
@@ -407,10 +486,18 @@ mod tests {
             .collect();
         assert_eq!(
             curve_at_pairs(&samples, 8_000),
-            vec![(1, 300), (5, 220)],
-            "a 1 s window sits on the 300 W sample; the best 5 s window runs \
-             from 3 s to 8 s — 1 s at 300 W + 2 s at 100 W + 2 s at 300 W = \
-             220 W, a time-weighted mean"
+            vec![
+                (1, 300),
+                (2, 300),
+                // The best 3 s window runs from 5 s to 8 s — 1 s at 100 W +
+                // 2 s at 300 W = 700 W·s / 3 s = 233 W.
+                (3, 233),
+                // The best 5 s window runs from 3 s to 8 s — 1 s at 300 W +
+                // 2 s at 100 W + 2 s at 300 W = 1 100 W·s / 5 s = 220 W.
+                (5, 220)
+            ],
+            "a 1 s window sits on a 300 W sample; the longer windows are the \
+             time-weighted mean of the segments they span"
         );
     }
 
@@ -426,19 +513,23 @@ mod tests {
             curve_at_pairs(&samples, 12_000),
             vec![
                 (1, 200),
-                // 4 s at 200 W over 5 s = 160 W.
-                (5, 160),
-                // 7 s at 200 W over 10 s = 140 W.
-                (10, 140),
+                (2, 200),
+                // 2 s at 200 W over 3 s = 133 W.
+                (3, 133),
+                // Raw 4 s at 200 W over 5 s = 160 W and raw 7 s at 200 W
+                // over 10 s = 140 W — both above the 3 s point, so the
+                // monotone envelope caps them at 133 W.
+                (5, 133),
+                (10, 133),
             ],
             "3 s apart is past the 2 s horizon: every sample stands 2 s and \
-             the uncovered second weighs 0 W — 5 s and 10 s are diluted, not \
-             dropped"
+             the uncovered second weighs 0 W — longer windows are diluted and \
+             capped by the envelope, not dropped"
         );
     }
 
     /// DATA-15: the operator's symptom — a 50 min 1 Hz ride with a 4 s
-    /// silence every 2 min carries a point for every standard duration up to
+    /// silence every 2 min carries a point for every ladder duration up to
     /// its length (45 min included), diluted by the silences, and none
     /// longer than the ride.
     #[test]
@@ -456,29 +547,37 @@ mod tests {
             curve_at_pairs(&samples, 3_000_000),
             vec![
                 (1, 200),
+                (2, 200),
+                (3, 200),
                 (5, 200),
                 (10, 200),
+                (15, 200),
                 (20, 200),
                 (30, 200),
+                (45, 200),
                 (60, 200),
+                (90, 200),
                 (120, 195),
-                // The raw 5 min best is 196 W (a rise over 2 min's 195 W);
-                // the monotone envelope caps it at the 2 min point.
+                // Every longer raw best is 196–197 W (a rise over 2 min's
+                // 195 W); the monotone envelope caps them at the 2 min point.
+                (180, 195),
                 (300, 195),
+                (450, 195),
                 (600, 195),
+                (900, 195),
                 (1_200, 195),
                 (1_800, 195),
                 (2_700, 195),
             ],
-            "50 min ride with 4 s silences every 2 min: every standard \
-             duration up to 45 min is reported, none above the ride's length"
+            "50 min ride with 4 s silences every 2 min: every ladder duration \
+             up to 45 min is reported, none above the ride's length"
         );
     }
 
     /// DATA-15 monotonic envelope: a genuine raw rise between two
-    /// non-multiple standard durations is capped at the next shorter point.
+    /// non-multiple ladder durations is capped at the next shorter point.
     /// The pattern is 1 Hz, 90 s at 300 W then 30 s at 150 W, repeating —
-    /// 2 min 263 W, raw 5 min 270 W, reported 5 min 263 W.
+    /// 2 min 263 W, raw 3 min 275 W, raw 5 min 270 W, reported 263 W.
     #[test]
     fn data_15_a_non_multiple_rise_is_capped_to_the_previous_point() {
         let powers: Vec<u16> = (0..1_200)
@@ -488,18 +587,27 @@ mod tests {
             curve_of_hz_ride(&powers),
             vec![
                 (1, 300),
+                (2, 300),
+                (3, 300),
                 (5, 300),
                 (10, 300),
+                (15, 300),
                 (20, 300),
                 (30, 300),
+                (45, 300),
                 (60, 300),
+                (90, 300),
                 (120, 263),
+                (180, 263),
                 (300, 263),
+                (450, 263),
                 (600, 263),
+                (900, 263),
                 (1_200, 263),
             ],
-            "a 90 s / 30 s interval ride rises at 2 min -> 5 min raw \
-             (263 W -> 270 W); the envelope reports 263 W at both"
+            "a 90 s / 30 s interval ride rises raw at 2 min -> 3 min \
+             (263 W -> 275 W) and 2 min -> 5 min (263 W -> 270 W); the \
+             envelope reports 263 W at every longer duration"
         );
     }
 
@@ -519,14 +627,22 @@ mod tests {
             curve,
             vec![
                 (1, 250),
+                (2, 250),
+                (3, 250),
                 (5, 250),
                 (10, 250),
+                (15, 250),
                 (20, 213),
                 (30, 213),
+                (45, 213),
                 (60, 213),
+                (90, 213),
                 (120, 213),
+                (180, 213),
                 (300, 213),
+                (450, 213),
                 (600, 213),
+                (900, 213),
                 (1_200, 213),
             ],
             "a 4 s silence every 20 s rises 20 s -> 30 s raw (213 W -> 225 W); \
@@ -598,9 +714,16 @@ mod tests {
         let samples = vec![power_sample(1, 2_000, 500)];
         assert_eq!(
             curve_at_pairs(&samples, 10_000),
-            vec![(1, 500), (5, 200), (10, 100)],
+            vec![
+                (1, 500),
+                (2, 500),
+                // 2 s at 500 W over 3 s = 333 W.
+                (3, 333),
+                (5, 200),
+                (10, 100)
+            ],
             "the single reading stands 2 s; the 10 s ride's leading and \
-             trailing silence weigh 0 W, so 5 s and 10 s are reported"
+             trailing silence weigh 0 W, so every ladder duration is reported"
         );
     }
 
@@ -612,8 +735,8 @@ mod tests {
         samples.push(power_sample(99, 12_000, 900));
         assert_eq!(
             curve_at_pairs(&samples, 12_000),
-            vec![(1, 250), (5, 250), (10, 250)],
-            "a 12 s ride reports 1 s, 5 s and 10 s only; the sample at the \
+            vec![(1, 250), (2, 250), (3, 250), (5, 250), (10, 250)],
+            "a 12 s ride reports 1, 2, 3, 5 and 10 s only; the sample at the \
              ride's end covers no time"
         );
     }
@@ -630,6 +753,101 @@ mod tests {
         assert!(
             power_curve(&hz_ride(&[200; 30]), 0).is_empty(),
             "a ride with no duration has no window"
+        );
+    }
+
+    /// DATA-15: the ladder is capped at 6 h — a ride longer than six hours
+    /// ends its curve at 21 600 s and never reports a longer duration.
+    #[test]
+    fn data_15_a_ride_longer_than_six_hours_ends_at_six_hours() {
+        // 7 h at 200 W (2 s spacing keeps the sample count small; the
+        // spacing is within the gap horizon, so the whole ride is covered).
+        let samples: Vec<Sample> = (0..12_600)
+            .map(|index| power_sample(index as u64 + 1, index * 2_000, 200))
+            .collect();
+        let curve = curve_at_pairs(&samples, 7 * 3_600 * 1_000);
+        assert_eq!(
+            curve.len(),
+            POWER_CURVE_DURATIONS_S.len(),
+            "every one of the 27 ladder durations is reported"
+        );
+        assert_eq!(
+            curve.last(),
+            Some(&(21_600, 200)),
+            "the curve ends at 6 h, never at the ride's 7 h length"
+        );
+        assert!(
+            curve.iter().all(|&(_, power_w)| power_w == 200),
+            "a constant 200 W ride: every point is 200 W"
+        );
+    }
+
+    fn point(duration_s: u32, best_power_w: u16) -> PowerCurvePoint {
+        PowerCurvePoint {
+            duration_s,
+            best_power_w: watts(best_power_w),
+        }
+    }
+
+    /// DATA-15 (issue 788): an empty set of curves — no counted ride holds
+    /// power — answers an empty Max curve, never a zero point.
+    #[test]
+    fn max_power_curve_of_no_curves_is_empty() {
+        assert!(max_power_curve(&[]).is_empty());
+        assert!(
+            max_power_curve(&[Vec::new(), Vec::new()]).is_empty(),
+            "curves that are all empty contribute nothing"
+        );
+    }
+
+    /// DATA-15: one counted ride's Max curve is that ride's own curve.
+    #[test]
+    fn max_power_curve_of_one_ride_is_that_ride_s_curve() {
+        let curve = vec![point(1, 400), point(5, 320), point(60, 210)];
+        assert_eq!(max_power_curve(std::slice::from_ref(&curve)), curve);
+    }
+
+    /// DATA-15: over several rides the Max is the pointwise maximum per
+    /// duration — the longer ride owns the tail, a shorter ride contributes
+    /// nothing past its length, an empty curve contributes nothing, and the
+    /// result is ascending and non-increasing.
+    #[test]
+    fn max_power_curve_of_several_rides_is_the_pointwise_maximum() {
+        let short = vec![point(1, 500), point(5, 360), point(60, 240)];
+        // The ride with no curve: a ride without power.
+        let no_power: Vec<PowerCurvePoint> = Vec::new();
+        // A longer ride: lower sprint, higher endurance, tail up to 2 min.
+        let long = vec![
+            point(1, 420),
+            point(5, 400),
+            point(60, 260),
+            point(300, 250),
+            point(7_200, 180),
+        ];
+        assert_eq!(
+            max_power_curve(&[short, no_power, long]),
+            vec![
+                point(1, 500),
+                point(5, 400),
+                point(60, 260),
+                // Only the long ride reports 5 min and 2 h.
+                point(300, 250),
+                point(7_200, 180),
+            ],
+            "pointwise maximum per duration, ascending, the shorter ride \
+             contributing nothing past its 60 s length"
+        );
+        let mixed = max_power_curve(&[
+            vec![point(1, 100), point(300, 90), point(7_200, 80)],
+            vec![point(1, 200), point(60, 150)],
+        ]);
+        let durations: Vec<u32> = mixed.iter().map(|point| point.duration_s).collect();
+        assert!(durations.is_sorted(), "ascending duration order");
+        assert!(
+            mixed
+                .windows(2)
+                .all(|pair| pair[1].best_power_w <= pair[0].best_power_w),
+            "non-increasing by construction"
         );
     }
 }

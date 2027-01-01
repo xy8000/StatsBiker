@@ -309,7 +309,10 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
     assert_eq!(store.unfinished_ride().unwrap(), None);
     let record = store.read_record(&ride).unwrap().unwrap();
     assert_eq!(
-        summary_dto(&summarize_ride(&record, None, true)),
+        summary_dto(
+            &summarize_ride(&record, None, true),
+            &sb_app::power_curve_max(&store).unwrap()
+        ),
         summary,
         "the reopened store summarizes the resumed ride identically with no in-memory plan"
     );

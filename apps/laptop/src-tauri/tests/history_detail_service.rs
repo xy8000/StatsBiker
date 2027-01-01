@@ -454,7 +454,7 @@ fn shell_ride_detail_answers_finalised_rides_and_refuses_unknown_or_unfinished()
     assert!(planned_detail.sample_count > 0);
     assert_eq!(
         planned_detail.intervals,
-        sb_ipc::summary_dto(&summarize_ride(&planned_record, None, true)).intervals
+        sb_ipc::summary_dto(&summarize_ride(&planned_record, None, true), &[]).intervals
     );
 
     // --- free ride: not the last finished ride, still its own detail ------

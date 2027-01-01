@@ -134,7 +134,7 @@ fn full_summary() -> RideSummary {
 
 #[test]
 fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
-    let json = serde_json::to_value(summary_dto(&full_summary())).unwrap();
+    let json = serde_json::to_value(summary_dto(&full_summary(), &[])).unwrap();
     assert_eq!(
         json,
         serde_json::json!({
@@ -234,6 +234,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                 {"durationS": 1, "bestPowerW": 412},
                 {"durationS": 60, "bestPowerW": 196},
             ],
+            "powerCurveMax": [],
         })
     );
 }
@@ -274,7 +275,7 @@ fn a_free_ride_summary_has_no_zones_or_intervals_and_says_so() {
         connection_log: Vec::new(),
         plan: None,
     };
-    let dto = summary_dto(&summarize_ride(&record, None, true));
+    let dto = summary_dto(&summarize_ride(&record, None, true), &[]);
     assert!(dto.free_ride, "the DTO says the ride was a free ride");
     assert!(dto.zones.is_empty(), "no zone distribution on a free ride");
     assert_eq!(dto.sweet_spot, None, "no Sweet Spot line without zones");
@@ -339,7 +340,7 @@ fn a_ride_without_sources_maps_null_never_zero() {
     };
     let plan = one_block_plan();
     let summary = summarize_ride(&record, Some(&plan), true);
-    let dto = summary_dto(&summary);
+    let dto = summary_dto(&summary, &[]);
     assert_eq!(dto.avg_power_w, None);
     assert_eq!(dto.max_power_w, None);
     assert_eq!(dto.work_kj, None);
@@ -443,7 +444,7 @@ fn the_snapshot_fields_are_the_ride_s_own_header_values() {
         plan: None,
     };
 
-    let dto = summary_dto(&summarize_ride(&record, Some(&plan), true));
+    let dto = summary_dto(&summarize_ride(&record, Some(&plan), true), &[]);
     assert_eq!(dto.workout_name.as_deref(), Some("One block"));
     assert_eq!(dto.base_ftp_w, 225);
     assert_eq!(dto.start_scale_n, 10);
@@ -475,4 +476,56 @@ fn the_snapshot_fields_are_the_ride_s_own_header_values() {
     assert_eq!(json["effectiveFtpW"], 252);
     assert_eq!(json["maxHrBpm"], 185);
     assert_eq!(json["hrZoneTimes"], serde_json::json!([]));
+}
+
+/// DATA-15 (issue 788): the all-workouts Max curve maps with the same point
+/// shape as the ride's own curve, and an absent Max is an empty list, never
+/// `null`.
+#[test]
+fn data_15_the_max_curve_maps_like_the_ride_curve_and_empty_maps_to_empty() {
+    let summary = full_summary();
+    let max = vec![
+        PowerCurvePoint {
+            duration_s: 1,
+            best_power_w: watts(440),
+        },
+        PowerCurvePoint {
+            duration_s: 3_600,
+            best_power_w: watts(199),
+        },
+        PowerCurvePoint {
+            duration_s: 21_600,
+            best_power_w: watts(160),
+        },
+    ];
+    let dto = summary_dto(&summary, &max);
+    assert_eq!(
+        dto.power_curve.len(),
+        2,
+        "the ride's own curve is unchanged"
+    );
+    assert_eq!(dto.power_curve[0].duration_s, 1);
+    assert_eq!(dto.power_curve[0].best_power_w, 412);
+    assert_eq!(
+        dto.power_curve_max,
+        vec![
+            sb_ipc::PowerCurvePointDto {
+                duration_s: 1,
+                best_power_w: 440,
+            },
+            sb_ipc::PowerCurvePointDto {
+                duration_s: 3_600,
+                best_power_w: 199,
+            },
+            sb_ipc::PowerCurvePointDto {
+                duration_s: 21_600,
+                best_power_w: 160,
+            },
+        ],
+        "the Max curve maps one-to-one to the wire point shape, in order"
+    );
+    assert!(
+        summary_dto(&summary, &[]).power_curve_max.is_empty(),
+        "no counted ride with power => an empty list, never null"
+    );
 }

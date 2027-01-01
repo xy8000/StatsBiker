@@ -863,7 +863,14 @@ hrZoneTimes: Array<HrZoneTimeDto>,
  * no zeros, no curve card. Carried by `ride_detail` and by the post-ride
  * `summary` alike.
  */
-powerCurve: Array<PowerCurvePointDto>, };
+powerCurve: Array<PowerCurvePointDto>, 
+/**
+ * The all-workouts best effort per duration: the pointwise maximum of
+ * every finished ride's curve, this ride included, over the same duration
+ * ladder; empty when no finished ride holds power; free rides and rides
+ * without power contribute nothing.
+ */
+powerCurveMax: Array<PowerCurvePointDto>, };
 
 export type HistoryQueryDto = { 
 /**

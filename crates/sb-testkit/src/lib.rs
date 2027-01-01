@@ -57,9 +57,9 @@ use sb_domain::{
 use sb_domain::{DeviceId, DeviceState, GearLevel, SourceId, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DeviceKind, DiscoveredTrainer, Finalised,
-    MissingCharacteristic, MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON,
-    RememberedDevice, RememberedDevicesPort, RideDeletion, RideLogPort, RideMerge, SampleTick,
-    TrainerPort,
+    FinalisedPowerSeries, MissingCharacteristic, MissingCharacteristics, PortError,
+    READ_ONLY_TRAINER_REASON, RememberedDevice, RememberedDevicesPort, RideDeletion, RideLogPort,
+    RideMerge, SampleTick, TrainerPort,
 };
 
 pub use app_exit::FakeAppExit;
@@ -717,6 +717,29 @@ impl RideLogPort for InMemoryLog {
         }))
     }
 
+    fn finalised_power_series(&self) -> Result<Vec<FinalisedPowerSeries>, PortError> {
+        // The double mirrors the SQLite predicate: every finalisation row is
+        // a counted ride; a ride whose samples carry no power is absent.
+        let mut series = Vec::new();
+        for (ride, finalised) in &self.finalisations {
+            let samples: Vec<Sample> = self
+                .ride_samples(ride)
+                .iter()
+                .filter(|sample| sample.power.is_some())
+                .cloned()
+                .collect();
+            if samples.is_empty() {
+                continue;
+            }
+            series.push(FinalisedPowerSeries {
+                ride: ride.clone(),
+                duration_ms: i64::try_from(finalised.duration_ms).unwrap_or(i64::MAX),
+                samples,
+            });
+        }
+        Ok(series)
+    }
+
     fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
         // The double's finalisation table mirrors the SQLite index row: absent
         // until `finalise` wrote it (BE-35).
@@ -975,6 +998,83 @@ mod tests {
             log.unfinished_ride().expect("read"),
             None,
             "no unfinished ride is offered after the discard"
+        );
+    }
+
+    /// DATA-15 (issue 788): the double's `finalised_power_series` mirrors the
+    /// SQLite read — finalised rides with power only, the ride's power rows
+    /// in stored order, duration from the finalisation.
+    #[test]
+    fn the_double_answers_finalised_power_series_for_finalised_rides_with_power() {
+        use sb_domain::{
+            ControlMode, DeviceId, Metric, Millis, RideHeader, RideId, Sample, SourceId,
+            StartModeSource, Watt,
+        };
+        use sb_ports::RideLogPort;
+
+        let header = |ride: &RideId| {
+            RideHeader::at_start(
+                ride.clone(),
+                1_796_000_000_000,
+                Watt::new(200).expect("in range"),
+                0,
+                ControlMode::Erg,
+                StartModeSource::Carried,
+            )
+        };
+        let sample = |seq: u64, t_ms: i64, power_w: Option<u16>, metric: Metric| Sample {
+            seq,
+            at: Millis::from_millis(t_ms),
+            source: SourceId::new(DeviceId::new("kickr"), metric),
+            power: power_w.map(|value| Watt::new(value).expect("in range")),
+            cadence_rpm: None,
+            heart_rate_bpm: None,
+            speed_kmh: None,
+        };
+        let mut log = InMemoryLog::default();
+
+        // Finalised with power and a non-power row in between.
+        let with_power = RideId::new("ride-power").expect("a valid ride id");
+        log.open_ride(&header(&with_power)).expect("open");
+        log.append(
+            &with_power,
+            &[
+                sample(1, 0, Some(200), Metric::Power),
+                sample(2, 500, None, Metric::HeartRate),
+                sample(3, 1_000, Some(220), Metric::Power),
+            ],
+        )
+        .expect("append");
+        log.finalise(&with_power).expect("finalise");
+
+        // Finalised without power: absent.
+        let without_power = RideId::new("ride-no-power").expect("a valid ride id");
+        log.open_ride(&header(&without_power)).expect("open");
+        log.append(&without_power, &[sample(1, 0, None, Metric::HeartRate)])
+            .expect("append");
+        log.finalise(&without_power).expect("finalise");
+
+        // Unfinished with power: absent.
+        let unfinished = RideId::new("ride-unfinished").expect("a valid ride id");
+        log.open_ride(&header(&unfinished)).expect("open");
+        log.append(&unfinished, &[sample(1, 0, Some(500), Metric::Power)])
+            .expect("append");
+
+        let series = log.finalised_power_series().expect("the read answers");
+        assert_eq!(series.len(), 1, "only the finalised ride with power");
+        assert_eq!(series[0].ride, with_power);
+        assert_eq!(
+            series[0].duration_ms, 1_000,
+            "the finalisation's duration (one second after the first sample)"
+        );
+        assert_eq!(
+            series[0]
+                .samples
+                .iter()
+                .map(|sample| (sample.seq, sample.power.map(|w| w.value())))
+                .collect::<Vec<_>>(),
+            vec![(1, Some(200)), (3, Some(220))],
+            "only the power rows, in stored order"
         );
     }
 }

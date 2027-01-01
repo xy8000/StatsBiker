@@ -52,6 +52,7 @@ pub mod notices;
 pub mod notifications;
 pub mod pairing;
 pub mod planned;
+pub mod power_curve_max;
 pub mod readings;
 pub mod recovery;
 pub mod retention;
@@ -161,6 +162,7 @@ pub use notifications::{
 };
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
+pub use power_curve_max::power_curve_max;
 pub use readings::{
     DeviceMetricReading, DeviceReadingRow, DeviceReadings, ReadingCache, TargetMode, TargetReading,
     ValueReading, ValueType, device_readings,

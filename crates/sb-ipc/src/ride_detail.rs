@@ -19,7 +19,7 @@ pub fn ride_detail_dto(detail: &RideDetail) -> SummaryDto {
     SummaryDto {
         sample_count: detail.sample_count,
         hr_zone_times: hr_zone_time_dtos(detail),
-        ..summary_dto(&detail.summary)
+        ..summary_dto(&detail.summary, &detail.power_curve_max)
     }
 }
 

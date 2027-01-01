@@ -129,6 +129,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
         sample_count: 2,
         hr_zone_times: Vec::new(),
         merged_sources: Default::default(),
+        power_curve_max: Vec::new(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.sample_count, 2, "the resolved export series length");
@@ -136,7 +137,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
         mapped,
         sb_ipc::SummaryDto {
             sample_count: 2,
-            ..summary_dto(&summary)
+            ..summary_dto(&summary, &[])
         },
         "every other field is the summary mapping unchanged when no HR-zone rows are stored"
     );
@@ -158,7 +159,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
         mapped.hr_zone_times.is_empty(),
         "no stored ride_hr_zone_times rows => an empty hrZoneTimes list"
     );
-    let live = summary_dto(&summary);
+    let live = summary_dto(&summary, &[]);
     assert_eq!(live.sample_count, 0, "the live summary carries no export");
     assert!(
         live.hr_zone_times.is_empty(),
@@ -200,6 +201,7 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
         sample_count: 2,
         hr_zone_times: rows,
         merged_sources: Default::default(),
+        power_curve_max: Vec::new(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.hr_zone_times.len(), 5, "five bands at max HR 185");
@@ -236,7 +238,7 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
         );
     }
     assert!(
-        summary_dto(&summary).hr_zone_times.is_empty(),
+        summary_dto(&summary, &[]).hr_zone_times.is_empty(),
         "the live summary never carries HR-zone time (Q35 = b)"
     );
     // No max HR on the ride: no bands, so an empty list even if rows existed.
@@ -286,6 +288,7 @@ fn q35_b_the_ride_detail_hr_zone_bands_carry_shares_that_sum_to_1000() {
         sample_count: 2,
         hr_zone_times: rows.clone(),
         merged_sources: Default::default(),
+        power_curve_max: Vec::new(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.hr_zone_times.len(), 5, "five bands stay five rows");

@@ -151,7 +151,8 @@ pub use plan::{
 };
 pub use plan_snapshot::{PlanSnapshotBlock, RidePlanSnapshot};
 pub use power_curve::{
-    POWER_CURVE_DURATIONS_S, POWER_CURVE_GAP_HORIZON_MS, PowerCurvePoint, power_curve,
+    POWER_CURVE_DURATIONS_S, POWER_CURVE_GAP_HORIZON_MS, PowerCurvePoint, max_power_curve,
+    power_curve,
 };
 pub use reconnect::{
     RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,

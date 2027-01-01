@@ -325,7 +325,11 @@ fn stored_record(dir: &TempDir, ride: &RideId) -> (SqliteStore, RideRecord) {
 /// and resolved export series — every field, including the five HR-zone time
 /// rows derived from the record's HR series and its header max HR (Q35 = b).
 fn assert_detail_is_the_stored_record(detail: &SummaryDto, record: &RideRecord) {
-    let mut expected = summary_dto(&summarize_ride(record, None, true));
+    let mut expected = summary_dto(&summarize_ride(record, None, true), &[]);
+    // The all-workouts Max curve is a property of the whole store's counted
+    // rides, not of this record; it is asserted against the store in the
+    // power-curve tests, so the record-only comparison keeps it untouched.
+    expected.power_curve_max = detail.power_curve_max.clone();
     let model = ride_export(record);
     expected.sample_count = model.sample_count;
     let max_hr = record.header.max_hr_bpm.map(u16::from);
@@ -1044,7 +1048,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
 
     // Every history row carries the stored record's own numbers and words.
     let planned_row = &all_newest.rides[1];
-    let planned_expected = summary_dto(&summarize_ride(&planned_record, None, true));
+    let planned_expected = summary_dto(&summarize_ride(&planned_record, None, true), &[]);
     assert!(planned_row.has_plan);
     assert!(!planned_row.free_ride);
     assert_eq!(
@@ -1401,23 +1405,48 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
     assert!(!export_error.retryable, "{}", export_error.message);
     assert!(!gone.exists(), "the refused export wrote nothing");
 
-    // The rides that were not deleted keep their detail and exports.
-    assert_eq!(
-        shell
-            .ride_detail(free_id.as_str())
-            .expect("the free detail after the delete"),
-        free_detail
+    // The rides that were not deleted keep their detail and exports. Deleting
+    // the planned ride removes it from the counted rides of the all-workouts
+    // Max curve (DATA-15), so the Max on the surviving details shrinks while
+    // every other field stays unchanged.
+    let store_after = SqliteStore::open_in_data_dir(dir.path()).expect("the store reopens");
+    let expected_max: Vec<sb_ipc::PowerCurvePointDto> = sb_app::power_curve_max(&store_after)
+        .expect("the store answers the Max")
+        .into_iter()
+        .map(|point| sb_ipc::PowerCurvePointDto {
+            duration_s: point.duration_s,
+            best_power_w: point.best_power_w.value(),
+        })
+        .collect();
+    drop(store_after);
+    assert_ne!(
+        expected_max, free_detail.power_curve_max,
+        "the deleted ride's power contributed to the Max before the delete"
     );
+    let free_detail_after = shell
+        .ride_detail(free_id.as_str())
+        .expect("the free detail after the delete");
+    let mut expected_free_detail = free_detail.clone();
+    expected_free_detail.power_curve_max = expected_max.clone();
     assert_eq!(
-        shell
-            .ride_detail(legacy_id.as_str())
-            .expect("the legacy detail after the delete"),
-        legacy_detail
+        free_detail_after, expected_free_detail,
+        "every field but the all-workouts Max is unchanged by the delete"
+    );
+    let legacy_detail_after = shell
+        .ride_detail(legacy_id.as_str())
+        .expect("the legacy detail after the delete");
+    let mut expected_legacy_detail = legacy_detail.clone();
+    expected_legacy_detail.power_curve_max = expected_max.clone();
+    assert_eq!(
+        legacy_detail_after, expected_legacy_detail,
+        "every field but the all-workouts Max is unchanged by the delete"
     );
     let kept = shell
         .ride_detail(third_id.as_str())
         .expect("the third detail after the delete");
-    assert_eq!(kept, third_detail);
+    let mut expected_third_detail = third_detail.clone();
+    expected_third_detail.power_curve_max = expected_max;
+    assert_eq!(kept, expected_third_detail);
 
     // The surviving ride's stored record and its three exports are unchanged.
     let (_, free_record_after) = stored_record(&dir, &free_id);

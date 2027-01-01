@@ -396,7 +396,7 @@ fn ride_history_returns_the_be34_rows_and_ride_detail_answers_every_finalised_ri
     assert!(planned_detail.sample_count > 0);
     assert_eq!(
         planned_detail.intervals,
-        sb_ipc::summary_dto(&summarize_ride(&planned_record, None, true)).intervals
+        sb_ipc::summary_dto(&summarize_ride(&planned_record, None, true), &[]).intervals
     );
 
     // The free ride is not the last finished ride and still answers its own
