@@ -912,17 +912,21 @@ pub enum WriteVerdict {
     Expired,
     /// The writer is not the owner of the peripheral — one radio writer only.
     NotOwner,
+    /// The owner accepted the command under its permit but its trainer write
+    /// did not complete (issue 734): the controller's ladder asks again.
+    WriteFailed,
 }
 
 impl WriteVerdict {
     /// Every verdict, in the order of the enum.
-    pub const ALL: [WriteVerdict; 6] = [
+    pub const ALL: [WriteVerdict; 7] = [
         WriteVerdict::Allowed,
         WriteVerdict::NoPermit,
         WriteVerdict::NotHolder,
         WriteVerdict::FenceMismatch,
         WriteVerdict::Expired,
         WriteVerdict::NotOwner,
+        WriteVerdict::WriteFailed,
     ];
 
     /// The wire word of a verdict carried on the routed command
@@ -935,6 +939,7 @@ impl WriteVerdict {
             WriteVerdict::FenceMismatch => "fence_mismatch",
             WriteVerdict::Expired => "expired",
             WriteVerdict::NotOwner => "not_owner",
+            WriteVerdict::WriteFailed => "write_failed",
         }
     }
 
@@ -2220,7 +2225,7 @@ mod tests {
             .into_iter()
             .map(WriteVerdict::word)
             .collect();
-        assert_eq!(words.len(), 6);
+        assert_eq!(words.len(), 7);
         for verdict in WriteVerdict::ALL {
             assert_eq!(WriteVerdict::parse(verdict.word()), Some(verdict));
         }
@@ -2229,10 +2234,14 @@ mod tests {
             WriteVerdict::parse("fence_mismatch"),
             Some(WriteVerdict::FenceMismatch)
         );
+        assert_eq!(
+            WriteVerdict::parse("write_failed"),
+            Some(WriteVerdict::WriteFailed)
+        );
         assert_eq!(WriteVerdict::parse("allowed!"), None);
         words.sort_unstable();
         words.dedup();
-        assert_eq!(words.len(), 6, "every verdict has its own word");
+        assert_eq!(words.len(), 7, "every verdict has its own word");
     }
 
     #[test]

@@ -37,6 +37,19 @@ pub fn clamp_scale_n(n: i16) -> i16 {
     n.clamp(SCALE_MIN_N, SCALE_MAX_N)
 }
 
+/// The lower bound of the scale in per cent.
+pub const SCALE_MIN_PERCENT: i16 = 100 + SCALE_MIN_N;
+/// The upper bound of the scale in per cent.
+pub const SCALE_MAX_PERCENT: i16 = 100 + SCALE_MAX_N;
+
+/// Clamp a scale percentage to the 50–200 % range (issue 734: a chained
+/// desired value clamps at the bound instead of writing an out-of-range
+/// percentage). The control refuses a value outside the range with the
+/// nearest valid one.
+pub fn clamp_percent(percent: i16) -> i16 {
+    percent.clamp(SCALE_MIN_PERCENT, SCALE_MAX_PERCENT)
+}
+
 /// A target after the current scale has been applied. A ramp keeps both
 /// endpoints so work estimates can integrate the ramp as its average.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,6 +232,18 @@ mod tests {
 
     fn watts(v: u16) -> Watt {
         Watt::new(v).unwrap()
+    }
+
+    /// Issue 734: a chained desired scale percentage clamps to 50–200.
+    #[test]
+    fn clamp_percent_bounds_the_scale_to_50_200() {
+        assert_eq!(clamp_percent(49), 50);
+        assert_eq!(clamp_percent(50), 50);
+        assert_eq!(clamp_percent(200), 200);
+        assert_eq!(clamp_percent(201), 200);
+        assert_eq!(clamp_percent(100), 100);
+        assert_eq!(clamp_percent(i16::MIN), 50);
+        assert_eq!(clamp_percent(i16::MAX), 200);
     }
 
     #[test]
