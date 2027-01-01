@@ -190,8 +190,12 @@ for (const width of [1200, 1440] as const) {
           });
         }
         const mode = bar.querySelector("sb-segmented-control");
+        const actions = bar.querySelector(".sb-screen-workout__actions");
         return {
           boxes,
+          barLeft: barRect.left,
+          barHeight: barRect.height,
+          actionsRight: actions === null ? 0 : actions.getBoundingClientRect().right,
           barRight: barRect.right,
           barPaddingRight: parseFloat(getComputedStyle(bar).paddingRight),
           barFill: getComputedStyle(bar).backgroundColor,
@@ -235,18 +239,46 @@ for (const width of [1200, 1440] as const) {
         }
       }
 
-      // The right-hand group (stepper, chips when present, mode switch) sits
-      // on the default flex gap with even 16 px steps.
-      const group = boxes
-        .filter((box) => box.name === "stepper" || box.name === "chips" || box.name === "mode")
-        .sort((a, b) => a.left - b.left);
-      for (let i = 1; i < group.length; i += 1) {
-        const previous = group[i - 1] as BarBox;
-        const current = group[i] as BarBox;
+      // Issue 789: the chips are centred on the bar's true midpoint, SCALE
+      // sits 16 px right of the chips, and ERG|SIM keeps the bar's end.
+      const barCentre = (measured.barLeft + measured.barRight) / 2;
+      const chips = byName.get("chips");
+      const stepper = byName.get("stepper");
+      const slack = !(fixture === "cluster-mirror-ride" && width === 1200);
+      if (chips !== undefined) {
+        if (slack) {
+          const centre = (chips.left + chips.right) / 2;
+          expect(
+            Math.abs(centre - barCentre),
+            `chips centre ${fixture} @ ${width}`
+          ).toBeLessThanOrEqual(1);
+        } else {
+          // The constrained 1200 px case with two chips: the middle track
+          // fills the space between the side clusters and the chips wrap to
+          // two rows; the bar keeps its height.
+          expect(
+            Math.abs(chips.left - measured.actionsRight - 16),
+            "chips left beside the actions cluster"
+          ).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(stepper!.left - chips.right - 16),
+            "chips right beside the stepper"
+          ).toBeLessThanOrEqual(1);
+          expect(chips.bottom - chips.top, "chips wrap to two rows").toBeGreaterThan(40);
+          expect(measured.barHeight, "bar height unchanged").toBeLessThanOrEqual(81.5);
+        }
+      }
+      if (chips !== undefined && stepper !== undefined) {
         expect(
-          Math.abs(current.left - previous.right - 16),
-          `gap ${previous.name} -> ${current.name}`
+          Math.abs(stepper.left - chips.right - 16),
+          `chips -> stepper gap ${fixture} @ ${width}`
         ).toBeLessThanOrEqual(0.5);
+      }
+      if (stepper !== undefined) {
+        expect(
+          (mode as BarBox).left - stepper.right,
+          `stepper -> mode gap ${fixture} @ ${width}`
+        ).toBeGreaterThanOrEqual(15.5);
       }
     });
   }

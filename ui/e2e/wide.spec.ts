@@ -894,22 +894,33 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   expect(graphInset).toEqual({ railToCanvas: 8, canvasTopInset: 16 });
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-rail", "empty");
   // The mode switch appears once, in the bottom bar (style-guide §20 rule 2),
-  // with the scale stepper directly beside it at the footer's right end.
+  // with the scale stepper right of the centred chips and the switch at the
+  // footer's right end (issue 789).
   await expect(page.locator("sb-screen-workout sb-segmented-control")).toHaveCount(1);
   await expect(
     page.locator(".sb-screen-workout__wide-bar sb-segmented-control")
   ).toBeVisible();
   const footerOrder = await page
     .locator(".sb-screen-workout__wide-bar > *")
-    .evaluateAll((children) => children.map((child) => child.tagName.toLowerCase()));
-  expect(footerOrder).toEqual([
+    .evaluateAll((children) =>
+      children.map((child) => ({
+        tag: child.tagName.toLowerCase(),
+        className: child.className
+      }))
+    );
+  expect(footerOrder.map((child) => child.tag)).toEqual([
     "sb-bottom-bar-two-action",
-    "sb-scale-stepper",
     // The cluster chips row of CS-13 (CLU-19): hidden while the session
     // holds no live peripheral, so it keeps its slot without moving the bar.
     "div",
-    "sb-segmented-control"
+    // The right cluster: stepper + the one ERG|SIM switch.
+    "div"
   ]);
+  expect(footerOrder[1]?.className).toContain("sb-screen-workout__chips");
+  expect(footerOrder[2]?.className).toContain("sb-screen-workout__wide-bar-end");
+  expect(
+    await page.locator(".sb-screen-workout__wide-bar-end > sb-segmented-control").count()
+  ).toBe(1);
 
   // The stats column (360fr) sits left of the chart column (984fr) on one row
   // (ISSUE-267: 24 px page gutter each side, 32 px column gutter).

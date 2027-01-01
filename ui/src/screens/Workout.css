@@ -446,26 +446,29 @@
   min-block-size: 64px;
 }
 
-/* The bottom bar (the footer): the two-slot Next | Pause bar fills the strip;
- * the ScaleStepper and the one ERG|SIM switch sit at its right end, scale
- * control beside the mode switch (operator report 2026-12-20: the scale
- * control moved out of the topbar into the footer). The box rule set is the
- * shared `.sb-wide-action-bar` (ISSUE-258: the same bar as the LaptopShell
- * footer) — this rule adds only the ride's own layout. The stepper is the
- * contract 190 × 56 box; the bar grows to hold its SCALE label — the chart
- * column gives up the height (it is the flexible middle of the screen). */
+/* The bottom bar (the footer): the two-slot Next | Pause bar at the left, the
+ * cluster chips centred on the bar, the ScaleStepper right of the chips and
+ * the one ERG|SIM switch at the right end (issue 789; operator report
+ * 2026-12-20: the scale control moved out of the topbar into the footer).
+ * The box rule set is the shared `.sb-wide-action-bar` (ISSUE-258: the same
+ * bar as the LaptopShell footer) — this rule adds only the ride's own
+ * layout. The stepper is the contract 190 × 56 box; the bar grows to hold
+ * its SCALE label — the chart column gives up the height (it is the flexible
+ * middle of the screen). */
 .sb-screen-workout__wide-bar {
   flex: 0 0 auto;
 }
 
 .sb-screen-workout__wide-bar .sb-screen-workout__actions {
-  /* The actions box grows into any free space so the stepper, chips and mode
-   * switch stay right-anchored at the bar's right end (issue 733; #715 had
-   * dropped the grow and the strip packed left), and never shrinks below its
-   * content width (Next 132 + Pause 200); the peripheral chips block shrinks
-   * and wraps instead, so the two slots never fall below the NFR-63 44 px
-   * floor at 1200 px (issue 715). */
-  flex: 1 0 auto;
+  /* Equal side clusters centre the chips on the bar's true midpoint (issue
+   * 789): the actions box grows to the bar end's width while the chips are
+   * shown (`:not([hidden]) ~` sibling rule below). It never shrinks below
+   * its content width (Next 132 + Pause 200): `min-inline-size: max-content`
+   * overrides `.sb-bottom-bar`'s `min-inline-size: 0` (lower specificity), so
+   * the two slots never fall below the NFR-63 44 px floor at 1200 px (issue
+   * 715). The peripheral chips block shrinks and wraps instead. */
+  flex: 1 1 0;
+  min-inline-size: max-content;
   /* L03 master (laptop-ride-brief §3 bottom bar): Pause 32,832 leads at the
    * left edge and Next sits beside it; the ERG/SIM switch holds the right
    * end. `row-reverse` + `flex-end` puts the bar's own slots (Next, Pause in
@@ -478,6 +481,33 @@
   padding: 0;
   background-color: transparent;
   border-block-start: none;
+}
+
+/* The right cluster of the wide bar (issue 789): the stepper beside the
+ * chips and the one ERG|SIM switch at the bar's right end. It grows to the
+ * same width as the left actions cluster while the chips are shown (the
+ * sibling rule) so the chips row sits on the bar's centre line; without
+ * chips it shrinks back to its content and right-anchors as before. */
+.sb-screen-workout__wide-bar-end {
+  display: flex;
+  flex: 0 0 auto;
+  min-inline-size: max-content;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.sb-screen-workout__wide-bar
+  .sb-screen-workout__chips:not([hidden])
+  ~ .sb-screen-workout__wide-bar-end {
+  flex: 1 1 0;
+}
+
+/* SCALE (or the free/gear stepper) sits 16 px right of the chips; the mode
+ * switch keeps the bar's 24 px end inset. */
+.sb-screen-workout__wide-bar-end > .sb-screen-workout__scale,
+.sb-screen-workout__wide-bar-end > .sb-screen-workout__free-stepper {
+  margin-inline-end: auto;
 }
 
 /* The contract BottomBarTwoAction grows its secondary slot to the 132 px
@@ -631,7 +661,7 @@
   flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: var(--space-4);
   min-inline-size: 0;
 }
