@@ -1451,6 +1451,10 @@ impl Inner {
         // channel's keepalive, session and probe frames flowing.
         let mut can_send = true;
         let mut lane_open = true;
+        // Issue 782: the bounded backoff of a failed replication lane on this
+        // live channel (same `redial_delay_ms` table, reset on convergence).
+        let mut lane_attempt: u32 = 0;
+        let mut lane_retry_at: Option<Instant> = None;
         let mut engine_inflight: usize = 0;
         let mut want_tick = false;
         let mut end_cause: Option<String> = None;
@@ -1480,6 +1484,7 @@ impl Inner {
                         last_seen: &last_seen,
                         conn: &conn,
                         engine_tx: &engine_tx,
+                        lane_open,
                         can_send: &mut can_send,
                         outbound: &mut outbound,
                         last_rx: &mut last_rx,
@@ -1547,14 +1552,45 @@ impl Inner {
                 // lane's `Rep*` frames. The channel's keepalive, session and
                 // probe frames keep flowing, so the peer does not see a
                 // silent link and close it after the 5 s silence window.
-                if !refuses && (reply.failed || reply.output.close) {
+                let failed = !refuses && (reply.failed || reply.output.close);
+                // Issue 782: a failed open lane is reopened on this same
+                // channel after the bounded backoff; a failed reply of a
+                // lane already closed (a frame the dead engine saw before it
+                // closed) is ignored for the backoff accounting.
+                if failed && lane_open {
                     lane_open = false;
+                    lane_attempt = lane_attempt.saturating_add(1);
+                    lane_retry_at =
+                        Some(Instant::now() + Duration::from_millis(redial_delay_ms(lane_attempt)));
+                    engine_inflight = 0;
+                } else if !failed && reply.converged {
+                    lane_attempt = 0;
                 }
                 if lane_open && can_send {
                     self.queue_engine_output(&mut outbound, reply.output, reply.urgent);
                 }
                 if refuses {
                     can_send = false;
+                }
+            }
+            // Issue 782: reopen a failed lane on the same live channel once
+            // its backoff elapsed, only between lanes (no old lane frame or
+            // step in flight). The reopen's `RepHello` is urgent.
+            if !lane_open
+                && can_send
+                && engine_inflight == 0
+                && outbound.is_empty()
+                && lane_retry_at.is_some_and(|at| Instant::now() >= at)
+            {
+                lane_retry_at = None;
+                if engine_tx
+                    .send(EngineInput::Reopen {
+                        attempt: lane_attempt,
+                    })
+                    .is_ok()
+                {
+                    engine_inflight = 1;
+                    lane_open = true;
                 }
             }
             if want_tick && lane_open && can_send && outbound.is_empty() && engine_inflight == 0 {
@@ -1755,6 +1791,11 @@ impl Inner {
             | Frame::RepAck { .. }
             | Frame::RepDigest { .. }) => {
                 self.note_link_seen(lane.last_seen);
+                // Issue 782: a closed lane drops inbound `Rep*` frames; the
+                // reopened lane's `RepHello` makes the peer re-send them.
+                if !lane.lane_open {
+                    return true;
+                }
                 // Issue 730: the replication engine runs on its worker thread;
                 // the reader only hands the frame over and keeps reading.
                 let _ = lane.engine_tx.send(EngineInput::Frame(frame));
@@ -1847,18 +1888,23 @@ impl Inner {
                 failed: engine.is_failed(),
                 urgent: true,
                 failure: engine.failure().map(str::to_owned),
+                converged: engine.cursor_state() == ReplicationState::Current,
             })
             .is_err()
         {
             return;
         }
         while let Ok(input) = inputs.recv() {
+            let urgent = matches!(input, EngineInput::Reopen { .. });
             let output = match input {
                 EngineInput::Frame(frame) => self
                     .with_replication(|store| engine.on_frame(&frame, store, self.now_ms()))
                     .unwrap_or_default(),
                 EngineInput::Tick => self
                     .with_replication(|store| engine.tick(store, self.now_ms()))
+                    .unwrap_or_default(),
+                EngineInput::Reopen { attempt } => self
+                    .with_replication(|store| engine.resume(store, self.now_ms(), attempt))
                     .unwrap_or_default(),
             };
             // Plan §10.6 point 2: the key of a displaced link record goes
@@ -1873,8 +1919,9 @@ impl Inner {
                 .send(EngineReply {
                     output,
                     failed: engine.is_failed(),
-                    urgent: false,
+                    urgent,
                     failure: engine.failure().map(str::to_owned),
+                    converged: engine.cursor_state() == ReplicationState::Current,
                 })
                 .is_err()
             {
@@ -3502,6 +3549,9 @@ struct LinkLane<'a> {
     /// Where received replication frames go (issue 730): the per-link
     /// replication worker.
     engine_tx: &'a std::sync::mpsc::Sender<EngineInput>,
+    /// Whether the replication lane of this channel is open (issue 782):
+    /// `Rep*` frames are dropped while a failed lane waits out its backoff.
+    lane_open: bool,
     can_send: &'a mut bool,
     outbound: &'a mut Outbound,
     last_rx: &'a mut Instant,
@@ -3521,18 +3571,24 @@ struct LinkLane<'a> {
 enum EngineInput {
     Frame(Frame),
     Tick,
+    /// Reopen a failed lane on the same channel after the backoff (issue 782).
+    Reopen {
+        attempt: u32,
+    },
 }
 
 /// One output of a link's replication worker (issue 730): the produced frames
 /// back to the connection reader, whether the lane is failed (stop this
 /// lane's `Rep*` frames, issue 764), whether the output is the opening
 /// `RepHello` (urgent) and the bounded payload-free failure word of the lane
-/// (#764).
+/// (#764). `converged` reports a `Current` cursor so the retry counter of the
+/// lane resets (#782).
 struct EngineReply {
     output: EngineOutput,
     failed: bool,
     urgent: bool,
     failure: Option<String>,
+    converged: bool,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with

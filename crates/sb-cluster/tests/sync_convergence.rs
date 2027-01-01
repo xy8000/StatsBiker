@@ -638,3 +638,533 @@ fn issue764_a_failed_lane_keeps_the_link_keepalive_and_the_link_stays_up() {
         "the link is still present on the peer"
     );
 }
+
+/// Issue 782: a replication store whose seed and apply calls can be switched
+/// to fail, so a lane fails once or forever and then answers again.
+struct SwitchableStore {
+    inner: InMemoryClusterReplication,
+    fail_seed: Arc<AtomicBool>,
+    fail_seed_once: Arc<AtomicBool>,
+    fail_apply: Arc<AtomicBool>,
+}
+
+impl SwitchableStore {
+    fn new(
+        fail_seed: Arc<AtomicBool>,
+        fail_seed_once: Arc<AtomicBool>,
+        fail_apply: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            inner: InMemoryClusterReplication::new(),
+            fail_seed,
+            fail_seed_once,
+            fail_apply,
+        }
+    }
+}
+
+impl ClusterReplicationStorePort for SwitchableStore {
+    fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
+        if self.fail_seed.load(Ordering::SeqCst)
+            || self.fail_seed_once.swap(false, Ordering::SeqCst)
+        {
+            return Err(PortError::Store("store busy".to_string()));
+        }
+        self.inner.seed_missing_meta(device_id)
+    }
+
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+        self.inner.changes_after(seq)
+    }
+
+    fn record_for(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplicatedRecord>, PortError> {
+        self.inner.record_for(kind, entity_id)
+    }
+
+    fn local_value_of(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<String>, PortError> {
+        self.inner.local_value_of(kind, entity_id)
+    }
+
+    fn apply_remote(
+        &mut self,
+        record: &ReplicatedRecord,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        if self.fail_apply.load(Ordering::SeqCst) {
+            // A contended store answers slowly before it reports the error;
+            // the pause widens the observable pending window for the snapshot
+            // poll without changing the outcome.
+            std::thread::sleep(Duration::from_millis(25));
+            return Err(PortError::Store("store busy".to_string()));
+        }
+        self.inner.apply_remote(record, own_device_id, now_ms)
+    }
+
+    fn apply_remote_delete(
+        &mut self,
+        change: &RepChange,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner
+            .apply_remote_delete(change, own_device_id, now_ms)
+    }
+
+    fn record_local_change(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        op: ChangeOp,
+    ) -> Result<u64, PortError> {
+        self.inner.record_local_change(kind, entity_id, hlc, op)
+    }
+
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+        self.inner.cursors()
+    }
+
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+        self.inner.save_cursor(cursor)
+    }
+
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+        self.inner.pending_count(peer_acked_local_seq)
+    }
+
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        self.inner.digest(kind)
+    }
+}
+
+fn sync_state_words(log: &[sb_ports::ClusterLogEntry], device_name: &str) -> Vec<String> {
+    log.iter()
+        .rev()
+        .filter(|entry| entry.kind == ClusterLogKind::SyncState && entry.device_name == device_name)
+        .filter_map(|entry| entry.state.clone())
+        .collect()
+}
+
+fn has_subsequence(sequence: &[String], wanted: &[&str]) -> bool {
+    let mut index = 0;
+    for word in sequence {
+        if index < wanted.len() && word == wanted[index] {
+            index += 1;
+        }
+    }
+    index == wanted.len()
+}
+
+fn statuses_in_order(statuses: &[ClusterStatus], wanted: &[ClusterStatus]) -> bool {
+    let mut index = 0;
+    for status in statuses {
+        if index < wanted.len() && *status == wanted[index] {
+            index += 1;
+        }
+    }
+    index == wanted.len()
+}
+
+/// Issue 782: a store that fails once heals on the SAME link with no
+/// `linkLost`, and the head goes error → syncing → synced without a restart.
+#[test]
+fn issue782_a_store_that_fails_once_heals_on_the_same_link() {
+    let clock = RealClock::new();
+    let host = node(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        Box::new(SwitchableStore::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(true)),
+            Arc::new(AtomicBool::new(false)),
+        )),
+    );
+    let joiner = node(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        Box::new(InMemoryClusterReplication::new()),
+    );
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+
+    let mut statuses: Vec<ClusterStatus> = Vec::new();
+    let mut saw_blocked = false;
+    let mut lost_samples = 0usize;
+    let mut samples = 0usize;
+    let mut done = false;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        let host_snap = host.snapshot();
+        let joiner_snap = joiner.snapshot();
+        if statuses.last() != Some(&host_snap.cluster_status) {
+            statuses.push(host_snap.cluster_status);
+        }
+        let host_row = host_snap.replication_of(&joiner_id).map(|row| row.state);
+        let joiner_row = joiner_snap.replication_of(&host_id).map(|row| row.state);
+        if host_row == Some(ReplicationState::Blocked) {
+            saw_blocked = true;
+        }
+        if !host_snap.link_of(&joiner_id).0 || !joiner_snap.link_of(&host_id).0 {
+            lost_samples += 1;
+        }
+        samples += 1;
+        if host_row == Some(ReplicationState::Current)
+            && joiner_row == Some(ReplicationState::Current)
+            && host_snap.cluster_status == ClusterStatus::Synced
+        {
+            done = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        done,
+        "both rows converge and the head settles to synced: {statuses:?}"
+    );
+    assert!(saw_blocked, "the failed lane was observed blocked");
+    assert_eq!(
+        lost_samples, 0,
+        "the link stayed present in every sample ({samples} samples)"
+    );
+    assert!(
+        statuses_in_order(
+            &statuses,
+            &[
+                ClusterStatus::Error,
+                ClusterStatus::Syncing,
+                ClusterStatus::Synced
+            ]
+        ),
+        "the head goes error → syncing → synced: {statuses:?}"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry during the self-heal: {log:?}"
+        );
+    }
+    let words = sync_state_words(&host.log(), "Pixel 8");
+    assert!(
+        has_subsequence(&words, &["error", "syncing", "synced"]),
+        "the host's syncState entries: {words:?}"
+    );
+}
+
+/// Issue 782: a store that fails forever keeps retrying on the bounded
+/// schedule (1 s → 2 s → 4 s …) on the same live link and recovers the moment
+/// it answers again.
+#[test]
+fn issue782_a_store_that_fails_forever_keeps_retrying_and_recovers_when_it_answers() {
+    let clock = RealClock::new();
+    let fail_seed = Arc::new(AtomicBool::new(true));
+    let host = node(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        Box::new(SwitchableStore::new(
+            fail_seed.clone(),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        )),
+    );
+    let joiner = node(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        Box::new(InMemoryClusterReplication::new()),
+    );
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    assert!(
+        wait_until(5_000, || host
+            .snapshot()
+            .replication_of(&joiner_id)
+            .map(|row| row.state)
+            == Some(ReplicationState::Blocked)),
+        "the host's lane stopped in blocked: {:?}",
+        host.snapshot().replication_of(&joiner_id)
+    );
+
+    let started = Instant::now();
+    let mut lost_samples = 0usize;
+    let mut samples = 0usize;
+    let mut saw_error = false;
+    while started.elapsed() < Duration::from_millis(8_000) {
+        let host_snap = host.snapshot();
+        let joiner_snap = joiner.snapshot();
+        if !host_snap.link_of(&joiner_id).0 || !joiner_snap.link_of(&host_id).0 {
+            lost_samples += 1;
+        }
+        match host_snap.cluster_status {
+            ClusterStatus::Error => saw_error = true,
+            ClusterStatus::NoSession | ClusterStatus::Joining => {}
+            other => panic!("the head left error while the store keeps refusing: {other:?}"),
+        }
+        samples += 1;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(saw_error, "the head read error while the store refused");
+    assert_eq!(
+        lost_samples, 0,
+        "the link stayed present in every sample ({samples} samples)"
+    );
+    let host_pings = host
+        .service
+        .frame_log()
+        .iter()
+        .filter(|entry| *entry == "tx>Ping")
+        .count();
+    assert!(
+        host_pings >= 6,
+        "the node kept sending its 1 s pings while retrying: {host_pings}"
+    );
+    let log = host.log();
+    assert!(
+        log.iter().any(|entry| {
+            entry.kind == ClusterLogKind::SyncState
+                && entry.device_name == "Pixel 8"
+                && entry.state.as_deref() == Some("error")
+                && entry
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.starts_with("blocked: seed: store"))
+        }),
+        "the failure cause stays named: {log:?}"
+    );
+    let notes = host.service.lane_notes();
+    let reopens = notes
+        .iter()
+        .find(|lane| lane.peer_device_id == joiner_id)
+        .map(|lane| {
+            lane.notes
+                .iter()
+                .filter(|note| note.contains("replication lane reopened"))
+                .count()
+        })
+        .unwrap_or(0);
+    assert!(
+        (2..=5).contains(&reopens),
+        "the bounded backoff retried 2..=5 times in 8 s: {reopens} ({notes:?})"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry while retrying: {log:?}"
+        );
+    }
+
+    // The store starts answering again: the next retry converges and the head
+    // climbs back to synced without a restart or a link drop.
+    fail_seed.store(false, Ordering::SeqCst);
+    assert!(
+        wait_until(20_000, || {
+            let host_snap = host.snapshot();
+            let joiner_snap = joiner.snapshot();
+            host_snap.replication_of(&joiner_id).map(|row| row.state)
+                == Some(ReplicationState::Current)
+                && joiner_snap.replication_of(&host_id).map(|row| row.state)
+                    == Some(ReplicationState::Current)
+        }),
+        "both rows converge after the store answers: host {:?} joiner {:?}",
+        host.snapshot().replication_of(&joiner_id),
+        joiner.snapshot().replication_of(&host_id)
+    );
+    assert!(
+        wait_until(20_000, || {
+            host.snapshot().cluster_status == ClusterStatus::Synced
+        }),
+        "the head settles to synced: {:?}",
+        host.snapshot().cluster_status
+    );
+    let recovered = host.log();
+    let words = sync_state_words(&recovered, "Pixel 8");
+    assert!(
+        words.iter().any(|word| word == "synced"),
+        "the recovery records syncState synced: {words:?}"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry across the whole recovery: {log:?}"
+        );
+    }
+}
+
+/// Issue 782: an apply failure on one record retries on the same link and
+/// converges when the store answers; the row leaves error during the retry
+/// (the reopen persists pending before the failure lands a step later).
+#[test]
+fn issue782_an_apply_failure_on_one_record_retries_and_converges() {
+    let clock = RealClock::new();
+    let host_rep = InMemoryClusterReplication::new();
+    let host = node(
+        "LP-XPS 15",
+        ClusterPlatform::Laptop,
+        clock.clone(),
+        Box::new(host_rep.clone()),
+    );
+    let fail_apply = Arc::new(AtomicBool::new(false));
+    let joiner = node(
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        clock,
+        Box::new(SwitchableStore::new(
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+            fail_apply.clone(),
+        )),
+    );
+    pair(&host, &joiner);
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    let converged = || {
+        host.snapshot()
+            .replication_of(&joiner_id)
+            .map(|row| row.state)
+            == Some(ReplicationState::Current)
+            && joiner
+                .snapshot()
+                .replication_of(&host_id)
+                .map(|row| row.state)
+                == Some(ReplicationState::Current)
+            && joiner.snapshot().cluster_status == ClusterStatus::Synced
+    };
+    assert!(
+        wait_until(15_000, converged),
+        "both peers converge and the joiner head reads synced before the apply failure: {:?}",
+        joiner.snapshot().cluster_status
+    );
+
+    fail_apply.store(true, Ordering::SeqCst);
+    host_rep.write_local(
+        EntityKind::Setting,
+        "ftp_w",
+        b"292",
+        &Hlc {
+            phys_ms: 5_000,
+            logical: 0,
+            device_id: host_id.clone(),
+        },
+    );
+    host.service.notify_local_change();
+    assert!(
+        wait_until(5_000, || joiner
+            .snapshot()
+            .replication_of(&host_id)
+            .map(|row| row.state)
+            == Some(ReplicationState::Blocked)),
+        "the joiner's lane stopped blocked: {:?}",
+        joiner.snapshot().replication_of(&host_id)
+    );
+    let log = joiner.log();
+    assert!(
+        wait_until(3_000, || {
+            joiner.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::SyncState
+                    && entry.device_name == "LP-XPS 15"
+                    && entry.state.as_deref() == Some("error")
+                    && entry
+                        .reason
+                        .as_deref()
+                        .is_some_and(|reason| reason.starts_with("blocked: apply: store"))
+            })
+        }),
+        "a syncState error entry naming the failing step: {log:?}"
+    );
+    assert!(
+        wait_until(2_000, || joiner.snapshot().cluster_status
+            == ClusterStatus::Error),
+        "the joiner's head reads error while the apply keeps failing: {:?}",
+        joiner.snapshot().cluster_status
+    );
+
+    // Hold the store broken for ~4 s: the link stays up, the lane retries on
+    // the backoff and the row leaves error during each reopen.
+    let started = Instant::now();
+    let mut lost_samples = 0usize;
+    let mut samples = 0usize;
+    while started.elapsed() < Duration::from_millis(4_000) {
+        let joiner_snap = joiner.snapshot();
+        let host_snap = host.snapshot();
+        if !joiner_snap.link_of(&host_id).0 || !host_snap.link_of(&joiner_id).0 {
+            lost_samples += 1;
+        }
+        samples += 1;
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        lost_samples, 0,
+        "the link stayed present in every sample ({samples} samples)"
+    );
+    let notes = joiner.service.lane_notes();
+    let reopens = notes
+        .iter()
+        .find(|lane| lane.peer_device_id == host_id)
+        .map(|lane| {
+            lane.notes
+                .iter()
+                .filter(|note| note.contains("replication lane reopened"))
+                .count()
+        })
+        .unwrap_or(0);
+    assert!(
+        reopens >= 1,
+        "the lane retried while the store refused: {notes:?}"
+    );
+    let words = sync_state_words(&joiner.log(), "LP-XPS 15");
+    assert!(
+        words.iter().any(|word| word == "syncing") && words.iter().any(|word| word == "error"),
+        "the retries are observable as syncing and error entries: {words:?}"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry while retrying: {log:?}"
+        );
+    }
+
+    fail_apply.store(false, Ordering::SeqCst);
+    let recovered = wait_until(25_000, || {
+        let joiner_snap = joiner.snapshot();
+        let host_snap = host.snapshot();
+        joiner_snap.replication_of(&host_id).map(|row| row.state) == Some(ReplicationState::Current)
+            && host_snap.replication_of(&joiner_id).map(|row| row.state)
+                == Some(ReplicationState::Current)
+            && joiner_snap.cluster_status == ClusterStatus::Synced
+    });
+    assert!(
+        recovered,
+        "both rows converge and the joiner head settles to synced: joiner {:?} head {:?}",
+        joiner.snapshot().replication_of(&host_id),
+        joiner.snapshot().cluster_status
+    );
+    let words = sync_state_words(&joiner.log(), "LP-XPS 15");
+    assert!(
+        has_subsequence(&words, &["syncing", "synced"]),
+        "the recovery records syncing then synced: {words:?}"
+    );
+    for (name, log) in [("host", host.log()), ("joiner", joiner.log())] {
+        assert!(
+            !log.iter()
+                .any(|entry| entry.kind == ClusterLogKind::LinkLost),
+            "{name} recorded a linkLost entry across the whole recovery: {log:?}"
+        );
+    }
+}
