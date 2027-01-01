@@ -608,4 +608,52 @@ mod tests {
             to_json(&sample())
         );
     }
+
+    #[test]
+    fn issue781_a_failure_entry_renders_identically_in_both_formats_and_parses_back() {
+        let entries = vec![diagnostics_report_entry(
+            "failure",
+            vec![
+                ("at_ms", "1767293350123".to_owned()),
+                ("last_at_ms", "1767293350440".to_owned()),
+                ("repeats", "2".to_owned()),
+                ("scope", "cluster".to_owned()),
+                ("operation", "apply".to_owned()),
+                ("error_class", "store".to_owned()),
+                (
+                    "detail",
+                    "could not write: <path>: Permission denied\twith\ttabs = and back\\slash"
+                        .to_owned(),
+                ),
+                ("entity_kind", "ride".to_owned()),
+                ("entity_id", "ride-1".to_owned()),
+                ("seq", "37".to_owned()),
+                ("hlc", "1767293350123.0.laptop-1".to_owned()),
+                ("command", "export_ride".to_owned()),
+            ],
+        )];
+        let text = to_text(&entries);
+        let parsed = parse_text(&text).expect("the text report parses");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].entry, "failure");
+        let expected: Vec<(String, String)> = entries[0]
+            .fields
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        assert_eq!(parsed[0].fields, expected);
+        let json = to_json(&entries);
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(value["entries"][0]["entry"], "failure");
+        let fields = value["entries"][0]["fields"]
+            .as_object()
+            .expect("a fields object");
+        for (key, field_value) in &entries[0].fields {
+            assert_eq!(
+                fields.get(*key).and_then(serde_json::Value::as_str),
+                Some(field_value.as_str()),
+                "field {key}"
+            );
+        }
+    }
 }

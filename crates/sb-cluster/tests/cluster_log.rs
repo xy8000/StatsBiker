@@ -802,6 +802,30 @@ fn plt20_clu01_a_failed_dial_names_not_nearby_and_unreachable() {
         "the unreachable dial names its attempt and the dialled candidates: {:?}",
         node.cluster_log()
     );
+    // Issue 781: the failure ring carries the dial failure with its candidates.
+    let recorded = sb_ports::failure_snapshot();
+    let expected_candidate = format!("127.0.0.1:{dead_port}");
+    assert!(
+        recorded.iter().any(|entry| {
+            entry.scope == sb_ports::FailureScope::Cluster
+                && entry.operation == sb_ports::FailureOperation::Dial
+                && entry.error_class == "unreachable"
+                && entry.entity_kind == "device"
+                && entry.entity_id == TWO
+                && entry.detail.contains(&expected_candidate)
+        }),
+        "the dial failure is in the ring with its candidate: {recorded:?}"
+    );
+    assert!(
+        recorded.iter().any(|entry| {
+            entry.scope == sb_ports::FailureScope::Cluster
+                && entry.operation == sb_ports::FailureOperation::Dial
+                && entry.error_class == "unknown"
+                && entry.entity_id == TWO
+                && entry.detail.starts_with("not nearby")
+        }),
+        "the not-nearby dial is in the ring: {recorded:?}"
+    );
     // Issue 738: the next redial pass counts on.
     assert!(
         wait_until(10_000, || {

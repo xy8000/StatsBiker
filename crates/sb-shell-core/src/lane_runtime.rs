@@ -120,6 +120,15 @@ impl Lane {
             "the session lane did not answer within {} ms: job '{running}' is blocking it (call '{name}')",
             wait.as_millis()
         );
+        sb_ports::record_failure(
+            sb_ports::FailureRecord::new(
+                sb_ports::FailureScope::Command,
+                sb_ports::FailureOperation::Run,
+                sb_ports::ERROR_CLASS_LANE_STALLED,
+            )
+            .detail(&message)
+            .command(name),
+        );
         eprintln!("StatsBiker: {message}");
         ErrorDto {
             message,
@@ -133,12 +142,21 @@ impl Lane {
     /// error names the job the lane last ran — the one that died.
     fn stopped_error(&self, name: &'static str) -> ErrorDto {
         let running = self.current_job();
+        let message =
+            format!("the session lane stopped while running job '{running}' (call '{name}')");
+        sb_ports::record_failure(
+            sb_ports::FailureRecord::new(
+                sb_ports::FailureScope::Command,
+                sb_ports::FailureOperation::Run,
+                sb_ports::ERROR_CLASS_LANE_STOPPED,
+            )
+            .detail(&message)
+            .command(name),
+        );
         ErrorDto {
             reason: None,
             copy_key: None,
-            message: format!(
-                "the session lane stopped while running job '{running}' (call '{name}')"
-            ),
+            message,
             retryable: false,
         }
     }
@@ -302,15 +320,19 @@ pub(super) fn lane_loop(
         match msg {
             Msg::Job { name, job } => {
                 *current.lock().unwrap_or_else(poisoned) = name;
+                let _scope = sb_ports::enter_command(name);
                 job(&mut inner);
                 // Issue 692: a job that grew this device's own replication
                 // chain wakes the cluster service's pump at once.
                 inner.wake_cluster_on_local_change();
+                drop(_scope);
                 *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
             }
             Msg::Tick => {
                 *current.lock().unwrap_or_else(poisoned) = "tick";
+                let _scope = sb_ports::enter_command("tick");
                 inner.tick_message();
+                drop(_scope);
                 *current.lock().unwrap_or_else(poisoned) = LANE_IDLE;
             }
             Msg::Shutdown => break,

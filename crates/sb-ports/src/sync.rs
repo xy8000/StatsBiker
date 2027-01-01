@@ -1704,7 +1704,7 @@ pub trait AthleteValuePort {
 }
 
 /// What [`SyncQueuePort`] stores in place of the credential in an error text.
-const REDACTED_VALUE: &str = "••••";
+pub(crate) const REDACTED_VALUE: &str = "••••";
 
 /// Scrub credential material out of an error line before it is stored
 /// (D-V4-12, §2.3 item 12): an `Authorization:` value (with its `Basic` /

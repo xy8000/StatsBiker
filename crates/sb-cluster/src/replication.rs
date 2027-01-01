@@ -671,7 +671,7 @@ impl ReplicationEngine {
             let digest = match store.digest(kind) {
                 Ok(digest) => digest,
                 Err(error) => {
-                    self.fail_into(store, out, FailStep::Digest, Some(&error));
+                    self.fail_into(store, out, FailStep::Digest, Some(&error), None);
                     return;
                 }
             };
@@ -721,7 +721,7 @@ impl ReplicationEngine {
         let changes = match store.changes_after(self.send_cursor) {
             Ok(changes) => changes,
             Err(error) => {
-                self.fail_into(store, out, FailStep::Changes, Some(&error));
+                self.fail_into(store, out, FailStep::Changes, Some(&error), None);
                 return true;
             }
         };
@@ -821,7 +821,7 @@ impl ReplicationEngine {
         step: FailStep,
         cause: Option<&sb_ports::PortError>,
     ) -> EngineOutput {
-        self.fail_into(store, &mut out, step, cause);
+        self.fail_into(store, &mut out, step, cause, None);
         out
     }
 
@@ -851,7 +851,46 @@ impl ReplicationEngine {
         cause: &sb_ports::PortError,
     ) {
         self.note(record_failure_note(step, record, cause));
-        self.fail_into(store, out, step, Some(cause));
+        self.fail_into(store, out, step, Some(cause), Some(record));
+    }
+
+    /// Record one structured entry of the generic failure ring (issue 781)
+    /// for a step that failed: the scope is the cluster, the operation follows
+    /// the step, the class is the cause's short word (or `replication` when
+    /// the step failed without a port error) and the entity comes from the
+    /// failing record when one was known.
+    fn record_failure_context(
+        &self,
+        step: FailStep,
+        cause: Option<&sb_ports::PortError>,
+        record: Option<&FailedRecord<'_>>,
+    ) {
+        let operation = match step {
+            FailStep::Apply => sb_ports::FailureOperation::Apply,
+            FailStep::Record => sb_ports::FailureOperation::Record,
+            _ => sb_ports::FailureOperation::Run,
+        };
+        let error_class = cause
+            .map(sb_ports::PortError::short_word)
+            .unwrap_or(sb_ports::ERROR_CLASS_REPLICATION);
+        let detail = match cause {
+            Some(sb_ports::PortError::Store(message)) => message.clone(),
+            Some(other) => other.to_string(),
+            None => String::new(),
+        };
+        let mut entry =
+            sb_ports::FailureRecord::new(sb_ports::FailureScope::Cluster, operation, error_class)
+                .detail(&detail);
+        if let Some(record) = record {
+            entry = entry
+                .entity(record.kind.word(), record.entity_id)
+                .seq(record.seq)
+                .hlc(&format!(
+                    "{}.{}.{}",
+                    record.hlc.phys_ms, record.hlc.logical, record.hlc.device_id
+                ));
+        }
+        sb_ports::record_failure(entry);
     }
 
     /// Mark the lane failed in `out` and in the persisted cursor: only the
@@ -863,7 +902,9 @@ impl ReplicationEngine {
         out: &mut EngineOutput,
         step: FailStep,
         cause: Option<&sb_ports::PortError>,
+        record: Option<&FailedRecord<'_>>,
     ) {
+        self.record_failure_context(step, cause, record);
         self.failed = true;
         self.cursor_state = ReplicationState::Blocked;
         self.save_cursor(store);
@@ -952,7 +993,7 @@ fn record_failure_note(
     cause: &sb_ports::PortError,
 ) -> String {
     let detail = match cause {
-        sb_ports::PortError::Store(message) => note_text(message, STORE_TEXT_MAX_CHARS),
+        sb_ports::PortError::Store(message) => sb_ports::clean_text(message, STORE_TEXT_MAX_CHARS),
         other => other.short_word().to_string(),
     };
     format!(
@@ -960,76 +1001,12 @@ fn record_failure_note(
         step.word(),
         record.op.word(),
         record.kind.word(),
-        note_text(record.entity_id, ENTITY_ID_MAX_CHARS),
+        sb_ports::clean_text(record.entity_id, ENTITY_ID_MAX_CHARS),
         record.seq,
         record.hlc.phys_ms,
         record.hlc.logical,
-        note_text(&record.hlc.device_id, HLC_DEVICE_MAX_CHARS),
+        sb_ports::clean_text(&record.hlc.device_id, HLC_DEVICE_MAX_CHARS),
     )
-}
-
-/// Sanitise one field of a failing-record lane note (#779).
-///
-/// 1. Quoted spans (`"` to the next `"` or end of text) become `"…"` — the
-///    only payload-derived surface the apply path can produce is a quoted
-///    serde value (and a peer-supplied entity id or device id is
-///    attacker-controlled text too).
-/// 2. One line of printable ASCII: any char that is not `is_ascii_graphic()`
-///    or `' '` becomes a space, runs of spaces collapse, edges are trimmed.
-/// 3. Clamp to `max_chars` at a char boundary, appending `…` when truncated —
-///    the same shape as [`clamp_note`].
-///
-/// The apply path's store texts carry no file paths and no keys; the quoted
-/// span redaction removes the value-bearing text and rules 2–3 bound the rest.
-fn note_text(raw: &str, max_chars: usize) -> String {
-    let mut redacted = String::with_capacity(raw.len());
-    let mut chars = raw.chars();
-    while let Some(c) = chars.next() {
-        if c == '"' {
-            redacted.push_str("\"…");
-            let mut closed = false;
-            for next in chars.by_ref() {
-                if next == '"' {
-                    closed = true;
-                    break;
-                }
-            }
-            if closed {
-                redacted.push('"');
-            }
-        } else {
-            redacted.push(c);
-        }
-    }
-    let mut line = String::with_capacity(redacted.len());
-    let mut last_space = true;
-    for c in redacted.chars() {
-        // `…` is the redaction / clamp marker added above and below, not raw
-        // input: it survives the ASCII-only pass.
-        let mapped = if c == ' ' || c == '…' || c.is_ascii_graphic() {
-            c
-        } else {
-            ' '
-        };
-        if mapped == ' ' {
-            if !last_space {
-                line.push(' ');
-            }
-            last_space = true;
-        } else {
-            line.push(mapped);
-            last_space = false;
-        }
-    }
-    while line.ends_with(' ') {
-        line.pop();
-    }
-    if line.chars().count() <= max_chars {
-        return line;
-    }
-    let mut clamped: String = line.chars().take(max_chars.saturating_sub(1)).collect();
-    clamped.push('…');
-    clamped
 }
 
 /// The destination whose OS-keystore credential a just-applied `link` record
@@ -2133,6 +2110,21 @@ mod tests {
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("record: store"));
         assert_cursor_kept(&store, &engine, "record", "record: store");
+        // Issue 781: the structured failure ring names the same record.
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Cluster
+                    && entry.operation == sb_ports::FailureOperation::Record
+                    && entry.error_class == "store"
+                    && entry.detail == "boom"
+                    && entry.entity_kind == "setting"
+                    && entry.entity_id == "k22"
+                    && entry.seq == Some(23)
+                    && entry.hlc.as_deref() == Some("122.0.aa")
+            }),
+            "the record step failure is in the ring: {recorded:?}"
+        );
         let notes = engine.notes();
         assert_eq!(
             &notes[notes.len() - 2..],
@@ -2184,6 +2176,21 @@ mod tests {
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("apply: store"));
         assert_cursor_kept(&store, &engine, "apply", "apply: store");
+        // Issue 781: the structured failure ring names the failing record.
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Cluster
+                    && entry.operation == sb_ports::FailureOperation::Apply
+                    && entry.error_class == "store"
+                    && entry.detail == "boom"
+                    && entry.entity_kind == "setting"
+                    && entry.entity_id == "ftp_w"
+                    && entry.seq == Some(6)
+                    && entry.hlc.as_deref() == Some("5000.0.bb")
+            }),
+            "the apply failure is in the ring: {recorded:?}"
+        );
         let notes = engine.notes();
         assert_eq!(
             &notes[notes.len() - 2..],
@@ -2221,6 +2228,20 @@ mod tests {
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("chunk"));
         assert_cursor_kept(&store, &engine, "chunk", "chunk");
+        // Issue 781: a step failure without a port error records class
+        // `replication`, operation `run`, an empty detail and no entity.
+        let recorded = sb_ports::failure_snapshot();
+        assert!(
+            recorded.iter().any(|entry| {
+                entry.scope == sb_ports::FailureScope::Cluster
+                    && entry.operation == sb_ports::FailureOperation::Run
+                    && entry.error_class == sb_ports::ERROR_CLASS_REPLICATION
+                    && entry.detail.is_empty()
+                    && entry.entity_id.is_empty()
+                    && entry.seq.is_none()
+            }),
+            "the chunk failure is in the ring: {recorded:?}"
+        );
     }
 
     #[test]
@@ -2464,10 +2485,12 @@ mod tests {
         assert_cursor_kept(&store, &engine, "apply", "apply: store");
     }
 
-    /// Issue 779: the note field sanitiser redacts quoted spans, folds to one
-    /// line of printable ASCII and clamps at a char boundary.
+    /// Issue 779/781: the note field sanitiser moved to
+    /// `sb_ports::failures::clean_text` — it still redacts quoted spans, folds
+    /// to one line of printable ASCII and clamps at a char boundary.
     #[test]
     fn issue779_note_text_redacts_quotes_and_folds_to_one_line() {
+        let note_text = |raw: &str, max_chars: usize| sb_ports::clean_text(raw, max_chars);
         assert_eq!(note_text("a\tb\nc\rd\u{7}e\u{1F600}f", 80), "a b c d e f");
         assert_eq!(note_text("  a   b  ", 80), "a b");
         assert_eq!(

@@ -30,6 +30,7 @@ pub mod document_write;
 pub mod duplicates;
 pub mod error;
 pub mod error_reports;
+pub mod failures;
 pub mod fullscreen;
 pub mod gear_watts;
 pub mod history;
@@ -98,6 +99,13 @@ pub use error::PortError;
 pub use error_reports::{
     ERROR_KIND_ANDROID, ERROR_KIND_KOTLIN_INIT, ERROR_KIND_LAUNCH, ERROR_KIND_REPORT,
     ERROR_KIND_RUST_PANIC, ERROR_KIND_START_ERROR, ErrorReportFile, ErrorReportPort,
+};
+pub use failures::{
+    ERROR_CLASS_APP, ERROR_CLASS_LANE_STALLED, ERROR_CLASS_LANE_STOPPED, ERROR_CLASS_REPLICATION,
+    FAILURE_DETAIL_MAX_CHARS, FAILURE_ENTITY_ID_MAX_CHARS, FAILURE_HLC_MAX_CHARS,
+    FAILURE_RING_LIMIT, FailureOperation, FailureRecord, FailureRing, FailureScope, clean_text,
+    current_command, enter_command, failure_ring, failure_snapshot, record_failure,
+    record_failure_at,
 };
 pub use fullscreen::FullscreenPort;
 pub use gear_watts::TrainerGearWattsPort;

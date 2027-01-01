@@ -49,7 +49,7 @@ pub const CLUSTER_NOT_WIRED: &str =
     "this shell has no LAN cluster wired — build the app with `--features shell`";
 
 fn error_dto(error: sb_app::AppError) -> ErrorDto {
-    ErrorDto::from(&error)
+    crate::service::to_error(&error)
 }
 
 /// How a [`ClusterRuntime`] reopens its service (issue 492): a factory that

@@ -151,6 +151,7 @@ pub fn diagnostics_context() -> sb_app::DiagnosticsContext {
         host: host_facts(),
         process: process_facts(),
         startup: startup_facts().unwrap_or_default(),
+        failures: sb_ports::failure_snapshot(),
     }
 }
 

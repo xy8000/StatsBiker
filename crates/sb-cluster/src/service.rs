@@ -799,7 +799,22 @@ impl Inner {
     /// honest diagnostic detail. The snapshot carries only the reason word;
     /// the detail is readable through [`ClusterService::pairing_failure_detail`]
     /// for the diagnostics report and never enters the contract.
-    fn note_pairing_failure(&self, reason: PairingFailure, detail: &str, device_name: &str) {
+    fn note_pairing_failure(
+        &self,
+        reason: PairingFailure,
+        detail: &str,
+        device_name: &str,
+        device_id: &str,
+    ) {
+        sb_ports::record_failure(
+            sb_ports::FailureRecord::new(
+                sb_ports::FailureScope::Cluster,
+                sb_ports::FailureOperation::Pair,
+                reason.word(),
+            )
+            .detail(detail)
+            .entity("device", device_id),
+        );
         let entry = if device_name.is_empty() {
             None
         } else {
@@ -2197,6 +2212,7 @@ impl Inner {
                 PairingFailure::LinkDropped,
                 "pair offer could not be sent",
                 &peer.name,
+                &peer.id,
             );
             return;
         }
@@ -2211,12 +2227,18 @@ impl Inner {
                     reason,
                     "no pair message from the joining device",
                     &peer.name,
+                    &peer.id,
                 );
                 return;
             }
         };
         let Frame::PairMsg { responses } = frame else {
-            self.note_pairing_failure(PairingFailure::BadReply, "expected pair msg", &peer.name);
+            self.note_pairing_failure(
+                PairingFailure::BadReply,
+                "expected pair msg",
+                &peer.name,
+                &peer.id,
+            );
             return;
         };
         let confirmation = Confirmation {
@@ -2279,6 +2301,7 @@ impl Inner {
                     PairingFailure::Unknown,
                     "trust store write failed (admitting)",
                     &peer.name,
+                    &peer.id,
                 );
                 return;
             }
@@ -2301,6 +2324,7 @@ impl Inner {
                     PairingFailure::LinkDropped,
                     "pair confirm could not be sent",
                     &peer.name,
+                    &peer.id,
                 );
                 return;
             }
@@ -2316,6 +2340,7 @@ impl Inner {
                         reason,
                         "no pair ack from the joining device",
                         &peer.name,
+                        &peer.id,
                     );
                     return;
                 }
@@ -2326,6 +2351,7 @@ impl Inner {
                     PairingFailure::BadReply,
                     "expected pair ack",
                     &peer.name,
+                    &peer.id,
                 );
                 return;
             }
@@ -2335,6 +2361,7 @@ impl Inner {
                     PairingFailure::LinkDropped,
                     "accepted could not be sent",
                     &peer.name,
+                    &peer.id,
                 );
                 return;
             }
@@ -2503,13 +2530,19 @@ impl Inner {
 
     fn pair_with_code(self: &Arc<Self>, device_id: &str, code: &str) -> ClusterSnapshot {
         if !is_pairing_code(code) {
-            self.note_pairing_failure(PairingFailure::InvalidCode, "code is not six digits", "");
+            self.note_pairing_failure(
+                PairingFailure::InvalidCode,
+                "code is not six digits",
+                "",
+                "",
+            );
             return self.snapshot();
         }
         let Some(peer) = self.nearby_peer(device_id) else {
             self.note_pairing_failure(
                 PairingFailure::HostNotFound,
                 "host not in the nearby list",
+                "",
                 "",
             );
             return self.snapshot();
@@ -2523,8 +2556,9 @@ impl Inner {
             Err(error) => {
                 self.note_pairing_failure(
                     PairingFailure::Unreachable,
-                    &error.to_string(),
+                    &error.detail(),
                     &peer.name,
+                    &peer.id,
                 );
                 return self.snapshot();
             }
@@ -2563,7 +2597,7 @@ impl Inner {
                 self.note_pairing_outcome(PairingOutcome::wrong_code(attempts_left), &peer.name);
             }
             JoinerPair::Failed(reason, detail) => {
-                self.note_pairing_failure(reason, detail, &peer.name)
+                self.note_pairing_failure(reason, detail, &peer.name, &peer.id)
             }
         }
         self.snapshot()
@@ -2846,6 +2880,15 @@ impl Inner {
                 None,
                 Some(&format!("not nearby, attempt {attempt}")),
             );
+            sb_ports::record_failure(
+                sb_ports::FailureRecord::new(
+                    sb_ports::FailureScope::Cluster,
+                    sb_ports::FailureOperation::Dial,
+                    "unknown",
+                )
+                .detail(&format!("not nearby, attempt {attempt}"))
+                .entity("device", device_id),
+            );
             return false;
         };
         let pin = trusted.cert_fingerprint.clone();
@@ -2866,6 +2909,15 @@ impl Inner {
                     None,
                     Some(&failure.reason(attempt)),
                 );
+                sb_ports::record_failure(
+                    sb_ports::FailureRecord::new(
+                        sb_ports::FailureScope::Cluster,
+                        sb_ports::FailureOperation::Dial,
+                        failure.failure.word(),
+                    )
+                    .detail(&failure.detail())
+                    .entity("device", &peer.id),
+                );
                 return false;
             }
         };
@@ -2880,6 +2932,15 @@ impl Inner {
                     &peer.name,
                     None,
                     Some(&format!("no reply, attempt {attempt}")),
+                );
+                sb_ports::record_failure(
+                    sb_ports::FailureRecord::new(
+                        sb_ports::FailureScope::Cluster,
+                        sb_ports::FailureOperation::Dial,
+                        "unknown",
+                    )
+                    .detail(&format!("no reply, attempt {attempt}"))
+                    .entity("device", &peer.id),
                 );
                 return false;
             }
@@ -2906,6 +2967,15 @@ impl Inner {
                     None,
                     Some(&format!("refused: {}, attempt {attempt}", reason.word())),
                 );
+                sb_ports::record_failure(
+                    sb_ports::FailureRecord::new(
+                        sb_ports::FailureScope::Cluster,
+                        sb_ports::FailureOperation::Dial,
+                        reason.word(),
+                    )
+                    .detail(&format!("refused: {}, attempt {attempt}", reason.word()))
+                    .entity("device", &peer.id),
+                );
                 false
             }
             _ => {
@@ -2914,6 +2984,15 @@ impl Inner {
                     &peer.name,
                     None,
                     Some(&format!("unexpected frame, attempt {attempt}")),
+                );
+                sb_ports::record_failure(
+                    sb_ports::FailureRecord::new(
+                        sb_ports::FailureScope::Cluster,
+                        sb_ports::FailureOperation::Dial,
+                        "unknown",
+                    )
+                    .detail(&format!("unexpected frame, attempt {attempt}"))
+                    .entity("device", &peer.id),
                 );
                 false
             }
@@ -3439,6 +3518,16 @@ impl DialFailure {
         }
     }
 
+    /// The inner text of the failure (the dial error, the TLS reason, the
+    /// hello write failure).
+    fn detail(&self) -> &str {
+        match self {
+            DialFailure::Unreachable(detail)
+            | DialFailure::Tls(detail)
+            | DialFailure::Hello(detail) => detail,
+        }
+    }
+
     /// Classify a dial error detail (the text `TlsConn::dial` builds in
     /// `transport.rs`) into the cause.
     fn classify(detail: String) -> Self {
@@ -3483,6 +3572,21 @@ impl DialError {
             format!(
                 "{} via {}, attempt {attempt}",
                 self.failure.word(),
+                self.candidates.join(", ")
+            )
+        }
+    }
+
+    /// The failure-ring detail (issue 781): cause word, the inner dial error
+    /// text and the dialled candidates, so a stale advert address is visible.
+    fn detail(&self) -> String {
+        if self.candidates.is_empty() {
+            format!("{}: {}", self.failure.word(), self.failure.detail())
+        } else {
+            format!(
+                "{}: {} via {}",
+                self.failure.word(),
+                self.failure.detail(),
                 self.candidates.join(", ")
             )
         }
