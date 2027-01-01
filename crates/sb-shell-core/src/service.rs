@@ -101,7 +101,7 @@ use crate::sync_runtime::{
     SharedSecrets, SharedUpload, SyncEngine, SyncRunner, SyncSignal, SyncState,
     athlete_value_state_of, sync_status_of,
 };
-use crate::wire::{Runtime, wire};
+use crate::wire::{Runtime, wire_with_stage};
 use sb_app::cluster_measure::LinkMeters;
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -4332,7 +4332,17 @@ impl Shell {
     /// [`Shell::start_remembered_devices`] queues the background reconnect
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
-        let runtime = wire(data_dir).map_err(port_error)?;
+        Self::open_with_stage(data_dir, &|_| {})
+    }
+
+    /// [`Shell::open`] with the start-stage callback (#755): reports the wire
+    /// and store stage words and `settings-read`. Stage words only — no path,
+    /// no SQL, no error text, no settings value.
+    pub fn open_with_stage(
+        data_dir: impl AsRef<Path>,
+        stage: &dyn Fn(&str),
+    ) -> Result<Self, ErrorDto> {
+        let runtime = wire_with_stage(data_dir, stage).map_err(port_error)?;
         Self::build(
             runtime,
             TICK_PERIOD,
@@ -4346,6 +4356,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Wired,
+            stage,
         )
     }
 
@@ -4370,6 +4381,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4401,6 +4413,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4428,6 +4441,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4455,6 +4469,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4482,6 +4497,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4508,6 +4524,7 @@ impl Shell {
             Some(app_exit),
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4535,6 +4552,7 @@ impl Shell {
             None,
             Some(document_write),
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4561,6 +4579,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Service(cluster),
+            &|_| {},
         )
     }
 
@@ -4591,6 +4610,7 @@ impl Shell {
             None,
             None,
             cluster.map_or(ClusterSource::Unavailable, ClusterSource::Service),
+            &|_| {},
         )
     }
 
@@ -4624,6 +4644,7 @@ impl Shell {
         app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
         document_write: Option<Arc<dyn DocumentWritePort + Send + Sync>>,
         cluster: ClusterSource,
+        stage: &dyn Fn(&str),
     ) -> Result<Self, ErrorDto> {
         let mut runtime = runtime;
         // Cluster-Sync-MVP (plan §5.6): the cluster runtime is built here, over
@@ -4696,6 +4717,7 @@ impl Shell {
                     .map_err(|error| to_error(&error))?;
             }
         }
+        stage("settings-read");
         let settings = {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?
@@ -7007,6 +7029,7 @@ mod tests {
             None,
             None,
             super::ClusterSource::Retry(opener),
+            &|_| {},
         )
         .expect("the shell opens")
     }

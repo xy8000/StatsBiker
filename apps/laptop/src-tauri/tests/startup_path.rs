@@ -53,7 +53,7 @@ const BLOCKED_CONNECT_ANSWER_LIMIT: Duration = Duration::from_secs(2);
 /// allowance `sb-shell-core/src/startup.rs`'s own startup tests use. The
 /// wait only bounds a hang: a fresh store runs the pending migrations as one
 /// fsync'd transaction each (`synchronous=FULL`), which a busy shared runner
-/// can stretch past the production 2.5 s command wait (`STARTUP_WAIT`) — the
+/// can stretch past the production 4 s command wait (`STARTUP_WAIT`) — the
 /// `shell sim (no radio)` job proved that on the run that introduced the
 /// commit handshake. `Ready` still has to appear.
 const FRESH_STORE_WAIT: Duration = Duration::from_secs(30);
@@ -415,7 +415,7 @@ fn the_start_reconnect_does_not_block_the_shell_start() {
 /// observed and the retryable zero-wait error is read. The budgets scale
 /// through `test_budget` on the instrumented runner: `STARTUP_BUDGET` for the
 /// bounded open, `FRESH_STORE_WAIT` for the wait after the commit handshake
-/// (the fresh store's migrations, not the 2.5 s production command wait).
+/// (the fresh store's migrations, not the 4 s production command wait).
 #[test]
 fn a_slow_store_is_opening_and_a_failure_is_readable() {
     let dir = TempDir::new("slow");
@@ -454,11 +454,42 @@ fn a_slow_store_is_opening_and_a_failure_is_readable() {
         Err(error) => error,
     };
     assert!(wait_error.retryable);
+    assert_eq!(
+        wait_error.reason.as_deref(),
+        Some("storeStillOpening"),
+        "#755: the still-opening answer names its reason"
+    );
+    assert_eq!(
+        wait_error.copy_key.as_deref(),
+        Some("app.error.stillOpening"),
+        "#755: the still-opening answer names its copy key"
+    );
     assert!(
         wait_error.message.contains("still opening"),
         "{}",
         wait_error.message
     );
+    // #755: the lock wait is a recorded start stage while the shell is still
+    // opening — the diagnostics report reads it from this snapshot.
+    let wait_started = std::time::Instant::now();
+    let progress = loop {
+        let progress = sb_shell_core::startup::current_progress()
+            .expect("the locked start registered its progress");
+        if progress
+            .trail
+            .iter()
+            .any(|stage| stage.name == "store-lock-wait")
+        {
+            break progress;
+        }
+        assert!(
+            wait_started.elapsed() < test_budget(FRESH_STORE_WAIT),
+            "the lock wait is in the stage trail: {:?}",
+            progress.trail
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(progress.state, "opening");
 
     // Once the other connection commits — the handshake waits for the commit
     // signal, not for the release having been sent — the same slot yields the

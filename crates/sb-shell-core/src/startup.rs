@@ -17,7 +17,7 @@
 //! without a webview and without a radio.
 
 use std::path::Path;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sb_ipc::ErrorDto;
@@ -29,13 +29,62 @@ use crate::service::Shell;
 pub const STARTUP_BUDGET: Duration = Duration::from_millis(500);
 
 /// How long one command handler waits for the shell before it answers the
-/// retryable "still opening" error (#282): longer than a migration step or a
-/// busy-timeout wait, shorter than the user's patience.
-pub const STARTUP_WAIT: Duration = Duration::from_millis(2_500);
+/// retryable "still opening" error (#282, #755): one SQLite busy-timeout wait
+/// (`BUSY_TIMEOUT` 3 s) plus a 1 s margin. A migration-run lock wait
+/// (`MIGRATION_WAIT` 30 s) legitimately outlasts one command wait and answers
+/// the retryable `storeStillOpening` error; the UI retries inside its boot
+/// budget instead of freezing the first read.
+pub const STARTUP_WAIT: Duration = Duration::from_millis(4_000);
 
 /// The retryable message a command gets when the shell is still opening.
 pub const STILL_OPENING_MESSAGE: &str =
     "the store is still opening — another StatsBiker window may be using it";
+
+/// The error reason word of the retryable still-opening answer (#755): the UI
+/// identifies the answer by `retryable == true` plus this reason, never by
+/// matching the message text.
+pub const STILL_OPENING_REASON: &str = "storeStillOpening";
+
+/// The copy key of the still-opening answer (#755): the UI prints the
+/// catalogue sentence instead of the wire message.
+pub const STILL_OPENING_COPY_KEY: &str = "app.error.stillOpening";
+
+/// How many stage marks the startup trail keeps (#755).
+const STARTUP_TRAIL_CAP: usize = 64;
+
+/// One stage mark of the shell start: the stage word and the monotonic ms
+/// since the startup worker started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupStage {
+    pub name: String,
+    pub at_ms: u64,
+}
+
+/// The progress of the one shell start of this process (#755): the state word
+/// (`opening` | `ready` | `failed`), the current stage word and when it was
+/// entered, and the trail of stage changes (deduped, capped at 64).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupProgress {
+    pub state: String,
+    pub stage: String,
+    pub stage_ms: u64,
+    pub trail: Vec<StartupStage>,
+}
+
+/// The latest shell start of this process (#755): the error report and the
+/// diagnostics export read the stage trail from here.
+static LATEST_PROGRESS: OnceLock<Mutex<Option<Arc<OpeningSlot>>>> = OnceLock::new();
+
+/// The progress snapshot of the latest shell start in this process, or `None`
+/// before any start ran (#755). Stage words only — no path, no SQL, no error
+/// text, no settings value.
+pub fn current_progress() -> Option<StartupProgress> {
+    let guard = LATEST_PROGRESS
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(poisoned);
+    guard.as_ref().map(|slot| slot.progress_snapshot())
+}
 
 enum SlotOutcome {
     Ready(Shell),
@@ -56,6 +105,7 @@ impl Clone for SlotOutcome {
 pub struct OpeningSlot {
     outcome: Mutex<Option<SlotOutcome>>,
     ready: Condvar,
+    progress: Mutex<StartupProgress>,
 }
 
 fn poisoned<T>(error: std::sync::PoisonError<T>) -> T {
@@ -67,7 +117,39 @@ impl OpeningSlot {
         Self {
             outcome: Mutex::new(None),
             ready: Condvar::new(),
+            progress: Mutex::new(StartupProgress {
+                state: "opening".to_owned(),
+                stage: String::new(),
+                stage_ms: 0,
+                trail: Vec::new(),
+            }),
         }
+    }
+
+    /// Record one stage word of the start: keeps the current stage and appends
+    /// to the trail only when the word differs from the last entry and the
+    /// trail is under the cap (#755).
+    fn record_stage(&self, started: Instant, name: &str) {
+        let at_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let mut guard = self.progress.lock().unwrap_or_else(poisoned);
+        guard.stage = name.to_owned();
+        guard.stage_ms = at_ms;
+        let is_new = guard.trail.last().map(|last| last.name.as_str()) != Some(name);
+        if is_new && guard.trail.len() < STARTUP_TRAIL_CAP {
+            guard.trail.push(StartupStage {
+                name: name.to_owned(),
+                at_ms,
+            });
+        }
+    }
+
+    fn set_state(&self, state: &str) {
+        let mut guard = self.progress.lock().unwrap_or_else(poisoned);
+        guard.state = state.to_owned();
+    }
+
+    fn progress_snapshot(&self) -> StartupProgress {
+        self.progress.lock().unwrap_or_else(poisoned).clone()
     }
 
     fn complete(&self, outcome: SlotOutcome) {
@@ -117,18 +199,30 @@ impl Startup {
     pub fn open_bounded(data_dir: impl AsRef<Path>, budget: Duration) -> Self {
         let data_dir = data_dir.as_ref().to_path_buf();
         let slot = Arc::new(OpeningSlot::new());
+        *LATEST_PROGRESS
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap_or_else(poisoned) = Some(Arc::clone(&slot));
         let worker_slot = Arc::clone(&slot);
         let spawned = std::thread::Builder::new()
             .name("sb-startup".into())
             .spawn(move || {
-                let outcome = match Shell::open(&data_dir) {
+                let started = Instant::now();
+                let stage = |name: &str| worker_slot.record_stage(started, name);
+                stage("worker-started");
+                let outcome = match Shell::open_with_stage(&data_dir, &stage) {
                     Ok(shell) => {
+                        stage("shell-ready");
+                        worker_slot.set_state("ready");
                         // The window exists now: the remembered devices connect
                         // in the background (#281).
                         shell.start_remembered_devices();
                         SlotOutcome::Ready(shell)
                     }
-                    Err(error) => SlotOutcome::Failed(error),
+                    Err(error) => {
+                        worker_slot.set_state("failed");
+                        SlotOutcome::Failed(error)
+                    }
                 };
                 worker_slot.complete(outcome);
             });
@@ -158,8 +252,8 @@ impl Startup {
                 Some(SlotOutcome::Ready(shell)) => Ok(shell),
                 Some(SlotOutcome::Failed(error)) => Err(error),
                 None => Err(ErrorDto {
-                    reason: None,
-                    copy_key: None,
+                    reason: Some(STILL_OPENING_REASON.to_owned()),
+                    copy_key: Some(STILL_OPENING_COPY_KEY.to_owned()),
                     message: STILL_OPENING_MESSAGE.to_owned(),
                     retryable: true,
                 }),
@@ -183,6 +277,15 @@ mod tests {
     const KILL_EPOCH_MS: u64 = 1_766_000_000_000;
     /// Long enough that the background tick thread never fires during a test.
     const SLOW_TICK: Duration = Duration::from_secs(600);
+
+    /// Serialises the tests that call `open_bounded` — `current_progress()`
+    /// reports the latest start of this process (#755), so two starts in
+    /// parallel tests would overwrite each other's trail.
+    static STARTUP_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn serial_startup() -> std::sync::MutexGuard<'static, ()> {
+        STARTUP_TEST_LOCK.lock().unwrap_or_else(poisoned)
+    }
 
     /// Leave one unfinished ride with `samples` committed 1 Hz samples in
     /// `dir`: pair, choose, GO, commit the samples, then the shell shuts down
@@ -257,6 +360,7 @@ mod tests {
 
     #[test]
     fn a_fresh_data_dir_is_ready_within_the_budget() {
+        let _guard = serial_startup();
         let dir = temp_dir("ready");
         // `open_bounded` hands back `Ready` when the open beat the budget and
         // `Opening` when it did not; `shell` lets `Opening` resolve to `Ready`
@@ -274,6 +378,7 @@ mod tests {
 
     #[test]
     fn an_unopenable_store_is_a_failed_start_not_a_panic() {
+        let _guard = serial_startup();
         let dir = temp_dir("failed");
         // A directory where the database file belongs: SQLite cannot open it.
         std::fs::create_dir_all(dir.join(sb_adapter_store::DATABASE_FILE_NAME))
@@ -304,6 +409,7 @@ mod tests {
     /// `Resume` answers the same ride id.
     #[test]
     fn the_shared_startup_reopens_a_killed_ride_with_one_app_restart_gap() {
+        let _guard = serial_startup();
         let dir = temp_dir("reopen-after-kill");
         let ride_id = seed_killed_ride(&dir, KILL_EPOCH_MS, 3);
         let ride = RideId::new(ride_id.clone()).expect("a ride id");
@@ -407,6 +513,7 @@ mod tests {
     /// store keeps the one finalised ride and nothing is offered unfinished.
     #[test]
     fn the_shared_startup_start_fresh_finalises_the_recovered_ride_and_creates_no_second_ride() {
+        let _guard = serial_startup();
         let dir = temp_dir("start-fresh-after-kill");
         let ride_id = seed_killed_ride(&dir, KILL_EPOCH_MS + 100_000, 2);
         let ride = RideId::new(ride_id.clone()).expect("a ride id");
@@ -473,6 +580,7 @@ mod tests {
 
     #[test]
     fn a_corrupt_store_file_is_a_readable_failed_start() {
+        let _guard = serial_startup();
         let dir = temp_dir("corrupt");
         std::fs::write(
             dir.join(sb_adapter_store::DATABASE_FILE_NAME),
@@ -493,5 +601,132 @@ mod tests {
             Startup::Opening(_) => panic!("the refusal is known within two seconds"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_still_opening_answer_names_its_reason() {
+        // An opening slot that has not been filled: the timeout arm answers the
+        // retryable still-opening error naming its reason and copy key (#755).
+        let startup = Startup::Opening(Arc::new(OpeningSlot::new()));
+        let error = match startup.shell(Duration::ZERO) {
+            Ok(_) => panic!("an unfilled slot is still opening"),
+            Err(error) => error,
+        };
+        assert!(error.retryable);
+        assert_eq!(error.reason.as_deref(), Some("storeStillOpening"));
+        assert_eq!(error.copy_key.as_deref(), Some("app.error.stillOpening"));
+        assert_eq!(error.reason.as_deref(), Some(STILL_OPENING_REASON));
+        assert_eq!(error.copy_key.as_deref(), Some(STILL_OPENING_COPY_KEY));
+        assert_eq!(error.message, STILL_OPENING_MESSAGE);
+    }
+
+    #[test]
+    fn the_command_wait_covers_the_store_busy_timeout() {
+        // #755: STARTUP_WAIT must cover one SQLite busy-timeout wait plus a
+        // margin so a normal locked store does not answer still-opening.
+        assert!(
+            STARTUP_WAIT >= sb_adapter_store::BUSY_TIMEOUT + Duration::from_millis(500),
+            "STARTUP_WAIT {STARTUP_WAIT:?} must cover BUSY_TIMEOUT {:?} + 500 ms",
+            sb_adapter_store::BUSY_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn the_start_stage_trail_ends_at_shell_ready() {
+        let _guard = serial_startup();
+        let dir = temp_dir("stage-trail");
+        let startup = Startup::open_bounded(&dir, STARTUP_BUDGET);
+        let shell = startup
+            .shell(FRESH_STORE_WAIT)
+            .expect("a fresh store reaches ready within the generous wait");
+        let progress = current_progress().expect("a start registered its progress");
+        assert_eq!(progress.state, "ready");
+        let names: Vec<&str> = progress.trail.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names.first().copied(),
+            Some("worker-started"),
+            "trail starts at the worker: {names:?}"
+        );
+        for expected in [
+            "data-dir-resolved",
+            "store-open-started",
+            "store-ready",
+            "library-load",
+            "library-opened",
+            "settings-read",
+        ] {
+            assert!(
+                names.contains(&expected),
+                "trail contains {expected}: {names:?}"
+            );
+        }
+        assert!(
+            names.iter().any(|name| name.starts_with("migration-")),
+            "a fresh store runs migrations and names them: {names:?}"
+        );
+        assert_eq!(
+            names.last().copied(),
+            Some("shell-ready"),
+            "trail ends at shell-ready: {names:?}"
+        );
+        assert_eq!(progress.stage, "shell-ready");
+        for pair in progress.trail.windows(2) {
+            assert!(
+                pair[0].at_ms <= pair[1].at_ms,
+                "stage instants are non-decreasing: {pair:?}"
+            );
+        }
+        shell.shutdown();
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_start_keeps_the_last_stage_and_state_failed() {
+        let _guard = serial_startup();
+        let dir = temp_dir("failed-stage");
+        std::fs::write(
+            dir.join(sb_adapter_store::DATABASE_FILE_NAME),
+            b"this is not a sqlite database",
+        )
+        .expect("the corrupt file is written");
+        let startup = Startup::open_bounded(&dir, Duration::from_secs(2));
+        match startup {
+            Startup::Failed(_) => {}
+            Startup::Ready(_) => panic!("a corrupt file must not open"),
+            Startup::Opening(_) => panic!("the failure is known within two seconds"),
+        }
+        let progress = current_progress().expect("a start registered its progress");
+        assert_eq!(progress.state, "failed");
+        let last = progress
+            .trail
+            .last()
+            .expect("the failed start recorded at least one stage");
+        assert_eq!(last.name, progress.stage);
+        assert!(
+            !progress.stage.is_empty(),
+            "the last stage names where the start stopped"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_stage_trail_dedupes_and_caps_its_entries() {
+        let slot = OpeningSlot::new();
+        let started = Instant::now();
+        slot.record_stage(started, "store-lock-wait");
+        slot.record_stage(started, "store-lock-wait");
+        slot.record_stage(started, "store-lock-wait");
+        assert_eq!(slot.progress_snapshot().trail.len(), 1);
+        for index in 0..100u32 {
+            slot.record_stage(started, &format!("stage-{index}"));
+        }
+        let snapshot = slot.progress_snapshot();
+        assert_eq!(snapshot.trail.len(), STARTUP_TRAIL_CAP);
+        assert_eq!(snapshot.stage, "stage-99");
+        assert_eq!(
+            snapshot.stage_ms,
+            snapshot.trail.last().map_or(0, |s| s.at_ms)
+        );
     }
 }
