@@ -1218,8 +1218,8 @@ fn the_keepalive_pings_keep_a_paired_link_live() {
 // replication store (no database, no real network).
 
 use sb_ports::{
-    ApplyOutcome, ClusterReplicationStorePort, EntityKind, Hlc, ReplicatedRecord, ReplicationState,
-    SecretPort,
+    ApplyOutcome, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc, ReplicatedRecord,
+    ReplicationState, SecretPort,
 };
 
 fn rep_hlc(node: &Node, phys_ms: u64) -> Hlc {
@@ -1470,6 +1470,70 @@ fn replication_a_deleted_ride_stays_deleted_on_both_sides() {
             .replication
             .payload(EntityKind::Ride, "ride-1")
             .is_none()
+    );
+}
+
+/// Issue 784: a delete of a ride the peer never had still applies cleanly —
+/// the tombstone travels, the peer ends `current` (not blocked), the remote
+/// reason arrives, and a later upsert of the ride id is rejected.
+#[test]
+fn replication_a_deleted_unknown_ride_applies_cleanly_on_the_peer() {
+    let clock = clock_at(63_500_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    // The host owns the ride and deletes it before the first contact: the
+    // joiner never had it.
+    rep_write(
+        &host,
+        EntityKind::Ride,
+        "ride-only-host",
+        b"{\"ride\":1}",
+        2_000,
+    );
+    let hlc = rep_hlc(&host, 63_500_500);
+    host.replication.delete_local_with_reason(
+        EntityKind::Ride,
+        "ride-only-host",
+        &hlc,
+        63_500_500,
+        DeletionReason::Retention,
+    );
+
+    pair(&host, &joiner);
+    assert!(
+        wait_current(&host, &joiner),
+        "both converge after the delete"
+    );
+    assert!(
+        joiner
+            .replication
+            .is_tombstoned(EntityKind::Ride, "ride-only-host")
+    );
+    assert_eq!(
+        joiner
+            .replication
+            .tombstone_reason(EntityKind::Ride, "ride-only-host"),
+        Some(DeletionReason::Retention)
+    );
+    assert!(
+        joiner
+            .replication
+            .payload(EntityKind::Ride, "ride-only-host")
+            .is_none()
+    );
+    // A later upsert of the same ride id does not bring it back.
+    let mut joiner_store = joiner.replication.clone();
+    let resurrect = ReplicatedRecord {
+        kind: EntityKind::Ride,
+        entity_id: "ride-only-host".to_string(),
+        hlc: rep_hlc(&host, 63_600_000),
+        payload: b"{\"ride\":1}".to_vec(),
+    };
+    assert_eq!(
+        joiner_store
+            .apply_remote(&resurrect, &joiner.device_id(), 63_600_100)
+            .unwrap(),
+        ApplyOutcome::RejectedTombstoned
     );
 }
 

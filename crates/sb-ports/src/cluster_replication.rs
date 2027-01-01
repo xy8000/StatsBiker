@@ -24,11 +24,15 @@
 use std::cmp::Ordering;
 
 use crate::error::PortError;
+use crate::retention::DeletionReason;
 
 /// The replication sub-version carried in `RepHello.rep` (plan §4.2). A peer
 /// that speaks another value is refused with `protocol version` before a
 /// single record is read or written (PLT-13). Version 2 adds the `link` and
-/// `upload` entity kinds (plan §10.3): the digest set grows by two.
+/// `upload` entity kinds (plan §10.3): the digest set grows by two. The
+/// optional `reason` field of a delete (`RepRecord`, issue 784) is additive:
+/// a peer that omits it is read as `athlete`, and a peer that does not know
+/// the field ignores it, so the sub-version stays 2.
 pub const REP_VERSION: u16 = 2;
 
 /// Raw payload bytes per `RepChunk` (plan §4.2): 1900 bytes are 3800 hex
@@ -211,6 +215,11 @@ pub struct RepChange {
     pub entity_id: String,
     pub hlc: Hlc,
     pub op: ChangeOp,
+    /// Why the entity was deleted (issue 784): only meaningful for a `Delete`
+    /// and carried from the sender's tombstone row over `RepRecord`. `None`
+    /// (an upsert, or a peer that predates the field) is read as
+    /// [`DeletionReason::Athlete`].
+    pub reason: Option<DeletionReason>,
 }
 
 /// The payload of one `upsert`: the record as it is stored (plan §4.3, JSON

@@ -413,6 +413,7 @@ fn a_foreign_ride_is_written_once_and_its_tombstone_keeps_it_deleted() {
                     entity_id: "ride-b".to_string(),
                     hlc: hlc(5_000, 0, PEER),
                     op: ChangeOp::Delete,
+                    reason: None,
                 },
                 OWN,
                 5_100,
@@ -443,6 +444,98 @@ fn a_foreign_ride_is_written_once_and_its_tombstone_keeps_it_deleted() {
     let digest = store.digest(EntityKind::Ride).unwrap();
     assert_eq!(digest.count, 1);
     assert_eq!(digest.newest_hlc.unwrap().phys_ms, 5_000);
+}
+
+/// Issue 784: a remote ride delete for a ride this device never had applies
+/// cleanly (the `ride_deletions.content_hash` CHECK no longer blocks it), the
+/// tombstone carries the `absent` sentinel and the remote reason, and the id
+/// stays un-reusable; a delete of a ride the device does have keeps the real
+/// `fnv1a64:` hash and the remote reason.
+#[test]
+fn a_remote_delete_of_an_unknown_ride_stores_the_absent_hash_and_the_remote_reason() {
+    let dir = TempDir::new("absent-delete");
+    let (mut store, _folder) = temp(&dir, "data");
+    seed_identity(&mut store);
+    install_clock(&store, &Arc::new(AtomicI64::new(5_000)));
+
+    // The peer deletes a ride this store never had.
+    let unknown = sb_ports::RepChange {
+        local_seq: 1,
+        kind: EntityKind::Ride,
+        entity_id: "ride-unknown".to_string(),
+        hlc: hlc(6_000, 0, PEER),
+        op: ChangeOp::Delete,
+        reason: Some(DeletionReason::Retention),
+    };
+    assert_eq!(
+        store.apply_remote_delete(&unknown, OWN, 6_100).unwrap(),
+        ApplyOutcome::Applied
+    );
+    let deletion = store
+        .ride_deletion(&RideId::new("ride-unknown").unwrap())
+        .unwrap()
+        .expect("the tombstone row exists");
+    assert_eq!(deletion.content_hash, "absent");
+    assert_eq!(deletion.reason, DeletionReason::Retention);
+    assert_eq!(deletion.deleted_at_ms, 6_100);
+    // The cluster tombstone travels on with the remote reason.
+    let changes = store.changes_after(0).unwrap();
+    let change = changes
+        .iter()
+        .find(|change| change.entity_id == "ride-unknown")
+        .expect("the delete is in the chain");
+    assert_eq!(change.op, ChangeOp::Delete);
+    assert_eq!(change.reason, Some(DeletionReason::Retention));
+    // A second delete is stale and an upsert never resurrects the id.
+    assert_eq!(
+        store.apply_remote_delete(&unknown, OWN, 6_200).unwrap(),
+        ApplyOutcome::RejectedTombstoned
+    );
+    let resurrect = sb_ports::ReplicatedRecord {
+        kind: EntityKind::Ride,
+        entity_id: "ride-unknown".to_string(),
+        hlc: hlc(7_000, 0, PEER),
+        payload: b"{}".to_vec(),
+    };
+    assert_eq!(
+        store.apply_remote(&resurrect, OWN, 7_100).unwrap(),
+        ApplyOutcome::RejectedTombstoned
+    );
+    // The ride id cannot be re-inserted into the real table either.
+    let reuse = raw_connection(&dir, "data").execute(
+        "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+         start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+         start_mode_source, free_ride, plan_checksum) \
+         VALUES ('ride-unknown', 1, 1, 200, 0, 0, 200, 'coggan-friel-5-zone', NULL, 'erg', 'carried', 1, NULL)",
+        [],
+    );
+    assert!(
+        reuse.is_err(),
+        "a ride id carrying a tombstone cannot be opened again"
+    );
+
+    // A ride this store does have keeps its real hash and the remote reason.
+    store.open_ride(&ride_header("ride-known")).unwrap();
+    let known_id = RideId::new("ride-known").unwrap();
+    let record = store.read_record(&known_id).unwrap().unwrap();
+    let expected_hash = sb_domain::content_hash(&record);
+    assert!(expected_hash.starts_with("fnv1a64:"));
+    let known = sb_ports::RepChange {
+        local_seq: 2,
+        kind: EntityKind::Ride,
+        entity_id: "ride-known".to_string(),
+        hlc: hlc(8_000, 0, PEER),
+        op: ChangeOp::Delete,
+        reason: Some(DeletionReason::Retention),
+    };
+    assert_eq!(
+        store.apply_remote_delete(&known, OWN, 8_100).unwrap(),
+        ApplyOutcome::Applied
+    );
+    let deletion = store.ride_deletion(&known_id).unwrap().unwrap();
+    assert_eq!(deletion.content_hash, expected_hash);
+    assert_eq!(deletion.reason, DeletionReason::Retention);
+    assert!(store.read_record(&known_id).unwrap().is_none());
 }
 
 #[test]
@@ -525,6 +618,7 @@ fn a_template_and_a_planned_entry_travel_as_their_payloads() {
             entity_id: entity_id.to_string(),
             hlc: hlc(8_000, 0, PEER),
             op: ChangeOp::Delete,
+            reason: None,
         };
         assert_eq!(
             store.apply_remote_delete(&change, OWN, 8_100).unwrap(),
@@ -870,6 +964,7 @@ fn a_delete_of_a_setting_is_refused_and_a_stale_template_delete_keeps_the_file()
         entity_id: "ftp_w".to_string(),
         hlc: hlc(9_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store
@@ -889,6 +984,7 @@ fn a_delete_of_a_setting_is_refused_and_a_stale_template_delete_keeps_the_file()
         entity_id: "no-separator".to_string(),
         hlc: hlc(9_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert!(
         store
@@ -916,6 +1012,7 @@ fn a_delete_of_a_setting_is_refused_and_a_stale_template_delete_keeps_the_file()
         entity_id: stem.to_string(),
         hlc: hlc(5_500, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store
@@ -930,6 +1027,7 @@ fn a_delete_of_a_setting_is_refused_and_a_stale_template_delete_keeps_the_file()
         entity_id: stem.to_string(),
         hlc: hlc(7_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store
@@ -946,6 +1044,7 @@ fn a_delete_of_a_setting_is_refused_and_a_stale_template_delete_keeps_the_file()
         entity_id: stem.to_string(),
         hlc: hlc(7_500, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store.apply_remote_delete(&again, OWN, 7_600).unwrap(),
@@ -1010,6 +1109,7 @@ fn a_missing_record_is_none_and_out_of_range_meta_and_cursor_rows_fail_loudly() 
         entity_id: stem.to_string(),
         hlc: hlc(6_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store.apply_remote_delete(&delete, OWN, 6_100).unwrap(),
@@ -1381,6 +1481,7 @@ fn a_template_file_that_is_back_after_its_tombstone_is_stamped_above_the_tombsto
         entity_id: stem.to_string(),
         hlc: hlc(12_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     assert_eq!(
         store.apply_remote_delete(&delete, OWN, 12_100).unwrap(),
@@ -1494,6 +1595,7 @@ fn a_template_path_that_is_a_folder_and_not_a_file_is_a_store_error() {
         entity_id: stem.to_string(),
         hlc: hlc(15_000, 0, PEER),
         op: ChangeOp::Delete,
+        reason: None,
     };
     let error = store
         .apply_remote_delete(&delete, OWN, 15_100)

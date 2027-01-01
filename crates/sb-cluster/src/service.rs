@@ -5066,6 +5066,7 @@ mod tests {
                 },
                 op: "upsert".to_string(),
                 byte_len: 0,
+                reason: None,
             },
         );
         for index in 0..600u64 {
@@ -5155,6 +5156,7 @@ mod tests {
                 },
                 op: "upsert".to_string(),
                 byte_len: 0,
+                reason: None,
             },
             Frame::RepChunk {
                 seq: 1,

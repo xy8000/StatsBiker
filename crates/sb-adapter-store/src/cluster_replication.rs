@@ -36,9 +36,9 @@ use std::fs;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params};
 use sb_ports::{
-    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, EntityKind, Hlc, KindDigest, LinkRecord,
-    PeerCursor, PortError, RepChange, ReplicatedRecord, ReplicationState, decide_apply,
-    decide_delete,
+    ApplyOutcome, ChangeOp, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc,
+    KindDigest, LinkRecord, PeerCursor, PortError, RepChange, ReplicatedRecord, ReplicationState,
+    decide_apply, decide_delete,
 };
 use serde_json::Value;
 
@@ -51,7 +51,7 @@ use crate::link_state::{
     write_setting_payload,
 };
 use crate::restore::write_ride_payload;
-use crate::retention::{DELETE_RIDE_STATEMENTS, INSERT_DELETION};
+use crate::retention::{ABSENT_RIDE_CONTENT_HASH, DELETE_RIDE_STATEMENTS, INSERT_DELETION};
 use crate::templates::{TemplateFolder, is_template_file};
 
 /// The ten `settings` columns of the `settings` table that replicate (plan §2
@@ -82,6 +82,10 @@ fn corrupt(what: &str, value: impl std::fmt::Display) -> PortError {
 
 fn parse_kind(word: &str) -> Result<EntityKind, PortError> {
     EntityKind::parse(word).ok_or_else(|| corrupt("entity_kind", word))
+}
+
+fn parse_reason(word: &str) -> Result<DeletionReason, PortError> {
+    DeletionReason::parse(word).ok_or_else(|| corrupt("reason", word))
 }
 
 fn parse_state(word: &str) -> Result<ReplicationState, PortError> {
@@ -420,33 +424,50 @@ pub(crate) fn record_local_change_in(
             kind.word()
         )));
     }
-    let seq = next_seq(conn)?;
     match op {
         ChangeOp::Upsert => {
+            let seq = next_seq(conn)?;
             conn.execute(
                 "DELETE FROM cluster_replication_tombstones WHERE entity_kind = ?1 AND entity_id = ?2",
                 params![kind.word(), entity_id],
             )
             .map_err(db_error)?;
             write_meta_in(conn, kind, entity_id, hlc, seq)?;
+            Ok(seq)
         }
         ChangeOp::Delete => {
-            conn.execute(
-                "DELETE FROM cluster_replication_meta WHERE entity_kind = ?1 AND entity_id = ?2",
-                params![kind.word(), entity_id],
-            )
-            .map_err(db_error)?;
-            write_tombstone_in(
-                conn,
-                kind,
-                entity_id,
-                hlc,
-                seq,
-                i64::try_from(hlc.phys_ms).unwrap_or(i64::MAX),
-                "athlete",
-            )?;
+            record_local_delete_in(conn, kind, entity_id, hlc, DeletionReason::Athlete)
         }
     }
+}
+
+/// Record one local delete of `kind`/`entity_id` with its deletion `reason`
+/// (issue 784): the tombstone row keeps the reason so the peer applies the
+/// same `athlete` / `retention` word instead of a hard-coded one. Callers
+/// validate the id and the kind (`record_local_change_in`; `delete_ride`
+/// passes a stored `RideId`).
+pub(crate) fn record_local_delete_in(
+    conn: &Connection,
+    kind: EntityKind,
+    entity_id: &str,
+    hlc: &Hlc,
+    reason: DeletionReason,
+) -> Result<u64, PortError> {
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "DELETE FROM cluster_replication_meta WHERE entity_kind = ?1 AND entity_id = ?2",
+        params![kind.word(), entity_id],
+    )
+    .map_err(db_error)?;
+    write_tombstone_in(
+        conn,
+        kind,
+        entity_id,
+        hlc,
+        seq,
+        i64::try_from(hlc.phys_ms).unwrap_or(i64::MAX),
+        reason.word(),
+    )?;
     Ok(seq)
 }
 
@@ -734,6 +755,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                         device_id: device,
                     },
                     op: ChangeOp::Upsert,
+                    reason: None,
                 });
             }
         }
@@ -742,7 +764,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 .conn()
                 .prepare(
                     "SELECT local_seq, entity_kind, entity_id, hlc_phys_ms, hlc_logical, \
-                            origin_device_id FROM cluster_replication_tombstones \
+                            origin_device_id, reason FROM cluster_replication_tombstones \
                      WHERE local_seq > ?1 ORDER BY local_seq ASC",
                 )
                 .map_err(db_error)?;
@@ -755,11 +777,13 @@ impl ClusterReplicationStorePort for SqliteStore {
                         row.get::<_, i64>(3)?,
                         row.get::<_, i64>(4)?,
                         row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
                     ))
                 })
                 .map_err(db_error)?;
             for row in rows {
-                let (local_seq, kind, entity_id, phys, logical, device) = row.map_err(db_error)?;
+                let (local_seq, kind, entity_id, phys, logical, device, reason) =
+                    row.map_err(db_error)?;
                 changes.push(RepChange {
                     local_seq: u64::try_from(local_seq)
                         .map_err(|_| corrupt("local_seq", local_seq))?,
@@ -772,6 +796,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                         device_id: device,
                     },
                     op: ChangeOp::Delete,
+                    reason: Some(parse_reason(&reason)?),
                 });
             }
         }
@@ -1000,16 +1025,21 @@ impl ClusterReplicationStorePort for SqliteStore {
         if outcome != ApplyOutcome::Applied {
             return Ok(outcome);
         }
+        // The remote tombstone's reason travels with the change (issue 784);
+        // a peer that omits it is read as the athlete's own delete.
+        let reason = change.reason.unwrap_or(DeletionReason::Athlete);
         match change.kind {
             EntityKind::Ride => {
                 // The same path a local delete takes: the `ride_deletions`
                 // row plus every ride table in foreign-key order (plan §4.3).
                 // The content hash of the record is read before the
-                // transaction opens (it borrows the store for writing).
+                // transaction opens (it borrows the store for writing); a
+                // ride this device never had has no record to hash, so its
+                // tombstone carries the `absent` sentinel (issue 784).
                 let content_hash = self
                     .read_record_for_payload(&change.entity_id)?
                     .map(|record| sb_domain::content_hash(&record))
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| ABSENT_RIDE_CONTENT_HASH.to_string());
                 let tx = self.write_tx().map_err(db_error)?;
                 let already: Option<i64> = tx
                     .query_row(
@@ -1022,7 +1052,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                 if already.is_none() {
                     tx.execute(
                         INSERT_DELETION,
-                        params![change.entity_id, now_ms, "athlete", content_hash],
+                        params![change.entity_id, now_ms, reason.word(), content_hash],
                     )
                     .map_err(db_error)?;
                     for statement in DELETE_RIDE_STATEMENTS {
@@ -1043,7 +1073,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                     &change.hlc,
                     seq,
                     now_ms.max(0),
-                    "athlete",
+                    reason.word(),
                 )?;
                 tx.commit().map_err(db_error)?;
             }
@@ -1071,7 +1101,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                     &change.hlc,
                     seq,
                     now_ms.max(0),
-                    "athlete",
+                    reason.word(),
                 )?;
                 tx.commit().map_err(db_error)?;
             }
@@ -1098,7 +1128,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                     &change.hlc,
                     seq,
                     now_ms.max(0),
-                    "athlete",
+                    reason.word(),
                 )?;
                 tx.commit().map_err(db_error)?;
             }
@@ -1344,5 +1374,20 @@ impl SqliteStore {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_reason_accepts_the_two_words_and_refuses_anything_else() {
+        assert_eq!(parse_reason("athlete").unwrap(), DeletionReason::Athlete);
+        assert_eq!(
+            parse_reason("retention").unwrap(),
+            DeletionReason::Retention
+        );
+        assert!(parse_reason("bogus").is_err());
     }
 }
