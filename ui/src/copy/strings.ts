@@ -1580,9 +1580,11 @@ export const strings = {
           bleAvailable: "BLE available",
           bleUnavailable: "BLE not available on this device"
         },
-        // Cluster-Sync-MVP (DSN-10 entry, plan §4.3): the `Cluster` row value
-        // from `cluster_state()` — `N paired · M connected` or `No paired
-        // devices`.
+        // Cluster-Sync-MVP (DSN-10 entry, plan §4.3; issue 759): the `Cluster`
+        // row value in its three read states — `pending` (`Checking…`, read
+        // unanswered), `failed` (`Could not read`) and the answered value
+        // `N paired · M connected` or `No paired devices` with the optional
+        // ` · <clusterStatusWord>` suffix.
         cluster: {
           pending: "Checking…",
           failed: "Could not read",

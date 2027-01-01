@@ -7321,9 +7321,11 @@ beside it.
   `athlete_settings` and `cluster_state` every 100 ms; `retention_state` and `sync_status`
   every tenth tick (1 s — the keystore read and retention preview are too costly at 10 Hz).
   One refresh in flight, a hidden document skips the tick, `unmount()` clears the timer and
-  bumps the module tokens so a late answer is dropped. A failed poll keeps the last values and
-  never sets the screen error state. The UI keeps no store: it re-reads the existing commands
-  and renders the DTOs.
+  bumps the module tokens so a late answer is dropped. A failed poll keeps the last values
+  (`retention_state`, `sync_status`) and never sets the screen error state; `cluster_state` is
+  the exception since issue 759 — a failed poll flips the Cluster row to failed and the next
+  good tick recovers (see the issue 759 section). The UI keeps no store: it re-reads the
+  existing commands and renders the DTOs.
 - **Dialog guard** — `applyRefreshed(dto, retention)` deep-compares with the rendered DTOs:
   unchanged is a no-op; a changed value while a dialog or save is open stays pending and is
   applied when the dialog closes, so a poll never closes an open dialog or overwrites a draft.
@@ -7332,6 +7334,31 @@ beside it.
 - **Tests**: `Settings.test.ts` (replicated FTP change visible within one poll, open dialog
   guard, unchanged poll renders nothing, hidden document skip, unmount stops the poll, slow
   retention/sync cadence); `Cluster.test.ts` advances by the constant.
+
+## Settings — the Cluster row is always present (issue 759)
+
+Design source: the issue 759 brief and the UI/UX ack on #759 (written record; Penpot paused
+since 2026-12-20).
+
+- **Always-present row**: the `Cluster` row of the DEVICES section never hides. It carries
+  `data-state` `pending` / `failed` / `ready` and its value is `clusterRowValue()` in
+  `ui/src/screens/settings/cards.ts`: `Checking…` while the `cluster_state()` read is
+  unanswered, `Could not read` when it failed, else the answered value `N paired · M connected`
+  (or `No paired devices`) with the optional ` · <clusterStatusWord>` status-word suffix.
+- **Contract change**: `Paired devices` keeps hide-until-answered; the DEVICES section is
+  never hidden whole. A failed `cluster_state` poll flips the row to failed
+  (`data-state="failed"`, `Could not read` in `--color-status-danger`, `Settings.css`) and the
+  next good tick restores the answered value; `retention_state` / `sync_status` keep their last
+  values on a failed poll (issue 692). No tolerant read sets the screen error state.
+- **Row interaction**: the row stays the `PrefRow` control (`role="button"`,
+  `tabindex="0"`, `action="openCluster"`, 48 px compact / 56 px wide ≥ 44) and always routes
+  to the Cluster screen; with a broken read the Cluster screen shows `Could not read the
+  cluster state` + `Retry`.
+- **Tests**: `Settings.test.ts` pins the pending state (held fixture: `data-state="pending"`,
+  `Checking…`, section standing, `openCluster` route) and the failed-poll flip with the
+  next-tick recovery; `e2e/settings.spec.ts` covers the failed row and the route to the
+  Cluster error state. Pending has no e2e — the fixture answers in a microtask, so the DOM
+  test pins it.
 
 ## Mounted refresh on Home, Pre-ride check and ChooseWorkout (issue 714)
 

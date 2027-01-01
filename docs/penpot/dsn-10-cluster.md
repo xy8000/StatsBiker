@@ -851,6 +851,26 @@ paused since 2026-12-20).
   (row 46, section 597–671 without insets).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
 
+## 2027-01-01 — the Settings entry row is always present with its read state (issue 759)
+
+The `Cluster` row in the DEVICES section of Settings no longer waits for its `cluster_state()`
+read to answer: it is always present and names its read state. No frame redrawn — Penpot paused
+since 2026-12-20; this record is the source.
+
+- **Always-present entry row:** the row keeps the `cmp / pref-row-phone` (358×48) and
+  `cmp / pref-row` (1152×56) boxes; its `data-state` is `pending`, `failed` or `ready` and its
+  value is `Checking…` (pending), `Could not read` (failed, in `--color-status-danger`) or the
+  answered `N paired · M connected` / `No paired devices` with the optional
+  ` · <clusterStatusWord>` suffix. `Paired devices` still hides until its read answers; the
+  DEVICES section never hides whole.
+- **Failed poll:** a failed `cluster_state` poll flips the row to `failed` (`Could not read`),
+  and the next good tick restores the answered value; `retention_state` / `sync_status` keep
+  their last values.
+- **Boxes (measured 390 × 844 / 1440 × 900):** row 358×48 at 390 and 1152×56 at 1440 in both
+  the default and the `cluster-permission` fixture; no clipping, no horizontal overflow; the
+  row routes to the Cluster screen, which shows `Could not read the cluster state` + `Retry`
+  when the read fails.
+
 ## 2027-01-01 — the error status outranks a notice (issue 763)
 
 The Cluster screen's head words are sentence-case display words (the lowercase contract words stay

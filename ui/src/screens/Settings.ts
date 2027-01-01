@@ -10,10 +10,11 @@
 //     value that is edited in a dialog (title `h3` 15/600, value the
 //     metric-medium step); no inline edit.
 //   DEVICES — two pref rows: Paired devices (`3 paired · BLE available` /
-//     `BLE not available on this device`; opens `pair` compact / `devices`
-//     wide) and Cluster (`2 paired · 1 connected` / `No paired devices`; opens
-//     `cluster`). The per-ride connection log is not a Settings entry: it is
-//     one row under Diagnostics only (#411).
+//     `BLE not available on this device`; hides until its read answers; opens
+//     `pair` compact / `devices` wide) and Cluster (always present, `data-state`
+//     pending / failed / ready, values `Checking…` / `Could not read` / the
+//     answered count + head word; opens `cluster`). The per-ride connection log
+//     is not a Settings entry: it is one row under Diagnostics only (#411).
 //   SYNC — one pref row per destination (Intervals.icu, Strava, Garmin
 //     Connect; `SYNC_PROVIDERS` order) in the Sync screen's own credential
 //     words (`credentialSummaryText`), each opening `sync`; the section
@@ -28,12 +29,16 @@
 // 13/400 + chevron) or the laptop's `<sb-pref-row-wide>` (1152 x 56, meta and
 // chevron hidden by the master); the row itself is the control and emits the
 // same `sb-action` name the card button emitted before (SETTINGS_ACTIONS). The
-// layout switch (`data-layout`) rebuilds the rows on the other master. Every
-// tolerant read (`devices_state`, `cluster_state`, `sync_status`) keeps its
-// row hidden until it answers, and a section whose
-// rows are all hidden is hidden whole — never an empty overline. A failed
-// sync/cluster read is not the screen error state: the rows stand with an
-// empty value. The version line closes the page (unchanged).
+// layout switch (`data-layout`) rebuilds the rows on the other master. Issue
+// 759: the `Cluster` row is always present with its read state (`data-state`
+// pending / failed / ready, values `Checking…` / `Could not read` / the count
+// + head word); `Paired devices` keeps hide-until-answered and the DEVICES
+// section is never hidden. A failed `cluster_state` poll flips the Cluster row
+// to failed and the next good tick restores the answered value;
+// `retention_state` / `sync_status` keep their last values on a failed poll
+// (`sync_status` still stands with an empty value when it never answered). No
+// tolerant read is the screen error state. The version line closes the page
+// (unchanged).
 //
 // Dialogs: Athlete name, FTP (the shared four-button stepper), Max heart rate
 // (Measured / Estimate from age), Retention (`Delete old rides…`
@@ -404,7 +409,7 @@ export class ScreenSettings extends SbElement {
     this.requestRender();
   }
 
-  /** True when the `cluster_state()` read failed: the card stands with an empty value row. */
+  /** True when the `cluster_state()` read failed: the Cluster row shows `Could not read` and carries `data-state="failed"`. */
   get clusterReadFailed(): boolean {
     return this.#clusterReadFailed;
   }
