@@ -101,7 +101,7 @@ describe("issue 563 the start screen paints on the first render", () => {
 
     // Past the report budget (and far past the old 20 s dialog): the screen
     // the shell already painted stays, with no error state and no dialog.
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     await flush();
     expect(homeScreen(shell)).not.toBeNull();
     expect(shell.error).toBeNull();
@@ -182,7 +182,7 @@ describe("issue 563 the start screen paints on the first render", () => {
 
     const shell = createShell();
     await flush();
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     await flush();
     expect(shell.error).toBeNull();
     expect(homeScreen(shell)).not.toBeNull();
@@ -238,16 +238,26 @@ describe("issue 282 a failed start is shown, not silent", () => {
     expect(shell.textContent).toContain(t("app.error.title"));
   });
 
-  it("offers Retry for a still-opening store and Retry runs boot again", async () => {
+  // #755: a retryable still-opening answer is retried inside the boot budget
+  // while the painted first screen stays; only when the budget is spent does
+  // the start fail, with the retryable/reason context in the report, and Retry
+  // runs boot again.
+  it("retries a still-opening answer until the budget, then fails with Retry", async () => {
+    vi.useFakeTimers();
     const fixture = createFixtureTransport("default");
+    const calls: RecordedCall[] = [];
+    let stillOpening = true;
     let capabilitiesCalls = 0;
     setTransport(async (command, args) => {
+      calls.push({ command, args });
       if (command === "capabilities") {
         capabilitiesCalls += 1;
-        if (capabilitiesCalls === 1) {
+        if (stillOpening) {
           throw {
             message: "the store is still opening — another StatsBiker window may be using it",
-            retryable: true
+            retryable: true,
+            reason: "storeStillOpening",
+            copyKey: "app.error.stillOpening"
           };
         }
       }
@@ -255,15 +265,101 @@ describe("issue 282 a failed start is shown, not silent", () => {
     });
     const shell = createShell();
     await flush();
+    // The first screen is painted while the retries run.
+    expect(homeScreen(shell)).not.toBeNull();
+    expect(shell.error).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(25_000);
+    await flush();
 
     expect(shell.error?.retryable).toBe(true);
+    expect(shell.error?.reason).toBe("storeStillOpening");
+    expect(shell.error?.copyKey).toBe("app.error.stillOpening");
     expect(errorView(shell).hidden).toBe(false);
+    expect(shell.textContent).toContain(t("app.error.stillOpening"));
 
+    const recorded = calls.filter((call) => call.command === "record_boot_failure");
+    expect(recorded).toHaveLength(1);
+    const failure = recorded[0]?.args?.failure as BootFailureDto;
+    expect(failure.retryable).toBe(true);
+    expect(failure.reason).toBe("storeStillOpening");
+    expect(failure.copyKey).toBe("app.error.stillOpening");
+    expect(failure.bootAttempts).toBe(capabilitiesCalls);
+    expect(failure.bootAttempts).toBeGreaterThan(1);
+    expect(failure.bootElapsedMs).toBeGreaterThan(0);
+    expect(failure.phases.map((phase) => phase.name)).toEqual([
+      "js-boot-entry",
+      "first-paint",
+      "capabilities asked",
+      "capabilities failed"
+    ]);
+
+    // Retry runs boot again; the store opens now and the start lands ready.
+    stillOpening = false;
+    const attemptsBeforeRetry = capabilitiesCalls;
     click(shell.querySelector(".sb-empty-state__action"));
     await flush();
-    expect(capabilitiesCalls).toBe(2);
+    expect(capabilitiesCalls).toBe(attemptsBeforeRetry + 1);
     expect(shell.error).toBeNull();
     expect(homeScreen(shell)).not.toBeNull();
+  });
+
+  it("retries a still-opening answer and lands ready without an error report", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    let capabilitiesCalls = 0;
+    setTransport(async (command, args) => {
+      calls.push(command);
+      if (command === "capabilities") {
+        capabilitiesCalls += 1;
+        if (capabilitiesCalls <= 2) {
+          throw {
+            message: "the store is still opening — another StatsBiker window may be using it",
+            retryable: true,
+            reason: "storeStillOpening",
+            copyKey: "app.error.stillOpening"
+          };
+        }
+      }
+      return fixture(command, args);
+    });
+    const shell = createShell();
+    await flush();
+    expect(capabilitiesCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+    expect(capabilitiesCalls).toBe(2);
+    await vi.advanceTimersByTimeAsync(250);
+    await flush();
+
+    expect(capabilitiesCalls).toBe(3);
+    expect(shell.error).toBeNull();
+    expect(homeScreen(shell)).not.toBeNull();
+    expect(calls.filter((command) => command === "record_boot_failure")).toEqual([]);
+  });
+
+  it("does not retry a retryable error with another reason", async () => {
+    const fixture = createFixtureTransport("default");
+    let capabilitiesCalls = 0;
+    setTransport((command, args) => {
+      if (command === "capabilities") {
+        capabilitiesCalls += 1;
+        return Promise.reject({
+          message: "the store is still opening — another StatsBiker window may be using it",
+          retryable: true,
+          reason: "someOtherReason"
+        });
+      }
+      if (command === "record_boot_failure") return Promise.resolve(null);
+      return fixture(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    expect(capabilitiesCalls).toBe(1);
+    expect(shell.error?.retryable).toBe(true);
+    expect(errorView(shell).hidden).toBe(false);
   });
 
   // PLT-25: the startup-failure state offers `Error reports`; the screen reads
@@ -352,7 +448,7 @@ describe("PLT-25 a failed start is recorded as one error report", () => {
     await flush();
     // The screen is up while `athlete_settings` is still unanswered.
     expect(homeScreen(shell)).not.toBeNull();
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     await flush();
     // Still up: the report is written, nothing is taken off the screen.
     expect(homeScreen(shell)).not.toBeNull();
@@ -366,6 +462,13 @@ describe("PLT-25 a failed start is recorded as one error report", () => {
     expect(failure.message).toContain("athlete_settings did not answer");
     expect(failure.version).toBe(APP_VERSION);
     expect(failure.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // #756: a deadline carries no error answer, so the context is null plus
+    // the attempts and elapsed ms.
+    expect(failure.retryable).toBeNull();
+    expect(failure.reason).toBeNull();
+    expect(failure.copyKey).toBeNull();
+    expect(failure.bootAttempts).toBe(1);
+    expect(typeof failure.bootElapsedMs).toBe("number");
     expect(failure.phases.map((phase) => phase.name)).toEqual([
       "js-boot-entry",
       "first-paint",
@@ -412,6 +515,11 @@ describe("PLT-25 a failed start is recorded as one error report", () => {
     expect(failure.route).toBe("home");
     expect(failure.message).toBe("the store could not open");
     expect(failure.version).toBe(APP_VERSION);
+    expect(failure.retryable).toBe(false);
+    expect(failure.reason).toBeNull();
+    expect(failure.copyKey).toBeNull();
+    expect(failure.bootAttempts).toBe(1);
+    expect(typeof failure.bootElapsedMs).toBe("number");
     expect(failure.phases.map((phase) => phase.name)).toEqual([
       "js-boot-entry",
       "first-paint",
@@ -488,7 +596,7 @@ describe("issue 563 each start read has its own report budget", () => {
 
     const shell = createShell();
     await flush();
-    await vi.advanceTimersByTimeAsync(19_999);
+    await vi.advanceTimersByTimeAsync(24_999);
     await flush();
     // Inside the budget nothing is recorded yet and the screen stays.
     expect(calls.filter((call) => call.command === "record_boot_failure")).toHaveLength(0);
@@ -501,7 +609,7 @@ describe("issue 563 each start read has its own report budget", () => {
     expect(recorded).toHaveLength(1);
     const failure = recorded[0]?.args?.failure as BootFailureDto;
     expect(failure.action).toBe("setup_state");
-    expect(failure.message).toContain("20000 ms");
+    expect(failure.message).toContain("25000 ms");
     expect(homeScreen(shell)).not.toBeNull();
     expect(shell.error).toBeNull();
   });

@@ -108,7 +108,7 @@ test("a read that never answers records one failed start and never takes the scr
   await page.locator("sb-screen-home").waitFor({ state: "visible" });
 
   // Past the report budget: the screen stays, no error state, no dialog.
-  await page.clock.runFor(20_000);
+  await page.clock.runFor(25_000);
   await expect(page.locator("sb-screen-home")).toBeVisible();
   await expect(page.locator(".sb-app-shell__error")).toBeHidden();
   await expect(page.locator("sb-dialog-form")).toHaveCount(0);
