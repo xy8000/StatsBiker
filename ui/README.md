@@ -7088,6 +7088,56 @@ comment on issue #660 (read-only design card: the comment on
   #508 comment on issue 508 and this design comment. The design's
   `docs/style-guide.md` sentence landed in §11 rule 6 (one sentence, no new
   value, no new token).
+## Laptop fullscreen: exit on ride end and F11 toggle (issue 794)
+
+The operator reported that ending a workout on the laptop left the window
+fullscreen: the ride header's toggle was the only control, and it disappeared
+with the screen. The shell now owns the window's fullscreen state; the ride
+toggle asks for a change and mirrors the answer.
+
+- **One owner — `ui/src/app.ts`** — `#fullscreen` plus `#fullscreenWanted` /
+  `#fullscreenOrder` / `#fullscreenQueue` serialise every `set_fullscreen`
+  request (the last ticket wins, a refusal changes nothing and never enters the
+  shell's error state). The accepted state lands on the host as
+  `data-fullscreen="true|false"` (e2e/DOM handle; `render()` never touches it).
+  The route setter calls `#deactivateFullscreen()` when `workout` is left for
+  any other route (guarded leave → summary, end-decision discard → home, the
+  poll's session-stopped summary, mirrored-member home, nav/back); `#fail`
+  calls it too when the mounted screen is `workout` (the error state unmounts
+  the screen with the route unchanged). `#syncScreen`'s wide↔compact flip is
+  deliberately NOT an exit. A window that was never fullscreen sends nothing.
+- **The screen is a stateless presenter** — `ui/src/screens/Workout.ts` drops
+  `#fullscreen` and its `setFullscreen` call; the wide header toggle emits
+  `sb-action { name: "fullscreen" }` (`WORKOUT_ACTIONS.fullscreen`,
+  `ui/src/screens/workout/actions.ts`) and the shell answers with
+  `Workout.reflectFullscreen(on)` (module state read by
+  `syncFullscreenButton`; a compact screen builds no wide parts). A ride
+  mounted while the window is already fullscreen (F11 on another route)
+  renders pressed.
+- **F11 app-wide** — a shell `keydown` listener on `window` toggles fullscreen
+  on every route (ride, home, summary, error state, open dialogs); modified
+  combos (`ctrl`/`alt`/`meta`/`shift`), `repeat` and already `defaultPrevented`
+  events pass through, and F11 types no character so text inputs need no
+  exception. **Esc is not bound** — the report asks for F11 only and `Escape`
+  belongs to the dialogs/sheets. In a desktop-Chrome preview of the fixture
+  harness the browser itself owns F11; Playwright and the Tauri WebKitGTK
+  window deliver the keydown to the page.
+- **No Rust change** — `set_fullscreen { fullscreen }` already accepts both
+  directions and is stateless (`crates/sb-shell-core/src/commands.rs`).
+- **Decisions recorded** — exit guard in the shell, not `Workout.unmount()`
+  (the screen's `unmount()` also runs on a wide↔compact layout flip and F11
+  needs an owner outside the ride screen); Esc not bound; no fixture/`ipc.ts`/
+  `strings.ts` change.
+- **Tests** — `ui/src/screens/workout/wide.test.ts` (toggle emits the action
+  and calls no command; `reflectFullscreen` flips pressed/label/path; compact
+  screen builds no wide parts), `ui/src/app-live.test.ts` (header toggle, F11
+  on the ride and on other routes, ignored keydowns, refusal, every exit path:
+  guarded leave, end-discard, poll-stopped summary, `#fail`, route change,
+  windowed leave sends nothing, fresh mount unpressed, the held-request
+  serialisation and the stale refused answer), `ui/e2e/fullscreen.spec.ts`
+  (F11 and the toggle on the built harness, exit on the guarded leave, F11 on
+  the summary).
+
 ## Laptop ride fullscreen toggle (issue #658)
 
 Operator finding 4 on v0.1.27: „Please add a fullscreen button while riding on a

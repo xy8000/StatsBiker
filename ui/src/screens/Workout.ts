@@ -217,7 +217,6 @@ import { StatTrio } from "../components/StatTrio";
 import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
-  setFullscreen,
   setScreenAwake,
   type ClusterSessionDto,
   type ErrorDto,
@@ -431,9 +430,6 @@ export class ScreenWorkout extends SbElement {
   #wide = false;
   #wideParts: WideParts | null = null;
   #graphWindow: GraphWindowMode = "whole";
-  // The laptop ride's fullscreen state (#658): the wide toggle's aria-pressed
-  // and label follow it; a refused set_fullscreen leaves it untouched.
-  #fullscreen = false;
   // ---- the cluster surfaces (Cluster-Session CS-13) -------------------------
   // The session block of the shell's 1 Hz `cluster_state` read: the role
   // slot word, the bottom-bar chips and the cluster notice. null = no session
@@ -468,25 +464,19 @@ export class ScreenWorkout extends SbElement {
   }
 
   /**
-   * Toggle the laptop ride window's OS fullscreen (issue 658). The state flips
-   * only after the shell accepts the command, so a refusal (the Android phone
-   * has no desktop window) leaves the button and the screen unchanged; the
-   * error is swallowed like `set_screen_awake`.
+   * Mirror the shell's window-fullscreen state onto the wide toggle (issue
+   * 794): the shell owns the state and calls `reflectFullscreen` once it
+   * settles. A compact screen builds no wide parts, so this paints nothing.
    */
-  private toggleFullscreen(): void {
-    const next = !this.#fullscreen;
-    void setFullscreen(next)
-      .then(() => {
-        this.#fullscreen = next;
-        this.syncFullscreenButton();
-      })
-      .catch(() => undefined);
+  applyFullscreen(): void {
+    if (this.#wideParts === null) return;
+    this.syncFullscreenButton();
   }
 
   /** Write the fullscreen toggle's accessible name, glyph and pressed state. */
   private syncFullscreenButton(): void {
     const { fullscreen } = this.ensureWideParts();
-    const on = this.#fullscreen;
+    const on = fullscreenOn;
     fullscreen.button.setAttribute("aria-pressed", String(on));
     fullscreen.button.setAttribute(
       "aria-label",
@@ -1131,7 +1121,9 @@ export class ScreenWorkout extends SbElement {
       t("screens.workout.fullscreen.label"),
       fullscreenIcon(false)
     );
-    fullscreen.button.addEventListener("click", () => this.toggleFullscreen());
+    fullscreen.button.addEventListener("click", () =>
+      this.emit("sb-action", { name: WORKOUT_ACTIONS.fullscreen })
+    );
     topbar.trailingSlot.append(fullscreen.button);
 
     // The topbar role/state slot (CS-13): `Main`, `Mirrored · <device> leads`,
@@ -1724,6 +1716,16 @@ if (!customElements.get("sb-screen-workout")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenWorkout | null = null;
+
+// The shell's window-fullscreen state (issue 794): the wide header toggle
+// mirrors it; the screen never calls `set_fullscreen` itself.
+let fullscreenOn = false;
+
+/** The shell's window-fullscreen state (issue 794): the header toggle mirrors it. */
+export function reflectFullscreen(on: boolean): void {
+  fullscreenOn = Boolean(on);
+  if (active !== null) active.applyFullscreen();
+}
 
 /** Render the workout screen into the shell's screen host (no read of its own). */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {

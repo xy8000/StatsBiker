@@ -35,6 +35,9 @@ export const WORKOUT_ACTIONS = {
   // A session cluster notice is a read-only status display (CLU-12): a tap
   // emits this inert word so the row never reopens an unrelated announcement.
   clusterNotice: "clusterNotice",
+  // The wide ride header's fullscreen toggle (issue 794): the shell owns the
+  // window state and answers `set_fullscreen`; the screen only requests it.
+  fullscreen: "fullscreen",
   exit: "exit",
   window: "window",
   // The guarded mid-workout leave (UI-22, PLT-16): `exit` opens the

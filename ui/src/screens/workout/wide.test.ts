@@ -1021,7 +1021,14 @@ describe("04 Workout screen — wide fullscreen toggle (issues 658, 691)", () =>
       calls.push({ command, args });
       return fixture(command, args);
     });
-    const screen = await renderWideScreen(fixtureDto());
+    // Mounted through the module so the screen is the active one: the shell's
+    // reflectFullscreen(on) push reaches it (issue 794).
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn(), wide: true });
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+    Workout.update(fixtureDto());
+    await flush();
     const top = screen.querySelector(".sb-screen-workout__wide-top");
     const topbar = screen.querySelector("sb-ride-topbar");
     expect(top).not.toBeNull();
@@ -1055,53 +1062,47 @@ describe("04 Workout screen — wide fullscreen toggle (issues 658, 691)", () =>
     expect(svg?.querySelectorAll("path").length).toBe(1);
     expect(svg?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
 
+    // Issue 794: the screen is a stateless presenter — the click emits the
+    // action and never calls `set_fullscreen` itself; the shell owns the state
+    // and pushes it back through `reflectFullscreen`.
+    const seen = listen(screen);
     click(button);
     await flush();
-    expect(calls).toEqual([{ command: "set_fullscreen", args: { fullscreen: true } }]);
+    expect(calls.filter((call) => call.command === "set_fullscreen")).toEqual([]);
+    expect(seen).toEqual([{ name: WORKOUT_ACTIONS.fullscreen }]);
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+
+    Workout.reflectFullscreen(true);
     expect(button?.getAttribute("aria-pressed")).toBe("true");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.exitLabel"));
     expect(svg?.querySelector("path")?.getAttribute("d")).toBe(EXIT);
 
-    click(button);
-    await flush();
-    expect(calls).toEqual([
-      { command: "set_fullscreen", args: { fullscreen: true } },
-      { command: "set_fullscreen", args: { fullscreen: false } }
-    ]);
+    Workout.reflectFullscreen(false);
     expect(button?.getAttribute("aria-pressed")).toBe("false");
     expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
     expect(svg?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
     expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
-  });
-
-  it("swallows a refused set_fullscreen and leaves the screen, path and button unchanged", async () => {
-    const calls: string[] = [];
-    setTransport(async (command) => {
-      calls.push(command);
-      if (command === "set_fullscreen") {
-        return Promise.reject({
-          message: "this platform has no desktop window to go fullscreen",
-          retryable: false
-        });
-      }
-      return null;
-    });
-    const screen = await renderWideScreen(fixtureDto());
-    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-workout__fullscreen");
-
-    click(button);
-    await flush();
-    expect(calls).toEqual(["set_fullscreen"]);
-    expect(button?.getAttribute("aria-pressed")).toBe("false");
-    expect(button?.getAttribute("aria-label")).toBe(t("screens.workout.fullscreen.label"));
-    expect(button?.querySelector("path")?.getAttribute("d")).toBe(ENTER);
-    expect(screen.isConnected).toBe(true);
-    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+    Workout.reflectFullscreen(false);
   });
 
   it("does not render the fullscreen toggle in the compact phone composition", async () => {
     const screen = await renderDto(fixtureDto());
     expect(screen.querySelector(".sb-screen-workout__fullscreen")).toBeNull();
+  });
+
+  it("pushes the fullscreen state onto a compact screen without building wide parts", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn(), wide: false });
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+    Workout.update(fixtureDto());
+    await flush();
+    expect(screen.querySelector(".sb-screen-workout__fullscreen")).toBeNull();
+
+    Workout.reflectFullscreen(true);
+    expect(screen.querySelector("sb-ride-topbar")).toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__fullscreen")).toBeNull();
+    Workout.reflectFullscreen(false);
   });
 
   it("renders the mirrored wide ride with the host in the role slot and the sparse 1 Hz graph (issue 695)", async () => {
