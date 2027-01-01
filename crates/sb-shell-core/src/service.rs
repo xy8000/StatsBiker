@@ -8163,7 +8163,10 @@ mod tests {
         fake.set_lane_notes(vec![ClusterLaneNotes {
             peer_device_id: "peer-phone".to_owned(),
             peer_name: "Phone".to_owned(),
-            notes: vec!["replication lane stopped in an error: key release".to_owned()],
+            notes: vec![
+                "apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.0.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id".to_owned(),
+                "replication lane stopped in an error: key release".to_owned(),
+            ],
         }]);
         let shell = Shell::from_runtime_with_cluster(
             runtime,
@@ -8186,6 +8189,12 @@ mod tests {
             json.contains("\"note\":\"replication lane stopped in an error: key release\""),
             "{json}"
         );
+        assert!(
+            json.contains(
+                "\"note\":\"apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.0.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id\""
+            ),
+            "{json}"
+        );
         let text_path = dir.join("diagnostics.txt");
         shell
             .export_diagnostics("text", text_path.to_str().expect("a path"))
@@ -8197,6 +8206,10 @@ mod tests {
         );
         assert!(
             text.contains("cluster_note\tpeer_device_id=peer-phone\tpeer_name=Phone\tnote=replication lane stopped in an error: key release"),
+            "{text}"
+        );
+        assert!(
+            text.contains("cluster_note\tpeer_device_id=peer-phone\tpeer_name=Phone\tnote=apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.0.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id"),
             "{text}"
         );
 

@@ -370,7 +370,13 @@ impl ReplicationEngine {
                         self.advance_applied(header.seq, store, &mut out);
                     }
                     Err(error) => {
-                        return self.fail(store, out, FailStep::Apply, Some(&error));
+                        return self.fail_record(
+                            store,
+                            out,
+                            FailStep::Apply,
+                            &FailedRecord::of(&change),
+                            &error,
+                        );
                     }
                 }
                 out
@@ -471,7 +477,13 @@ impl ReplicationEngine {
                 }
             }
             Err(error) => {
-                return self.fail(store, out, FailStep::Apply, Some(&error));
+                return self.fail_record(
+                    store,
+                    out,
+                    FailStep::Apply,
+                    &FailedRecord::of(&record.change),
+                    &error,
+                );
             }
         }
         self.advance_applied(seq, store, &mut out);
@@ -667,7 +679,13 @@ impl ReplicationEngine {
                     let stored = match store.record_for(change.kind, &change.entity_id) {
                         Ok(stored) => stored,
                         Err(error) => {
-                            self.fail_into(store, out, FailStep::Record, Some(&error));
+                            self.fail_record_into(
+                                store,
+                                out,
+                                FailStep::Record,
+                                &FailedRecord::of(&change),
+                                &error,
+                            );
                             return true;
                         }
                     };
@@ -738,6 +756,35 @@ impl ReplicationEngine {
         out
     }
 
+    /// Mark the lane failed in `out` after noting the record the step was
+    /// working on (#779): the record note first, then the closed failure word
+    /// of [`Self::fail_into`].
+    fn fail_record(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        mut out: EngineOutput,
+        step: FailStep,
+        record: &FailedRecord<'_>,
+        cause: &sb_ports::PortError,
+    ) -> EngineOutput {
+        self.fail_record_into(store, &mut out, step, record, cause);
+        out
+    }
+
+    /// The record-note-then-fail variant of [`Self::fail_into`] for the steps
+    /// that were working on one record (#779).
+    fn fail_record_into(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        out: &mut EngineOutput,
+        step: FailStep,
+        record: &FailedRecord<'_>,
+        cause: &sb_ports::PortError,
+    ) {
+        self.note(record_failure_note(step, record, cause));
+        self.fail_into(store, out, step, Some(cause));
+    }
+
     /// Mark the lane failed in `out` and in the persisted cursor: only the
     /// cursor `state` becomes `blocked` — the loaded peer cursors and
     /// `last_converged_at_ms` stay untouched (#764).
@@ -794,6 +841,124 @@ fn clamp_note(note: String) -> String {
         return note;
     }
     let mut clamped: String = note.chars().take(NOTE_MAX_CHARS - 1).collect();
+    clamped.push('…');
+    clamped
+}
+
+/// Per-field bounds of the failing-record lane note (#779).
+const ENTITY_ID_MAX_CHARS: usize = 80;
+const HLC_DEVICE_MAX_CHARS: usize = 32;
+const STORE_TEXT_MAX_CHARS: usize = 120;
+
+/// The record a failing lane step was working on (#779) — identity only,
+/// never a payload.
+struct FailedRecord<'a> {
+    op: ChangeOp,
+    kind: EntityKind,
+    entity_id: &'a str,
+    seq: u64,
+    hlc: &'a Hlc,
+}
+
+impl<'a> FailedRecord<'a> {
+    fn of(change: &'a RepChange) -> Self {
+        Self {
+            op: change.op,
+            kind: change.kind,
+            entity_id: &change.entity_id,
+            seq: change.local_seq,
+            hlc: &change.hlc,
+        }
+    }
+}
+
+/// The lane note naming the record a failing step was working on (#779):
+/// `{step} failed: {op} {kind} {entity_id} seq {seq} hlc {phys}.{logical}.{dev}: {detail}`.
+/// For `PortError::Store` the detail is the store's own message through
+/// [`note_text`]; any other cause contributes its short word. The composed
+/// note is still clamped to 256 chars by `note()`.
+fn record_failure_note(
+    step: FailStep,
+    record: &FailedRecord<'_>,
+    cause: &sb_ports::PortError,
+) -> String {
+    let detail = match cause {
+        sb_ports::PortError::Store(message) => note_text(message, STORE_TEXT_MAX_CHARS),
+        other => other.short_word().to_string(),
+    };
+    format!(
+        "{} failed: {} {} {} seq {} hlc {}.{}.{}: {detail}",
+        step.word(),
+        record.op.word(),
+        record.kind.word(),
+        note_text(record.entity_id, ENTITY_ID_MAX_CHARS),
+        record.seq,
+        record.hlc.phys_ms,
+        record.hlc.logical,
+        note_text(&record.hlc.device_id, HLC_DEVICE_MAX_CHARS),
+    )
+}
+
+/// Sanitise one field of a failing-record lane note (#779).
+///
+/// 1. Quoted spans (`"` to the next `"` or end of text) become `"…"` — the
+///    only payload-derived surface the apply path can produce is a quoted
+///    serde value (and a peer-supplied entity id or device id is
+///    attacker-controlled text too).
+/// 2. One line of printable ASCII: any char that is not `is_ascii_graphic()`
+///    or `' '` becomes a space, runs of spaces collapse, edges are trimmed.
+/// 3. Clamp to `max_chars` at a char boundary, appending `…` when truncated —
+///    the same shape as [`clamp_note`].
+///
+/// The apply path's store texts carry no file paths and no keys; the quoted
+/// span redaction removes the value-bearing text and rules 2–3 bound the rest.
+fn note_text(raw: &str, max_chars: usize) -> String {
+    let mut redacted = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            redacted.push_str("\"…");
+            let mut closed = false;
+            for next in chars.by_ref() {
+                if next == '"' {
+                    closed = true;
+                    break;
+                }
+            }
+            if closed {
+                redacted.push('"');
+            }
+        } else {
+            redacted.push(c);
+        }
+    }
+    let mut line = String::with_capacity(redacted.len());
+    let mut last_space = true;
+    for c in redacted.chars() {
+        // `…` is the redaction / clamp marker added above and below, not raw
+        // input: it survives the ASCII-only pass.
+        let mapped = if c == ' ' || c == '…' || c.is_ascii_graphic() {
+            c
+        } else {
+            ' '
+        };
+        if mapped == ' ' {
+            if !last_space {
+                line.push(' ');
+            }
+            last_space = true;
+        } else {
+            line.push(mapped);
+            last_space = false;
+        }
+    }
+    while line.ends_with(' ') {
+        line.pop();
+    }
+    if line.chars().count() <= max_chars {
+        return line;
+    }
+    let mut clamped: String = line.chars().take(max_chars.saturating_sub(1)).collect();
     clamped.push('…');
     clamped
 }
@@ -1221,6 +1386,7 @@ mod tests {
     struct FlakyStore {
         inner: InMemoryClusterReplication,
         fail: std::cell::Cell<&'static str>,
+        fail_text: std::cell::RefCell<Option<String>>,
     }
 
     impl FlakyStore {
@@ -1228,18 +1394,26 @@ mod tests {
             Self {
                 inner: InMemoryClusterReplication::new(),
                 fail: std::cell::Cell::new(""),
+                fail_text: std::cell::RefCell::new(None),
             }
         }
 
         fn boom() -> PortError {
             PortError::Store("boom".to_string())
         }
+
+        fn error(&self) -> PortError {
+            match self.fail_text.borrow().clone() {
+                Some(text) => PortError::Store(text),
+                None => Self::boom(),
+            }
+        }
     }
 
     impl ClusterReplicationStorePort for FlakyStore {
         fn seed_missing_meta(&mut self, device_id: &str) -> Result<u32, PortError> {
             if self.fail.get() == "seed" {
-                Err(Self::boom())
+                Err(self.error())
             } else if self.fail.get() == "seed-add" {
                 // A record appears between two ticks (the seed stamps it).
                 self.inner.write_local(
@@ -1256,7 +1430,7 @@ mod tests {
 
         fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
             if self.fail.get() == "changes" {
-                Err(Self::boom())
+                Err(self.error())
             } else if self.fail.get() == "all-changes" {
                 // A store that hands back its whole chain whatever the cursor.
                 self.inner.changes_after(0)
@@ -1271,7 +1445,7 @@ mod tests {
             entity_id: &str,
         ) -> Result<Option<ReplicatedRecord>, PortError> {
             if self.fail.get() == "record" {
-                Err(Self::boom())
+                Err(self.error())
             } else {
                 self.inner.record_for(kind, entity_id)
             }
@@ -1292,7 +1466,7 @@ mod tests {
             now_ms: i64,
         ) -> Result<ApplyOutcome, PortError> {
             if self.fail.get() == "apply" {
-                Err(Self::boom())
+                Err(self.error())
             } else {
                 self.inner.apply_remote(record, own_device_id, now_ms)
             }
@@ -1305,7 +1479,7 @@ mod tests {
             now_ms: i64,
         ) -> Result<ApplyOutcome, PortError> {
             if self.fail.get() == "delete" {
-                Err(Self::boom())
+                Err(self.error())
             } else {
                 self.inner
                     .apply_remote_delete(change, own_device_id, now_ms)
@@ -1336,7 +1510,7 @@ mod tests {
 
         fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
             if self.fail.get() == "digest" {
-                Err(Self::boom())
+                Err(self.error())
             } else {
                 self.inner.digest(kind)
             }
@@ -1890,6 +2064,15 @@ mod tests {
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("record: store"));
         assert_cursor_kept(&store, &engine, "record", "record: store");
+        let notes = engine.notes();
+        assert_eq!(
+            &notes[notes.len() - 2..],
+            &[
+                "record failed: upsert setting k22 seq 23 hlc 122.0.aa: boom".to_string(),
+                "replication lane stopped in an error: record: store".to_string(),
+            ],
+            "the record that could not be read is named (#779)"
+        );
     }
 
     #[test]
@@ -1932,6 +2115,15 @@ mod tests {
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("apply: store"));
         assert_cursor_kept(&store, &engine, "apply", "apply: store");
+        let notes = engine.notes();
+        assert_eq!(
+            &notes[notes.len() - 2..],
+            &[
+                "apply failed: upsert setting ftp_w seq 6 hlc 5000.0.bb: boom".to_string(),
+                "replication lane stopped in an error: apply: store".to_string(),
+            ],
+            "the record note precedes the closed failure note (#779)"
+        );
     }
 
     #[test]
@@ -2124,5 +2316,152 @@ mod tests {
         );
         assert!(out.close);
         assert_eq!(out.failure.as_deref(), Some("record"));
+    }
+
+    /// Issue 779: a failing upsert apply names the record and the store's
+    /// error text in a lane note before the closed failure note.
+    #[test]
+    fn issue779_a_failing_apply_names_the_record_and_the_store_message() {
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        *store.fail_text.borrow_mut() =
+            Some("sqlite: UNIQUE constraint failed: ride_headers.ride_id".to_string());
+        store.fail.set("apply");
+        let payload = b"{\"id\":\"ride-1792596000000\"}";
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 14,
+                kind: "ride".to_string(),
+                entity_id: "ride-1792596000000".to_string(),
+                hlc: hlc_to_wire(&hlc(1_767_293_350_123, 2, "bb")),
+                op: "upsert".to_string(),
+                byte_len: payload.len() as u32,
+                reason: None,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 14,
+                index: 0,
+                total: 1,
+                hex: hex_encode(payload),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("apply: store"));
+        let notes = engine.notes();
+        assert_eq!(
+            &notes[notes.len() - 2..],
+            &[
+                "apply failed: upsert ride ride-1792596000000 seq 14 hlc 1767293350123.2.bb: sqlite: UNIQUE constraint failed: ride_headers.ride_id".to_string(),
+                "replication lane stopped in an error: apply: store".to_string(),
+            ]
+        );
+    }
+
+    /// Issue 779: a failing remote delete names the record too and keeps the
+    /// loaded cursor.
+    #[test]
+    fn issue779_a_failing_delete_names_the_record_and_keeps_the_cursor() {
+        let mut store = cursor_store();
+        store.fail.set("delete");
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let out = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 7,
+                kind: "ride".to_string(),
+                entity_id: "ride-1792596000007".to_string(),
+                hlc: hlc_to_wire(&hlc(7_000, 1, "bb")),
+                op: "delete".to_string(),
+                byte_len: 0,
+                reason: None,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("apply: store"));
+        let notes = engine.notes();
+        assert_eq!(
+            notes[notes.len() - 2],
+            "apply failed: delete ride ride-1792596000007 seq 7 hlc 7000.1.bb: boom"
+        );
+        assert_cursor_kept(&store, &engine, "apply", "apply: store");
+    }
+
+    /// Issue 779: the note field sanitiser redacts quoted spans, folds to one
+    /// line of printable ASCII and clamps at a char boundary.
+    #[test]
+    fn issue779_note_text_redacts_quotes_and_folds_to_one_line() {
+        assert_eq!(note_text("a\tb\nc\rd\u{7}e\u{1F600}f", 80), "a b c d e f");
+        assert_eq!(note_text("  a   b  ", 80), "a b");
+        assert_eq!(
+            note_text(
+                "invalid type: string \"Vanessa\", expected u32 at line 1 column 7",
+                120
+            ),
+            "invalid type: string \"…\", expected u32 at line 1 column 7"
+        );
+        assert_eq!(note_text("abc \"def", 80), "abc \"…");
+        let exact = "x".repeat(10);
+        assert_eq!(note_text(&exact, 10), exact);
+        let longer = "x".repeat(11);
+        let clamped = note_text(&longer, 10);
+        assert_eq!(clamped.chars().count(), 10);
+        assert!(clamped.ends_with('…'));
+    }
+
+    /// Issue 779: a pathological record identity and store text stay bounded
+    /// by the 256-char note clamp while the identity is kept.
+    #[test]
+    fn issue779_the_record_note_stays_bounded_and_keeps_the_identity() {
+        let long_id = "e".repeat(300);
+        let long_text = format!("sqlite: {}\n\"quoted\"", "z".repeat(500));
+        let mut store = FlakyStore::new();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        handshake(&mut engine, &mut store);
+        *store.fail_text.borrow_mut() = Some(long_text);
+        store.fail.set("apply");
+        let payload = b"{}";
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 14,
+                kind: "ride".to_string(),
+                entity_id: long_id.clone(),
+                hlc: hlc_to_wire(&hlc(1_767_293_350_123, 2, "bb")),
+                op: "upsert".to_string(),
+                byte_len: payload.len() as u32,
+                reason: None,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 14,
+                index: 0,
+                total: 1,
+                hex: hex_encode(payload),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        let notes = engine.notes();
+        let note = &notes[notes.len() - 2];
+        assert!(
+            note.chars().count() <= 256,
+            "{} chars: {note}",
+            note.chars().count()
+        );
+        assert!(note.starts_with("apply failed: upsert ride "), "{note}");
+        assert!(note.contains(" seq 14 hlc "), "{note}");
+        assert!(note.ends_with('…'), "{note}");
     }
 }
