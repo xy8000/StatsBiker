@@ -41,7 +41,11 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-5);
+  /* issue 736: the CLUSTER section below the devices adds 54 px at the foot of
+   * the compact column; the 16 px block gap keeps the 390 x 844 check inside
+   * the inset viewport (safe-area: 32 px top + 24 px bottom insets leave
+   * 788 px, the content was 820 px with the 24 px gap). */
+  gap: var(--space-4);
   padding-block: var(--space-4) var(--space-5);
   padding-inline: var(--grid-margin);
   min-inline-size: 0;

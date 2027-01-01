@@ -801,9 +801,10 @@ columns", "no status dot and no spinner"). Design source stays the written recor
 paused since 2026-12-20).
 
 - **Placement:** compact body order is `plan → values → mode → devices → cluster` (last block,
-  24 px under the devices list); wide is the third card of the side column `plan → devices →
-  cluster` (grid is the layout's only child; same surface card geometry as `__devices`). One
-  persistent DOM node, moved by `applyLayout` — never duplicated.
+  16 px under the devices list — the compact body gap tightened from 24 to 16 px so the check
+  still fits the 390 × 844 inset viewport, safe-area test); wide is the third card of the side
+  column `plan → devices → cluster` (grid is the layout's only child; same surface card geometry
+  as `__devices`). One persistent DOM node, moved by `applyLayout` — never duplicated.
 - **Section:** contract `SectionLabel` `Cluster` (new key `screens.preRideCheck.clusterLabel`,
   the `Devices` sibling) over one wrapping flex line: a tone mark (6 px dot on the DeviceRow
   columns; the shared `.sb-spinner` ring for `joining`/`syncing`), the untoned word in the
@@ -813,9 +814,11 @@ paused since 2026-12-20).
   (`synced` success; `no quorum`/`reconnecting`/`degraded` warning; `error` danger; else
   neutral). The section carries `data-tone` beside `data-status`; the Cluster head's dot
   selectors switch to `data-tone` from the same helper (visual-neutral, one table).
-- **Boxes (measured 390 × 844 / 1440 × 900):** compact `default` cluster 653–707 (48 px clear
-  of the footer at 755), `cluster-empty` 653–741 (14 px clear), document 844; wide `default`
+- **Boxes (measured 390 × 844 / 1440 × 900):** compact `default` cluster 621–675 (80 px clear
+  of the footer at 755), `cluster-empty` 621–709 (46 px clear), document 844; with the safe-area
+  insets (32 top + 24 bottom → 788 usable) the 16 px body gap lands cluster 653–707 and
+  document 844 (no scroll); wide `default`
   card 484–572 (88 px, grid 104–572), `cluster-empty` card 484–588 (104 px, grid 104–588),
   `reconnecting` card 484–592 (108 px). The `reconnecting` chip wraps to its own line at 390
-  (row 46, section 653–727).
+  (row 46, section 621–695 without insets).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
