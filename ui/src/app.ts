@@ -418,7 +418,7 @@ interface ShellParts {
  * screen away).
  *
  * Why 25 s — the core's own bound for one read plus the retry headroom for a
- * still-opening store (#755):
+ * still-opening store (issue 755):
  * - the shell answers one read on its own, within `STARTUP_WAIT` 4 s for a
  *   shell that is still opening (`crates/sb-shell-core/src/startup.rs`) plus
  *   `LANE_CALL_TIMEOUT` 15 s for the session-lane call behind it
@@ -431,13 +431,13 @@ interface ShellParts {
  */
 const BOOT_READ_DEADLINE_MS = 25_000;
 /**
- * #755: the `reason` word of the shell's still-opening answer
+ * issue 755: the `reason` word of the shell's still-opening answer
  * (`crates/sb-shell-core/src/startup.rs` `STILL_OPENING_REASON`). A rejection
  * is retried inside `BOOT_READ_DEADLINE_MS` only when it is retryable AND
  * carries this reason — never by matching the message text.
  */
 const STILL_OPENING_REASON = "storeStillOpening";
-/** #755: the pause between two `capabilities` asks while the store opens. */
+/** issue 755: the pause between two `capabilities` asks while the store opens. */
 const STILL_OPENING_RETRY_MS = 250;
 
 export class SbAppShell extends SbElement {
@@ -464,9 +464,9 @@ export class SbAppShell extends SbElement {
    * the Details block; dropped when the boot finishes.
    */
   #bootPhases: BootPhaseDto[] = [];
-  /** #756: `performance.now()` at this boot's `js-boot-entry` mark. */
+  /** issue 756: `performance.now()` at this boot's `js-boot-entry` mark. */
   #bootStartedAt = 0;
-  /** #756: how many `capabilities` invokes this boot issued. */
+  /** issue 756: how many `capabilities` invokes this boot issued. */
   #bootAttempts = 0;
   // ISSUE-261: what the error details block reports about the failure — the
   // command/action that failed, the route in force and the failure time
@@ -937,7 +937,7 @@ export class SbAppShell extends SbElement {
       // The probe is a liveness check only — its answer is awaited and
       // discarded (capability-truth.test.ts pins that shape).
       //
-      // #755: a retryable still-opening answer (`reason === "storeStillOpening"`)
+      // issue 755: a retryable still-opening answer (`reason === "storeStillOpening"`)
       // is retried inside this read's share of `BOOT_READ_DEADLINE_MS` while
       // the startup worker keeps opening the store; the painted first screen
       // stays (issue 563). Any other answer — or running out of budget —
@@ -2315,7 +2315,7 @@ export class SbAppShell extends SbElement {
     );
   }
 
-  /** #756: milliseconds from this boot's `js-boot-entry` mark to now. */
+  /** issue 756: milliseconds from this boot's `js-boot-entry` mark to now. */
   #bootElapsedMs(): number {
     return Math.max(0, Math.round(performance.now() - this.#bootStartedAt));
   }
@@ -2327,7 +2327,7 @@ export class SbAppShell extends SbElement {
    * it, with the phase trail ending in `deadline-fired`), and the shell stays
    * on the screen it already painted: no error state, no dialog, no unmount.
    * A read that answers after the budget is still applied when it lands.
-   * #756: the deadline carries no error answer, so `retryable`, `reason` and
+   * issue 756: the deadline carries no error answer, so `retryable`, `reason` and
    * `copyKey` are recorded as null, next to the attempt count and elapsed ms.
    */
   #recordStuckStart(command: string): void {
@@ -2341,7 +2341,7 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Send one failed-start report (PLT-25, DSN-09, #756); fire-and-forget.
+   * Send one failed-start report (PLT-25, DSN-09, issue 756); fire-and-forget.
    * `error` is the `ErrorDto` that failed the start, or `null` on a deadline
    * (no answer at all). Carries the error's `retryable` / `reason` / `copyKey`
    * and the boot's `capabilities` attempt count and elapsed ms, so the report
