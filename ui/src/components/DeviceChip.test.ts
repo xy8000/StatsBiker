@@ -38,7 +38,7 @@ describe("DeviceChip rendering", () => {
     expect(el.classList.contains("sb-device-chip")).toBe(true);
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-device-chip__dot",
-      "sb-device-chip__label"
+      "sb-device-chip__label sb-name-cell"
     ]);
     expect(el.querySelector(".sb-device-chip__label")?.textContent).toBe(
       deviceChipFixture.label
@@ -101,6 +101,15 @@ describe("DeviceChip rendering", () => {
     expect(events).toHaveLength(0);
     expect(el.getAttribute("role")).toBeNull();
     expect(el.hasAttribute("tabindex")).toBe(false);
+  });
+  it("marks the label as a one-line name cell with the full label in title (issue 732)", async () => {
+    const long = "Trainer · Garmin HRM-Pro Plus Heart Rate Monitor:1234567890";
+    const el = create({ label: long });
+    await flush();
+    const label = el.querySelector<HTMLElement>(".sb-device-chip__label");
+    expect(label?.classList.contains("sb-name-cell")).toBe(true);
+    expect(label?.textContent).toBe(long);
+    expect(label?.getAttribute("title")).toBe(long);
   });
 });
 

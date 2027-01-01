@@ -597,6 +597,16 @@ describe("Cluster mounting and states", () => {
     expect(remembered[0]?.querySelector(".sb-screen-cluster__remembered-name")?.textContent).toBe(
       "Wahoo Kickr"
     );
+    const rememberedName = remembered[0]?.querySelector<HTMLElement>(
+      ".sb-screen-cluster__remembered-name"
+    );
+    expect(rememberedName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(rememberedName?.getAttribute("title")).toBe("Wahoo Kickr");
+    const rememberedMeta = remembered[0]?.querySelector<HTMLElement>(
+      ".sb-screen-cluster__remembered-meta"
+    );
+    expect(rememberedMeta?.classList.contains("sb-name-cell")).toBe(false);
+    expect(rememberedMeta?.getAttribute("title")).toBeNull();
     expect(remembered[0]?.querySelector(".sb-screen-cluster__remembered-meta")?.textContent).toBe(
       "Trainer · remembered by LP-XPS 15"
     );
@@ -3173,6 +3183,12 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(lease?.getAttribute("data-peripheral-id")).toBe("tacx-neo-2t");
     expect(lease?.getAttribute("data-state")).toBe("permit");
     expect(lease?.querySelector(".sb-screen-cluster__lease-name")?.textContent).toBe("Tacx NEO 2T");
+    const leaseName = lease?.querySelector<HTMLElement>(".sb-screen-cluster__lease-name");
+    expect(leaseName?.classList.contains("sb-name-cell")).toBe(true);
+    expect(leaseName?.getAttribute("title")).toBe("Tacx NEO 2T");
+    const leaseOwner = lease?.querySelector<HTMLElement>(".sb-screen-cluster__lease-owner");
+    expect(leaseOwner?.classList.contains("sb-name-cell")).toBe(false);
+    expect(leaseOwner?.getAttribute("title")).toBeNull();
     expect(lease?.querySelector(".sb-screen-cluster__lease-owner")?.textContent).toBe(
       "LP-XPS 15 · control"
     );

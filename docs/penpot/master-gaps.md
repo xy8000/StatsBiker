@@ -767,3 +767,14 @@ indicator of DSN-10 (2026-12-30 connection section) sits in a code-side slot lik
   14 px, filled `color.accent.brand` / empty `color.text.disabled`, wrapper `role="img"` with
   `link strength N of 3` / `no link` or `link score N of 3`), shared by both row components, the
   LEASES score column and the ride strip chips.
+
+## ListTile `truncate-title` — code-side prop, issue 732 (2026-12-31)
+
+`cmp / list-tile` (358 × 72) draws the title as wrapping text. Issue 732 asks for advertised device
+names in list rows, chips and titles to stay on one line with an ellipsis (`.sb-name-cell`,
+`ui/src/lib/nameCell.*`) so the row keeps its master height:
+
+- **`truncate-title` boolean attribute on `ListTile`** — opt-in (default false) so workout and
+  permission titles keep wrapping; the Home device line and the Pair scan tiles pass
+  `truncateTitle: true`. The title keeps the full name as its text (accessible name unchanged)
+  and repeats it in `title` for the pointer; `clearNameCell` removes both when the opt-out flips.

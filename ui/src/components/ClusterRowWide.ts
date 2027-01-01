@@ -57,6 +57,7 @@
 import "./ClusterRowWide.css";
 import { t } from "../copy/strings";
 import { SbElement, type TextProps } from "../lib/element";
+import { writeNameCell } from "../lib/nameCell";
 
 interface ClusterRowWideParts {
   dot: HTMLSpanElement;
@@ -153,7 +154,7 @@ export class ClusterRowWide extends SbElement {
     // (`this device` / `id d47e`, issue 638) — written as one text node plus
     // the subline span, so `textContent` stays the name while the subline is
     // empty.
-    parts.nameText.textContent = this.name;
+    writeNameCell(parts.nameText, this.name);
     parts.subline.hidden = this.subline === "";
     parts.subline.textContent = this.subline;
     parts.name.hidden = this.name === "" && this.subline === "";

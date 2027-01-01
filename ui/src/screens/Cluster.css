@@ -717,7 +717,6 @@
   font-weight: 600;
   line-height: 1.3334;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 .sb-screen-cluster__remembered-meta {
@@ -780,7 +779,6 @@
   font-weight: 600;
   line-height: 1.4667;
   color: var(--color-text-primary);
-  overflow-wrap: anywhere;
 }
 
 /* The shared three-bar link indicator (ui/src/lib/linkBars.css, issue 633)

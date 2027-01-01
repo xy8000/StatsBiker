@@ -182,10 +182,10 @@ pub fn cancel_pairing(
     Ok(build_state_view(service, &snapshot, clock))
 }
 
-/// Redeem the code shown on `device_id`. The code must be six ASCII digits and
-/// the device must be discovered right now; a wrong or expired code is not an
-/// error — the returned state carries the refusal/`pairing` state with the
-/// reason (plan §5.6).
+/// Redeem the code shown on `device_id`. The code must be six ASCII digits; a
+/// wrong or expired code, a host that is not discovered any more (`host not
+/// found`) or an unreachable host is not an error — the returned state
+/// carries the refusal/`pairing` state with the reason (plan §5.6, CLU-02).
 pub fn pair_with_code(
     service: &dyn ClusterServicePort,
     clock: &dyn ClockPort,
@@ -199,10 +199,6 @@ pub fn pair_with_code(
     let trimmed_code = code.trim();
     if !is_pairing_code(trimmed_code) {
         return Err(AppError::InvalidPairingCode("a pairing code is six digits"));
-    }
-    let snapshot = service.snapshot();
-    if !snapshot.nearby.iter().any(|peer| peer.id == target) {
-        return Err(AppError::ClusterPeerNotFound(target.to_string()));
     }
     let snapshot = service.pair_with_code(target, trimmed_code);
     Ok(build_state_view(service, &snapshot, clock))
@@ -413,7 +409,7 @@ pub fn link_of(snapshot: &ClusterSnapshot, device_id: &str) -> ClusterPeerLink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_ports::{PairingCode, short_id};
+    use sb_ports::{PairingCode, PairingFailure, short_id};
     use sb_testkit::{
         FAKE_PAIRING_CODE, FakeClock, FakeClusterIdentity, FakeClusterService, fake_this_device,
     };
@@ -639,10 +635,15 @@ mod tests {
             pair_with_code(&service, &clock, &peer().id, "12a456"),
             Err(AppError::InvalidPairingCode(_))
         ));
-        assert!(matches!(
-            pair_with_code(&service, &clock, "unknown", "123456"),
-            Err(AppError::ClusterPeerNotFound(_))
-        ));
+        let unknown = pair_with_code(&service, &clock, "unknown", "123456")
+            .expect("CLU-02: a host not nearby is a state outcome, not an error");
+        assert_eq!(
+            unknown.pairing_outcome,
+            Some(PairingOutcome::Failed {
+                reason: PairingFailure::HostNotFound
+            }),
+            "the service's defined host not found outcome reaches the screen"
+        );
         assert!(matches!(
             connect(&service, &clock, "unknown"),
             Err(AppError::ClusterPeerNotFound(_))

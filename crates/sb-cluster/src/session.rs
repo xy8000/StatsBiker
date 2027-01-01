@@ -749,13 +749,11 @@ impl SessionLaneHandle {
         transport: ClusterTransportKind,
         outbox: Sender<Frame>,
     ) {
-        self.outbound.link_up(device_id, outbox);
-        let _ = self.events.send(LaneEvent::LinkUp {
-            device_id: device_id.to_string(),
-            name: name.to_string(),
-            platform,
-            transport,
-        });
+        // Issue 730: the `SessHello` is the first session frame of a channel
+        // (plan §4.2). Queue it into the fresh outbox before the outbox
+        // becomes reachable and before the lane hears `LinkUp`, so a `SessMsg`
+        // the lane sends right away can never overtake it (the peer would end
+        // the link with `frame error`).
         let session_id = self
             .status
             .lock()
@@ -765,7 +763,14 @@ impl SessionLaneHandle {
             sess: SESSION_PROTO,
             session_id,
         };
-        let _ = self.outbound.send_frame(device_id, &hello);
+        let _ = outbox.send(hello);
+        self.outbound.link_up(device_id, outbox);
+        let _ = self.events.send(LaneEvent::LinkUp {
+            device_id: device_id.to_string(),
+            name: name.to_string(),
+            platform,
+            transport,
+        });
     }
 
     /// The link to `device_id` went down.
@@ -5130,6 +5135,41 @@ mod tests {
         assert_eq!(status.node_id, 7);
         assert_eq!(status.session_id, "abcd");
         assert_eq!(status.peers.len(), 1, "the known peers stay");
+    }
+
+    #[test]
+    fn issue730_link_up_queues_the_sess_hello_before_any_session_message() {
+        let lane = SessionLane::start_with("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 7);
+        let handle = lane.handle();
+        let (outbox, rx) = std::sync::mpsc::channel::<Frame>();
+        handle.link_up(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "LP-XPS 15",
+            ClusterPlatform::Laptop,
+            ClusterTransportKind::Unknown,
+            outbox,
+        );
+        // A message queued right after registration must follow the hello:
+        // the peer ends a channel whose first session frame is not SessHello.
+        handle
+            .outbound
+            .send_message("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", SessKind::Crdt, b"{}")
+            .expect("the outbox accepts a message right after link_up");
+        let first = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the link_up drains frames");
+        assert!(
+            matches!(first, Frame::SessHello { .. }),
+            "the first session frame is SessHello, got {first:?}"
+        );
+        let second = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the message frame follows");
+        assert!(
+            matches!(second, Frame::SessMsg { .. }),
+            "the message drains after the hello, got {second:?}"
+        );
+        handle.link_down("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     }
 
     #[test]

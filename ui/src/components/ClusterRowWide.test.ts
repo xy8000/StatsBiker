@@ -242,6 +242,15 @@ describe("ClusterRowWide rendering", () => {
     expect(el.querySelector(".sb-cluster-row-wide__action > button")).toBe(button);
     expect(slot.textContent).toBe("Unpair");
   });
+  it("marks the name text as a one-line name cell with the full name in title (issue 732)", async () => {
+    const long = "Garmin HRM-Pro Plus Heart Rate Monitor:1234567890";
+    const el = create({ ...SAMPLE, name: long });
+    await flush();
+    const nameText = el.querySelector<HTMLElement>(".sb-cluster-row-wide__name-text");
+    expect(nameText?.classList.contains("sb-name-cell")).toBe(true);
+    expect(nameText?.textContent).toBe(long);
+    expect(nameText?.getAttribute("title")).toBe(long);
+  });
 });
 
 describe("ClusterRowWide stylesheet", () => {

@@ -148,6 +148,16 @@ describe("home screen read", () => {
       "Wahoo Kickr",
       "Garmin HRM"
     ]);
+    // issue 732: device titles truncate on one line with the full name in
+    // title; the planned-workout tile keeps wrapping.
+    for (const line of lines) {
+      const title = line.querySelector<HTMLElement>(".sb-list-tile__title");
+      expect(title?.classList.contains("sb-name-cell")).toBe(true);
+      expect(title?.getAttribute("title")).toBe(title?.textContent);
+    }
+    const plannedTitle = planned?.querySelector<HTMLElement>(".sb-list-tile__title");
+    expect(plannedTitle?.classList.contains("sb-name-cell")).toBe(false);
+    expect(plannedTitle?.getAttribute("title")).toBeNull();
     expect(lines.map((line) => line.querySelector(".sb-list-tile__meta")?.textContent)).toEqual([
       t("screens.preRideCheck.deviceRole.control"),
       t("screens.preRideCheck.deviceRole.heartRate")

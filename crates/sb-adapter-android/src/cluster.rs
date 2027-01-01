@@ -152,10 +152,47 @@ pub fn txt_properties(advert: &PeerAdvert) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many octets a dotted-quad IPv4 literal has.
+const IPV4_OCTETS: usize = 4;
+
+/// Whether `text` is a dotted-quad IPv4 literal (four decimal octets
+/// 0..=255) — the address family both cluster listeners bind by default.
+fn is_ipv4_literal(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == IPV4_OCTETS
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.len() <= 3
+                && part.chars().all(|ch| ch.is_ascii_digit())
+                && part.parse::<u16>().is_ok_and(|octet| octet <= 255)
+        })
+}
+
+/// Split the bridge address field into dialable addresses, IPv4 literals
+/// first (issue 729): drops empty entries and scoped IPv6 literals (`fe80::…%wlan0`
+/// is not an `IpAddr` the dialer can parse), dedupes keeping the first
+/// position, and keeps every other literal after the IPv4 ones.
+fn normalize_addresses(list: &str) -> Vec<String> {
+    let mut addresses: Vec<String> = Vec::new();
+    for address in list.split(',').map(str::trim) {
+        if address.is_empty() || address.contains('%') {
+            continue;
+        }
+        if !addresses.iter().any(|seen| seen == address) {
+            addresses.push(address.to_string());
+        }
+    }
+    let (ipv4, rest): (Vec<String>, Vec<String>) = addresses
+        .into_iter()
+        .partition(|address| is_ipv4_literal(address));
+    ipv4.into_iter().chain(rest).collect()
+}
+
 /// Decode one `ClusterDiscovery.peers()` line into a [`PeerAdvert`]. A line
 /// without an id, a valid platform word, a decimal proto/data or a port is
 /// not a StatsBiker device and answers `None`; a missing or unknown transport
-/// word is `unknown` — never a guess.
+/// word is `unknown` — never a guess. The address field is a comma list,
+/// normalized IPv4-first (issue 729).
 pub fn parse_peer_line(line: &str) -> Option<PeerAdvert> {
     let fields: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
     if fields.len() < 7 {
@@ -173,13 +210,7 @@ pub fn parse_peer_line(line: &str) -> Option<PeerAdvert> {
         ClusterTransportKind::parse(fields[6].trim()).unwrap_or(ClusterTransportKind::Unknown);
     let addresses: Vec<String> = fields
         .get(7)
-        .map(|list| {
-            list.split(',')
-                .map(str::trim)
-                .filter(|address| !address.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
+        .map(|list| normalize_addresses(list))
         .unwrap_or_default();
     Some(PeerAdvert {
         id: id.to_string(),
@@ -440,6 +471,34 @@ mod tests {
             "a second stop reaches nothing: the discovery is already stopped"
         );
         assert!(discovery.peers().is_empty());
+    }
+
+    #[test]
+    fn parse_peer_line_orders_ipv4_first_and_drops_scoped_literals() {
+        let line = "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\tfe80::1%wlan0,192.168.0.10,10.0.0.5\n";
+        let peer = parse_peer_line(line).expect("the line is a StatsBiker peer");
+        assert_eq!(
+            peer.addresses,
+            vec!["192.168.0.10".to_string(), "10.0.0.5".to_string()],
+            "the scoped link-local literal is dropped, IPv4 order is kept"
+        );
+    }
+
+    #[test]
+    fn parse_peer_line_keeps_ipv6_after_ipv4_and_dedupes() {
+        let line = "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\t2001:db8::5,192.168.0.10,2001:db8::5\n";
+        let peer = parse_peer_line(line).expect("the line is a StatsBiker peer");
+        assert_eq!(
+            peer.addresses,
+            vec!["192.168.0.10".to_string(), "2001:db8::5".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_peer_line_keeps_an_empty_address_field_empty() {
+        let line = "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\t\n";
+        let peer = parse_peer_line(line).expect("the line is a StatsBiker peer");
+        assert!(peer.addresses.is_empty());
     }
 
     fn unavailable_reason(error: PortError) -> String {
