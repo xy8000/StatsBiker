@@ -288,3 +288,91 @@ test("compact 390: the cluster log dialog lists the fixture entries without over
   await expect(shell).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// Issue 765: at the production list size (50 entries) the dialog fits the
+// padded phone band, the list scrolls inside the dialog and the notes plus
+// Close stay visible and reachable.
+test("compact 390: the cluster log dialog fits the screen, scrolls its list and keeps Close reachable", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=diagnostics&fixture=default");
+  const screen = page.locator("sb-screen-diagnostics");
+  await screen.locator('[data-kind="clusterLog"]').click();
+  const shell = screen.locator(".sb-screen-diagnostics__cluster-log-shell");
+  await expect(shell).toBeVisible();
+  const count = await shell.evaluate((element) => {
+    const list = element.querySelector(".sb-screen-diagnostics__cluster-log-list");
+    if (list === null) throw new Error("missing cluster-log list");
+    for (let index = 0; index < 60; index += 1) {
+      const line = document.createElement("p");
+      line.className = "sb-screen-diagnostics__cluster-log-line";
+      line.textContent = `16:03:${String(index % 60).padStart(2, "0")} · sync · Pixel 8 · synced`;
+      list.append(line);
+    }
+    return list.children.length;
+  });
+  expect(count).toBeGreaterThan(50);
+
+  // Card and form fit the padded viewport band; nothing escapes top or bottom.
+  const bounds = await shell.evaluate((element) => {
+    const form = element.querySelector("sb-dialog-form");
+    const list = element.querySelector(".sb-screen-diagnostics__cluster-log-list");
+    const close = element.querySelector("sb-dialog-form sb-button-primary");
+    if (form === null || list === null || close === null) throw new Error("missing dialog parts");
+    const formRect = form.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const closeRect = close.getBoundingClientRect();
+    const style = getComputedStyle(list);
+    return {
+      formTop: formRect.top,
+      formBottom: formRect.bottom,
+      listTop: listRect.top,
+      listBottom: listRect.bottom,
+      listScrollHeight: list.scrollHeight,
+      listClientHeight: list.clientHeight,
+      listOverflowY: style.overflowY,
+      closeTop: closeRect.top,
+      closeBottom: closeRect.bottom,
+      innerHeight: window.innerHeight
+    };
+  });
+  expect(bounds.formTop).toBeGreaterThanOrEqual(16);
+  expect(bounds.formBottom).toBeLessThanOrEqual(bounds.innerHeight - 16);
+  expect(bounds.listOverflowY).toBe("auto");
+  expect(bounds.listScrollHeight).toBeGreaterThan(bounds.listClientHeight);
+  expect(bounds.closeTop).toBeGreaterThanOrEqual(bounds.listBottom);
+  expect(bounds.closeBottom).toBeLessThanOrEqual(bounds.innerHeight - 16);
+
+  // The last line is reachable inside the list scroll port and the notes stay visible.
+  const scrolled = await shell.evaluate((element) => {
+    const list = element.querySelector(".sb-screen-diagnostics__cluster-log-list");
+    if (list === null) throw new Error("missing cluster-log list");
+    list.scrollTop = list.scrollHeight;
+    const last = list.lastElementChild;
+    if (last === null) throw new Error("empty list");
+    const listRect = list.getBoundingClientRect();
+    const lastRect = last.getBoundingClientRect();
+    const restart = element.querySelector(".sb-screen-diagnostics__cluster-log-restart");
+    const close = element.querySelector("sb-dialog-form sb-button-primary");
+    if (restart === null || close === null) throw new Error("missing dialog footer");
+    return {
+      lastBottom: lastRect.bottom,
+      listBottom: listRect.bottom,
+      listTop: listRect.top,
+      restartTop: restart.getBoundingClientRect().top,
+      closeBottom: close.getBoundingClientRect().bottom,
+      innerHeight: window.innerHeight
+    };
+  });
+  expect(scrolled.lastBottom).toBeLessThanOrEqual(scrolled.listBottom + 1);
+  expect(scrolled.lastBottom).toBeGreaterThanOrEqual(scrolled.listTop);
+  expect(scrolled.restartTop).toBeGreaterThanOrEqual(scrolled.listBottom);
+  expect(scrolled.closeBottom).toBeLessThanOrEqual(scrolled.innerHeight - 16);
+
+  await assertNoViolations(page, "diagnostics cluster log 60 entries 390");
+  await shell.locator("sb-dialog-form sb-button-primary").click();
+  await expect(shell).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

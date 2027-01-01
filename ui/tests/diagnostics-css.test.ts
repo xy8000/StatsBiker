@@ -101,4 +101,19 @@ describe("diagnostics screen stylesheet", () => {
     expect(css).toContain("font-family: monospace");
     expect(css).toMatch(new RegExp(`\\.${SCREEN}__preview-box\\s*\\{[^}]*min-block-size|min-block-size: 200px`));
   });
+
+  it(`${SCREEN_PATH} caps the cluster-log dialog to the frame and scrolls its list (issue 765)`, () => {
+    const css = stripComments(readCss(SCREEN_PATH));
+    expect(css).toMatch(
+      new RegExp(
+        `\\.${SCREEN}__cluster-log-shell \\.${SCREEN}__dialog-form\\s*\\{[^}]*max-block-size:\\s*calc\\(var\\(--sb-viewport-block\\)`
+      )
+    );
+    expect(css).toMatch(
+      new RegExp(`\\.${SCREEN}__cluster-log-shell \\.sb-dialog-form__slot\\s*\\{[^}]*min-block-size:\\s*0`)
+    );
+    expect(css).toMatch(new RegExp(`\\.${SCREEN}__cluster-log-list\\s*\\{[^}]*overflow-y:\\s*auto`));
+    expect(css).toContain("--sb-inset-top");
+    expect(css).toContain("--sb-inset-bottom");
+  });
 });

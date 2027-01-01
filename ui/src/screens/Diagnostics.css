@@ -523,13 +523,40 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- cluster-log dialog (read-only, issue 639) ---------------------------- */
+/* ---- cluster-log dialog (read-only, issue 639; fit fix issue 765) ---------- */
+
+/* issue 765: the dialog is a fixed, centred overlay (DialogShell) and its
+ * 50-line list (CLUSTER_LOG_VISIBLE) grew the card past both screen edges —
+ * the head off the top, the notes and Close off the bottom, nothing scrollable
+ * (a fixed overlay never scrolls). Cap the card to the padded band and make
+ * the list the one scroll port; the head, the notes and the Close row keep
+ * their natural height. The block padding carries the Android system-bar
+ * insets (base.css --sb-inset-*, edge-to-edge phone shell) so the capped card
+ * never sits under the status bar or the gesture bar; both are 0 px off
+ * Android. */
+.sb-screen-diagnostics .sb-screen-diagnostics__cluster-log-shell {
+  padding-block: calc(var(--space-4) + var(--sb-inset-top))
+    calc(var(--space-4) + var(--sb-inset-bottom));
+}
+
+.sb-screen-diagnostics__cluster-log-shell .sb-screen-diagnostics__dialog-form {
+  max-block-size: calc(var(--sb-viewport-block) - 2 * var(--space-4));
+  min-block-size: 0;
+}
+
+.sb-screen-diagnostics__cluster-log-shell .sb-dialog-form__slot {
+  min-block-size: 0;
+}
 
 .sb-screen-diagnostics__cluster-log-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-inline-size: 0;
+  min-block-size: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Every line wraps (overflow-wrap: anywhere), so a long device name or reason
@@ -559,6 +586,13 @@
 .sb-screen-diagnostics__cluster-log-hint,
 .sb-screen-diagnostics__cluster-log-restart {
   overflow-wrap: anywhere;
+}
+
+.sb-screen-diagnostics__cluster-log-shell .sb-screen-diagnostics__cluster-log-empty,
+.sb-screen-diagnostics__cluster-log-shell .sb-screen-diagnostics__cluster-log-hint,
+.sb-screen-diagnostics__cluster-log-shell .sb-screen-diagnostics__cluster-log-more,
+.sb-screen-diagnostics__cluster-log-shell .sb-screen-diagnostics__cluster-log-restart {
+  flex: 0 0 auto;
 }
 
 /* ---- wide (≥ 1200 px) ----------------------------------------------------- */
