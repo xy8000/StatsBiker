@@ -1010,11 +1010,15 @@ impl ShellInner {
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
         link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
+        cluster_frames: &[sb_ports::ClusterFrameTraceEntry],
+        cluster_notes: &[sb_ports::ClusterLaneNotes],
     ) -> Result<DiagnosticsDto, ErrorDto> {
         Ok(diagnostics_dto(&self.diagnostics_view(
             ignored_adverts,
             cluster_log,
             link_diagnostics,
+            cluster_frames,
+            cluster_notes,
         )?))
     }
 
@@ -1045,6 +1049,7 @@ impl ShellInner {
     /// construction). An unknown format word, an empty path and an unwritable
     /// directory are non-retryable refusals that leave no temp or partial
     /// file. Nothing is uploaded (DSN-09 decision 8).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn export_diagnostics_to(
         &mut self,
         format: &str,
@@ -1052,6 +1057,8 @@ impl ShellInner {
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
         link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
+        cluster_frames: &[sb_ports::ClusterFrameTraceEntry],
+        cluster_notes: &[sb_ports::ClusterLaneNotes],
     ) -> Result<DiagnosticsReportDto, ErrorDto> {
         let format = sb_adapter_export::diagnostics::DiagnosticsExportFormat::parse(format)
             .ok_or_else(|| {
@@ -1062,7 +1069,13 @@ impl ShellInner {
         if destination_path.trim().is_empty() {
             return Err(message_error("the export destination path is empty"));
         }
-        let view = self.diagnostics_view(ignored_adverts, cluster_log, link_diagnostics)?;
+        let view = self.diagnostics_view(
+            ignored_adverts,
+            cluster_log,
+            link_diagnostics,
+            cluster_frames,
+            cluster_notes,
+        )?;
         let entries = sb_app::report_entries(&view);
         let rendered = sb_adapter_export::diagnostics::export_diagnostics_report(&entries, format);
         let written = self
@@ -1085,6 +1098,8 @@ impl ShellInner {
         ignored_adverts: &[sb_ports::IgnoredAdvert],
         cluster_log: &[sb_ports::ClusterLogEntry],
         link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
+        cluster_frames: &[sb_ports::ClusterFrameTraceEntry],
+        cluster_notes: &[sb_ports::ClusterLaneNotes],
     ) -> Result<sb_app::DiagnosticsView, ErrorDto> {
         let data_dir = self.store_data_dir()?;
         let storage = self.storage_health(&data_dir)?;
@@ -1116,6 +1131,8 @@ impl ShellInner {
             ignored_adverts,
             cluster_log,
             link_diagnostics,
+            cluster_frames,
+            cluster_notes,
             crate::build_info::diagnostics_context(),
         )
         .map_err(|error| to_error(&error))
@@ -5099,8 +5116,16 @@ impl Shell {
         let ignored_adverts = self.cluster.ignored_adverts();
         let cluster_log = self.cluster.cluster_log();
         let link_diagnostics = self.cluster.link_diagnostics();
+        let cluster_frames = self.cluster.frame_trace();
+        let cluster_notes = self.cluster.lane_notes();
         self.lane.call("diagnostics", move |inner| {
-            inner.diagnostics(&ignored_adverts, &cluster_log, &link_diagnostics)
+            inner.diagnostics(
+                &ignored_adverts,
+                &cluster_log,
+                &link_diagnostics,
+                &cluster_frames,
+                &cluster_notes,
+            )
         })?
     }
 
@@ -5135,6 +5160,8 @@ impl Shell {
         let ignored_adverts = self.cluster.ignored_adverts();
         let cluster_log = self.cluster.cluster_log();
         let link_diagnostics = self.cluster.link_diagnostics();
+        let cluster_frames = self.cluster.frame_trace();
+        let cluster_notes = self.cluster.lane_notes();
         self.lane.call("export_diagnostics", move |inner| {
             inner.export_diagnostics_to(
                 &format,
@@ -5142,6 +5169,8 @@ impl Shell {
                 &ignored_adverts,
                 &cluster_log,
                 &link_diagnostics,
+                &cluster_frames,
+                &cluster_notes,
             )
         })?
     }
@@ -8096,6 +8125,88 @@ mod tests {
         let screen_json = serde_json::to_string(&screen).expect("the DTO serializes");
         assert!(!screen_json.contains("reach_points"), "{screen_json}");
         assert!(!screen_json.contains("cluster_link"), "{screen_json}");
+        shell.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 766: the diagnostics export carries the frame trace and the
+    /// replication lane notes the cluster service answers, in both formats,
+    /// while the `diagnostics {}` screen DTO gains no such key (NFR-55
+    /// export-only exception).
+    #[test]
+    fn issue766_the_diagnostics_export_carries_the_frame_trace_and_lane_notes() {
+        use sb_ports::{ClusterFrameDirection, ClusterFrameTraceEntry, ClusterLaneNotes};
+
+        let dir = std::env::temp_dir().join(format!(
+            "sb-shell-cluster-trace-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the temp dir is created");
+        let clock = Arc::new(ManualClock::new(1_000));
+        let (runtime, _shared) = recording_runtime(&dir, clock);
+        let fake = FakeClusterService::new(fake_cluster_device(), 1_000);
+        fake.set_frame_trace(vec![
+            ClusterFrameTraceEntry {
+                direction: ClusterFrameDirection::Tx,
+                kind: "Hello".to_owned(),
+            },
+            ClusterFrameTraceEntry {
+                direction: ClusterFrameDirection::Rx,
+                kind: "Accepted".to_owned(),
+            },
+        ]);
+        fake.set_lane_notes(vec![ClusterLaneNotes {
+            peer_device_id: "peer-phone".to_owned(),
+            peer_name: "Phone".to_owned(),
+            notes: vec!["replication lane stopped in an error: key release".to_owned()],
+        }]);
+        let shell = Shell::from_runtime_with_cluster(
+            runtime,
+            Duration::from_secs(600),
+            Arc::new(fake.clone()),
+        )
+        .expect("the shell opens");
+
+        let json_path = dir.join("diagnostics.json");
+        shell
+            .export_diagnostics("json", json_path.to_str().expect("a path"))
+            .expect("the json export writes");
+        let json = std::fs::read_to_string(&json_path).expect("the json export is readable");
+        assert!(json.contains("\"entry\":\"cluster_frame\""), "{json}");
+        assert!(json.contains("\"direction\":\"rx\""), "{json}");
+        assert!(json.contains("\"kind\":\"Accepted\""), "{json}");
+        assert!(json.contains("\"entry\":\"cluster_note\""), "{json}");
+        assert!(json.contains("\"peer_device_id\":\"peer-phone\""), "{json}");
+        assert!(
+            json.contains("\"note\":\"replication lane stopped in an error: key release\""),
+            "{json}"
+        );
+        let text_path = dir.join("diagnostics.txt");
+        shell
+            .export_diagnostics("text", text_path.to_str().expect("a path"))
+            .expect("the text export writes");
+        let text = std::fs::read_to_string(&text_path).expect("the text export is readable");
+        assert!(
+            text.contains("cluster_frame\tseq=1\tdirection=tx\tkind=Hello"),
+            "{text}"
+        );
+        assert!(
+            text.contains("cluster_note\tpeer_device_id=peer-phone\tpeer_name=Phone\tnote=replication lane stopped in an error: key release"),
+            "{text}"
+        );
+
+        // The screen read (`diagnostics {}`) carries no frame or note field.
+        let screen = shell.diagnostics().expect("the screen read answers");
+        let screen_json = serde_json::to_string(&screen).expect("the DTO serializes");
+        assert!(!screen_json.contains("cluster_frame"), "{screen_json}");
+        assert!(!screen_json.contains("clusterFrames"), "{screen_json}");
+        assert!(!screen_json.contains("cluster_notes"), "{screen_json}");
+        assert!(!screen_json.contains("clusterNotes"), "{screen_json}");
         shell.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

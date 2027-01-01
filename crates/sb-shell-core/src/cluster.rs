@@ -986,6 +986,26 @@ impl ClusterRuntime {
         }
     }
 
+    /// The in-memory frame trace, oldest first (issue 766): diagnostics
+    /// export only. No service wired answers empty — never an error.
+    pub fn frame_trace(&self) -> Vec<sb_ports::ClusterFrameTraceEntry> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.frame_trace(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The per-peer replication lane notes (issue 766), sorted by peer device
+    /// id: diagnostics export only. No service wired answers empty.
+    pub fn lane_notes(&self) -> Vec<sb_ports::ClusterLaneNotes> {
+        let service = self.inner.lock_state().service.clone();
+        match service {
+            Some(service) => service.lane_notes(),
+            None => Vec::new(),
+        }
+    }
+
     /// The internal cluster link measurements for the diagnostics report
     /// export only (issue 698, NFR-55 exception): the own reach, its window
     /// and one measurement per linked peer. No service wired answers the
@@ -1339,6 +1359,8 @@ mod tests {
         // Issue 639: the runtime answers the cluster event log the same way —
         // empty when the service records none or none is wired.
         assert!(runtime.cluster_log().is_empty());
+        assert!(runtime.frame_trace().is_empty());
+        assert!(runtime.lane_notes().is_empty());
         let clock: Arc<dyn ClockPort + Send + Sync> = Arc::new(StepClock::new(1_000_000));
         let unavailable = ClusterRuntime::unavailable(
             "no cluster wired",
@@ -1348,6 +1370,8 @@ mod tests {
         assert!(unavailable.ignored_adverts().is_empty());
         assert!(!unavailable.ignored_adverts().iter().any(|_| true));
         assert!(unavailable.cluster_log().is_empty());
+        assert!(unavailable.frame_trace().is_empty());
+        assert!(unavailable.lane_notes().is_empty());
     }
 
     #[test]

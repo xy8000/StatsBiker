@@ -29,7 +29,7 @@
 //!   store can never stall the keepalive. A link that is not in the trust
 //!   list never gets that far.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -43,12 +43,12 @@ use sb_domain::cluster_status::{
 };
 use sb_ports::{
     CLUSTER_LOG_LIMIT, CLUSTER_PROTOCOL_VERSION, ClockPort, ClusterDiscoveryPort,
-    ClusterDiscoveryState, ClusterIdentityPort, ClusterLogEntry, ClusterLogKind, ClusterPeerLink,
-    ClusterPlatform, ClusterReplicationStorePort, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, EntityKind,
-    PairingCode, PairingFailure, PairingOutcome, PeerAdvert, PeerReplicationState, PortError,
-    RefusalReason, RefusedPeer, ReplicationState, SecretPort, ThisDevice, TrustedPeer,
-    is_pairing_code,
+    ClusterDiscoveryState, ClusterFrameDirection, ClusterFrameTraceEntry, ClusterIdentityPort,
+    ClusterLaneNotes, ClusterLogEntry, ClusterLogKind, ClusterPeerLink, ClusterPlatform,
+    ClusterReplicationStorePort, ClusterServicePort, ClusterSnapshot, ClusterTransportKind,
+    ClusterTrustStorePort, DISCOVERY_REFRESH_INTERVAL_MS, EntityKind, PairingCode, PairingFailure,
+    PairingOutcome, PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer,
+    ReplicationState, SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
 };
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
@@ -308,7 +308,10 @@ struct ServiceState {
     redial: HashMap<String, RedialState>,
     /// The peers with an automatic dial running right now.
     dialing: HashSet<String>,
-    frames: VecDeque<String>,
+    frames: VecDeque<ClusterFrameTraceEntry>,
+    /// Issue 766: the replication lane notes per peer device id (sorted by
+    /// id), the newest lane's texts, oldest first — diagnostics export only.
+    lane_notes: BTreeMap<String, Vec<String>>,
     /// Issue 639 (PLT-20, CLU-01): the cluster event log — the newest
     /// `CLUSTER_LOG_LIMIT` named events with their timestamps, newest last.
     events: VecDeque<ClusterLogEntry>,
@@ -423,14 +426,15 @@ impl Inner {
         true
     }
 
-    fn log_frame(&self, direction: &str, frame: &Frame) {
+    fn log_frame(&self, direction: ClusterFrameDirection, frame: &Frame) {
         if let Ok(mut state) = self.state.lock() {
             if state.frames.len() == FRAME_LOG_LIMIT {
                 state.frames.pop_front();
             }
-            state
-                .frames
-                .push_back(format!("{direction}>{}", frame.kind()));
+            state.frames.push_back(ClusterFrameTraceEntry {
+                direction,
+                kind: frame.kind().to_string(),
+            });
         }
     }
 
@@ -648,7 +652,7 @@ impl Inner {
     fn send_frame(&self, conn: &mut TlsConn, frame: &Frame) -> bool {
         // Log before the write: the peer's frame log is read right after it
         // receives the frame, so the entry must exist by then.
-        self.log_frame("tx", frame);
+        self.log_frame(ClusterFrameDirection::Tx, frame);
         conn.write_frame(frame).is_ok()
     }
 
@@ -848,7 +852,7 @@ impl Inner {
             });
         }
         for frame in &frames {
-            self.log_frame("tx", frame);
+            self.log_frame(ClusterFrameDirection::Tx, frame);
             if urgent || matches!(frame, Frame::Refuse { .. }) {
                 outbound.push_urgent(frame);
             } else {
@@ -1610,7 +1614,7 @@ impl Inner {
     /// One received frame on the replication lane: answers whether the loop
     /// keeps running.
     fn handle_link_frame(&self, lane: &mut LinkLane<'_>, frame: Frame) -> bool {
-        self.log_frame("rx", &frame);
+        self.log_frame(ClusterFrameDirection::Rx, &frame);
         *lane.last_rx = Instant::now();
         match frame {
             Frame::Ping => {
@@ -1650,7 +1654,7 @@ impl Inner {
                     };
                     if let Ok(mut guard) = lane.conn.lock() {
                         let _ = guard.write_frame(&refuse);
-                        self.log_frame("tx", &refuse);
+                        self.log_frame(ClusterFrameDirection::Tx, &refuse);
                         guard.drain_pending();
                     }
                     return false;
@@ -1695,7 +1699,7 @@ impl Inner {
                 }
                 if *lane.can_send {
                     let reply = Frame::LinkProbeReply { id };
-                    self.log_frame("tx", &reply);
+                    self.log_frame(ClusterFrameDirection::Tx, &reply);
                     lane.outbound.push_urgent(&reply);
                 }
                 true
@@ -1776,7 +1780,7 @@ impl Inner {
             }
         }
         if *can_send && last_ping.elapsed() >= PING_INTERVAL {
-            self.log_frame("tx", &Frame::Ping);
+            self.log_frame(ClusterFrameDirection::Tx, &Frame::Ping);
             outbound.push_urgent(&Frame::Ping);
             *last_ping = Instant::now();
         }
@@ -1796,11 +1800,16 @@ impl Inner {
         replies: std::sync::mpsc::Sender<EngineReply>,
     ) {
         let mut engine = ReplicationEngine::new(&own_id, &device_id);
+        let mut published: Vec<String> = Vec::new();
         let began = self
             .with_replication(|store| engine.begin(store, self.now_ms()))
             .unwrap_or_default();
         self.release_keys(&began, &mut engine);
         self.notify_applied(&began);
+        if engine.notes() != published.as_slice() {
+            published = engine.notes().to_vec();
+            self.record_lane_notes(&device_id, &published);
+        }
         if replies
             .send(EngineReply {
                 output: began,
@@ -1825,6 +1834,10 @@ impl Inner {
             // before this step sends or applies anything else.
             self.release_keys(&output, &mut engine);
             self.notify_applied(&output);
+            if engine.notes() != published.as_slice() {
+                published = engine.notes().to_vec();
+                self.record_lane_notes(&device_id, &published);
+            }
             if replies
                 .send(EngineReply {
                     output,
@@ -1864,7 +1877,7 @@ impl Inner {
         if in_flight.is_none() && can_send && last_probe.elapsed() >= LINK_PROBE_INTERVAL {
             *seq += 1;
             let frame = Frame::LinkProbe { id: *seq };
-            self.log_frame("tx", &frame);
+            self.log_frame(ClusterFrameDirection::Tx, &frame);
             outbound.push_urgent(&frame);
             *last_probe = Instant::now();
             *in_flight = Some((*seq, Instant::now()));
@@ -1885,7 +1898,7 @@ impl Inner {
             if !*can_send {
                 continue;
             }
-            self.log_frame("tx", &frame);
+            self.log_frame(ClusterFrameDirection::Tx, &frame);
             outbound.push_urgent(&frame);
         }
     }
@@ -1932,7 +1945,7 @@ impl Inner {
         let peer_fingerprint = sha256_hex(&peer_der);
         let frame = match conn.read_frame() {
             Ok(frame) => {
-                self.log_frame("rx", &frame);
+                self.log_frame(ClusterFrameDirection::Rx, &frame);
                 frame
             }
             Err(_) => return,
@@ -2111,7 +2124,7 @@ impl Inner {
         }
         let frame = match conn.read_frame() {
             Ok(frame) => {
-                self.log_frame("rx", &frame);
+                self.log_frame(ClusterFrameDirection::Rx, &frame);
                 frame
             }
             Err(error) => {
@@ -2215,7 +2228,7 @@ impl Inner {
             }
             let frame = match conn.read_frame() {
                 Ok(frame) => {
-                    self.log_frame("rx", &frame);
+                    self.log_frame(ClusterFrameDirection::Rx, &frame);
                     frame
                 }
                 Err(error) => {
@@ -2396,7 +2409,7 @@ impl Inner {
             intent,
         };
         let sent = conn.write_frame(&hello).is_ok();
-        self.log_frame("tx", &hello);
+        self.log_frame(ClusterFrameDirection::Tx, &hello);
         if !sent {
             return Err(DialError {
                 failure: DialFailure::Hello("hello could not be sent".to_string()),
@@ -2561,7 +2574,7 @@ impl Inner {
     /// Read one frame on the pairing link and log it as received.
     fn read_logged_frame(&self, conn: &mut TlsConn) -> Result<Frame, ReadFrameError> {
         let frame = conn.read_frame()?;
-        self.log_frame("rx", &frame);
+        self.log_frame(ClusterFrameDirection::Rx, &frame);
         Ok(frame)
     }
 
@@ -2780,7 +2793,7 @@ impl Inner {
         };
         let frame = match conn.read_frame() {
             Ok(frame) => {
-                self.log_frame("rx", &frame);
+                self.log_frame(ClusterFrameDirection::Rx, &frame);
                 frame
             }
             Err(_) => {
@@ -2867,7 +2880,7 @@ impl Inner {
                     reason: reason.word().to_string(),
                 };
                 let _ = conn.write_frame(&frame);
-                self.log_frame("tx", &frame);
+                self.log_frame(ClusterFrameDirection::Tx, &frame);
                 // Drain the peer's in-flight frames before the close so the
                 // Refuse is read instead of a RST discarding it.
                 conn.drain_pending();
@@ -2967,8 +2980,58 @@ impl Inner {
     fn frame_log(&self) -> Vec<String> {
         self.state
             .lock()
+            .map(|state| {
+                state
+                    .frames
+                    .iter()
+                    .map(|entry| format!("{}>{}", entry.direction.word(), entry.kind))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The in-memory frame trace, oldest first (issue 766).
+    fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
+        self.state
+            .lock()
             .map(|state| state.frames.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// Publish the newest lane's notes for one peer (issue 766): an empty
+    /// list clears the previous lane's notes.
+    fn record_lane_notes(&self, peer_device_id: &str, notes: &[String]) {
+        if let Ok(mut state) = self.state.lock() {
+            state
+                .lane_notes
+                .insert(peer_device_id.to_string(), notes.to_vec());
+        }
+    }
+
+    /// The per-peer replication lane notes, sorted by peer device id (issue
+    /// 766), the peer's newest lane only.
+    fn lane_notes(&self) -> Vec<ClusterLaneNotes> {
+        let Ok(state) = self.state.lock() else {
+            return Vec::new();
+        };
+        state
+            .lane_notes
+            .iter()
+            .map(|(peer_id, notes)| {
+                let peer_name = state.names.get(peer_id).cloned().unwrap_or_else(|| {
+                    if state.device.id == *peer_id {
+                        state.device.name.clone()
+                    } else {
+                        peer_id.clone()
+                    }
+                });
+                ClusterLaneNotes {
+                    peer_device_id: peer_id.clone(),
+                    peer_name,
+                    notes: notes.clone(),
+                }
+            })
+            .collect()
     }
 
     /// The cluster event log, newest first (issue 639, PLT-20, CLU-01).
@@ -3512,6 +3575,7 @@ impl ClusterService {
                 redial: HashMap::new(),
                 dialing: HashSet::new(),
                 frames: VecDeque::new(),
+                lane_notes: BTreeMap::new(),
                 events: VecDeque::new(),
                 names: HashMap::new(),
                 presence: HashMap::new(),
@@ -3593,6 +3657,18 @@ impl ClusterService {
     /// asserts on.
     pub fn frame_log(&self) -> Vec<String> {
         self.inner.frame_log()
+    }
+
+    /// The in-memory frame trace, oldest first (issue 766): direction word
+    /// and closed frame-kind word, payload-free — diagnostics export only.
+    pub fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
+        self.inner.frame_trace()
+    }
+
+    /// The per-peer replication lane notes (issue 766), sorted by peer device
+    /// id, notes oldest first — diagnostics export only.
+    pub fn lane_notes(&self) -> Vec<ClusterLaneNotes> {
+        self.inner.lane_notes()
     }
 
     /// The cluster event log, newest first (issue 639, PLT-20, CLU-01): the
@@ -3680,6 +3756,14 @@ impl ClusterServicePort for ClusterService {
 
     fn cluster_log(&self) -> Vec<ClusterLogEntry> {
         self.inner.cluster_log()
+    }
+
+    fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
+        self.inner.frame_trace()
+    }
+
+    fn lane_notes(&self) -> Vec<ClusterLaneNotes> {
+        self.inner.lane_notes()
     }
 
     /// The internal cluster link measurements for the diagnostics report
@@ -4857,5 +4941,112 @@ mod tests {
             "a non-step text is dropped entirely"
         );
         assert_eq!(closed_failure_word("   ").as_deref(), None);
+    }
+
+    fn issue766_service(name: &str) -> ClusterService {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let secrets = sb_testkit::InMemorySecrets::new();
+        let config = ClusterConfig::new(name, ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(secrets.clone()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback")
+    }
+
+    /// Issue 766: the frame trace keeps the newest 256 frames oldest first
+    /// with their direction and kind words; `frame_log()` still answers the
+    /// same `tx>Kind` strings.
+    #[test]
+    fn issue766_the_frame_trace_keeps_the_newest_256_frames_oldest_first() {
+        let service = issue766_service("LP-XPS 15");
+        assert!(service.frame_trace().is_empty());
+        assert!(service.frame_log().is_empty());
+        for index in 0..300u64 {
+            if index % 2 == 0 {
+                service
+                    .inner
+                    .log_frame(ClusterFrameDirection::Tx, &Frame::Ping);
+            } else {
+                service.inner.log_frame(
+                    ClusterFrameDirection::Rx,
+                    &Frame::LinkProbeReply { id: index },
+                );
+            }
+        }
+        let trace = service.frame_trace();
+        assert_eq!(trace.len(), 256);
+        assert_eq!(trace[0].direction, ClusterFrameDirection::Tx);
+        assert_eq!(trace[0].kind, "Ping");
+        assert_eq!(trace[255].direction, ClusterFrameDirection::Rx);
+        assert_eq!(trace[255].kind, "LinkProbeReply");
+        assert_eq!(
+            trace
+                .iter()
+                .filter(|e| e.direction == ClusterFrameDirection::Tx)
+                .count(),
+            128
+        );
+        let log = service.frame_log();
+        assert_eq!(log.len(), 256);
+        assert_eq!(log[0], "tx>Ping");
+        assert_eq!(log[255], "rx>LinkProbeReply");
+        assert_eq!(ClusterFrameDirection::Tx.word(), "tx");
+        assert_eq!(ClusterFrameDirection::Rx.word(), "rx");
+    }
+
+    /// Issue 766: the lane notes are per peer, sorted by peer device id, the
+    /// own device resolves its device name, an unknown peer falls back to its
+    /// id, and an empty list replaces the previous lane's notes.
+    #[test]
+    fn issue766_the_lane_notes_are_per_peer_sorted_and_cleared_by_a_fresh_lane() {
+        let service = issue766_service("LP-XPS 15");
+        assert!(service.lane_notes().is_empty());
+        let own_id = service.snapshot().this_device.id;
+        service
+            .inner
+            .record_lane_notes("peer-b", &["first".to_string(), "second".to_string()]);
+        service
+            .inner
+            .record_lane_notes("peer-a", &["older".to_string()]);
+        let notes = service.lane_notes();
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].peer_device_id, "peer-a");
+        assert_eq!(notes[0].peer_name, "peer-a");
+        assert_eq!(notes[0].notes, vec!["older".to_string()]);
+        assert_eq!(notes[1].peer_device_id, "peer-b");
+        assert_eq!(
+            notes[1].notes,
+            vec!["first".to_string(), "second".to_string()],
+            "oldest first"
+        );
+        service.inner.record_lane_notes("peer-b", &[]);
+        let notes = service.lane_notes();
+        assert_eq!(notes.len(), 2);
+        assert!(
+            notes
+                .iter()
+                .find(|n| n.peer_device_id == "peer-b")
+                .expect("peer-b stays listed")
+                .notes
+                .is_empty(),
+            "a fresh healthy lane clears the previous notes"
+        );
+        service
+            .inner
+            .record_lane_notes(&own_id, &["own".to_string()]);
+        let own = service
+            .lane_notes()
+            .into_iter()
+            .find(|n| n.peer_device_id == own_id)
+            .expect("the own id is listed");
+        assert_eq!(own.peer_name, "LP-XPS 15");
     }
 }

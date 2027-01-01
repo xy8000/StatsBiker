@@ -2628,6 +2628,19 @@ fn replication_a_refused_key_delete_stops_the_lane() {
         "the refused delete is not recorded as done: {:?}",
         host.secrets.deletions()
     );
+    // Issue 766: the failed lane's note is published into the service state,
+    // so it outlives the worker and reaches the diagnostics export.
+    let joiner_id = joiner.device_id();
+    assert!(
+        wait_until(2_000, || host
+            .service
+            .lane_notes()
+            .iter()
+            .any(|peer| peer.peer_device_id == joiner_id
+                && peer.notes.iter().any(|note| note.contains("key release")))),
+        "the lane's failure note is readable from the service: {:?}",
+        host.service.lane_notes()
+    );
     // Issue 764: the failed lane stops its own `Rep*` frames only — the
     // channel's keepalive keeps flowing, so the peer never sees a silent link
     // and closes it after the 5 s silence window.
@@ -2650,5 +2663,86 @@ fn replication_a_refused_key_delete_stops_the_lane() {
     assert!(
         log_later.iter().filter(|entry| *entry == "tx>Ping").count() > pings,
         "the channel keepalive keeps flowing after the lane failed: {log_later:?}"
+    );
+}
+
+/// Issue 766: the diagnostics export's two rings — the frame trace carries
+/// the pairing's `Hello`/`Accepted` exchange and the lane notes carry the
+/// payload-free conflict note of a re-recorded ride.
+#[test]
+fn issue766_the_frame_trace_and_the_conflict_note_are_readable_from_the_service() {
+    let clock = clock_at(81_000_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 38);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 38);
+    pair(&host, &joiner);
+    assert!(wait_current(&host, &joiner));
+    let joiner_id = joiner.device_id();
+    let joiner_trace = joiner.service.frame_trace();
+    assert!(
+        joiner_trace
+            .iter()
+            .any(|e| e.direction == sb_ports::ClusterFrameDirection::Tx && e.kind == "Hello"),
+        "the joiner sent its Hello: {joiner_trace:?}"
+    );
+    assert!(
+        joiner_trace
+            .iter()
+            .any(|e| e.direction == sb_ports::ClusterFrameDirection::Rx && e.kind == "Accepted"),
+        "the joiner received Accepted: {joiner_trace:?}"
+    );
+    assert!(
+        host.service
+            .frame_trace()
+            .iter()
+            .any(|e| e.direction == sb_ports::ClusterFrameDirection::Rx && e.kind == "Hello"),
+        "the host received the joiner's Hello: {:?}",
+        host.service.frame_trace()
+    );
+
+    // Same ride id, other content: the host keeps its local copy and the
+    // conflict lands in the lane notes without the payload text.
+    host.replication.write_local(
+        EntityKind::Ride,
+        "r-conflict",
+        b"host-payload",
+        &rep_hlc(&host, 81_000_001),
+    );
+    rep_write(
+        &joiner,
+        EntityKind::Ride,
+        "r-conflict",
+        b"joiner-secret-payload",
+        81_000_002,
+    );
+    assert!(
+        wait_until(6_000, || host.service.lane_notes().iter().any(|peer| {
+            peer.peer_device_id == joiner_id
+                && peer.notes.iter().any(|note| {
+                    note.contains("ride conflict on r-conflict kept local, incoming digest")
+                })
+        })),
+        "the conflict note is readable: {:?}",
+        host.service.lane_notes()
+    );
+    let notes = host.service.lane_notes();
+    assert!(
+        notes.iter().all(|peer| peer
+            .notes
+            .iter()
+            .all(|note| !note.contains("joiner-secret-payload") && !note.contains("host-payload"))),
+        "no note carries the payload text: {notes:?}"
+    );
+    // The notes outlive the worker: closing the link drops it, the published
+    // notes stay readable.
+    host.service.disconnect(&joiner_id);
+    assert!(wait_until(2_000, || !host.snapshot().link_of(&joiner_id).0));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        host.service
+            .lane_notes()
+            .iter()
+            .any(|peer| peer.peer_device_id == joiner_id),
+        "the lane notes outlive the worker: {:?}",
+        host.service.lane_notes()
     );
 }

@@ -313,6 +313,49 @@ pub struct ClusterLogEntry {
     pub reason: Option<String>,
 }
 
+/// Direction word of one traced cluster frame (issue #766).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClusterFrameDirection {
+    /// A frame this device sent.
+    Tx,
+    /// A frame this device received.
+    Rx,
+}
+
+impl ClusterFrameDirection {
+    /// The closed direction word (`tx` | `rx`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Tx => "tx",
+            Self::Rx => "rx",
+        }
+    }
+}
+
+/// One payload-free entry of the in-memory cluster frame trace (issue #766):
+/// the direction word and the closed `Frame::kind()` word. Diagnostics export
+/// only — no DTO maps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterFrameTraceEntry {
+    /// The direction the frame travelled.
+    pub direction: ClusterFrameDirection,
+    /// The closed frame-kind word (`Hello`, `Accepted`, …).
+    pub kind: String,
+}
+
+/// The replication lane notes of one peer (issue #766): the note texts of the
+/// peer's newest lane, oldest first, payload-free, at most 64. Diagnostics
+/// export only — no DTO maps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterLaneNotes {
+    /// The peer's device id.
+    pub peer_device_id: String,
+    /// The peer's display name (the device id when no name is known).
+    pub peer_name: String,
+    /// The lane's payload-free note texts, oldest first.
+    pub notes: Vec<String>,
+}
+
 /// One linked peer's cluster link measurement for the diagnostics export only
 /// (NFR-55 exception: the export file, never a DTO, a screen, a notice or a
 /// cluster-log line). Filled by the session lane's per-peer `LinkMeter` at the
@@ -1087,6 +1130,21 @@ pub trait ClusterServicePort {
     /// reason word. Read-only diagnostics; a service that records none answers
     /// empty.
     fn cluster_log(&self) -> Vec<ClusterLogEntry> {
+        Vec::new()
+    }
+
+    /// The in-memory frame trace, oldest first (issue #766): direction word
+    /// and closed frame-kind word, payload-free, at most 256 entries.
+    /// Diagnostics export only — a service that traces none answers empty.
+    fn frame_trace(&self) -> Vec<ClusterFrameTraceEntry> {
+        Vec::new()
+    }
+
+    /// The per-peer replication lane notes (issue #766), sorted by peer
+    /// device id, notes oldest first: the newest lane's payload-free note
+    /// texts, at most 64 per peer. Diagnostics export only — a service that
+    /// records none answers empty.
+    fn lane_notes(&self) -> Vec<ClusterLaneNotes> {
         Vec::new()
     }
 

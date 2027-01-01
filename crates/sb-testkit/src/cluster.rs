@@ -411,6 +411,10 @@ struct ServiceData {
     /// Issue 698: the internal cluster link measurements the fake answers for
     /// the diagnostics export.
     link_diagnostics: sb_ports::ClusterLinkDiagnostics,
+    /// Issue 766: the frame trace and lane notes the fake answers for the
+    /// diagnostics export.
+    frame_trace: Vec<sb_ports::ClusterFrameTraceEntry>,
+    lane_notes: Vec<sb_ports::ClusterLaneNotes>,
     /// Issue 734: the `complete_command` reports and `note_event` entries.
     completed_commands: Vec<(String, bool)>,
     events: Vec<(
@@ -481,6 +485,8 @@ impl FakeClusterService {
                 session_metrics: Vec::new(),
                 local_change_wakes: 0,
                 link_diagnostics: sb_ports::ClusterLinkDiagnostics::default(),
+                frame_trace: Vec::new(),
+                lane_notes: Vec::new(),
                 completed_commands: Vec::new(),
                 events: Vec::new(),
                 injected_commands: Vec::new(),
@@ -546,6 +552,22 @@ impl FakeClusterService {
     pub fn set_link_diagnostics(&self, diagnostics: sb_ports::ClusterLinkDiagnostics) {
         if let Ok(mut data) = self.data.lock() {
             data.link_diagnostics = diagnostics;
+        }
+    }
+
+    /// Issue 766: seed the frame trace the fake answers for the diagnostics
+    /// export.
+    pub fn set_frame_trace(&self, frames: Vec<sb_ports::ClusterFrameTraceEntry>) {
+        if let Ok(mut data) = self.data.lock() {
+            data.frame_trace = frames;
+        }
+    }
+
+    /// Issue 766: seed the lane notes the fake answers for the diagnostics
+    /// export.
+    pub fn set_lane_notes(&self, notes: Vec<sb_ports::ClusterLaneNotes>) {
+        if let Ok(mut data) = self.data.lock() {
+            data.lane_notes = notes;
         }
     }
 
@@ -917,6 +939,20 @@ impl ClusterServicePort for FakeClusterService {
         self.data
             .lock()
             .map(|data| data.link_diagnostics.clone())
+            .unwrap_or_default()
+    }
+
+    fn frame_trace(&self) -> Vec<sb_ports::ClusterFrameTraceEntry> {
+        self.data
+            .lock()
+            .map(|data| data.frame_trace.clone())
+            .unwrap_or_default()
+    }
+
+    fn lane_notes(&self) -> Vec<sb_ports::ClusterLaneNotes> {
+        self.data
+            .lock()
+            .map(|data| data.lane_notes.clone())
             .unwrap_or_default()
     }
 

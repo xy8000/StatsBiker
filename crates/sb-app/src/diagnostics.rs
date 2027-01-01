@@ -42,6 +42,12 @@
 //!   print. Local only, nothing uploaded; the shell edge maps it onto
 //!   `DiagnosticsDto.clusterLog` (at most `CLUSTER_LOG_VIEW_LIMIT` entries
 //!   plus the ring total).
+//! * **Frame trace and lane notes.** The caller passes the cluster service's
+//!   in-memory frame trace (oldest first, at most 256 payload-free direction +
+//!   frame-kind entries) and the per-peer replication lane notes (oldest
+//!   first, at most 64 per peer, each note clamped to 256 chars) (issue 766).
+//!   Diagnostics-export only: the report carries one `cluster_frame` entry per
+//!   frame and one `cluster_note` entry per note; no DTO maps these fields.
 //! * **Sync summary.** The existing RC-11 [`sync_status`](crate::sync_status)
 //!   while a destination is configured (its aggregate state is not
 //!   `notConfigured`), `None` otherwise. The credential record is
@@ -155,6 +161,13 @@ pub struct DiagnosticsView {
     /// One measurement per linked peer (issue 698): diagnostics-export only
     /// (NFR-55 exception).
     pub cluster_links: Vec<ClusterPeerLinkView>,
+    /// The cluster service's in-memory frame trace, oldest first (issue 766):
+    /// diagnostics-export only (NFR-55 exception) — no DTO maps these fields.
+    pub cluster_frames: Vec<sb_ports::ClusterFrameTraceEntry>,
+    /// The per-peer replication lane notes (issue 766), sorted by peer device
+    /// id: diagnostics-export only (NFR-55 exception) — no DTO maps these
+    /// fields.
+    pub cluster_notes: Vec<sb_ports::ClusterLaneNotes>,
     /// The host, build, process and startup facts the shell edge read
     /// (issue 756): platform, build commit, pid, process uptime and the shell
     /// start stage trail. Plain words only — no path, no secret, no ride data.
@@ -314,6 +327,8 @@ pub fn diagnostics(
     ignored_adverts: &[sb_ports::IgnoredAdvert],
     cluster_log: &[sb_ports::ClusterLogEntry],
     link_diagnostics: &sb_ports::ClusterLinkDiagnostics,
+    cluster_frames: &[sb_ports::ClusterFrameTraceEntry],
+    cluster_notes: &[sb_ports::ClusterLaneNotes],
     context: DiagnosticsContext,
 ) -> Result<DiagnosticsView, AppError> {
     let capabilities = capability_rows(probe.host_capabilities());
@@ -366,15 +381,19 @@ pub fn diagnostics(
         cluster_log: cluster_log.to_vec(),
         cluster_reach,
         cluster_links,
+        cluster_frames: cluster_frames.to_vec(),
+        cluster_notes: cluster_notes.to_vec(),
         context,
     })
 }
 
 /// Turn the diagnostics view into the one fact list `export_diagnostics`
 /// renders (BE-78, PLT-10, DEV-10): the build, the schema, the storage, one
-/// `capability` entry per row (five), the connection-log entry and — while a
-/// destination is configured — the `sync` entry, its four `sync_switch`
-/// entries and one `sync_queue` entry per queued ride.
+/// `capability` entry per row (five), the connection-log entry, the cluster
+/// entries (`cluster_advert`, `cluster_reach`, `cluster_link`,
+/// `cluster_event`, then `cluster_frame` and `cluster_note` — issues 514, 698,
+/// 766) and — while a destination is configured — the `sync` entry, its four
+/// `sync_switch` entries and one `sync_queue` entry per queued ride.
 ///
 /// Both export formats render this one list, so neither can omit an entry the
 /// other contains (DEV-10's parity rule). Every value is the canonical string;
@@ -555,6 +574,32 @@ pub fn report_entries(view: &DiagnosticsView) -> Vec<DiagnosticsReportEntry> {
                 ("reason", entry.reason.clone().unwrap_or_default()),
             ],
         ));
+    }
+    // The frame trace is oldest first (issue 766): one `cluster_frame` entry
+    // per traced frame, `seq` the 1-based position in the exported list.
+    for (index, frame) in view.cluster_frames.iter().enumerate() {
+        entries.push(diagnostics_report_entry(
+            "cluster_frame",
+            vec![
+                ("seq", (index + 1).to_string()),
+                ("direction", frame.direction.word().to_owned()),
+                ("kind", frame.kind.clone()),
+            ],
+        ));
+    }
+    // The lane notes per peer (issue 766): peers in the view order (sorted by
+    // device id), notes oldest first, one `cluster_note` entry per note.
+    for peer in &view.cluster_notes {
+        for note in &peer.notes {
+            entries.push(diagnostics_report_entry(
+                "cluster_note",
+                vec![
+                    ("peer_device_id", peer.peer_device_id.clone()),
+                    ("peer_name", peer.peer_name.clone()),
+                    ("note", note.clone()),
+                ],
+            ));
+        }
     }
     if let Some(sync) = &view.sync_summary {
         entries.push(diagnostics_report_entry(
@@ -741,6 +786,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -797,6 +844,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -856,6 +905,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -893,6 +944,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -931,6 +984,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -998,6 +1053,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1150,6 +1207,24 @@ mod tests {
             }),
             links,
         };
+        let cluster_frames = vec![
+            sb_ports::ClusterFrameTraceEntry {
+                direction: sb_ports::ClusterFrameDirection::Tx,
+                kind: "Hello".to_owned(),
+            },
+            sb_ports::ClusterFrameTraceEntry {
+                direction: sb_ports::ClusterFrameDirection::Rx,
+                kind: "Accepted".to_owned(),
+            },
+        ];
+        let cluster_notes = vec![sb_ports::ClusterLaneNotes {
+            peer_device_id: "dev-b".to_owned(),
+            peer_name: "Phone".to_owned(),
+            notes: vec![
+                "upsert ride ride-1792596000000: applied (digest 1a2b3c4d)".to_owned(),
+                "ride conflict on ride-1792596000000 kept local, incoming digest abcdef".to_owned(),
+            ],
+        }];
         let view = diagnostics(
             &probe(),
             "0.1.17",
@@ -1169,6 +1244,8 @@ mod tests {
             &[],
             &cluster_log,
             &link_diagnostics,
+            &cluster_frames,
+            &cluster_notes,
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1262,6 +1339,71 @@ mod tests {
                 ("reason", "weight_election".to_owned()),
             ]
         );
+        // Issue 766: the frame trace is oldest first with 1-based seq, one
+        // `cluster_frame` per frame, after the cluster events and before the
+        // lane notes; the notes are one `cluster_note` per note, oldest first.
+        let frames: Vec<&DiagnosticsReportEntry> = entries
+            .iter()
+            .filter(|entry| entry.entry == "cluster_frame")
+            .collect();
+        assert_eq!(frames.len(), 2, "one cluster_frame per traced frame");
+        assert_eq!(
+            frames[0].fields,
+            vec![
+                ("seq", "1".to_owned()),
+                ("direction", "tx".to_owned()),
+                ("kind", "Hello".to_owned()),
+            ]
+        );
+        assert_eq!(
+            frames[1].fields,
+            vec![
+                ("seq", "2".to_owned()),
+                ("direction", "rx".to_owned()),
+                ("kind", "Accepted".to_owned()),
+            ]
+        );
+        let notes: Vec<&DiagnosticsReportEntry> = entries
+            .iter()
+            .filter(|entry| entry.entry == "cluster_note")
+            .collect();
+        assert_eq!(notes.len(), 2, "one cluster_note per note");
+        assert_eq!(
+            notes[0].fields,
+            vec![
+                ("peer_device_id", "dev-b".to_owned()),
+                ("peer_name", "Phone".to_owned()),
+                (
+                    "note",
+                    "upsert ride ride-1792596000000: applied (digest 1a2b3c4d)".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            notes[1].fields,
+            vec![
+                ("peer_device_id", "dev-b".to_owned()),
+                ("peer_name", "Phone".to_owned()),
+                (
+                    "note",
+                    "ride conflict on ride-1792596000000 kept local, incoming digest abcdef"
+                        .to_owned()
+                ),
+            ]
+        );
+        let position = |word: &str| {
+            entries
+                .iter()
+                .position(|entry| entry.entry == word)
+                .unwrap_or_else(|| panic!("a {word} entry"))
+        };
+        assert!(
+            position("cluster_event") < position("cluster_frame")
+                && position("cluster_frame") < position("cluster_note")
+                && position("cluster_note") < position("cluster_event") + entries.len(),
+            "cluster_frame and cluster_note follow cluster_event in order"
+        );
+
         // No cluster service, no cluster log: none of the three entry words.
         let empty = diagnostics(
             &probe(),
@@ -1282,6 +1424,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1289,7 +1433,13 @@ mod tests {
             .into_iter()
             .map(|entry| entry.entry.to_owned())
             .collect();
-        for word in ["cluster_reach", "cluster_link", "cluster_event"] {
+        for word in [
+            "cluster_reach",
+            "cluster_link",
+            "cluster_event",
+            "cluster_frame",
+            "cluster_note",
+        ] {
             assert!(
                 !words.iter().any(|entry| entry == word),
                 "no {word} without cluster measurements"
@@ -1373,6 +1523,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1458,6 +1610,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect_err("the refusing schema fails the read");
@@ -1498,6 +1652,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1554,6 +1710,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1624,6 +1782,8 @@ mod tests {
             &ignored,
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect("the diagnostics read answers");
@@ -1698,6 +1858,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             DiagnosticsContext::default(),
         )
         .expect_err("the refusing port fails the read");
@@ -1764,6 +1926,8 @@ mod tests {
             &[],
             &[],
             &sb_ports::ClusterLinkDiagnostics::default(),
+            &[],
+            &[],
             context,
         )
         .expect("the diagnostics read answers");
