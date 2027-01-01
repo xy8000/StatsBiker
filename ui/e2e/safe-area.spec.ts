@@ -167,11 +167,14 @@ test("Workouts: the tab bar fills the gesture band and its slots clear it (ISSUE
   await assertNoViolations(page, "safe-area: workouts with insets");
 });
 
-test("a full-height screen keeps its footer above the gesture band and no document scroll", async ({
+// issue 736: `cluster-empty` (the `no session` state, two-line caption) is the
+// tight case at the inset viewport — design §5/§7 named it; run both fixtures.
+for (const fixture of ["default", "cluster-empty"] as const) {
+test(`a full-height screen keeps its footer above the gesture band and no document scroll (${fixture})`, async ({
   page
 }) => {
   await page.setViewportSize(PHONE);
-  await page.goto("/?route=preRide&fixture=default");
+  await page.goto(`/?route=preRide&fixture=${fixture}`);
   const screen = page.locator("sb-screen-pre-ride-check");
   await expect(screen).toBeVisible();
   const go = screen.locator(".sb-screen-pre-ride-check__footer > sb-button-primary");
@@ -201,8 +204,18 @@ test("a full-height screen keeps its footer above the gesture band and no docume
   expect(await boxBottom(page, footer)).toBeCloseTo(PHONE.height, 0);
   expect(await barOwnsBottomEdge(page, footer)).toBe(true);
   expect(await controlsBottom(page, footer)).toBeLessThanOrEqual(PHONE.height - INSET_BOTTOM);
-  await assertNoViolations(page, "safe-area: ready to ride with insets");
+  // issue 736 ack: the CLUSTER section's last line must end above the pinned
+  // footer (previously the body bottom painted under it in the no-session state).
+  if (fixture === "cluster-empty") {
+    const cluster = ".sb-screen-pre-ride-check__cluster";
+    await expect(
+      page.locator(`${cluster} .sb-screen-pre-ride-check__cluster-caption`)
+    ).toBeVisible();
+    expect(await boxBottom(page, cluster)).toBeLessThanOrEqual(await boxTop(page, footer));
+  }
+  await assertNoViolations(page, `safe-area: ready to ride with insets (${fixture})`);
 });
+}
 
 // ---- ISSUE-438: the compact footer bar is pinned to the screen bottom ------
 //

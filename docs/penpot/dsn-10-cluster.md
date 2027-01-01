@@ -513,7 +513,7 @@ a background interval of ~5 s instead of settling after 3 s (operator finding F2
   (`CLUSTER_POLL_MS`) renews the look when the interval has passed. No manual Scan button.
 - **Visibility rule**: the status line shows the shared spinner and the word `Scanning` while
   `discovery` is `scanning` and `nearby` is empty — with the always-on look that is the whole
-  time until a peer appears; the unchanged `No other StatsBiker device on this local network yet.` shows
+  time until a peer appears; the quiet `No other device on this local network yet.` shows
   only if the core reports `settled` (the look was not refreshed for an interval); found rows
   win.
 - **Status line** (`.sb-screen-cluster__scan`, issue 499): in the slot of the empty note —
@@ -579,7 +579,8 @@ of the device itself, not the name of the network.
   length as the 2026-12-15 wording, so the 1-line measurement at 390 and the 2-line fit at 320
   above are unchanged).
 - `screens.cluster.loading`: `Looking for devices on this local network…`.
-- `screens.cluster.emptyNearby`: `No other StatsBiker device on this local network yet.`.
+- `screens.cluster.emptyNearby`: `No other device on this local network yet.` (271.9 px at 13/400
+  in the 326 px row-content box at 390, one 18 px line beside `Scanning`).
 - `screens.cluster.trust.lan`: `No server, no account, no internet — both devices are on the
   same local network.`.
 
@@ -794,6 +795,27 @@ bordered `type.label` 12/600 chip with `data-held` (`false` → warning border) 
   rest of the check and the footer bars are unchanged (details in `ui/README.md`).
 - No frame redrawn — Penpot is paused since 2026-12-20; this record is the source.
 
+## 2026-12-31 — one row box for the cluster lists (issue 727)
+
+Every Cluster list row — device wide, device phone, lease, remembered — now shares one box:
+`padding-block: var(--space-2)` (8/8), `padding-inline: var(--space-4)` (16, style-guide §4
+"list row inset 16"), a 1 px `--color-border-subtle` divider on the row's bottom edge
+(`DeviceRow` precedent), min-block-size 56 wide / 64 compact. An action row grows by its density
+control only (44 wide → 61, 56 compact → 73). The wide caption row carries the same 16 px inline
+inset; the lease caption and wide lease row use the device tables' 16 px column gap; the empty /
+scan / row-failure / session-empty lines take the 16 px inset; the compact row-action padding
+override (8 px) is removed so the contract button keeps its master 16 px padding at both
+densities. The `Remembered` list sits on the shared `.sb-table-surface` block like the other
+three lists, and each table card now ends on its last row's bottom edge (the contract `__rule`
+is hidden in the lists, the row host draws the divider — recorded conflict; the phone list grid
+areas drop the rule row). No Penpot frame is redrawn — Penpot is paused since 2026-12-20; this
+record is the source.
+- The 16 px inset made the old 53-char empty note (342.1 px) wrap to 52 px in the 326 px compact
+  box and broke the issue 499 switch by 18 px → the copy drops the redundant `StatsBiker` (the app's
+  own Cluster screen, title `Cluster`, subtitle `on local network · no server, no internet`);
+  `local network` is kept per the 2026-12-28 issue 516 record. The "No layout shift" bullet stands
+  unchanged: both notes are one 18 px line, 34 px box, at 390.
+
 ## 2026-12-31 (issue 736) — the pre-ride cluster is a CLUSTER section below the devices
 
 The one-line cluster state moves below the devices section and gains its own overline, a tone
@@ -815,10 +837,15 @@ paused since 2026-12-20).
   (`synced` success; `no quorum`/`reconnecting`/`degraded` warning; `error` danger; else
   neutral). The section carries `data-tone` beside `data-status`; the Cluster head's dot
   selectors switch to `data-tone` from the same helper (visual-neutral, one table).
-- **Boxes (measured 390 × 844 / 1440 × 900):** compact `default` cluster 621–675 (80 px clear
-  of the footer at 755), `cluster-empty` 621–709 (46 px clear), document 844; with the safe-area
-  insets (32 top + 24 bottom → 788 usable) the 16 px body gap lands cluster 653–707 and
-  document 844 (no scroll); wide `default`
+- **Boxes (measured 390 × 844 / 1440 × 900; remeasured after issue 737's 48 px device rows):**
+  compact `default` cluster 597–651 (104 px clear of the footer at 755), `cluster-empty` 597–685
+  (70 px clear; the two-line caption ends at 685), document 844; with the safe-area insets
+  (32 top + 24 bottom → 788 usable) compact `default` cluster 629–683 and `cluster-empty`
+  629–717 (caption bottom 717, 14 px clear of the pinned footer bar at 731), document 844
+  (no scroll) on both. The `no session` state is the tight case: the 8 px compact body bottom
+  padding is what makes it fit — with the 24 px padding the body was 637 px in the 627 px frame
+  (document 854, 10 px scroll, body bottom 741 under the footer); the footer pins unchanged;
+  wide `default`
   card 484–572 (88 px, grid 104–572), `cluster-empty` card 484–588 (104 px, grid 104–588),
   `reconnecting` card 484–592 (108 px). The `reconnecting` chip wraps to its own line at 390
   (row 46, section 621–695 without insets).
