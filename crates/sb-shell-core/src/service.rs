@@ -4343,7 +4343,7 @@ impl Shell {
         stage: &dyn Fn(&str),
     ) -> Result<Self, ErrorDto> {
         let runtime = wire_with_stage(data_dir, stage).map_err(port_error)?;
-        Self::build_with_stage(
+        Self::build(
             runtime,
             TICK_PERIOD,
             true,
@@ -4381,6 +4381,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4412,6 +4413,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4439,6 +4441,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4466,6 +4469,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4493,6 +4497,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4519,6 +4524,7 @@ impl Shell {
             Some(app_exit),
             None,
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4546,6 +4552,7 @@ impl Shell {
             None,
             Some(document_write),
             ClusterSource::Unavailable,
+            &|_| {},
         )
     }
 
@@ -4572,6 +4579,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Service(cluster),
+            &|_| {},
         )
     }
 
@@ -4602,6 +4610,7 @@ impl Shell {
             None,
             None,
             cluster.map_or(ClusterSource::Unavailable, ClusterSource::Service),
+            &|_| {},
         )
     }
 
@@ -4623,38 +4632,6 @@ impl Shell {
 
     #[allow(clippy::too_many_arguments)]
     fn build(
-        runtime: Runtime,
-        tick_period: Duration,
-        poller: bool,
-        start_sync_runner: bool,
-        upload: Option<Box<dyn UploadPort + Send>>,
-        recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
-        live_notification: Option<Arc<dyn LiveNotificationPort + Send + Sync>>,
-        screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
-        error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
-        app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
-        document_write: Option<Arc<dyn DocumentWritePort + Send + Sync>>,
-        cluster: ClusterSource,
-    ) -> Result<Self, ErrorDto> {
-        Self::build_with_stage(
-            runtime,
-            tick_period,
-            poller,
-            start_sync_runner,
-            upload,
-            recording,
-            live_notification,
-            screen_awake,
-            error_reports,
-            app_exit,
-            document_write,
-            cluster,
-            &|_| {},
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn build_with_stage(
         runtime: Runtime,
         tick_period: Duration,
         poller: bool,
@@ -7052,6 +7029,7 @@ mod tests {
             None,
             None,
             super::ClusterSource::Retry(opener),
+            &|_| {},
         )
         .expect("the shell opens")
     }
