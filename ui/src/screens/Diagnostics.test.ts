@@ -36,6 +36,7 @@ import {
   clusterLogEventWord,
   clusterLogLineText,
   clusterLogReasonWord,
+  clusterLogStateWord,
   clusterLogTotal,
   diagnosticsClusterLogText,
   diagnosticsConnectionLogDate,
@@ -1099,6 +1100,12 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
     expect(clusterLogEventWord("sessionAdopted")).toBe("session adopted");
     expect(clusterLogEventWord("leaderChanged")).toBe("leader changed");
     expect(clusterLogEventWord("joinRefused")).toBe("join refused");
+    expect(clusterLogEventWord("sessionFault")).toBe("session fault");
+    expect(clusterLogEventWord("pairingStarted")).toBe("pairing started");
+    expect(clusterLogEventWord("pairingCodeRejected")).toBe("pairing code rejected");
+    expect(clusterLogEventWord("sessionQuorum")).toBe("session quorum");
+    expect(clusterLogEventWord("sessionMember")).toBe("session member");
+    expect(clusterLogEventWord("sessionPermit")).toBe("session permit");
     expect(clusterLogEventWord("mystery")).toBe("mystery");
     const entries = log.entries;
     expect(clusterLogLineText(entries[0]!)).toBe(
@@ -1152,7 +1159,14 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
       ["protocol version", "protocol version"],
       ["data version", "data version"],
       ["code expired", "code expired"],
-      ["code cancelled", "code cancelled"]
+      ["code cancelled", "code cancelled"],
+      ["no link", "no link"],
+      ["not converged", "not converged"],
+      ["blocked", "blocked"],
+      ["wrong code", "wrong code"],
+      ["no quorum", "no quorum"],
+      ["not permitted", "not permitted"],
+      ["no permit", "no permit"]
     ];
     for (const [machine, copy] of causes) {
       expect(clusterLogReasonWord(machine)).toBe(copy);
@@ -1191,6 +1205,66 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
     );
   });
 
+  it("prints the state word and the cause of every entry with the detail tail (issue 738)", () => {
+    const at = clock(1797445320000);
+    const states: Array<[string, string]> = [
+      ["synced", "synced"],
+      ["syncing", "syncing"],
+      ["degraded", "degraded"],
+      ["error", "error"],
+      ["held", "held"],
+      ["lost", "lost"],
+      ["joined", "joined"],
+      ["left", "left"],
+      ["granted", "granted"],
+      ["renewed", "renewed"],
+      ["refused", "refused"],
+      ["failed", "failed"],
+      ["released", "released"]
+    ];
+    for (const [machine, copy] of states) {
+      expect(clusterLogStateWord(machine)).toBe(copy);
+    }
+    expect(clusterLogStateWord("mystery")).toBe("mystery");
+    expect(clusterLogStateWord(null)).toBe("");
+    expect(clusterLogStateWord("  held  ")).toBe("held");
+    // The detail tail after the first `, ` stays verbatim beside the mapped head.
+    expect(clusterLogReasonWord("keepalive silence, last seen 6 s ago")).toBe(
+      "keepalive silence, last seen 6 s ago"
+    );
+    expect(clusterLogReasonWord("wrong code, 9 attempts left")).toBe(
+      "wrong code, 9 attempts left"
+    );
+    expect(clusterLogReasonWord("refused: protocol version, attempt 2")).toBe(
+      "refused: protocol version, attempt 2"
+    );
+    expect(clusterLogReasonWord("no link, pending 3, converged 42 s ago")).toBe(
+      "no link, pending 3, converged 42 s ago"
+    );
+    const line = (
+      kind: string,
+      state: string | null,
+      reason: string | null,
+      device = "Pixel 8"
+    ): string =>
+      clusterLogLineText({ atMs: 1797445320000, kind, deviceName: device, state, reason });
+    expect(line("syncState", "degraded", "no link, never converged")).toBe(
+      `${at} · sync · Pixel 8 · degraded · no link, never converged`
+    );
+    expect(line("sessionPermit", "granted", "Kickr 1234, fence 7", "ThinkPad")).toBe(
+      `${at} · session permit · ThinkPad · granted · Kickr 1234, fence 7`
+    );
+    expect(line("sessionQuorum", "held", "members 2 of 2", "ThinkPad")).toBe(
+      `${at} · session quorum · ThinkPad · held · members 2 of 2`
+    );
+    expect(line("pairingCodeRejected", null, "wrong code, 9 attempts left")).toBe(
+      `${at} · pairing code rejected · Pixel 8 · wrong code, 9 attempts left`
+    );
+    expect(line("sessionFault", null, "panic")).toBe(
+      `${at} · session fault · Pixel 8 · panic`
+    );
+  });
+
   it("names a catalogue reason row for every contract cause word (issue 670)", () => {
     const words = [
       "paired",
@@ -1215,7 +1289,14 @@ describe("diagnostics screen — cluster log (issue 639, PLT-20, CLU-01)", () =>
       "protocol version",
       "data version",
       "code expired",
-      "code cancelled"
+      "code cancelled",
+      "no link",
+      "not converged",
+      "blocked",
+      "wrong code",
+      "no quorum",
+      "not permitted",
+      "no permit"
     ];
     const reasons = strings.screens.diagnostics.clusterLog.reasons as Record<string, string>;
     const names = words.map((word) => {
