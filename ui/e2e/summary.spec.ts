@@ -396,7 +396,7 @@ test("the power curve card renders directly under the ride graph with the raised
   expect(cardStyle.radius).toBe("8px");
 
   // The plot: 342 x 164 (the ride graph's compact height), one canvas, two axes
-  // (x Duration + Power (W)) — no third axis, no second trace.
+  // (x Duration + Power (W)), two traces (Ride + Max).
   const plot = block.locator(".sb-screen-summary__power-plot");
   await expect(plot).toHaveAttribute("role", "img");
   await expect(plot).toHaveAttribute("aria-label", "Power curve");
