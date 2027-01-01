@@ -11,7 +11,7 @@
 //   - the Settings Diagnostics card is the entry in both widths and back
 //     returns to Settings (the NFR-63 six-width gate runs in smoke.spec.ts).
 //
-// The harness sits outside ui/src, so the token lint does not scan it — it
+// Issue 738 adds the cluster-log dialog check below. The harness sits outside ui/src, so the token lint does not scan it — it
 // still carries no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
@@ -250,5 +250,41 @@ test("the Settings Diagnostics card opens the screen in both widths and back ret
   await page.locator("sb-laptop-shell .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
 
+  expect(errors).toEqual([]);
+});
+
+// Issue 738: the cluster-log dialog at 390 px prints the fixture entries
+// exactly (one line per entry, newest first), wraps without horizontal
+// overflow and closes with the single Close button.
+test("compact 390: the cluster log dialog lists the fixture entries without overflow", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=diagnostics&fixture=default");
+
+  const screen = page.locator("sb-screen-diagnostics");
+  await expect(screen).toBeVisible();
+  await screen.locator('[data-kind="clusterLog"]').click();
+
+  const shell = screen.locator(".sb-screen-diagnostics__cluster-log-shell");
+  await expect(shell).toBeVisible();
+  const lines = shell.locator(".sb-screen-diagnostics__cluster-log-line");
+  await expect(lines).toHaveCount(3);
+  await expect(lines.nth(0)).toHaveText(/^\d{2}:\d{2}:\d{2} · sync · Pixel 8 · synced$/);
+  await expect(lines.nth(1)).toHaveText(
+    /^\d{2}:\d{2}:\d{2} · pairing refused · ThinkPad · not in the trust list$/
+  );
+  await expect(lines.nth(2)).toHaveText(/^\d{2}:\d{2}:\d{2} · paired · Pixel 8$/);
+  const overflow = await shell.evaluate((element) => {
+    const list = element.querySelector(".sb-screen-diagnostics__cluster-log-list");
+    if (list === null) throw new Error("missing cluster-log list");
+    return list.scrollWidth - list.clientWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(0);
+  await assertNoViolations(page, "diagnostics cluster log 390");
+
+  await shell.locator("sb-dialog-form sb-button-primary").click();
+  await expect(shell).toHaveCount(0);
   expect(errors).toEqual([]);
 });

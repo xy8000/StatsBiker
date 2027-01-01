@@ -2326,7 +2326,9 @@ atMs: number,
 /**
  * `linkRestored` | `linkLost` | `paired` | `pairingRefused` | `unpaired`
  * | `syncState` | `dialFailed` | `sessionFormed` | `sessionAdopted` |
- * `leaderChanged` | `joinRefused` | `sessionFault`.
+ * `leaderChanged` | `joinRefused` | `sessionFault` | `pairingStarted` |
+ * `pairingCodeRejected` | `sessionQuorum` | `sessionMember` |
+ * `sessionPermit`.
  */
 kind: string, 
 /**
@@ -2334,15 +2336,22 @@ kind: string,
  */
 deviceName: string, 
 /**
- * The cluster-state word of a `syncState` event (`synced` | `syncing` |
- * `degraded` | `error`); `null` otherwise.
+ * The state word where the event carries one: the CLU-23 word of a
+ * `syncState` event (`synced` | `syncing` | `degraded` | `error`), the
+ * quorum word of a `sessionQuorum` event (`held` | `lost`), the
+ * membership word of a `sessionMember` event (`joined` | `left`) or the
+ * permit word of a `sessionPermit` event (`granted` | `renewed` |
+ * `refused` | `failed` | `released`); `null` otherwise.
  */
 state: string | null, 
 /**
  * The cause word of the event where it applies (issue 670): the
  * link-lost cause, the link-restored origin, the dial failure, the
  * leader-change basis, the refusal word of a `pairingRefused` or
- * `joinRefused` event; `null` otherwise.
+ * `joinRefused` event; may carry a detail tail after `, ` (the attempt
+ * count, the last-seen age, the sync pending count and convergence age,
+ * the quorum census, the member role or the permit peripheral and
+ * detail). `null` where the kind names no cause.
  */
 reason: string | null, };
 

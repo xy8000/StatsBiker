@@ -724,7 +724,8 @@ undrawn (Penpot is paused) and this record is the source.
 - **#638 (short id only on a name collision) — kept.** Collisions are computed over the union of
   both device lists (exact, trimmed, no case fold); remembered rows carry no short id.
 - **#639 (Diagnostics cluster log) — unchanged.** It keeps the per-peer replication detail the
-  Cluster screen no longer shows.
+  Cluster screen no longer shows. Issue 738 enriches the log's entries (new kinds, causes and
+  detail tails); the Diagnostics decision itself is unchanged.
 - **Copy:** `screens.cluster.sections` `members` / `notInCluster` / `remembered` (replacing
   `sections.devices`), `status.noSession` / `status.noSessionLine` (replacing `session.empty`),
   `words.priority` / `words.rememberedBy` for the Remembered row meta; `columns.state`,
