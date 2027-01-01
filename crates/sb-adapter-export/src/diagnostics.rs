@@ -326,6 +326,36 @@ mod tests {
         }
     }
 
+    /// Issue 764 Card 2: the exported JSON carries a blocked lane's failure
+    /// cause in the `cluster_event` reason field verbatim.
+    #[test]
+    fn the_json_report_carries_a_blocked_sync_state_cause() {
+        let entries = vec![diagnostics_report_entry(
+            "cluster_event",
+            vec![
+                ("at_ms", "1500".to_owned()),
+                ("kind", "syncState".to_owned()),
+                ("device_name", "Phone".to_owned()),
+                ("state", "error".to_owned()),
+                (
+                    "reason",
+                    "blocked: seed: store, pending 38, never converged".to_owned(),
+                ),
+            ],
+        )];
+        let json = to_json(&entries);
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(value["entries"][0]["entry"], "cluster_event");
+        assert_eq!(value["entries"][0]["fields"]["kind"], "syncState");
+        assert_eq!(value["entries"][0]["fields"]["state"], "error");
+        assert_eq!(
+            value["entries"][0]["fields"]["reason"],
+            "blocked: seed: store, pending 38, never converged"
+        );
+        let text = to_text(&entries);
+        assert!(text.contains("reason=blocked: seed: store, pending 38, never converged"));
+    }
+
     #[test]
     fn the_json_report_carries_the_same_entries_as_the_text_report() {
         let json = to_json(&sample());

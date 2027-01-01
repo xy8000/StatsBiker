@@ -118,6 +118,13 @@
   "clusterLog": {
     "entries": [
       {
+        "atMs": 1797445465000,
+        "kind": "syncState",
+        "deviceName": "Pixel 8",
+        "state": "error",
+        "reason": "blocked: seed: store, pending 38, never converged"
+      },
+      {
         "atMs": 1797445460000,
         "kind": "linkLost",
         "deviceName": "Pixel 8",
@@ -160,6 +167,6 @@
         "reason": null
       }
     ],
-    "total": 6
+    "total": 7
   }
 }

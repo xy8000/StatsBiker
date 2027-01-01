@@ -103,10 +103,12 @@ pub struct ClusterLogEntryDto {
     /// The cause word of the event where it applies (issue 670): the
     /// link-lost cause, the link-restored origin, the dial failure, the
     /// leader-change basis, the refusal word of a `pairingRefused` or
-    /// `joinRefused` event; may carry a detail tail after `, ` (the attempt
-    /// count, the last-seen age, the sync pending count and convergence age,
-    /// the quorum census, the member role or the permit peripheral and
-    /// detail). `null` where the kind names no cause.
+    /// `joinRefused` event, and (issue 764) the failing step of a blocked
+    /// replication lane with the short store word after `: ` (`blocked: seed:
+    /// store`); may carry a detail tail after `, ` (the attempt count, the
+    /// last-seen age, the sync pending count and convergence age, the quorum
+    /// census, the member role or the permit peripheral and detail). `null`
+    /// where the kind names no cause.
     pub reason: Option<String>,
 }
 

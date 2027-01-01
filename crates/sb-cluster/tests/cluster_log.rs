@@ -16,8 +16,10 @@ use sb_cluster::transport::{TlsConn, generate_device_certificate};
 use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
-    ClusterLogEntry, ClusterLogKind, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
-    ClusterTrustStorePort, PeerAdvert, RefusalReason, ThisDevice, TrustedPeer, short_id,
+    ApplyOutcome, ChangeOp, ClusterLogEntry, ClusterLogKind, ClusterPlatform,
+    ClusterReplicationStorePort, ClusterServicePort, ClusterTransportKind, ClusterTrustStorePort,
+    EntityKind, Hlc, KindDigest, LinkRecord, PeerAdvert, PeerCursor, PortError, RefusalReason,
+    RepChange, ReplicatedRecord, ThisDevice, TrustedPeer, short_id,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -38,6 +40,22 @@ fn node_with(id: &str, name: &str, platform: ClusterPlatform) -> Node {
 }
 
 fn node_with_clock(id: &str, name: &str, platform: ClusterPlatform, clock: Arc<StepClock>) -> Node {
+    node_with_store(
+        id,
+        name,
+        platform,
+        clock,
+        Box::new(InMemoryClusterReplication::new()),
+    )
+}
+
+fn node_with_store(
+    id: &str,
+    name: &str,
+    platform: ClusterPlatform,
+    clock: Arc<StepClock>,
+    replication: Box<dyn ClusterReplicationStorePort + Send>,
+) -> Node {
     let mut trust = InMemoryClusterTrust::new();
     trust
         .save_self_identity(&ThisDevice {
@@ -57,7 +75,7 @@ fn node_with_clock(id: &str, name: &str, platform: ClusterPlatform, clock: Arc<S
         Box::new(trust),
         Box::new(InMemorySecrets::new()),
         Box::new(discovery.clone()),
-        Box::new(InMemoryClusterReplication::new()),
+        replication,
         clock.clone(),
     )
     .expect("cluster service opens on loopback");
@@ -65,6 +83,102 @@ fn node_with_clock(id: &str, name: &str, platform: ClusterPlatform, clock: Arc<S
         service,
         discovery,
         id: id.to_string(),
+    }
+}
+
+/// A store whose first step always fails (#764 Card 2): `seed_missing_meta`
+/// answers `PortError::Store` with a sensitive-looking text that must never
+/// reach the cluster log — only the closed `seed: store` word may.
+struct SeedFailStore {
+    inner: InMemoryClusterReplication,
+}
+
+impl ClusterReplicationStorePort for SeedFailStore {
+    fn seed_missing_meta(&mut self, _device_id: &str) -> Result<u32, PortError> {
+        Err(PortError::Store(
+            "seed failed: SECRET PAYLOAD /home/phone/rides.db".to_string(),
+        ))
+    }
+
+    fn changes_after(&self, seq: u64) -> Result<Vec<RepChange>, PortError> {
+        self.inner.changes_after(seq)
+    }
+
+    fn record_for(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<ReplicatedRecord>, PortError> {
+        self.inner.record_for(kind, entity_id)
+    }
+
+    fn local_value_of(
+        &self,
+        kind: EntityKind,
+        entity_id: &str,
+    ) -> Result<Option<String>, PortError> {
+        self.inner.local_value_of(kind, entity_id)
+    }
+
+    fn apply_remote(
+        &mut self,
+        record: &ReplicatedRecord,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner.apply_remote(record, own_device_id, now_ms)
+    }
+
+    fn apply_remote_delete(
+        &mut self,
+        change: &RepChange,
+        own_device_id: &str,
+        now_ms: i64,
+    ) -> Result<ApplyOutcome, PortError> {
+        self.inner
+            .apply_remote_delete(change, own_device_id, now_ms)
+    }
+
+    fn record_local_change(
+        &mut self,
+        kind: EntityKind,
+        entity_id: &str,
+        hlc: &Hlc,
+        op: ChangeOp,
+    ) -> Result<u64, PortError> {
+        self.inner.record_local_change(kind, entity_id, hlc, op)
+    }
+
+    fn cursors(&self) -> Result<Vec<PeerCursor>, PortError> {
+        self.inner.cursors()
+    }
+
+    fn save_cursor(&mut self, cursor: &PeerCursor) -> Result<(), PortError> {
+        self.inner.save_cursor(cursor)
+    }
+
+    fn pending_count(&self, peer_acked_local_seq: u64) -> Result<u32, PortError> {
+        self.inner.pending_count(peer_acked_local_seq)
+    }
+
+    fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        self.inner.digest(kind)
+    }
+
+    fn link_record(&self, destination: &str) -> Result<Option<LinkRecord>, PortError> {
+        self.inner.link_record(destination)
+    }
+
+    fn link_records(&self) -> Result<Vec<LinkRecord>, PortError> {
+        self.inner.link_records()
+    }
+
+    fn links_to_release(&self, own_device_id: &str) -> Result<Vec<String>, PortError> {
+        self.inner.links_to_release(own_device_id)
+    }
+
+    fn release_link_destination(&mut self, destination: &str) -> Result<(), PortError> {
+        self.inner.release_link_destination(destination)
     }
 }
 
@@ -985,4 +1099,56 @@ fn issue738_a_cancelled_or_expired_pairing_window_is_logged() {
         })
         .expect("an expired pairing window is logged");
     assert_eq!(expired.device_name, "LP-XPS 15");
+}
+
+/// Issue 764 Card 2: a lane that fails in `begin()` names its cause in the
+/// cluster log — a `syncState` `error` line carries the bounded, payload-free
+/// step word (`seed: store`) and never the store error text.
+#[test]
+fn issue764_a_seed_failing_store_logs_sync_state_error_naming_the_step() {
+    let host = node_with(ONE, "LP-XPS 15", ClusterPlatform::Laptop);
+    let joiner = node_with_store(
+        TWO,
+        "Pixel 8",
+        ClusterPlatform::Phone,
+        Arc::new(StepClock::new(2_000_000)),
+        Box::new(SeedFailStore {
+            inner: InMemoryClusterReplication::new(),
+        }),
+    );
+    let _ = pair(&host, &joiner);
+    assert!(
+        wait_until(3_000, || {
+            joiner.log().iter().any(|entry| {
+                entry.kind == ClusterLogKind::SyncState
+                    && entry.state.as_deref() == Some("error")
+                    && entry
+                        .reason
+                        .as_deref()
+                        .is_some_and(|reason| reason.contains("seed: store"))
+            })
+        }),
+        "a syncState error line names the failing seed step: {:?}",
+        joiner.log()
+    );
+    let log = joiner.log();
+    let failed = log
+        .iter()
+        .find(|entry| {
+            entry.kind == ClusterLogKind::SyncState && entry.state.as_deref() == Some("error")
+        })
+        .expect("the blocked syncState entry exists");
+    assert_eq!(failed.device_name, "LP-XPS 15");
+    assert_eq!(
+        failed.reason.as_deref(),
+        Some("blocked: seed: store, never converged")
+    );
+    for entry in &log {
+        if let Some(reason) = &entry.reason {
+            assert!(
+                !reason.contains("SECRET PAYLOAD") && !reason.contains("rides.db"),
+                "store error text never reaches the cluster log: {reason}"
+            );
+        }
+    }
 }

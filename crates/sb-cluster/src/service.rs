@@ -318,9 +318,14 @@ struct ServiceState {
     /// The debounced presence last observed per device (the snapshot records
     /// one `linkRestored` / `linkLost` entry per change).
     presence: HashMap<String, bool>,
-    /// The CLU-23 cluster-state word last observed per paired device; the
-    /// first observation only seeds, every later change records `syncState`.
-    sync_states: HashMap<String, &'static str>,
+    /// The CLU-23 cluster-state word last observed per paired device and the
+    /// bounded failure word of its blocked lane (#764); a change of either
+    /// records a `syncState` entry.
+    sync_states: HashMap<String, (&'static str, Option<String>)>,
+    /// The bounded, payload-free failure word of the newest replication lane
+    /// per peer (`seed: store`, `chunk`, `key release`, #764); removed when a
+    /// fresh lane reports no failure.
+    replication_failures: HashMap<String, String>,
     /// Issue 670: the cause word of the last link loss per device — the
     /// `linkLost` entry that the next presence transition records carries it.
     link_lost_reasons: HashMap<String, String>,
@@ -572,6 +577,27 @@ impl Inner {
         }
     }
 
+    /// Keep the bounded, payload-free failure word of one peer's newest
+    /// replication lane (#764): a `None` from a fresh healthy lane clears the
+    /// previous word; a word outside the closed vocabulary is reduced to its
+    /// step or dropped (`closed_failure_word`).
+    fn record_replication_failure(&self, device_id: &str, failure: Option<&str>) {
+        let word = failure.and_then(closed_failure_word);
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        match word {
+            Some(word) => {
+                state
+                    .replication_failures
+                    .insert(device_id.to_string(), word);
+            }
+            None => {
+                state.replication_failures.remove(device_id);
+            }
+        }
+    }
+
     /// Record one `syncState` entry per CLU-23 word of a paired peer (issue
     /// 639, PLT-20, CLU-23): blocked → `error`, stale → `degraded`, pending →
     /// `syncing`, current → `synced`. Issue 738: the first observation is
@@ -584,11 +610,17 @@ impl Inner {
     ) {
         for row in replication {
             let word = sync_state_word(row.state);
-            let previous = state.sync_states.get(&row.device_id).copied();
-            if previous == Some(word) {
+            // Issue 764: a blocked cursor names the failing step of its lane
+            // when the lane reported one (payload-free, closed vocabulary).
+            let failure = (row.state == ReplicationState::Blocked)
+                .then(|| state.replication_failures.get(&row.device_id).cloned())
+                .flatten();
+            let current = (word, failure.clone());
+            let previous = state.sync_states.get(&row.device_id).cloned();
+            if previous == Some(current.clone()) {
                 continue;
             }
-            state.sync_states.insert(row.device_id.clone(), word);
+            state.sync_states.insert(row.device_id.clone(), current);
             let device_name = state
                 .names
                 .get(&row.device_id)
@@ -601,7 +633,7 @@ impl Inner {
                     kind: ClusterLogKind::SyncState,
                     device_name,
                     state: Some(word.to_string()),
-                    reason: sync_state_reason(row, now_ms),
+                    reason: sync_state_reason(row, failure.as_deref(), now_ms),
                 },
             );
         }
@@ -1458,6 +1490,10 @@ impl Inner {
             // session frames and the bounded outbound pump.
             while let Ok(reply) = reply_rx.try_recv() {
                 engine_inflight = engine_inflight.saturating_sub(1);
+                // Issue 764: keep the bounded failure word of the lane so the
+                // next `syncState` entry names the failing step; a healthy
+                // reply clears it.
+                self.record_replication_failure(&device_id, reply.failure.as_deref());
                 if reply.failed {
                     can_send = false;
                 }
@@ -1747,6 +1783,7 @@ impl Inner {
                 output: began,
                 failed: engine.is_failed(),
                 urgent: true,
+                failure: engine.failure().map(str::to_owned),
             })
             .is_err()
         {
@@ -1770,6 +1807,7 @@ impl Inner {
                     output,
                     failed: engine.is_failed(),
                     urgent: false,
+                    failure: engine.failure().map(str::to_owned),
                 })
                 .is_err()
             {
@@ -2745,6 +2783,7 @@ impl Inner {
             // in the log.
             state.presence.remove(device_id);
             state.sync_states.remove(device_id);
+            state.replication_failures.remove(device_id);
             state.link_lost_reasons.remove(device_id);
         }
         self.close_link(device_id, Some(RefusalReason::NotInTrustList));
@@ -2960,11 +2999,19 @@ fn sync_state_word(state: ReplicationState) -> &'static str {
 /// Issue 730: the cause word a `syncState` entry carries for the new CLU-23
 /// word — the pending count while cursors still differ (`syncing`), no link
 /// while the peer is not present (`degraded`), a blocked cursor (`error`);
-/// `synced` needs no cause.
-fn sync_state_reason(row: &PeerReplicationState, now_ms: i64) -> Option<String> {
+/// `synced` needs no cause. Issue 764: a blocked cursor names the failing
+/// step of its lane when one was reported (`blocked: seed: store`).
+fn sync_state_reason(
+    row: &PeerReplicationState,
+    failure: Option<&str>,
+    now_ms: i64,
+) -> Option<String> {
     let mut parts = Vec::new();
     match row.state {
-        ReplicationState::Blocked => parts.push("blocked".to_string()),
+        ReplicationState::Blocked => match failure {
+            Some(word) => parts.push(format!("blocked: {word}")),
+            None => parts.push("blocked".to_string()),
+        },
         ReplicationState::Stale => parts.push("no link".to_string()),
         ReplicationState::Pending if row.pending_count > 0 => {
             parts.push(format!("pending {}", row.pending_count));
@@ -2981,6 +3028,52 @@ fn sync_state_reason(row: &PeerReplicationState, now_ms: i64) -> Option<String> 
         None => "never converged".to_string(),
     });
     Some(parts.join(", "))
+}
+
+/// The closed vocabulary of a failed replication lane (#764): the step word
+/// of `ReplicationEngine::failure()` and, after `: `, the store word of
+/// `PortError::short_word()`. Anything outside the vocabulary is reduced to
+/// its step word or dropped, so a cluster-log line can never carry store
+/// error text (payload, path, SQL) and never grows beyond a fixed bound.
+fn closed_failure_word(raw: &str) -> Option<String> {
+    const STEPS: [&str; 8] = [
+        "seed",
+        "changes",
+        "record",
+        "apply",
+        "chunk",
+        "digest",
+        "version",
+        "key release",
+    ];
+    const CAUSES: [&str; 14] = [
+        "unavailable",
+        "not found",
+        "timeout",
+        "rejected",
+        "disconnected",
+        "unsupported",
+        "busy",
+        "device",
+        "store",
+        "secret unavailable",
+        "export write",
+        "backup file",
+        "remote read",
+        "cluster",
+    ];
+    let trimmed = raw.trim();
+    let (step, cause) = match trimmed.split_once(':') {
+        Some((step, cause)) => (step.trim(), Some(cause.trim())),
+        None => (trimmed, None),
+    };
+    if !STEPS.contains(&step) {
+        return None;
+    }
+    match cause {
+        Some(cause) if CAUSES.contains(&cause) => Some(format!("{step}: {cause}")),
+        _ => Some(step.to_string()),
+    }
 }
 
 /// A compact age phrase for one cluster-log detail (issue 738): whole
@@ -3153,12 +3246,14 @@ enum EngineInput {
 }
 
 /// One output of a link's replication worker (issue 730): the produced frames
-/// back to the connection reader, whether the lane is failed (stop sending)
-/// and whether the output is the opening `RepHello` (urgent).
+/// back to the connection reader, whether the lane is failed (stop sending),
+/// whether the output is the opening `RepHello` (urgent) and the bounded
+/// payload-free failure word of the lane (#764).
 struct EngineReply {
     output: EngineOutput,
     failed: bool,
     urgent: bool,
+    failure: Option<String>,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with
@@ -3238,6 +3333,7 @@ impl ClusterService {
                 names: HashMap::new(),
                 presence: HashMap::new(),
                 sync_states: HashMap::new(),
+                replication_failures: HashMap::new(),
                 link_lost_reasons: HashMap::new(),
                 cluster_status: ClusterStatusLatch::new(),
             }),
@@ -4424,26 +4520,79 @@ mod tests {
             };
         let now = 100_000;
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Stale, 3, Some(now - 42_000)), now).as_deref(),
+            sync_state_reason(
+                &row(ReplicationState::Stale, 3, Some(now - 42_000)),
+                None,
+                now
+            )
+            .as_deref(),
             Some("no link, pending 3, converged 42 s ago")
         );
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Pending, 3, Some(now - 42_000)), now)
-                .as_deref(),
+            sync_state_reason(
+                &row(ReplicationState::Pending, 3, Some(now - 42_000)),
+                None,
+                now
+            )
+            .as_deref(),
             Some("pending 3, converged 42 s ago")
         );
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Pending, 0, None), now).as_deref(),
+            sync_state_reason(&row(ReplicationState::Pending, 0, None), None, now).as_deref(),
             Some("not converged, never converged")
         );
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Blocked, 1, Some(now - 2_000)), now)
-                .as_deref(),
+            sync_state_reason(
+                &row(ReplicationState::Blocked, 1, Some(now - 2_000)),
+                None,
+                now
+            )
+            .as_deref(),
             Some("blocked, pending 1, converged 2 s ago")
         );
+        // Issue 764: a blocked cursor names the failing step of its lane.
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Current, 0, Some(now)), now),
+            sync_state_reason(
+                &row(ReplicationState::Blocked, 38, None),
+                Some("seed: store"),
+                now
+            )
+            .as_deref(),
+            Some("blocked: seed: store, pending 38, never converged")
+        );
+        assert_eq!(
+            sync_state_reason(&row(ReplicationState::Current, 0, Some(now)), None, now),
             None
         );
+    }
+
+    /// Issue 764: the failure word reaching the cluster log is a closed
+    /// vocabulary — a step word plus an optional store short word; anything
+    /// else is reduced so no store error text or payload can leak.
+    #[test]
+    fn closed_failure_word_accepts_only_step_plus_short_store_word() {
+        assert_eq!(
+            closed_failure_word("seed: store").as_deref(),
+            Some("seed: store")
+        );
+        assert_eq!(
+            closed_failure_word("key release").as_deref(),
+            Some("key release")
+        );
+        assert_eq!(
+            closed_failure_word("apply: secret unavailable").as_deref(),
+            Some("apply: secret unavailable")
+        );
+        assert_eq!(
+            closed_failure_word("chunk: disk full at /home/x/secret.db").as_deref(),
+            Some("chunk"),
+            "an unknown cause word never reaches the log"
+        );
+        assert_eq!(
+            closed_failure_word("SELECT * FROM rides; secret").as_deref(),
+            None,
+            "a non-step text is dropped entirely"
+        );
+        assert_eq!(closed_failure_word("   ").as_deref(), None);
     }
 }

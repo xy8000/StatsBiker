@@ -1099,6 +1099,13 @@ mod tests {
                 reason: Some("weight_election".to_owned()),
             },
             ClusterLogEntry {
+                at_ms: 1_500,
+                kind: ClusterLogKind::SyncState,
+                device_name: "Phone".to_owned(),
+                state: Some("error".to_owned()),
+                reason: Some("blocked: seed: store, pending 38, never converged".to_owned()),
+            },
+            ClusterLogEntry {
                 at_ms: 1_000,
                 kind: ClusterLogKind::SyncState,
                 device_name: "Phone".to_owned(),
@@ -1219,7 +1226,7 @@ mod tests {
             .iter()
             .filter(|entry| entry.entry == "cluster_event")
             .collect();
-        assert_eq!(events.len(), 2, "one cluster_event per log entry");
+        assert_eq!(events.len(), 3, "one cluster_event per log entry");
         assert_eq!(
             events[0].fields,
             vec![
@@ -1231,8 +1238,22 @@ mod tests {
             ],
             "oldest first, the newer state word kept"
         );
+        // Issue 764 Card 2: a blocked lane's failure word reaches the export.
         assert_eq!(
             events[1].fields,
+            vec![
+                ("at_ms", "1500".to_owned()),
+                ("kind", "syncState".to_owned()),
+                ("device_name", "Phone".to_owned()),
+                ("state", "error".to_owned()),
+                (
+                    "reason",
+                    "blocked: seed: store, pending 38, never converged".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(
+            events[2].fields,
             vec![
                 ("at_ms", "2000".to_owned()),
                 ("kind", "leaderChanged".to_owned()),
