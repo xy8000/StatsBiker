@@ -778,3 +778,20 @@ names in list rows, chips and titles to stay on one line with an ellipsis (`.sb-
   permission titles keep wrapping; the Home device line and the Pair scan tiles pass
   `truncateTitle: true`. The title keeps the full name as its text (accessible name unchanged)
   and repeats it in `title` for the pointer; `clearNameCell` removes both when the opt-out flips.
+
+## Device row height — 48 px compact geometry, issue 737 (2026-12-31)
+
+The device rows are drawn at **48 px**, the compact geometry of `cmp / device-row-tile` (358 × 48)
+and the style-guide §7 workout-density table row height. `DeviceRow.css` therefore carries
+`min-block-size: var(--space-7)` (48), `padding-block: var(--space-1)` and `row-gap: 0` with
+`align-content: center`, so the 20 px name box and 18 px meta box sit adjacent (20 + 18 + 2 × 4 +
+1 px rule = 47, clamped to 48). Operator judgement 2026-12-31 (issue 737): the 17 px of blank
+inside the 60 px `cmp / device-row` row read as too much air between the devices.
+
+- The **60 px `cmp / device-row` master is not drawn by any screen** — the laptop add-device table
+  uses `device-table-row`, and the frozen `03` phone frame's 58–61 px pitch predates this pass.
+- The wide L02 frame draws a 488 × 321 table with 56 px rows; the screen draws the compact phone
+  rows inside the devices card instead, and NFR-63 forbids a width-dependent row height (48 ≤ 56).
+- Pair (`__connected-row`) and the compact `devices` route use the same `DeviceRow`, so they move
+  to 48 px with the pre-ride check; `padding-inline: var(--space-4)` and `column-gap: var(--space-2)`
+  are unchanged (the #736 cluster mark ladder stays aligned).
