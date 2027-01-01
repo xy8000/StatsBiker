@@ -646,6 +646,7 @@ struct SwitchableStore {
     fail_seed: Arc<AtomicBool>,
     fail_seed_once: Arc<AtomicBool>,
     fail_apply: Arc<AtomicBool>,
+    digest_gate: Arc<AtomicBool>,
 }
 
 impl SwitchableStore {
@@ -659,7 +660,13 @@ impl SwitchableStore {
             fail_seed,
             fail_seed_once,
             fail_apply,
+            digest_gate: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn with_digest_gate(mut self, gate: Arc<AtomicBool>) -> Self {
+        self.digest_gate = gate;
+        self
     }
 }
 
@@ -742,6 +749,9 @@ impl ClusterReplicationStorePort for SwitchableStore {
     }
 
     fn digest(&self, kind: EntityKind) -> Result<KindDigest, PortError> {
+        while self.digest_gate.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         self.inner.digest(kind)
     }
 }
@@ -789,43 +799,68 @@ fn issue782_a_store_that_fails_once_heals_on_the_same_link() {
             Arc::new(AtomicBool::new(false)),
         )),
     );
+    let digest_gate = Arc::new(AtomicBool::new(false));
     let joiner = node(
         "Pixel 8",
         ClusterPlatform::Phone,
         clock,
-        Box::new(InMemoryClusterReplication::new()),
+        Box::new(
+            SwitchableStore::new(
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .with_digest_gate(digest_gate.clone()),
+        ),
     );
     pair(&host, &joiner);
     let host_id = host.device_id();
     let joiner_id = joiner.device_id();
+    // Hold the joiner's digest reply so the host's reopened lane stays
+    // `pending` until the test has observed the `syncing` head — the
+    // observation is deterministic instead of racing the settle step.
+    digest_gate.store(true, Ordering::SeqCst);
 
     let mut statuses: Vec<ClusterStatus> = Vec::new();
     let mut saw_blocked = false;
     let mut lost_samples = 0usize;
     let mut samples = 0usize;
     let mut done = false;
+    let mut released = false;
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         let host_snap = host.snapshot();
-        let joiner_snap = joiner.snapshot();
         if statuses.last() != Some(&host_snap.cluster_status) {
             statuses.push(host_snap.cluster_status);
         }
         let host_row = host_snap.replication_of(&joiner_id).map(|row| row.state);
-        let joiner_row = joiner_snap.replication_of(&host_id).map(|row| row.state);
         if host_row == Some(ReplicationState::Blocked) {
             saw_blocked = true;
         }
-        if !host_snap.link_of(&joiner_id).0 || !joiner_snap.link_of(&host_id).0 {
+        if !host_snap.link_of(&joiner_id).0 {
             lost_samples += 1;
         }
         samples += 1;
-        if host_row == Some(ReplicationState::Current)
-            && joiner_row == Some(ReplicationState::Current)
-            && host_snap.cluster_status == ClusterStatus::Synced
+        if !released
+            && host_snap.cluster_status == ClusterStatus::Syncing
+            && host_row == Some(ReplicationState::Pending)
         {
-            done = true;
-            break;
+            released = true;
+            digest_gate.store(false, Ordering::SeqCst);
+        }
+        if released {
+            let joiner_snap = joiner.snapshot();
+            let joiner_row = joiner_snap.replication_of(&host_id).map(|row| row.state);
+            if !joiner_snap.link_of(&host_id).0 {
+                lost_samples += 1;
+            }
+            if host_row == Some(ReplicationState::Current)
+                && joiner_row == Some(ReplicationState::Current)
+                && host_snap.cluster_status == ClusterStatus::Synced
+            {
+                done = true;
+                break;
+            }
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -833,6 +868,7 @@ fn issue782_a_store_that_fails_once_heals_on_the_same_link() {
         done,
         "both rows converge and the head settles to synced: {statuses:?}"
     );
+    assert!(released, "the syncing head was observed: {statuses:?}");
     assert!(saw_blocked, "the failed lane was observed blocked");
     assert_eq!(
         lost_samples, 0,
