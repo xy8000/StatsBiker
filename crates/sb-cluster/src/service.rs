@@ -3570,12 +3570,12 @@ impl ClusterServicePort for ClusterService {
 
     /// Publish one plain desired value (CLU-08, issue 695).
     #[cfg(feature = "session")]
-    fn session_desired(&self, key: &str, value: &str, at_ms: i64) {
-        self.inner.session().desired(key, value, at_ms);
+    fn session_desired(&self, key: &str, value: &str, at_ms: i64, ride_id: &str) {
+        self.inner.session().desired_for(key, value, at_ms, ride_id);
     }
 
     #[cfg(not(feature = "session"))]
-    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64) {}
+    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64, _ride_id: &str) {}
 
     /// Submit one one-shot action event (CLU-10, issue 695).
     #[cfg(feature = "session")]
@@ -3584,10 +3584,11 @@ impl ClusterServicePort for ClusterService {
         id: &str,
         action: sb_domain::cluster_session::SessionAction,
         requested_at_ms: i64,
+        ride_id: &str,
     ) {
         self.inner
             .session()
-            .submit_event(id, action, requested_at_ms);
+            .submit_event_for(id, action, requested_at_ms, ride_id);
     }
 
     #[cfg(not(feature = "session"))]
@@ -3596,6 +3597,7 @@ impl ClusterServicePort for ClusterService {
         _id: &str,
         _action: sb_domain::cluster_session::SessionAction,
         _requested_at_ms: i64,
+        _ride_id: &str,
     ) {
     }
 
@@ -3611,14 +3613,29 @@ impl ClusterServicePort for ClusterService {
     /// Publish one 1 Hz sample of an owner-published metric series (CLU-08,
     /// issue 695).
     #[cfg(feature = "session")]
-    fn session_metric(&self, peripheral_id: &str, metric: &str, value: i64, at_ms: i64) {
+    fn session_metric(
+        &self,
+        peripheral_id: &str,
+        metric: &str,
+        value: i64,
+        at_ms: i64,
+        ride_id: &str,
+    ) {
         self.inner
             .session()
-            .publish_metric(peripheral_id, metric, value, at_ms);
+            .publish_metric_for(peripheral_id, metric, value, at_ms, ride_id);
     }
 
     #[cfg(not(feature = "session"))]
-    fn session_metric(&self, _peripheral_id: &str, _metric: &str, _value: i64, _at_ms: i64) {}
+    fn session_metric(
+        &self,
+        _peripheral_id: &str,
+        _metric: &str,
+        _value: i64,
+        _at_ms: i64,
+        _ride_id: &str,
+    ) {
+    }
 
     /// The read of the replicated session document (CLU-08, CLU-09, issue
     /// 695): the same view the session lane publishes to its callers.

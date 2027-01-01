@@ -1104,17 +1104,18 @@ pub trait ClusterServicePort {
     /// `plan` is the PlanDto JSON.
     fn session_plan(&self, _plan_id: &str, _plan: &str, _at_ms: i64) {}
 
-    /// Publish one plain desired value (CLU-08, issue 695).
-    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64) {}
+    /// Publish one plain desired value (CLU-08, issue 695) of the ride `ride_id`.
+    fn session_desired(&self, _key: &str, _value: &str, _at_ms: i64, _ride_id: &str) {}
 
-    /// Submit one one-shot action event (CLU-08, CLU-10, issue 695);
-    /// synchronous and fire-and-forget so the ride lane never blocks on the
-    /// session.
+    /// Submit one one-shot action event of the ride `ride_id` (CLU-08, CLU-10,
+    /// issue 695); synchronous and fire-and-forget so the ride lane never
+    /// blocks on the session.
     fn session_event(
         &self,
         _id: &str,
         _action: sb_domain::cluster_session::SessionAction,
         _requested_at_ms: i64,
+        _ride_id: &str,
     ) {
     }
 
@@ -1122,9 +1123,17 @@ pub trait ClusterServicePort {
     /// issue 695).
     fn session_position(&self, _position: &crate::ClusterRidePosition) {}
 
-    /// Publish one 1 Hz sample of an owner-published metric series (CLU-08,
-    /// issue 695).
-    fn session_metric(&self, _peripheral_id: &str, _metric: &str, _value: i64, _at_ms: i64) {}
+    /// Publish one 1 Hz sample of an owner-published metric series of the ride
+    /// `ride_id` (CLU-08, issue 695).
+    fn session_metric(
+        &self,
+        _peripheral_id: &str,
+        _metric: &str,
+        _value: i64,
+        _at_ms: i64,
+        _ride_id: &str,
+    ) {
+    }
 
     /// The read of the replicated session document (CLU-08, CLU-09, issue
     /// 695): `None` when no session/document exists.

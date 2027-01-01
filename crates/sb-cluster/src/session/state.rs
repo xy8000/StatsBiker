@@ -93,6 +93,8 @@ pub const KEY_FREE_RIDE: &str = "free_ride";
 /// The device id of the member whose shell runs the ride (the ride host,
 /// issue 695).
 pub const KEY_HOST: &str = "host";
+/// The ride's start instant (epoch milliseconds); absent/0 when unknown.
+pub const KEY_STARTED_AT_MS: &str = "started_at_ms";
 pub const KEY_SEQ: &str = "seq";
 pub const KEY_TICK: &str = "tick";
 pub const KEY_NOW_MS: &str = "now_ms";
@@ -106,12 +108,14 @@ pub const KEY_FINALISED_DIGEST: &str = "finalised_digest";
 pub const KEY_FINALISED_ROWS: &str = "finalised_rows";
 pub const KEY_FINALISED_AT: &str = "finalised_at";
 
+/// The phase word of a running session.
+pub const PHASE_RUNNING: &str = sb_domain::cluster_session::RIDE_PHASE_RUNNING;
 /// The phase word of a paused session.
-pub const PHASE_RUNNING: &str = "running";
-/// The phase word of a paused session.
-pub const PHASE_PAUSED: &str = "paused";
+pub const PHASE_PAUSED: &str = sb_domain::cluster_session::RIDE_PHASE_PAUSED;
 /// The phase word of a finished session.
-pub const PHASE_FINISHED: &str = "finished";
+pub const PHASE_FINISHED: &str = sb_domain::cluster_session::RIDE_PHASE_FINISHED;
+/// The phase word of a discarded session (SYNC-18: ended with no trace).
+pub const PHASE_DISCARDED: &str = sb_domain::cluster_session::RIDE_PHASE_DISCARDED;
 
 /// Why a document operation failed: a blob that is truncated or corrupted,
 /// or an export that could not be encoded.
@@ -141,6 +145,9 @@ struct WriteRecord {
     updated_at_ms: i64,
     seq: u64,
     source: String,
+    /// The ride this write belongs to; `""` before a ride started.
+    #[serde(default)]
+    ride_id: String,
 }
 
 /// One event as the document stores it (the `events` map value).
@@ -150,6 +157,9 @@ struct EventRecord {
     action: String,
     requested_at_ms: i64,
     applied: bool,
+    /// The ride this event belongs to; `""` before a ride started.
+    #[serde(default)]
+    ride_id: String,
 }
 
 /// One owner-published inventory row with its measured quality (CLU-15): the
@@ -178,6 +188,9 @@ pub struct MetricSeries {
     pub device_id: String,
     pub peripheral_id: String,
     pub metric: String,
+    /// The ride this series belongs to; `""` before a ride started.
+    #[serde(default)]
+    pub ride_id: String,
     /// The owner's receipt timestamp of the newest sample (epoch milliseconds).
     pub at_ms: i64,
     pub samples: Vec<(i64, i64)>,
@@ -423,6 +436,11 @@ impl SessionDocument {
         };
         put(KEY_PHASE, &position.phase);
         put(KEY_HOST, &position.host_device_id);
+        if position.started_at_ms > 0 {
+            put(KEY_STARTED_AT_MS, &position.started_at_ms.to_string());
+        } else if map.get(KEY_STARTED_AT_MS).is_some() {
+            let _ = map.delete(KEY_STARTED_AT_MS);
+        }
         put(KEY_ELAPSED_MS, &position.elapsed_ms.to_string());
         put(KEY_REMAINING_MS, &position.remaining_ms.to_string());
         put(
@@ -499,6 +517,7 @@ impl SessionDocument {
 
     /// Append one last-writer-wins record: `section` is `settings`, `athlete`
     /// or `desired`; the value is the plain value word or JSON.
+    #[allow(clippy::too_many_arguments)]
     pub fn write_lww(
         &self,
         section: &str,
@@ -507,6 +526,7 @@ impl SessionDocument {
         updated_at_ms: i64,
         seq: u64,
         source: &str,
+        ride_id: &str,
     ) {
         let record = WriteRecord {
             section: section.to_string(),
@@ -515,6 +535,7 @@ impl SessionDocument {
             updated_at_ms,
             seq,
             source: source.to_string(),
+            ride_id: ride_id.to_string(),
         };
         if let Ok(json) = serde_json::to_string(&record)
             && self.doc.get_list("writes").push(json).is_ok()
@@ -531,11 +552,20 @@ impl SessionDocument {
         updated_at_ms: i64,
         seq: u64,
         source: &str,
+        ride_id: &str,
     ) {
-        self.write_lww(SECTION_DESIRED, key, value, updated_at_ms, seq, source);
+        self.write_lww(
+            SECTION_DESIRED,
+            key,
+            value,
+            updated_at_ms,
+            seq,
+            source,
+            ride_id,
+        );
     }
 
-    fn lww(&self, section: &str) -> BTreeMap<String, (String, String)> {
+    fn lww(&self, section: &str) -> BTreeMap<String, (String, String, String)> {
         let list = self.doc.get_list("writes");
         let mut winners: BTreeMap<String, WriteRecord> = BTreeMap::new();
         for index in 0..list.len() {
@@ -561,7 +591,7 @@ impl SessionDocument {
         }
         winners
             .into_iter()
-            .map(|(key, record)| (key, (record.value, record.source)))
+            .map(|(key, record)| (key, (record.value, record.source, record.ride_id)))
             .collect()
     }
 
@@ -575,6 +605,7 @@ impl SessionDocument {
         id: &str,
         action: SessionAction,
         requested_at_ms: i64,
+        ride_id: &str,
     ) -> SubmitOutcome {
         let events = self.map("events");
         if events.get(id).is_some() {
@@ -585,6 +616,7 @@ impl SessionDocument {
             action: action.word().to_string(),
             requested_at_ms,
             applied: false,
+            ride_id: ride_id.to_string(),
         };
         let Ok(json) = serde_json::to_string(&record) else {
             return SubmitOutcome::AlreadyKnown;
@@ -597,11 +629,11 @@ impl SessionDocument {
         }
     }
 
-    /// The event list ordered by the Main: `requested at` ascending, ties by
-    /// the unique id.
-    pub fn events(&self) -> Vec<SessionEvent> {
+    /// The parsed event records in the Main's order: `requested at`
+    /// ascending, ties by the unique id.
+    fn parsed_events(&self) -> Vec<(EventRecord, SessionAction)> {
         let events = self.map("events");
-        let mut out: Vec<SessionEvent> = Vec::new();
+        let mut out: Vec<(EventRecord, SessionAction)> = Vec::new();
         for key in events.keys() {
             let id = key.to_string();
             let Some(text) = events
@@ -616,19 +648,42 @@ impl SessionDocument {
             let Some(action) = action_from_word(&record.action) else {
                 continue;
             };
-            out.push(SessionEvent {
-                id: record.id,
-                action,
-                requested_at_ms: record.requested_at_ms,
-                applied: record.applied,
-            });
+            out.push((record, action));
         }
-        out.sort_by(|a, b| {
+        out.sort_by(|(a, _), (b, _)| {
             a.requested_at_ms
                 .cmp(&b.requested_at_ms)
                 .then_with(|| a.id.cmp(&b.id))
         });
         out
+    }
+
+    /// The event list ordered by the Main: `requested at` ascending, ties by
+    /// the unique id.
+    pub fn events(&self) -> Vec<SessionEvent> {
+        self.parsed_events()
+            .into_iter()
+            .map(|(record, action)| SessionEvent {
+                id: record.id,
+                action,
+                requested_at_ms: record.requested_at_ms,
+                applied: record.applied,
+            })
+            .collect()
+    }
+
+    /// The event list of one ride only, in the Main's order.
+    pub fn events_for(&self, ride_id: &str) -> Vec<SessionEvent> {
+        self.parsed_events()
+            .into_iter()
+            .filter(|(record, _)| record.ride_id == ride_id)
+            .map(|(record, action)| SessionEvent {
+                id: record.id,
+                action,
+                requested_at_ms: record.requested_at_ms,
+                applied: record.applied,
+            })
+            .collect()
     }
 
     /// Apply one event by its unique id, exactly once: a re-sync (an event
@@ -655,12 +710,16 @@ impl SessionDocument {
         ApplyOutcome::Applied(action)
     }
 
-    /// The next pending event in the Main's order, applied and marked applied;
-    /// `None` while nothing is pending.
-    pub fn apply_next_event(&self) -> Option<(String, SessionAction)> {
-        let next = self.events().into_iter().find(|event| !event.applied)?;
-        match self.apply_event(&next.id) {
-            ApplyOutcome::Applied(action) => Some((next.id, action)),
+    /// The next pending event of `ride_id` in the Main's order, applied and
+    /// marked applied; `None` while nothing of that ride is pending (an older
+    /// ride's pending events stay pending, never applied).
+    pub fn apply_next_event(&self, ride_id: &str) -> Option<(String, SessionAction)> {
+        let next = self
+            .parsed_events()
+            .into_iter()
+            .find(|(record, _)| !record.applied && record.ride_id == ride_id)?;
+        match self.apply_event(&next.0.id) {
+            ApplyOutcome::Applied(action) => Some((next.0.id, action)),
             _ => None,
         }
     }
@@ -698,9 +757,11 @@ impl SessionDocument {
     }
 
     /// Append one 1 Hz sample to the owner-published series of
-    /// `(device, peripheral, metric)` and keep the series to the last 120 s.
+    /// `(device, peripheral, metric)` for `ride_id` and keep the series to the
+    /// last 120 s. A stored series of another ride starts fresh.
     pub fn publish_metric(
         &self,
+        ride_id: &str,
         device_id: &str,
         peripheral_id: &str,
         metric: &str,
@@ -713,10 +774,12 @@ impl SessionDocument {
             .get(key.as_str())
             .and_then(|value| value_string(&value))
             .and_then(|text| serde_json::from_str::<MetricSeries>(&text).ok())
+            .filter(|series| series.ride_id == ride_id)
             .unwrap_or_else(|| MetricSeries {
                 device_id: device_id.to_string(),
                 peripheral_id: peripheral_id.to_string(),
                 metric: metric.to_string(),
+                ride_id: ride_id.to_string(),
                 at_ms,
                 samples: Vec::new(),
             });
@@ -797,13 +860,25 @@ impl SessionDocument {
         } else {
             (None, None)
         };
+        // The current ride of the document (unfiltered by the drop rule):
+        // only the ride-owned sections carry a ride scope; the session map is
+        // still filtered as a whole above.
+        let current_ride = self.session(KEY_RIDE_ID).unwrap_or_default();
         let section = |name: &str| -> BTreeMap<String, String> {
             self.lww(name)
                 .into_iter()
-                .filter(|(_, (_, source))| keep_foreign || source == own_device)
-                .map(|(key, (value, _))| (key, value))
+                .filter(|(_, (_, source, _))| keep_foreign || source == own_device)
+                .map(|(key, (value, _, _))| (key, value))
                 .collect()
         };
+        let desired: BTreeMap<String, String> = self
+            .lww(SECTION_DESIRED)
+            .into_iter()
+            .filter(|(_, (_, source, ride_id))| {
+                (keep_foreign || source == own_device) && *ride_id == current_ride
+            })
+            .map(|(key, (value, _, _))| (key, value))
+            .collect();
         let inventory: BTreeMap<String, PublishedRow> = self
             .published_inventory()
             .into_iter()
@@ -813,7 +888,10 @@ impl SessionDocument {
         let metrics: BTreeMap<String, MetricSeries> = self
             .metric_series()
             .into_iter()
-            .filter(|series| rule.keeps(&series.device_id, own_device, series.at_ms))
+            .filter(|series| {
+                series.ride_id == current_ride
+                    && rule.keeps(&series.device_id, own_device, series.at_ms)
+            })
             .map(|series| (series.key(), series))
             .collect();
         SessionDocView {
@@ -823,8 +901,8 @@ impl SessionDocument {
             plan,
             settings: section(SECTION_SETTINGS),
             athlete: section(SECTION_ATHLETE),
-            desired: section(SECTION_DESIRED),
-            events: self.events(),
+            desired,
+            events: self.events_for(&current_ride),
             inventory,
             metrics,
             reconnecting,
@@ -935,10 +1013,10 @@ mod tests {
     fn desired_values_converge_and_the_later_write_wins() {
         let a = SessionDocument::new(1);
         let b = SessionDocument::new(2);
-        a.write_desired("watts", "210", 1_000, 0, A);
-        b.write_desired("watts", "240", 2_000, 0, B);
-        a.write_desired("mode", "erg", 1_500, 1, A);
-        b.write_desired("gear", "5", 1_200, 0, B);
+        a.write_desired("watts", "210", 1_000, 0, A, "");
+        b.write_desired("watts", "240", 2_000, 0, B, "");
+        a.write_desired("mode", "erg", 1_500, 1, A, "");
+        b.write_desired("gear", "5", 1_200, 0, B, "");
         sync(&a, &b);
         let rule = DropRule {
             is_main: true,
@@ -955,8 +1033,8 @@ mod tests {
         // An exact tie on `updated_at` is ordered by the Main's sequence, then
         // the source device id (PLT-17) — whichever order the writes arrive.
         let c = SessionDocument::new(3);
-        c.write_desired("scale", "95", 5_000, 7, B);
-        a.write_desired("scale", "102", 5_000, 8, A);
+        c.write_desired("scale", "95", 5_000, 7, B, "");
+        a.write_desired("scale", "102", 5_000, 8, A, "");
         sync(&a, &c);
         sync(&a, &b);
         assert_eq!(a.view(A, &rule).desired_value("scale"), Some("102"));
@@ -969,11 +1047,11 @@ mod tests {
         let main = SessionDocument::new(1);
         let other = SessionDocument::new(2);
         assert_eq!(
-            main.submit_event("e-1", SessionAction::Pause, 1_000),
+            main.submit_event("e-1", SessionAction::Pause, 1_000, ""),
             SubmitOutcome::Queued
         );
         assert_eq!(
-            main.submit_event("e-1", SessionAction::Pause, 1_000),
+            main.submit_event("e-1", SessionAction::Pause, 1_000, ""),
             SubmitOutcome::AlreadyKnown,
             "the same unique id is the same request"
         );
@@ -986,7 +1064,7 @@ mod tests {
             ApplyOutcome::AlreadyApplied,
             "a stored applied event is never applied again"
         );
-        assert!(main.apply_next_event().is_none());
+        assert!(main.apply_next_event("").is_none());
 
         // A re-sync: the joiner takes the snapshot and must not apply it again.
         let snapshot = main.export_snapshot().expect("snapshot");
@@ -999,11 +1077,11 @@ mod tests {
             ApplyOutcome::AlreadyApplied,
             "a re-sync never applies an event twice"
         );
-        assert!(joiner.apply_next_event().is_none());
+        assert!(joiner.apply_next_event("").is_none());
 
         // Two devices requesting the same action are two requests.
-        other.submit_event("e-2", SessionAction::SkipInterval, 2_000);
-        other.submit_event("e-3", SessionAction::Stop, 2_000);
+        other.submit_event("e-2", SessionAction::SkipInterval, 2_000, "");
+        other.submit_event("e-3", SessionAction::Stop, 2_000, "");
         sync(&main, &other);
         let pending: Vec<_> = main
             .events()
@@ -1012,11 +1090,11 @@ mod tests {
             .collect();
         assert_eq!(pending.len(), 2, "two requests, two events");
         assert_eq!(
-            main.apply_next_event().map(|(id, _)| id),
+            main.apply_next_event("").map(|(id, _)| id),
             Some("e-2".into())
         );
         assert_eq!(
-            main.apply_next_event().map(|(id, _)| id),
+            main.apply_next_event("").map(|(id, _)| id),
             Some("e-3".into())
         );
         let rule = DropRule {
@@ -1034,9 +1112,9 @@ mod tests {
     #[test]
     fn the_event_order_is_requested_at_then_unique_id() {
         let doc = SessionDocument::new(1);
-        doc.submit_event("e-b", SessionAction::Next, 2_000);
-        doc.submit_event("e-a", SessionAction::Stop, 2_000);
-        doc.submit_event("e-c", SessionAction::Resume, 1_000);
+        doc.submit_event("e-b", SessionAction::Next, 2_000, "");
+        doc.submit_event("e-a", SessionAction::Stop, 2_000, "");
+        doc.submit_event("e-c", SessionAction::Resume, 1_000, "");
         let ids: Vec<String> = doc.events().into_iter().map(|event| event.id).collect();
         assert_eq!(
             ids,
@@ -1092,7 +1170,7 @@ mod tests {
         let start = 1_000_000;
         for second in 0..=200 {
             let at = start + second * 1_000;
-            doc.publish_metric(A, "trainer-1", "power", 200 + second, at);
+            doc.publish_metric("", A, "trainer-1", "power", 200 + second, at);
         }
         let series = doc
             .metric_series()
@@ -1107,7 +1185,7 @@ mod tests {
         assert_eq!(series.samples.last().map(|(_, value)| *value), Some(400));
 
         // One sample per instant: the same second replaces, never doubles.
-        doc.publish_metric(A, "trainer-1", "power", 999, start + 200 * 1_000);
+        doc.publish_metric("", A, "trainer-1", "power", 999, start + 200 * 1_000);
         let series = doc
             .metric_series()
             .into_iter()
@@ -1149,7 +1227,7 @@ mod tests {
             loss_permille: Some(2),
             at_ms: 10_000,
         });
-        main.publish_metric(A, "trainer-1", "power", 210, 10_000);
+        main.publish_metric("", A, "trainer-1", "power", 210, 10_000);
         other.publish_inventory(&PublishedRow {
             device_id: B.to_string(),
             peripheral_id: "hr-1".to_string(),
@@ -1163,8 +1241,8 @@ mod tests {
             loss_permille: Some(1),
             at_ms: 10_000,
         });
-        main.write_desired("watts", "210", 10_000, 3, A);
-        other.write_desired("mode", "erg", 10_000, 3, B);
+        main.write_desired("watts", "210", 10_000, 3, A, "");
+        other.write_desired("mode", "erg", 10_000, 3, B, "");
         main.put_session(KEY_PHASE, PHASE_RUNNING);
         sync(&main, &other);
 
@@ -1269,8 +1347,9 @@ mod tests {
             1_000,
             0,
             A,
+            "",
         );
-        doc.write_lww(SECTION_ATHLETE, "ftp", "280", 1_000, 0, A);
+        doc.write_lww(SECTION_ATHLETE, "ftp", "280", 1_000, 0, A, "");
         let rule = DropRule {
             is_main: true,
             now_ms: 2_000,
@@ -1291,5 +1370,80 @@ mod tests {
         assert_eq!(view.athlete.get("ftp").map(String::as_str), Some("280"));
         assert!(!doc.is_empty());
         assert!(SessionDocument::new(2).is_empty());
+    }
+
+    #[test]
+    fn issue735_events_desired_and_metrics_are_scoped_to_the_documents_ride() {
+        let doc = SessionDocument::new(1);
+        doc.put_session(KEY_RIDE_ID, "ride-a");
+        doc.write_desired("watts", "210", 1_000, 0, A, "ride-a");
+        doc.submit_event("e-a", SessionAction::EndRide, 1_000, "ride-a");
+        doc.publish_metric("ride-a", A, "trainer-1", "power", 210, 1_000);
+        let rule = DropRule {
+            is_main: true,
+            now_ms: 1_100,
+            main_relay_ms: None,
+        };
+        let view_a = doc.view(A, &rule);
+        assert_eq!(view_a.desired_value("watts"), Some("210"));
+        assert_eq!(view_a.events.len(), 1);
+        assert_eq!(
+            view_a
+                .metrics
+                .values()
+                .next()
+                .and_then(|series| series.samples.last())
+                .map(|(_, value)| *value),
+            Some(210)
+        );
+
+        // Ride B: nothing of ride A is visible; ride A's pending event is not
+        // applied for ride B, and a metric of ride B starts a fresh series.
+        doc.put_session(KEY_RIDE_ID, "ride-b");
+        let view_b = doc.view(A, &rule);
+        assert!(view_b.desired.is_empty());
+        assert!(view_b.events.is_empty());
+        assert!(view_b.metrics.is_empty());
+        assert!(
+            doc.apply_next_event("ride-b").is_none(),
+            "ride A's pending event is never applied to ride B"
+        );
+        assert_eq!(
+            doc.apply_next_event("ride-a").map(|(id, _)| id),
+            Some("e-a".to_string())
+        );
+        doc.publish_metric("ride-b", A, "trainer-1", "power", 250, 2_000);
+        doc.write_desired("gear", "5", 2_000, 0, A, "ride-b");
+        doc.submit_event("e-b", SessionAction::Pause, 2_000, "ride-b");
+        let view_b = doc.view(A, &rule);
+        let series = view_b
+            .metrics
+            .get("0000000000000000000000000000000a/trainer-1/power")
+            .expect("ride B's power series");
+        assert_eq!(series.ride_id, "ride-b");
+        assert_eq!(series.samples, vec![(2_000, 250)]);
+        assert_eq!(view_b.desired_value("gear"), Some("5"));
+        assert_eq!(
+            view_b.desired_value("watts"),
+            None,
+            "ride A's desired write is not visible on ride B"
+        );
+        assert_eq!(
+            doc.apply_next_event("ride-b").map(|(id, _)| id),
+            Some("e-b".to_string())
+        );
+        // Ride A's parts are still there under its own ride id.
+        doc.put_session(KEY_RIDE_ID, "ride-a");
+        let view_a = doc.view(A, &rule);
+        assert_eq!(view_a.desired_value("watts"), Some("210"));
+        assert_eq!(view_a.desired_value("gear"), None);
+        assert_eq!(view_a.events.len(), 1);
+        // The LWW winner is picked across the whole session and then filtered
+        // by the winning record's ride id: a newer write of the same key for
+        // ride B hides ride A's older value instead of resurfacing it.
+        doc.write_desired("watts", "240", 2_000, 0, A, "ride-b");
+        assert_eq!(doc.view(A, &rule).desired_value("watts"), None);
+        doc.put_session(KEY_RIDE_ID, "ride-b");
+        assert_eq!(doc.view(A, &rule).desired_value("watts"), Some("240"));
     }
 }
