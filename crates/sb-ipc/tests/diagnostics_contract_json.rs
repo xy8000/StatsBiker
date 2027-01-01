@@ -186,12 +186,20 @@ fn sync_summary() -> SyncStatusDto {
 }
 
 /// The cluster log entries of the golden diagnostics DTO (issue 639, PLT-20,
-/// CLU-01; issue 670 adds the causes): one link lost with its cause word, one
-/// sync state, one dial failure with its word, one pairing refusal with a
-/// reason, one leader change with its basis and one pairing.
+/// CLU-01; issue 670 adds the causes, issue 764 the blocked-lane step cause):
+/// one blocked sync state naming its failing step, one link lost with its
+/// cause word, one sync state, one dial failure with its word, one pairing
+/// refusal with a reason, one leader change with its basis and one pairing.
 fn cluster_log_entries() -> Vec<sb_app::ClusterLogEntry> {
     use sb_app::{ClusterLogEntry, ClusterLogKind};
     vec![
+        ClusterLogEntry {
+            at_ms: 1_797_445_465_000,
+            kind: ClusterLogKind::SyncState,
+            device_name: "Pixel 8".into(),
+            state: Some("error".into()),
+            reason: Some("blocked: seed: store, pending 38, never converged".into()),
+        },
         ClusterLogEntry {
             at_ms: 1_797_445_460_000,
             kind: ClusterLogKind::LinkLost,
@@ -313,6 +321,22 @@ fn diagnostics_dto_golden_with_sync_summary() {
         .map(|row| row["row"].as_str().expect("a row word"))
         .collect();
     assert_eq!(words, CAPABILITY_ROWS);
+}
+
+/// Issue 764 Card 2: the diagnostics cluster log DTO carries the closed
+/// blocked-lane step cause of a `syncState` `error` entry.
+#[test]
+fn issue764_the_sync_state_error_entry_carries_the_blocked_step_cause() {
+    let json = serde_json::to_value(diagnostics()).unwrap();
+    let log = &json["clusterLog"];
+    assert_eq!(log["total"], 7);
+    let first = &log["entries"][0];
+    assert_eq!(first["kind"], "syncState");
+    assert_eq!(first["state"], "error");
+    assert_eq!(
+        first["reason"],
+        "blocked: seed: store, pending 38, never converged"
+    );
 }
 
 #[test]
