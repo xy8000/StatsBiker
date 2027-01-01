@@ -101,7 +101,7 @@ use crate::sync_runtime::{
     SharedSecrets, SharedUpload, SyncEngine, SyncRunner, SyncSignal, SyncState,
     athlete_value_state_of, sync_status_of,
 };
-use crate::wire::{Runtime, wire};
+use crate::wire::{Runtime, wire_with_stage};
 use sb_app::cluster_measure::LinkMeters;
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -4332,8 +4332,18 @@ impl Shell {
     /// [`Shell::start_remembered_devices`] queues the background reconnect
     /// after the window exists (#281).
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
-        let runtime = wire(data_dir).map_err(port_error)?;
-        Self::build(
+        Self::open_with_stage(data_dir, &|_| {})
+    }
+
+    /// [`Shell::open`] with the start-stage callback (#755): reports the wire
+    /// and store stage words and `settings-read`. Stage words only — no path,
+    /// no SQL, no error text, no settings value.
+    pub fn open_with_stage(
+        data_dir: impl AsRef<Path>,
+        stage: &dyn Fn(&str),
+    ) -> Result<Self, ErrorDto> {
+        let runtime = wire_with_stage(data_dir, stage).map_err(port_error)?;
+        Self::build_with_stage(
             runtime,
             TICK_PERIOD,
             true,
@@ -4346,6 +4356,7 @@ impl Shell {
             None,
             None,
             ClusterSource::Wired,
+            stage,
         )
     }
 
@@ -4625,6 +4636,39 @@ impl Shell {
         document_write: Option<Arc<dyn DocumentWritePort + Send + Sync>>,
         cluster: ClusterSource,
     ) -> Result<Self, ErrorDto> {
+        Self::build_with_stage(
+            runtime,
+            tick_period,
+            poller,
+            start_sync_runner,
+            upload,
+            recording,
+            live_notification,
+            screen_awake,
+            error_reports,
+            app_exit,
+            document_write,
+            cluster,
+            &|_| {},
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_with_stage(
+        runtime: Runtime,
+        tick_period: Duration,
+        poller: bool,
+        start_sync_runner: bool,
+        upload: Option<Box<dyn UploadPort + Send>>,
+        recording: Option<Arc<dyn RideRecordingPort + Send + Sync>>,
+        live_notification: Option<Arc<dyn LiveNotificationPort + Send + Sync>>,
+        screen_awake: Option<Arc<dyn ScreenAwakePort + Send + Sync>>,
+        error_reports: Option<Arc<dyn ErrorReportPort + Send + Sync>>,
+        app_exit: Option<Arc<dyn AppExitPort + Send + Sync>>,
+        document_write: Option<Arc<dyn DocumentWritePort + Send + Sync>>,
+        cluster: ClusterSource,
+        stage: &dyn Fn(&str),
+    ) -> Result<Self, ErrorDto> {
         let mut runtime = runtime;
         // Cluster-Sync-MVP (plan §5.6): the cluster runtime is built here, over
         // its own lane — independent of the session lane and of the sync
@@ -4696,6 +4740,7 @@ impl Shell {
                     .map_err(|error| to_error(&error))?;
             }
         }
+        stage("settings-read");
         let settings = {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?

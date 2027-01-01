@@ -359,14 +359,27 @@ impl SqliteStore {
     /// byte copy into `<data-dir>/backups/` and records the run in
     /// `schema_history` (BE-69, PLT-09, D-V4-13).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PortError> {
-        let store = Self::connect(path.as_ref())?;
-        store.migrate(None)?;
+        Self::open_with_stage(path, &|_| {})
+    }
+
+    /// [`SqliteStore::open`] with a start-stage callback (#755): reports
+    /// `store-open-started`, `store-lock-wait` (on the first busy wait),
+    /// `migration-<n>` per pending migration, and `store-ready`. Stage words
+    /// only — no path, no SQL, no error text.
+    pub fn open_with_stage(
+        path: impl AsRef<Path>,
+        stage: &dyn Fn(&str),
+    ) -> Result<Self, PortError> {
+        stage("store-open-started");
+        let store = Self::connect_with_stage(path.as_ref(), stage)?;
+        store.migrate_with_stage(None, stage)?;
         // `migrate` brings the file to the newest migration (or refuses a
         // newer schema), so from here on the store runs at the current schema.
         let store = Self {
             schema_version: CURRENT_SCHEMA_VERSION,
             ..store
         };
+        stage("store-ready");
         Ok(store)
     }
 
@@ -375,6 +388,10 @@ impl SqliteStore {
     /// its unit test — work from here; a backfill reading the store during the
     /// migrations relies on `schema_version` still being `0`).
     fn connect(path: &Path) -> Result<Self, PortError> {
+        Self::connect_with_stage(path, &|_| {})
+    }
+
+    fn connect_with_stage(path: &Path, stage: &dyn Fn(&str)) -> Result<Self, PortError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -395,10 +412,15 @@ impl SqliteStore {
             // invoking the busy handler, so two first starts on a fresh file
             // are retried here inside the same 3 s budget (#282).
             let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+            let mut reported_wait = false;
             loop {
                 match conn.pragma_update(None, "journal_mode", "WAL") {
                     Ok(()) => break,
                     Err(error) if sqlite_busy(&error) && std::time::Instant::now() < deadline => {
+                        if !reported_wait {
+                            stage("store-lock-wait");
+                            reported_wait = true;
+                        }
                         std::thread::sleep(Duration::from_millis(20));
                     }
                     Err(error) => {
@@ -424,7 +446,15 @@ impl SqliteStore {
     /// Open `<data_dir>/statsbiker.db` — the one database of Q20/§15. The
     /// adapter does not decide where the data dir is; the caller passes it.
     pub fn open_in_data_dir(data_dir: impl AsRef<Path>) -> Result<Self, PortError> {
-        Self::open(data_dir.as_ref().join(DATABASE_FILE_NAME))
+        Self::open_in_data_dir_with_stage(data_dir, &|_| {})
+    }
+
+    /// [`SqliteStore::open_in_data_dir`] with the start-stage callback (#755).
+    pub fn open_in_data_dir_with_stage(
+        data_dir: impl AsRef<Path>,
+        stage: &dyn Fn(&str),
+    ) -> Result<Self, PortError> {
+        Self::open_with_stage(data_dir.as_ref().join(DATABASE_FILE_NAME), stage)
     }
 
     /// Open a second, independent connection to the same database file
@@ -643,7 +673,16 @@ impl SqliteStore {
     /// in place and before that migration's SQL.
     ///
     /// [`SchemaPort::rollback_pre_migration`]: sb_ports::SchemaPort::rollback_pre_migration
+    #[cfg(test)]
     fn migrate(&self, probe: Option<&dyn Fn(u32)>) -> Result<(), PortError> {
+        self.migrate_with_stage(probe, &|_| {})
+    }
+
+    fn migrate_with_stage(
+        &self,
+        probe: Option<&dyn Fn(u32)>,
+        stage: &dyn Fn(&str),
+    ) -> Result<(), PortError> {
         let conn = self.conn();
         let target = MIGRATIONS.last().map_or(0, |m| m.version);
         // The run, once its first pending migration is found.
@@ -653,7 +692,7 @@ impl SqliteStore {
         // sized for a single commit, so the begin is retried across the
         // migration-run budget instead of failing on the first busy (#282 R2).
         loop {
-            let tx = begin_immediate(conn, MIGRATION_WAIT)?;
+            let tx = begin_immediate(conn, MIGRATION_WAIT, stage)?;
             let current: i64 = tx
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .map_err(db_error)?;
@@ -700,6 +739,7 @@ impl SqliteStore {
                     backup_file,
                 });
             }
+            stage(&format!("migration-{}", migration.version));
             if let Some(probe) = probe {
                 probe(migration.version);
             }
@@ -735,12 +775,18 @@ impl SqliteStore {
 fn begin_immediate<'conn>(
     conn: &'conn Connection,
     wait: Duration,
+    stage: &dyn Fn(&str),
 ) -> Result<Transaction<'conn>, PortError> {
     let deadline = std::time::Instant::now() + wait;
+    let mut reported_wait = false;
     loop {
         match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
             Ok(tx) => return Ok(tx),
             Err(error) if sqlite_busy(&error) && std::time::Instant::now() < deadline => {
+                if !reported_wait {
+                    stage("store-lock-wait");
+                    reported_wait = true;
+                }
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(error) => {
@@ -836,7 +882,7 @@ mod tests {
         let waiter = Connection::open(&path).unwrap();
 
         let started = std::time::Instant::now();
-        let error = match begin_immediate(&waiter, Duration::from_millis(80)) {
+        let error = match begin_immediate(&waiter, Duration::from_millis(80), &|_| {}) {
             Ok(_) => panic!("the begin fails after the wait"),
             Err(error) => error,
         };

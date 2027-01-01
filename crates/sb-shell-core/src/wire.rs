@@ -187,17 +187,30 @@ impl Runtime {
 /// Build the graph. `data_dir` is the platform's application-data path; the
 /// store adapter opens `<data_dir>/statsbiker.db` and has no opinion beyond it.
 pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
+    wire_with_stage(data_dir, &|_| {})
+}
+
+/// [`wire`] with the start-stage callback (#755): reports `data-dir-resolved`,
+/// the store's own stages, `library-load` and `library-opened`. Stage words
+/// only — no path, no SQL, no error text.
+pub fn wire_with_stage(
+    data_dir: impl AsRef<Path>,
+    stage: &dyn Fn(&str),
+) -> Result<Runtime, PortError> {
     let data_dir = data_dir.as_ref();
+    stage("data-dir-resolved");
     // One database under the data dir holds the settings, the ride record and
     // the seeding marker (BE-01, BE-03, BE-23, Q20/ADR-0007).
-    let log = SqliteStore::open_in_data_dir(data_dir)?;
+    let log = SqliteStore::open_in_data_dir_with_stage(data_dir, stage)?;
     // The folder beside it is the library (WKT-01, Q21 = a): it is opened —
     // the five starter files are written once on a fresh store (WKT-24,
     // Q22 = a) — and every valid template file is loaded; invalid files are
     // counted, never shown one by one (WKT-13). v0.1 fixes the folder to
     // `<data-dir>/workouts/`; a stored workouts-folder setting is deferred.
     let source = TemplateFolder::open_in_data_dir(data_dir, &log)?;
+    stage("library-load");
     let library = WorkoutLibrary::load(&source).map_err(library_error)?;
+    stage("library-opened");
     let (trainer, probe) = select_adapter();
     Ok(Runtime {
         clock: Arc::new(SystemClock::new()),
