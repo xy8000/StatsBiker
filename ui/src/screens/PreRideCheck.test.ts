@@ -1585,7 +1585,7 @@ describe("pre-ride check cluster line (issue 696)", () => {
     expect(seps.map((sep) => sep.textContent)).toEqual([join, join]);
     expect(seps.every((sep) => !sep.hidden)).toBe(true);
     // issue 716: the join text stays in the accessibility tree, so the
-    // accessible text is `synced · Main · Quorum 1 of 2 · pair`.
+    // accessible text is `Synced · Main · Quorum 1 of 2 · pair`.
     expect(seps.every((sep) => !sep.hasAttribute("aria-hidden"))).toBe(true);
     expect(
       screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__cluster-caption")?.hidden
@@ -1647,7 +1647,7 @@ describe("pre-ride check cluster line (issue 696)", () => {
     const base = clusterDto(clusterStateEmptyFixture);
     const table: Array<[string, string, string, string]> = [
       ["no quorum", t("screens.cluster.session.quorum.noQuorum"), "warning", "dot"],
-      ["joining", t("screens.cluster.roles.joining"), "neutral", "spinner"],
+      ["joining", t("screens.cluster.status.joining"), "neutral", "spinner"],
       ["reconnecting", t("screens.cluster.session.reconnecting"), "warning", "dot"],
       ["syncing", t("screens.cluster.states.syncing"), "neutral", "spinner"],
       ["degraded", t("screens.cluster.states.degraded"), "warning", "dot"],

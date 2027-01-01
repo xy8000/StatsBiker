@@ -1248,12 +1248,14 @@ export const strings = {
         notInCluster: "Not in the cluster",
         remembered: "Remembered"
       },
-      // The big cluster status head's two `no session` strings (issue 668,
-      // design comment §3.1/§6). Every other head word reuses `roles.*`,
-      // `session.reconnecting`, `session.quorum.noQuorum` and `states.*`.
+      // The big cluster status head's display words (issue 668; sentence case
+      // by issue 763). The lowercase contract words stay in `data-status`,
+      // `band[data-status]` and the Diagnostics cluster log. `joining` lives
+      // here (the head), while `roles.joining` stays the ROLE cell word.
       status: {
         noSession: "No session yet",
-        noSessionLine: "It forms by itself when a paired device is on the local network."
+        noSessionLine: "It forms by itself when a paired device is on the local network.",
+        joining: "Joining"
       },
       // The wide table's caption row (issue 634; split per list in issue 668:
       // no `State` caption any more — the per-device sync word is gone).
@@ -1271,14 +1273,16 @@ export const strings = {
         lost: "lost",
         displayOnly: "display only"
       },
-      // CLU-23 (issue 635; re-read by issue 668): the four sample words of the
-      // big cluster status head — never a wire word (`current`, `pending`,
-      // `stale`, `blocked`).
+      // CLU-23 (issue 635; re-read by issue 668; sentence case by issue 763):
+      // the four display words of the big cluster status head — never a wire
+      // word (`current`, `pending`, `stale`, `blocked`). The lowercase
+      // contract words stay in `data-status`, `band[data-status]` and the
+      // Diagnostics cluster log.
       states: {
-        synced: "synced",
-        syncing: "syncing",
-        degraded: "degraded",
-        error: "error"
+        synced: "Synced",
+        syncing: "Syncing",
+        degraded: "Degraded",
+        error: "Error"
       },
       // DSN-10 (2026-12-31, issue 727): 42 chars — 271.9 px in the 326 px row-content
       // box at 390, one 18 px line beside Scanning (issue 499 no-shift rule).
@@ -1330,10 +1334,10 @@ export const strings = {
           lead: "Quorum",
           of: "of",
           pair: "pair",
-          noQuorum: "no quorum"
+          noQuorum: "No quorum"
         },
         // Q19/Q20: the drop rule's overview word.
-        reconnecting: "reconnecting cluster",
+        reconnecting: "Reconnecting cluster",
         // CLU-15 / CLU-19: the link score as three bars, never a number.
         scoreLabel: "link score",
         scoreOutOf: "of 3",

@@ -401,7 +401,9 @@ The Cluster screen's reserved 56 px band is never empty while a session runs
 sentence per settled word), in the notice row's anatomy — an 8 px tone dot in
 the §2 tone of its state and a `type.label` label in `color.text.primary` — with
 no severity icon and no action slot; a notice replaces it in the same box
-without moving anything.
+without moving anything. An `error` status outranks an open notice (issue 763):
+the resting line states the fault while the notice stays queued and returns
+when the status leaves `error`.
 
 ### The mesh status strip
 

@@ -678,7 +678,7 @@ describe("Settings hub: five sections, five cards and nine rows (fresh store)", 
     expect(deviceRows.map(rowLabel)).toEqual(["Paired devices", "Cluster"]);
     expect(deviceRows.map(rowValue)).toEqual([
       "3 paired · BLE available",
-      "1 paired · 1 connected · synced"
+      "1 paired · 1 connected · Synced"
     ]);
     expect(deviceRows.map((element) => element.getAttribute("action"))).toEqual([
       SETTINGS_ACTIONS.openDevices,
@@ -2693,7 +2693,7 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
     const cluster = row(screen, "cluster");
     expect(cluster.hidden).toBe(false);
     expect(rowLabel(cluster)).toBe("Cluster");
-    expect(rowValue(cluster)).toBe("1 paired · 1 connected · synced");
+    expect(rowValue(cluster)).toBe("1 paired · 1 connected · Synced");
     expect(cluster.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
 
     // No inline control: the row itself is the only control.
@@ -2807,7 +2807,7 @@ describe("UI-35 the DEVICES rows (the connection log entry lives under Diagnosti
       "••••"
     ]);
     expect(rowValue(row(screen, "paired-devices"))).toBe("3 paired · BLE available");
-    expect(rowValue(row(screen, "cluster"))).toBe("1 paired · 1 connected · synced");
+    expect(rowValue(row(screen, "cluster"))).toBe("1 paired · 1 connected · Synced");
 
     // UI-46: the capability read is one of the screen's reads — a failed
     // diagnostics read is the error state, never a guessed BLE line.
@@ -3909,6 +3909,6 @@ describe("Settings live refresh (issue 692)", () => {
     await flush();
     expect(live.screen.clusterReadFailed).toBe(false);
     expect(row(live.screen, "cluster").dataset.state).toBe("ready");
-    expect(rowValue(row(live.screen, "cluster"))).toBe("1 paired · 1 connected · synced");
+    expect(rowValue(row(live.screen, "cluster"))).toBe("1 paired · 1 connected · Synced");
   });
 });

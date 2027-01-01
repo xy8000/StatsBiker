@@ -529,7 +529,7 @@ describe("Cluster mounting and states", () => {
     expect(status?.hidden).toBe(false);
     expect(status?.dataset.status).toBe("synced");
     expect(status?.dataset.mark).toBe("dot");
-    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("synced");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("Synced");
     // CLU-06: the role word and the quorum chip sit in the head's subline.
     expect(status?.querySelector(".sb-screen-cluster__status-role")?.textContent).toBe("Main · ");
     expect(status?.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
@@ -2518,13 +2518,13 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
 
   it("words the eight cluster status head words and passes an unknown word through (issue 668)", () => {
     expect(clusterStatusWord("no session")).toBe("No session yet");
-    expect(clusterStatusWord("joining")).toBe("joining");
-    expect(clusterStatusWord("reconnecting")).toBe("reconnecting cluster");
-    expect(clusterStatusWord("no quorum")).toBe("no quorum");
-    expect(clusterStatusWord("synced")).toBe("synced");
-    expect(clusterStatusWord("syncing")).toBe("syncing");
-    expect(clusterStatusWord("degraded")).toBe("degraded");
-    expect(clusterStatusWord("error")).toBe("error");
+    expect(clusterStatusWord("joining")).toBe("Joining");
+    expect(clusterStatusWord("reconnecting")).toBe("Reconnecting cluster");
+    expect(clusterStatusWord("no quorum")).toBe("No quorum");
+    expect(clusterStatusWord("synced")).toBe("Synced");
+    expect(clusterStatusWord("syncing")).toBe("Syncing");
+    expect(clusterStatusWord("degraded")).toBe("Degraded");
+    expect(clusterStatusWord("error")).toBe("Error");
     expect(clusterStatusWord("partitioned")).toBe("partitioned");
     expect(clusterStatusWord(null)).toBe("");
     expect(clusterStatusWord(undefined)).toBe("");
@@ -2679,7 +2679,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
 
   it("reads the head word from clusterStatus and keeps clusterState as the aggregate (issue 668)", () => {
     const state = stateOf(clusterStateReplicationFixture);
-    expect(clusterStatusWord(state.clusterStatus)).toBe("error");
+    expect(clusterStatusWord(state.clusterStatus)).toBe("Error");
     expect(state.clusterState).toBe("error");
     expect(clusterMemberRows(state).map((row) => [row.kind, row.linkLevel])).toEqual([
       ["this", null],
@@ -2772,13 +2772,13 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
 
   it("renders the big status head from clusterStatus — every word, mark and tone input (issue 668 §3)", async () => {
     const words: readonly (readonly [string, string, string, string])[] = [
-      ["synced", "synced", "dot", "success"],
-      ["syncing", "syncing", "spinner", "neutral"],
-      ["degraded", "degraded", "dot", "warning"],
-      ["error", "error", "dot", "danger"],
-      ["joining", "joining", "spinner", "neutral"],
-      ["reconnecting", "reconnecting cluster", "dot", "warning"],
-      ["no quorum", "no quorum", "dot", "warning"]
+      ["synced", "Synced", "dot", "success"],
+      ["syncing", "Syncing", "spinner", "neutral"],
+      ["degraded", "Degraded", "dot", "warning"],
+      ["error", "Error", "dot", "danger"],
+      ["joining", "Joining", "spinner", "neutral"],
+      ["reconnecting", "Reconnecting cluster", "dot", "warning"],
+      ["no quorum", "No quorum", "dot", "warning"]
     ];
     for (const [word, text, mark, tone] of words) {
       Cluster.unmount();
@@ -2822,7 +2822,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
     state.clusterStatus = "no quorum";
     const { screen } = await mountReady(state);
     const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
-    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("no quorum");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("No quorum");
     expect(
       status?.querySelector<HTMLElement>(".sb-screen-cluster__quorum-chip")?.dataset.held
     ).toBe("false");
@@ -2835,7 +2835,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
     const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
     const word = status?.querySelector(".sb-screen-cluster__status-word");
     const dot = status?.querySelector(".sb-screen-cluster__status-dot");
-    expect(word?.textContent).toBe("synced");
+    expect(word?.textContent).toBe("Synced");
     const base = defaultState();
     for (let tick = 0; tick < 4; tick += 1) {
       const answer = structuredClone(base);
@@ -2846,7 +2846,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
       expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__status")).toBe(status);
       expect(status?.querySelector(".sb-screen-cluster__status-word")).toBe(word);
       expect(status?.querySelector(".sb-screen-cluster__status-dot")).toBe(dot);
-      expect(word?.textContent).toBe("synced");
+      expect(word?.textContent).toBe("Synced");
       expect(status?.dataset.status).toBe("synced");
     }
   });
@@ -2883,7 +2883,7 @@ describe("Cluster device lists, status head and table facts (issues 632–668)",
     await flush();
     expect(status?.dataset.status).toBe("syncing");
     expect(status?.dataset.mark).toBe("spinner");
-    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("syncing");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("Syncing");
     expect(status?.querySelector<HTMLElement>(".sb-screen-cluster__status-dot")?.hidden).toBe(true);
     expect(status?.querySelector<HTMLElement>(".sb-spinner")?.hidden).toBe(false);
   });
@@ -3177,7 +3177,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     // CLU-06 / issue 668: the role word and the pair chip sit in the head's
     // subline; the held/no-quorum word is the head word itself.
     const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
-    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("synced");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("Synced");
     expect(status?.querySelector(".sb-screen-cluster__status-role")?.textContent).toBe("Main · ");
     expect(status?.querySelector(".sb-screen-cluster__quorum-chip")?.textContent).toBe(
       "Quorum 1 of 2 · pair"
@@ -3348,7 +3348,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
     expect(status?.dataset.status).toBe("reconnecting");
     expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe(
-      "reconnecting cluster"
+      "Reconnecting cluster"
     );
     expect(status?.querySelector<HTMLElement>(".sb-screen-cluster__status-dot")?.hidden ?? true).toBe(
       false
@@ -3364,7 +3364,7 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     // outranks it (first match of the core's precedence table).
     screen.applyState({ ...structuredClone(state), clusterStatus: "no quorum" });
     await flush();
-    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("no quorum");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("No quorum");
     const row = screen.querySelector('.sb-screen-cluster__lease[data-kind="lease"]');
     expect(row?.getAttribute("data-state")).toBe("lost");
     expect(row?.querySelector(".sb-screen-cluster__lease-state")?.textContent).toBe(
@@ -3635,6 +3635,96 @@ describe("Cluster session block (CS-12: notice band, quorum chip, LEASES)", () =
     expect(resting?.hidden).toBe(false);
     expect(resting?.dataset.status).toBe("weird");
     expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe("weird");
+  });
+
+  it("puts the error status row above an open notice in the band (issue 763)", async () => {
+    const state = stateOf(clusterStateReplicationFixture);
+    expect(state.clusterStatus).toBe("error");
+    expect(sessionOf(state).notice?.kind).toBe("role_change");
+    const { screen } = await mountReady(state);
+    const status = screen.querySelector<HTMLElement>(".sb-screen-cluster__status");
+    expect(status?.querySelector(".sb-screen-cluster__status-word")?.textContent).toBe("Error");
+    expect(status?.dataset.status).toBe("error");
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    const noticeRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    const restingRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    expect(band?.dataset.state).toBe("resting");
+    expect(band?.dataset.notice).toBe("role_change");
+    expect(restingRow?.hidden).toBe(false);
+    expect(restingRow?.dataset.status).toBe("error");
+    expect(screen.querySelector(".sb-screen-cluster__resting-label")?.textContent).toBe(
+      t("screens.cluster.session.resting.error")
+    );
+    expect(noticeRow?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe("");
+    const visibleRows = [
+      ...screen.querySelectorAll<HTMLElement>(
+        ".sb-screen-cluster__notice, .sb-screen-cluster__resting"
+      )
+    ].filter((el) => !el.hidden);
+    expect(visibleRows).toHaveLength(1);
+  });
+
+  it("keeps the notice row above the resting row for a non-error status (issue 763)", async () => {
+    const state = connectedState();
+    sessionOf(state).notice = { kind: "role_change", severity: "info", atMs: 1798342700000 };
+    const { screen } = await mountReady(state);
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    const noticeRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    const restingRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    expect(band?.dataset.state).toBe("notice");
+    expect(noticeRow?.hidden).toBe(false);
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.role_change")
+    );
+    expect(restingRow?.hidden).toBe(true);
+  });
+
+  it("returns the queued notice when the status leaves error (issue 763)", async () => {
+    const errorState = stateOf(clusterStateReplicationFixture);
+    const { screen } = await mountReady(errorState);
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    const noticeRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    expect(band?.dataset.notice).toBe("role_change");
+    expect(noticeRow?.hidden).toBe(true);
+    const recovered = structuredClone(errorState);
+    recovered.clusterStatus = "degraded";
+    screen.applyState(recovered);
+    await flush();
+    expect(band?.dataset.notice).toBe("role_change");
+    expect(band?.dataset.state).toBe("notice");
+    expect(noticeRow?.hidden).toBe(false);
+    expect(screen.querySelector(".sb-screen-cluster__notice-label")?.textContent).toBe(
+      t("screens.cluster.session.notice.role_change")
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")?.hidden).toBe(true);
+  });
+
+  it("keeps the band nodes while error and a notice stay open (issue 763)", async () => {
+    const state = stateOf(clusterStateReplicationFixture);
+    const { screen } = await mountReady(state);
+    const band = screen.querySelector<HTMLElement>(".sb-screen-cluster__band");
+    const noticeRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice");
+    const restingRow = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting");
+    const restingLabel = screen.querySelector<HTMLElement>(".sb-screen-cluster__resting-label");
+    const noticeLabel = screen.querySelector<HTMLElement>(".sb-screen-cluster__notice-label");
+    for (let tick = 0; tick < 4; tick += 1) {
+      const answer = structuredClone(state);
+      answer.clusterState = tick % 2 === 0 ? "degraded" : "syncing";
+      screen.applyState(answer);
+      await flush();
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__band")).toBe(band);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice")).toBe(noticeRow);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting")).toBe(restingRow);
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__resting-label")).toBe(
+        restingLabel
+      );
+      expect(screen.querySelector<HTMLElement>(".sb-screen-cluster__notice-label")).toBe(
+        noticeLabel
+      );
+      expect(band?.dataset.state).toBe("resting");
+      expect(band?.dataset.notice).toBe("role_change");
+    }
   });
 });
 

@@ -81,15 +81,15 @@ describe("clusterCardValue", () => {
   });
 
   it("counts the paired rows and the connected ones from the DTO", () => {
-    expect(clusterCardValue(stateOf(clusterStateFixture))).toBe("1 paired · 1 connected · synced");
+    expect(clusterCardValue(stateOf(clusterStateFixture))).toBe("1 paired · 1 connected · Synced");
     expect(clusterCardValue(stateOf(clusterStateConnectedFixture))).toBe(
-      "2 paired · 1 connected · degraded"
+      "2 paired · 1 connected · Degraded"
     );
   });
 
   it("appends the status word for a non-resting status only", () => {
     expect(clusterCardValue({ paired: [], clusterStatus: "joining" })).toBe(
-      "No paired devices · joining"
+      "No paired devices · Joining"
     );
     const empty = stateOf(clusterStateFixture);
     empty.paired = [];
@@ -110,7 +110,7 @@ describe("clusterCardValue", () => {
     expect(clusterRowValue(null, false)).toBe("Checking…");
     expect(clusterRowValue(null, true)).toBe("Could not read");
     expect(clusterRowValue(stateOf(clusterStateFixture), false)).toBe(
-      "1 paired · 1 connected · synced"
+      "1 paired · 1 connected · Synced"
     );
   });
 });
@@ -127,11 +127,11 @@ describe("Settings Cluster row", () => {
       expect(row.hidden).toBe(false);
       expect(row.tagName.toLowerCase()).toBe(wide ? "sb-pref-row-wide" : "sb-pref-row-phone");
       expect(row.getAttribute("label")).toBe("Cluster");
-      expect(row.getAttribute("value")).toBe("1 paired · 1 connected · synced");
+      expect(row.getAttribute("value")).toBe("1 paired · 1 connected · Synced");
       expect(row.getAttribute("data-state")).toBe("ready");
       expect(row.getAttribute("action")).toBe(SETTINGS_ACTIONS.openCluster);
       expect(row.getAttribute("role")).toBe("button");
-      expect(rowValueText(row)).toBe("1 paired · 1 connected · synced");
+      expect(rowValueText(row)).toBe("1 paired · 1 connected · Synced");
 
       row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       await flush();
@@ -180,8 +180,8 @@ describe("Settings Cluster row", () => {
     await flush();
     expect(clusterRow(screen).hidden).toBe(false);
     expect(clusterRow(screen).getAttribute("data-state")).toBe("ready");
-    expect(clusterRow(screen).getAttribute("value")).toBe("1 paired · 1 connected · synced");
-    expect(rowValueText(clusterRow(screen))).toBe("1 paired · 1 connected · synced");
+    expect(clusterRow(screen).getAttribute("value")).toBe("1 paired · 1 connected · Synced");
+    expect(rowValueText(clusterRow(screen))).toBe("1 paired · 1 connected · Synced");
   });
 
   it("shows `Could not read` and keeps its openCluster action when cluster_state fails", async () => {

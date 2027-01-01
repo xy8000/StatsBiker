@@ -214,7 +214,7 @@ test("the compact Settings shows five sections with five cards and nine pref row
   ]);
   await expect(devicesSection.locator(".sb-pref-row-phone__value")).toHaveText([
     "3 paired · BLE available",
-    "1 paired · 1 connected · synced"
+    "1 paired · 1 connected · Synced"
   ]);
   const devices = page.locator(".sb-screen-settings__paired-devices");
   await expect(devices).toHaveAttribute("action", "openDevices");

@@ -174,7 +174,7 @@ export function roleWord(role: string): string {
  */
 const CLUSTER_STATUS_KEYS: Readonly<Record<string, StringKey>> = {
   "no session": "screens.cluster.status.noSession",
-  joining: "screens.cluster.roles.joining",
+  joining: "screens.cluster.status.joining",
   reconnecting: "screens.cluster.session.reconnecting",
   "no quorum": "screens.cluster.session.quorum.noQuorum",
   synced: "screens.cluster.states.synced",
@@ -185,6 +185,9 @@ const CLUSTER_STATUS_KEYS: Readonly<Record<string, StringKey>> = {
 
 /** The resting head word (`ClusterStateDto.clusterStatus === "no session"`). */
 export const CLUSTER_STATUS_NO_SESSION = "no session";
+
+/** The settled fault word: it outranks an open notice in the band (issue 763). */
+export const CLUSTER_STATUS_ERROR = "error";
 
 /** The two head marks: the dot states and the shared busy ring (§3.2). */
 const CLUSTER_STATUS_SPINNERS: readonly string[] = ["joining", "syncing"];
@@ -1510,13 +1513,19 @@ export class ScreenCluster extends SbElement {
 
   /** CLU-12 / issue 697: the reserved 56 px band holds exactly one visible
    * row — a notice while one is open, the resting status line otherwise,
-   * never a stack. Both rows are persistent siblings toggled by `hidden`, so
-   * a notice arriving or clearing moves no box (NFR-53 node identity, 0 px). */
+   * never a stack (issue 763: an `error` status outranks an open notice).
+   * Both rows are persistent siblings toggled by `hidden`, so a notice
+   * arriving or clearing moves no box (NFR-53 node identity, 0 px). */
   private renderBand(parts: ClusterParts, session: ClusterSessionDto, statusRaw: string): void {
     const notice = session.notice ?? null;
+    // Issue 763: the settled `error` status outranks an open notice — it is the
+    // one head word with no notice kind of its own. The notice stays queued
+    // (`band[data-notice]`) and returns when the status leaves `error`.
+    const errorWins = statusRaw === CLUSTER_STATUS_ERROR;
     parts.band.dataset.notice = notice === null ? "" : notice.kind;
-    parts.bandNotice.hidden = notice === null;
-    if (notice !== null) {
+    const showNotice = notice !== null && !errorWins;
+    parts.bandNotice.hidden = !showNotice;
+    if (notice !== null && showNotice) {
       parts.bandNotice.dataset.kind = notice.kind;
       parts.bandNotice.dataset.severity = notice.severity;
       parts.bandLabel.textContent = noticeText(notice.kind);

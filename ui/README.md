@@ -718,7 +718,7 @@ metric).
 | Block | Rendered from | Rule |
 |---|---|---|
 | Header | `ScreenHeaderPhone` | "Ready to ride" + back (`back` → `choose`); **no action slot and no Settings link** (PLT-15) |
-| Cluster section (`__cluster`) | `cluster_state` poll (100 ms, best-effort, `CLUSTER_POLL_MS`, same cadence as the Cluster screen) → `clusterHeadWords()` / `clusterStatusMark()` / `clusterStatusTone()`; `SectionLabel` `Cluster` (`screens.preRideCheck.clusterLabel`) | the CLUSTER section below the devices (issue 736): a contract `SectionLabel` over the Cluster head's own words `word · role · quorum chip` (`synced · Main · Quorum 1 of 2 · pair`) from the shared helper (no second copy), the quorum chip with its `data-held` flag; `no session` with its caption and role/chip/separators hidden. A tone mark in front of the untoned word (the device rows' 6 px dot, `data-tone` from `clusterStatusTone`; the shared `.sb-spinner` ring for `joining`/`syncing`), `aria-hidden` — colour never carries the state alone; no `role`/`aria-live` (same as the head). The block is one persistent DOM node, moved by `applyLayout` to the last compact block / the third side-column card (never duplicated); the answer repaints only this section, never the plan/device nodes. The separator spans stay in the accessibility tree so `ariaSnapshot()` reads the same joined line (issue 716) |
+| Cluster section (`__cluster`) | `cluster_state` poll (100 ms, best-effort, `CLUSTER_POLL_MS`, same cadence as the Cluster screen) → `clusterHeadWords()` / `clusterStatusMark()` / `clusterStatusTone()`; `SectionLabel` `Cluster` (`screens.preRideCheck.clusterLabel`) | the CLUSTER section below the devices (issue 736): a contract `SectionLabel` over the Cluster head's own words `word · role · quorum chip` (`Synced · Main · Quorum 1 of 2 · pair`) from the shared helper (no second copy), the quorum chip with its `data-held` flag; `no session` with its caption and role/chip/separators hidden. A tone mark in front of the untoned word (the device rows' 6 px dot, `data-tone` from `clusterStatusTone`; the shared `.sb-spinner` ring for `joining`/`syncing`), `aria-hidden` — colour never carries the state alone; no `role`/`aria-live` (same as the head). The block is one persistent DOM node, moved by `applyLayout` to the last compact block / the third side-column card (never duplicated); the answer repaints only this section, never the plan/device nodes. The separator spans stay in the accessibility tree so `ariaSnapshot()` reads the same joined line (issue 716) |
 | Plan summary | `dto.name`, `dto.plan`, `dto.repeat` | the workout name over four cells: `Duration · from the repeat count` (`formatDuration(totalDurationS)` — WKT-07, no duration control), `Blocks` (`plan.blocks.length`), `Work` (`formatKj(totalWorkKj)`, **no load figure** — Q18 = a) and `Repeats` (`repeat.count`, the cell is attached only when the plan has a repeat group) |
 | Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16). **No `SCALE` row** (operator rule 2026-12-20: every new ride starts at 100 % of the base FTP; the pre-start screen shows no start scale), **no `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 FTP control is UI-19) |
 | Control mode | `SegmentedControl` (`cmp / segmented`) | ERG \| SIM, the carried `controlMode` active (WKT-17); one tap on the idle segment overrides it. The component is stateless and emits `sb-action { name: "mode", mode }`; the screen keeps the override, re-renders the control and re-emits `sb-action { name: "mode", mode, controlMode }` **without a route** — the toggle never navigates |
@@ -1478,7 +1478,7 @@ force).
 
 | Piece | Contract / geometry |
 |---|---|
-| cluster section (`__cluster`) | the same cluster state (issues 696/736) as the third card of the side column, below the devices (`__wide-side > :last-child`, same surface-card geometry as `__devices`): `SectionLabel` `Cluster` over `word · role · quorum chip` from `clusterHeadWords()`, `no session` + caption instead of role/chip, quorum chip `data-held`; a tone mark (`data-tone`, 6 px dot or the shared busy ring for `joining`/`syncing`, `aria-hidden`) in front of the untoned word; best-effort 100 ms `cluster_state` poll (`CLUSTER_POLL_MS`); accessible text `synced · Main · Quorum 1 of 2 · pair` (issue 716) |
+| cluster section (`__cluster`) | the same cluster state (issues 696/736) as the third card of the side column, below the devices (`__wide-side > :last-child`, same surface-card geometry as `__devices`): `SectionLabel` `Cluster` over `word · role · quorum chip` from `clusterHeadWords()`, `no session` + caption instead of role/chip, quorum chip `data-held`; a tone mark (`data-tone`, 6 px dot or the shared busy ring for `joining`/`syncing`, `aria-hidden`) in front of the untoned word; best-effort 100 ms `cluster_state` poll (`CLUSTER_POLL_MS`); accessible text `Synced · Main · Quorum 1 of 2 · pair` (issue 716) |
 | check column (`__wide-check`, 640) | the shared four-button FTP stepper (`<sb-ftp-stepper>`, `ui/src/lib/ftpStepper.ts` — the same component the Settings FTP dialog mounts): four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) around the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16); each button is disabled once its delta cannot move the value (the `ftpMinW` / `ftpMaxW` bounds, WKT-08 — nothing emitted there). Neither a bounds line nor an `effective FTP` line is drawn (operator decision 2026-12-20: the internal 150–400 W range stays invisible; the effective-FTP line is dropped) — only the FTP control and the UI-10 `MODE` block; no contract `Stepper` is mounted, there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %) and no `MAX HR` row (Q19 = a) |
 | side column (`__wide-side`, 488) | plan · devices · cluster (third child): the plan panel (plan name + summary cells, read-only WKT-07), the devices block (`DeviceRow` lines, 48 px compact rows per issue 737 + §8.6 missing-metric sentences; the L02 frame's 56 px table rows are not re-created) and the cluster card (`__cluster`, the row above) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
@@ -7229,7 +7229,11 @@ Penpot).
 - **`ui/src/copy/strings.ts`** — `screens.cluster.sections.members` / `notInCluster` /
   `remembered`, `status.noSession` / `status.noSessionLine`, `words.priority` /
   `words.rememberedBy`; `sections.devices`, `columns.state`, `session.empty`, `quorum.held` and
-  `words.remembered` removed.
+  `words.remembered` removed. Issue 763: the eight head display words are sentence-case
+  (`No session yet`, `Joining`, `Reconnecting cluster`, `No quorum`, `Synced`, `Syncing`,
+  `Degraded`, `Error`) with the new key `screens.cluster.status.joining` (`roles.joining` stays
+  the ROLE cell word); the lowercase contract words remain in `data-status` and the Diagnostics
+  cluster log.
 - **`ui/src/theme/base.css`** — `--cluster-member-columns` and `--cluster-nonmember-columns`,
   consumed by the caption rows and the rows of each list; the per-row dot is hidden on both lists
   and the dot track dropped.
@@ -7371,6 +7375,10 @@ beside it.
   word (absent when hidden). The dot tone is the head's own map (`synced` success; `joining` /
   `syncing` info; `no quorum` / `reconnecting` / `degraded` warning; `error` danger; unknown
   neutral) — tokens only, no ring, no `role`/`aria-live` (the head is the live region).
+- **Error precedence (issue 763):** an `error` status outranks an open notice — the resting row
+  (`Sync error · an exchange with a device failed`) takes the band, the notice row hides with an
+  empty label, and `band[data-notice]` keeps the queued kind until the status leaves `error`.
+  Every other status keeps notice-first; no node is added, removed or reordered.
 - **Tests**: `Cluster.test.ts` (resting word table + head/band agreement, notice ↔ resting swap
   with node identity and one visible row, `empty`/`no session`/unknown words, node identity over
   four 1 Hz repaints), `tests/cluster-css.test.ts` (resting tokens, label type, band 56 px, no
