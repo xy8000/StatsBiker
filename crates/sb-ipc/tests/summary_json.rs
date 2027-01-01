@@ -258,6 +258,34 @@ fn power_curve_points() -> Vec<PowerCurvePointDto> {
     ]
 }
 
+/// DATA-15 (issue 788): the all-workouts Max curve over every counted ride
+/// of the store — higher than the ride's own curve at shared durations and
+/// running to the 6 h end of the ladder.
+fn power_curve_max_points() -> Vec<PowerCurvePointDto> {
+    vec![
+        PowerCurvePointDto {
+            duration_s: 1,
+            best_power_w: 440,
+        },
+        PowerCurvePointDto {
+            duration_s: 5,
+            best_power_w: 400,
+        },
+        PowerCurvePointDto {
+            duration_s: 60,
+            best_power_w: 230,
+        },
+        PowerCurvePointDto {
+            duration_s: 1_200,
+            best_power_w: 210,
+        },
+        PowerCurvePointDto {
+            duration_s: 21_600,
+            best_power_w: 160,
+        },
+    ]
+}
+
 /// A 20-minute ride with a trainer and a strap, 2026-12-16 18:00–18:20 UTC.
 fn summary() -> SummaryDto {
     SummaryDto {
@@ -300,6 +328,7 @@ fn summary() -> SummaryDto {
         sample_count: 1_200,
         hr_zone_times: hr_zone_times(),
         power_curve: power_curve_points(),
+        power_curve_max: power_curve_max_points(),
     }
 }
 
@@ -362,6 +391,7 @@ fn summary_without_sources() -> SummaryDto {
         sample_count: 0,
         hr_zone_times: Vec::new(),
         power_curve: Vec::new(),
+        power_curve_max: Vec::new(),
     }
 }
 
@@ -448,6 +478,7 @@ fn summary_carries_every_contract_field_and_nothing_else() {
             "maxPowerW",
             "planChecksum",
             "powerCurve",
+            "powerCurveMax",
             "rideId",
             "sampleCount",
             "startScaleN",

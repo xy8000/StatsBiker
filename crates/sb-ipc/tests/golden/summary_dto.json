@@ -249,5 +249,27 @@
       "durationS": 1200,
       "bestPowerW": 196
     }
+  ],
+  "powerCurveMax": [
+    {
+      "durationS": 1,
+      "bestPowerW": 440
+    },
+    {
+      "durationS": 5,
+      "bestPowerW": 400
+    },
+    {
+      "durationS": 60,
+      "bestPowerW": 230
+    },
+    {
+      "durationS": 1200,
+      "bestPowerW": 210
+    },
+    {
+      "durationS": 21600,
+      "bestPowerW": 160
+    }
   ]
 }

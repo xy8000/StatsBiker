@@ -1,7 +1,7 @@
 //! Post-ride summary: stats, zones, intervals, graph, devices, sync (RC-03)
 
 use crate::{DeviceLineDto, RideUploadDto, device_role_word};
-use sb_domain::{DeviceRole, MaxHrSource, RideDevice, RideSummary};
+use sb_domain::{DeviceRole, MaxHrSource, PowerCurvePoint, RideDevice, RideSummary};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -269,6 +269,11 @@ pub struct SummaryDto {
     /// no zeros, no curve card. Carried by `ride_detail` and by the post-ride
     /// `summary` alike.
     pub power_curve: Vec<PowerCurvePointDto>,
+    /// The all-workouts best effort per duration: the pointwise maximum of
+    /// every finished ride's curve, this ride included, over the same duration
+    /// ladder; empty when no finished ride holds power; free rides and rides
+    /// without power contribute nothing.
+    pub power_curve_max: Vec<PowerCurvePointDto>,
 }
 
 /// One row of the ride detail's five-band HR-zone time block (Q35 = b;
@@ -323,7 +328,7 @@ pub struct HrZoneTimeDto {
 /// through [`apply_ride_sync`] once the destination has a key saved. The
 /// summary carries no load figure (Q18 = a), no NP/IF/TSS (DATA-14) and no
 /// gap list.
-pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
+pub fn summary_dto(summary: &RideSummary, power_curve_max: &[PowerCurvePoint]) -> SummaryDto {
     SummaryDto {
         ride_id: summary.ride_id.as_str().to_owned(),
         started_at_epoch_ms: i64::try_from(summary.started_at_epoch_ms).unwrap_or(i64::MAX),
@@ -409,15 +414,24 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         // DATA-15: the curve is computed from the ride's own raw power
         // samples (BE-05's summary), so the post-ride summary and the ride
         // detail carry the same curve.
-        power_curve: summary
-            .power_curve
-            .iter()
-            .map(|point| PowerCurvePointDto {
-                duration_s: point.duration_s,
-                best_power_w: point.best_power_w.value(),
-            })
-            .collect(),
+        power_curve: power_curve_points_dto(&summary.power_curve),
+        // DATA-15 (issue 788): the all-workouts Max curve is derived by the
+        // use case from the store and passed in explicitly, so neither call
+        // site can forget it.
+        power_curve_max: power_curve_points_dto(power_curve_max),
     }
+}
+
+/// Map one curve of domain points to the wire points (DATA-15): the ride's
+/// own `power_curve` and the all-workouts `power_curve_max` share the shape.
+fn power_curve_points_dto(points: &[PowerCurvePoint]) -> Vec<PowerCurvePointDto> {
+    points
+        .iter()
+        .map(|point| PowerCurvePointDto {
+            duration_s: point.duration_s,
+            best_power_w: point.best_power_w.value(),
+        })
+        .collect()
 }
 
 /// One ride-header device as the summary's device line (WKT-23, DEV-04,

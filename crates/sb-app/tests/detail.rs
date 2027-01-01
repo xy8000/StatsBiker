@@ -326,23 +326,38 @@ fn data_15_the_ride_detail_answers_the_power_curve_from_the_raw_series() {
         .map(|point| (point.duration_s, point.best_power_w.value()))
         .collect();
     let durations: Vec<u32> = curve.iter().map(|(duration_s, _)| *duration_s).collect();
+    let expected_durations: Vec<u32> = sb_domain::POWER_CURVE_DURATIONS_S
+        .iter()
+        .copied()
+        .filter(|duration_s| *duration_s <= 3_600)
+        .collect();
     assert_eq!(
-        durations,
-        sb_domain::POWER_CURVE_DURATIONS_S.to_vec(),
-        "all thirteen standard durations, ascending, one hour of ride"
+        durations, expected_durations,
+        "every ladder duration up to the ride's length (1 h), ascending"
     );
     assert_eq!(
-        &curve[..2],
-        &[(1, 600), (5, 440)],
-        "the 3 s burst is the 1 s best effort; the 5 s window averages the 3 \
-         burst seconds with 2 s of 200 W = 440 W — only the raw 1 Hz series \
-         still holds those seconds"
+        &curve[..4],
+        &[(1, 600), (2, 600), (3, 600), (5, 440)],
+        "the 3 s burst is the 1 s, 2 s and 3 s best effort; the 5 s window \
+         averages the 3 burst seconds with 2 s of 200 W = 440 W — only the \
+         raw 1 Hz series still holds those seconds"
     );
     assert_eq!(
         curve.last(),
         Some(&(3_600, 200)),
         "the hour-long best effort is the ride's own 200 W with the 3 s burst \
          diluted: (3×600 + 3 597×200) / 3 600 = 200 W"
+    );
+    // DATA-15 (issue 788): with this ride the only counted ride, the
+    // all-workouts Max is the ride's own curve.
+    let max: Vec<(u32, u16)> = detail
+        .power_curve_max
+        .iter()
+        .map(|point| (point.duration_s, point.best_power_w.value()))
+        .collect();
+    assert_eq!(
+        max, curve,
+        "the store holds one counted ride, so the Max curve is that ride's curve"
     );
 }
 
@@ -387,6 +402,10 @@ fn data_15_the_ride_detail_of_a_ride_without_power_has_no_curve() {
         "no power source => no power curve, never a zero point"
     );
     assert_eq!(detail.summary.avg_power_w, None);
+    assert!(
+        detail.power_curve_max.is_empty(),
+        "no counted ride holds power => an empty Max curve, never a zero point"
+    );
 }
 
 /// The stored plan snapshot of the first starter template, as `seed_planned`

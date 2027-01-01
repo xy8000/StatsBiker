@@ -749,7 +749,8 @@ impl ShellInner {
         // summary — stats, zones, interval rows, workout name and graph — comes
         // from the stored record alone, with no plan carried in memory.
         let summary = summarize_ride(&record, None, finished.finalised);
-        let mut dto = summary_dto(&summary);
+        let power_curve_max = sb_app::power_curve_max(&self.runtime.log)?;
+        let mut dto = summary_dto(&summary, &power_curve_max);
         self.apply_ride_sync_facts(&mut dto, finished.ride.as_str())?;
         Ok(dto)
     }

@@ -68,6 +68,16 @@ pub struct Finalised {
     pub finalised_at_ms: u64,
 }
 
+/// One counted ride's stored power series — the input of the all-workouts
+/// Max curve (DATA-15, issue 788): the finalisation row's duration and the
+/// stored samples that carry power, in stored (`seq`) order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinalisedPowerSeries {
+    pub ride: RideId,
+    pub duration_ms: i64,
+    pub samples: Vec<Sample>,
+}
+
 pub trait RideLogPort {
     /// Open a ride: write its immutable header row, device list and role
     /// assignment in one transaction. Opening the same ride id twice is a loud
@@ -148,6 +158,12 @@ pub trait RideLogPort {
     /// unknown one without inferring it from the intervention log: the same
     /// row the history list reads (BE-34).
     fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError>;
+
+    /// Every counted ride's power series — finalised, no tombstone, not a
+    /// merged duplicate (the counted-ride predicate of the history listing),
+    /// origin-independent. A ride without a power sample is absent. Read in
+    /// one pass over the stored samples, no per-ride record read.
+    fn finalised_power_series(&self) -> Result<Vec<FinalisedPowerSeries>, PortError>;
 
     /// Finalise once. A second call returns the same `Finalised` rather than
     /// an error: the athlete may tap `End` twice. The finalisation is

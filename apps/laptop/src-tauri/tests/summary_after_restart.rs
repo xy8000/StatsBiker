@@ -124,7 +124,10 @@ fn a_finished_planned_ride_summarizes_from_the_stored_record_after_the_shell_is_
         "the interval rows are the stored plan's blocks"
     );
     assert_eq!(plan.workout_name, summary.workout_name.clone().unwrap());
-    let recomputed = summary_dto(&summarize_ride(&record, None, true));
+    let recomputed = summary_dto(
+        &summarize_ride(&record, None, true),
+        &sb_app::power_curve_max(&store).unwrap(),
+    );
     assert_eq!(
         recomputed, summary,
         "stats, zones, interval rows and graph survive the restart unchanged"
@@ -166,7 +169,10 @@ fn a_free_ride_writes_no_plan_row_and_still_has_no_intervals() {
         "a free ride stores no plan row (plan: None)"
     );
     assert!(record.header.free_ride);
-    let recomputed = summary_dto(&summarize_ride(&record, None, true));
+    let recomputed = summary_dto(
+        &summarize_ride(&record, None, true),
+        &sb_app::power_curve_max(&store).unwrap(),
+    );
     assert_eq!(
         recomputed, summary,
         "the stored free ride summarizes the same"

@@ -231,7 +231,7 @@ fn apply_ride_sync_fills_the_sync_row_and_uploads_once_an_upload_is_recorded() {
         plan: None,
     };
     let summary = sb_domain::summarize_ride(&record, None, true);
-    let base: SummaryDto = summary_dto(&summary);
+    let base: SummaryDto = summary_dto(&summary, &[]);
     assert_eq!(base.sync[0].state, "notConfigured");
     assert!(base.uploads.is_empty());
 

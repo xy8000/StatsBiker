@@ -268,3 +268,52 @@ fn sync18_a_discard_answers_an_error_when_no_ride_runs() {
     assert!(shell.end_workout().is_err());
     shell.shutdown();
 }
+
+/// DATA-15 (issue 788): the finished ride's summary, `ride_summary` and
+/// `ride_detail` all carry the all-workouts Max power curve — the store's
+/// counted rides only: the just-finished ride is included (with it the only
+/// counted ride, the Max equals its own curve) and an unfinished ride
+/// contributes nothing.
+#[test]
+fn data_15_the_finished_ride_and_its_detail_carry_the_all_workouts_max_curve() {
+    let (_dir, clock, shell) = world("power-curve-max");
+    shell.pair_trainer(50).expect("the fake trainer pairs");
+    let ride_id = start_planned(&shell);
+    shell.pump(2).expect("samples pump");
+    shell.tick().expect("the ride ticks");
+    clock.advance_ms(1_000);
+    shell.pump(2).expect("samples pump");
+    shell.tick().expect("the ride ticks");
+    clock.advance_ms(300_000);
+    let summary = shell.finish_ride().expect("the ride finishes");
+    assert!(
+        !summary.power_curve.is_empty(),
+        "the ride recorded power and carries its own curve"
+    );
+    assert_eq!(
+        summary.power_curve_max, summary.power_curve,
+        "with this the only counted ride, the Max curve is the ride's own curve"
+    );
+
+    let after = shell.ride_summary().expect("ride_summary answers");
+    assert_eq!(
+        after.power_curve_max, summary.power_curve_max,
+        "ride_summary carries the same Max curve"
+    );
+    let detail = shell.ride_detail(&ride_id).expect("the detail answers");
+    assert_eq!(
+        detail.power_curve_max, summary.power_curve_max,
+        "ride_detail carries the same Max curve"
+    );
+
+    // An unfinished ride must not move the Max.
+    let _second = shell.start_free_ride().expect("a second ride starts");
+    shell.pump(2).expect("samples pump");
+    shell.tick().expect("the second ride ticks");
+    let detail = shell.ride_detail(&ride_id).expect("the detail answers");
+    assert_eq!(
+        detail.power_curve_max, summary.power_curve_max,
+        "an unfinished ride contributes nothing to the Max curve"
+    );
+    shell.shutdown();
+}

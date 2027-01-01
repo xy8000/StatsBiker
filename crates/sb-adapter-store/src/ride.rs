@@ -11,6 +11,12 @@
 //! rows of Q35 = b (migration 16, BE-39) in the same transaction;
 //! `unfinished_ride` is the newest header without such a row. A corrupt or
 //! future-versioned header is a loud [`PortError::Store`], never a silent read.
+//!
+//! `finalised_power_series` (DATA-15, issue 788) is the one narrowed read
+//! behind the all-workouts Max curve: it returns only the power rows of every
+//! counted ride (finalised, no tombstone, not a merged duplicate) in one
+//! query, never a full record read — the curve ignores every non-power field
+//! the other tables carry.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,7 +30,7 @@ use sb_domain::{
     StartModeSource, Target, TargetSpec, Watt, WorkoutId, ride_export, ride_hr_zone_times,
     summarize_ride,
 };
-use sb_ports::{Committed, Finalised, PortError, RideLogPort};
+use sb_ports::{Committed, Finalised, FinalisedPowerSeries, PortError, RideLogPort};
 
 use sb_ports::{ChangeOp, EntityKind};
 
@@ -87,6 +93,17 @@ const INSERT_INTERVENTION: &str = "INSERT INTO ride_interventions (ride_id, at_m
 
 const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cadence_rpm, \
      heart_rate_bpm, speed_kmh FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
+
+/// The counted rides' stored power rows in one pass (DATA-15, issue 788): the
+/// history listing's counted-ride predicate — finalised, no tombstone, not a
+/// merged duplicate — restricted to the samples that carry power.
+const SELECT_FINALISED_POWER_SERIES: &str = "SELECT s.ride_id, f.duration_ms, s.seq, \
+     s.at_ms, s.device_id, s.metric, s.power_w, s.cadence_rpm, s.heart_rate_bpm, s.speed_kmh \
+     FROM ride_samples s JOIN ride_finalisations f ON f.ride_id = s.ride_id \
+     WHERE s.power_w IS NOT NULL \
+     AND NOT EXISTS (SELECT 1 FROM ride_merges m WHERE m.ride_id = s.ride_id) \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = s.ride_id) \
+     ORDER BY s.ride_id, s.seq";
 
 const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
      step_count, effective_ftp_w, ended_by, source_metric, from_device_id, to_device_id \
@@ -1606,6 +1623,59 @@ impl RideLogPort for SqliteStore {
         read_finalisation(self.conn(), ride)
     }
 
+    fn finalised_power_series(&self) -> Result<Vec<FinalisedPowerSeries>, PortError> {
+        // One query over the counted rides' power rows (DATA-15, issue 788):
+        // selected by the history listing's predicate — finalised, no
+        // tombstone, not a merged duplicate — and grouped by ride id, which
+        // the ORDER BY keeps consecutive.
+        let mut stmt = self
+            .conn()
+            .prepare(SELECT_FINALISED_POWER_SERIES)
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    RawSample {
+                        seq: row.get(2)?,
+                        at_ms: row.get(3)?,
+                        device_id: row.get(4)?,
+                        metric: row.get(5)?,
+                        power_w: row.get(6)?,
+                        cadence_rpm: row.get(7)?,
+                        heart_rate_bpm: row.get(8)?,
+                        speed_kmh: row.get(9)?,
+                    },
+                ))
+            })
+            .map_err(db_error)?;
+        let mut series: Vec<FinalisedPowerSeries> = Vec::new();
+        let mut current: Option<(String, i64, Vec<Sample>)> = None;
+        for row in rows {
+            let (ride_id, duration_ms, raw) = row.map_err(db_error)?;
+            if duration_ms < 0 {
+                return Err(corrupt("ride_finalisations.duration_ms", duration_ms));
+            }
+            let sample = raw.into_sample()?;
+            let same_ride = current.as_ref().is_some_and(|(id, _, _)| *id == ride_id);
+            if same_ride {
+                if let Some((_, _, samples)) = current.as_mut() {
+                    samples.push(sample);
+                }
+                continue;
+            }
+            if let Some((id, duration, samples)) = current.take() {
+                series.push(finalised_series(id, duration, samples)?);
+            }
+            current = Some((ride_id, duration_ms, vec![sample]));
+        }
+        if let Some((id, duration, samples)) = current {
+            series.push(finalised_series(id, duration, samples)?);
+        }
+        Ok(series)
+    }
+
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
         // A repeat finalise answers the stored row (BE-32, DATA-02): the first
         // call wrote the finalisation index row and the ride record is
@@ -1733,6 +1803,20 @@ impl RideLogPort for SqliteStore {
 /// [`summarize_ride`] the summary uses, the content hash from the stored record
 /// values (ADR-0007 point 6) and `finalised_at_ms` is the wall-clock time the
 /// row is written.
+fn finalised_series(
+    ride_id: String,
+    duration_ms: i64,
+    samples: Vec<Sample>,
+) -> Result<FinalisedPowerSeries, PortError> {
+    let ride =
+        RideId::new(ride_id.clone()).map_err(|_| corrupt("ride_samples.ride_id", &ride_id))?;
+    Ok(FinalisedPowerSeries {
+        ride,
+        duration_ms,
+        samples,
+    })
+}
+
 fn finalisation_row(record: &RideRecord, finalised_at_ms: u64) -> Finalised {
     let summary = summarize_ride(record, None, true);
     let duration_ms = u64::try_from(summary.duration_ms.max(0)).unwrap_or(0);

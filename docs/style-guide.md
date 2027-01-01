@@ -493,6 +493,11 @@ dashed `series.target` (CIEDE2000 21.6 dark / 18.7 light, from 13.1 / 12.6).
 `ui/tests/power-blue-contract.test.ts` pins the equality; the power curve reuses
 `series.power` by construction.
 
+The Summary power curve keys its `Ride` / `Max` pair with a `Ride` / `Max` legend row instead
+of relying on hue alone: `Ride` is `series.power` solid 2 px with 3 px point markers, `Max` is
+`series.aux` 8-3 dash 1.5 px drawn on top with no markers. No new series token is added;
+`aux`'s 8-3 dash is the non-hue channel next to `series.power` (§2 rule 3, §10 rule 2).
+
 In the design file the series colours are used as literal hex values: the Penpot document
 carries no library colours, so there is nothing to bind to yet. The hex values **are** the
 tokens (§2 rule: a literal is a defect only when it is not the token's value). Binding the

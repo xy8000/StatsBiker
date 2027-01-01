@@ -66,7 +66,7 @@ fn saved_summary() -> sb_ipc::SummaryDto {
         connection_log: Vec::new(),
         plan: None,
     };
-    summary_dto(&summarize_ride(&record, None, true))
+    summary_dto(&summarize_ride(&record, None, true), &[])
 }
 
 #[test]

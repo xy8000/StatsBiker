@@ -325,7 +325,11 @@ fn stored_record(dir: &TempDir, ride: &RideId) -> (SqliteStore, RideRecord) {
 /// and resolved export series — every field, including the five HR-zone time
 /// rows derived from the record's HR series and its header max HR (Q35 = b).
 fn assert_detail_is_the_stored_record(detail: &SummaryDto, record: &RideRecord) {
-    let mut expected = summary_dto(&summarize_ride(record, None, true));
+    let mut expected = summary_dto(&summarize_ride(record, None, true), &[]);
+    // The all-workouts Max curve is a property of the whole store's counted
+    // rides, not of this record; it is asserted against the store in the
+    // power-curve tests, so the record-only comparison keeps it untouched.
+    expected.power_curve_max = detail.power_curve_max.clone();
     let model = ride_export(record);
     expected.sample_count = model.sample_count;
     let max_hr = record.header.max_hr_bpm.map(u16::from);
@@ -1044,7 +1048,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
 
     // Every history row carries the stored record's own numbers and words.
     let planned_row = &all_newest.rides[1];
-    let planned_expected = summary_dto(&summarize_ride(&planned_record, None, true));
+    let planned_expected = summary_dto(&summarize_ride(&planned_record, None, true), &[]);
     assert!(planned_row.has_plan);
     assert!(!planned_row.free_ride);
     assert_eq!(

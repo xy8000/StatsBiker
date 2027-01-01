@@ -22,7 +22,7 @@
 //! primary. Neither read hides or alters the stored record: the duplicate
 //! stays addressable and exportable by its id.
 
-use sb_domain::{HrZoneTime, RideId, RideSummary, ride_export, summarize_ride};
+use sb_domain::{HrZoneTime, PowerCurvePoint, RideId, RideSummary, ride_export, summarize_ride};
 use sb_ports::{HistoryPort, MergedSources, RideLogPort};
 
 use crate::error::AppError;
@@ -42,6 +42,10 @@ pub struct RideDetail {
     /// duplicate, the primary it was merged into; both empty/`None` for an
     /// unmerged ride.
     pub merged_sources: MergedSources,
+    /// The all-workouts Max power curve over every counted ride of the store
+    /// (DATA-15, issue 788), recomputed on read — see
+    /// [`crate::power_curve_max`]. Empty when no counted ride holds power.
+    pub power_curve_max: Vec<PowerCurvePoint>,
 }
 
 /// Read the detail of a finalised ride (BE-35, DATA-04, ANA-10).
@@ -69,10 +73,12 @@ pub fn ride_detail(
     // empty list.
     let hr_zone_times = log.hr_zone_times(&ride)?;
     let merged_sources = history.merged_sources(&ride)?;
+    let power_curve_max = crate::power_curve_max::power_curve_max(log)?;
     Ok(RideDetail {
         summary: summarize_ride(&record, None, true),
         sample_count: ride_export(&record).sample_count,
         hr_zone_times,
         merged_sources,
+        power_curve_max,
     })
 }
