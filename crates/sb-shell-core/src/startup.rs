@@ -197,6 +197,9 @@ impl Startup {
     /// an open still in flight (a second instance holding the store lock, a
     /// slow disk) hands out `Opening`, and the window is shown and answers.
     pub fn open_bounded(data_dir: impl AsRef<Path>, budget: Duration) -> Self {
+        // Issue 756: the fallback process-start mark for test binaries, which
+        // never call `run()`.
+        crate::build_info::mark_process_start();
         let data_dir = data_dir.as_ref().to_path_buf();
         let slot = Arc::new(OpeningSlot::new());
         *LATEST_PROGRESS

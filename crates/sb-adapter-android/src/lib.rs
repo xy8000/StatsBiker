@@ -52,6 +52,20 @@ pub fn bind_jni() {
     radio::bind_jni();
     notifications::bind_jni();
 }
+
+/// The Android release and API level (`<RELEASE> (API <n>)`) the report and
+/// diagnostics export carry (issue 756).
+#[cfg(target_os = "android")]
+pub fn os_release() -> String {
+    probe::AndroidProbe::new().os_release()
+}
+
+/// The device model (`Build.MODEL`) the report and diagnostics export carry
+/// (issue 756).
+#[cfg(target_os = "android")]
+pub fn device_model() -> String {
+    probe::AndroidProbe::new().device_model()
+}
 #[cfg(target_os = "android")]
 pub use notifications::install_sink as install_action_sink;
 pub use notifications::{deliver_word as deliver_action_word, payload as notification_payload};

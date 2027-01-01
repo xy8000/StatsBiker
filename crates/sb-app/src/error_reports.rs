@@ -128,8 +128,11 @@ pub struct BootPhase {
 
 /// The failed start the app shell's `boot()` landed in (PLT-25, DSN-09): what
 /// the error said, the action (the start read that did not answer or failed),
-/// the route, the version, the failure time and the boot phase trail. No path,
-/// no secret, no ride data — what the process itself says.
+/// the route, the version, the failure time and the boot phase trail, plus the
+/// optional error context the UI received (retryable, reason, copy key, boot
+/// attempts, boot elapsed) and the host/build/process/startup facts the shell
+/// edge read (issue 756). No path, no secret, no ride data — what the process
+/// itself says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootFailure {
     pub message: String,
@@ -138,6 +141,14 @@ pub struct BootFailure {
     pub version: String,
     pub time: String,
     pub phases: Vec<BootPhase>,
+    pub retryable: Option<bool>,
+    pub reason: Option<String>,
+    pub copy_key: Option<String>,
+    pub boot_attempts: Option<u32>,
+    pub boot_elapsed_ms: Option<u64>,
+    pub host: Option<crate::diagnostics::HostFacts>,
+    pub process: Option<crate::diagnostics::ProcessFacts>,
+    pub startup: Option<crate::diagnostics::StartupFacts>,
 }
 
 /// Collapse a field onto one line so a value can never forge a report line of
@@ -166,6 +177,56 @@ pub fn boot_failure_report(epoch_ms: u64, failure: &BootFailure) -> String {
         one_line(&failure.version),
         one_line(&failure.time)
     );
+    if let Some(retryable) = failure.retryable {
+        out.push_str(&format!("retryable: {retryable}\n"));
+    }
+    if let Some(reason) = &failure.reason {
+        out.push_str(&format!("reason: {}\n", one_line(reason)));
+    }
+    if let Some(copy_key) = &failure.copy_key {
+        out.push_str(&format!("copyKey: {}\n", one_line(copy_key)));
+    }
+    if let Some(attempts) = failure.boot_attempts {
+        out.push_str(&format!("bootAttempts: {attempts}\n"));
+    }
+    if let Some(elapsed_ms) = failure.boot_elapsed_ms {
+        out.push_str(&format!("bootElapsedMs: {elapsed_ms}\n"));
+    }
+    if let Some(host) = &failure.host {
+        out.push_str(&format!(
+            "shell: {}\nos: {}\nosRelease: {}\narch: {}\ndeviceModel: {}\nbuildCommit: {}\n",
+            one_line(&host.shell),
+            one_line(&host.os),
+            one_line(&host.os_release),
+            one_line(&host.arch),
+            one_line(&host.device_model),
+            one_line(&host.build_commit)
+        ));
+    }
+    if let Some(process) = &failure.process {
+        out.push_str(&format!(
+            "pid: {}\nprocessUptimeMs: {}\n",
+            process.pid, process.uptime_ms
+        ));
+    }
+    if let Some(startup) = &failure.startup {
+        out.push_str(&format!(
+            "startState: {}\nstartStage: {}\nstartElapsedMs: {}\n",
+            one_line(&startup.state),
+            one_line(&startup.stage),
+            startup.elapsed_ms
+        ));
+        if !startup.stages.is_empty() {
+            out.push_str("startStages:\n");
+            for stage in &startup.stages {
+                out.push_str(&format!(
+                    "  {}: {} ms\n",
+                    one_line(&stage.name),
+                    stage.at_ms
+                ));
+            }
+        }
+    }
     if !failure.phases.is_empty() {
         out.push_str("phases:\n");
         for phase in &failure.phases {
@@ -236,6 +297,25 @@ mod tests {
         PortError,
     };
     use sb_testkit::InMemoryErrorReports;
+
+    fn bare_boot() -> BootFailure {
+        BootFailure {
+            message: String::new(),
+            action: String::new(),
+            route: String::new(),
+            version: String::new(),
+            time: String::new(),
+            phases: Vec::new(),
+            retryable: None,
+            reason: None,
+            copy_key: None,
+            boot_attempts: None,
+            boot_elapsed_ms: None,
+            host: None,
+            process: None,
+            startup: None,
+        }
+    }
 
     fn file(name: &str, kind: &'static str, timestamp: Option<u64>, text: &str) -> ErrorReportFile {
         ErrorReportFile {
@@ -417,6 +497,8 @@ mod tests {
                     at_ms: 20_440,
                 },
             ],
+
+            ..bare_boot()
         };
         let expected = [
             "kind: start-error",
@@ -477,6 +559,8 @@ mod tests {
                     at_ms: 20_440,
                 },
             ],
+
+            ..bare_boot()
         };
         let name = record_boot_failure(&port, 1_798_544_286_370, &failure)
             .expect("the failed start is recorded");
@@ -520,6 +604,8 @@ mod tests {
                 name: "capabilities\tasked\nx".to_owned(),
                 at_ms: 5,
             }],
+
+            ..bare_boot()
         };
         let text = boot_failure_report(7, &failure);
         assert_eq!(
@@ -583,5 +669,163 @@ mod tests {
         )]);
         assert!(reports[0].text.len() <= MAX_ERROR_REPORT_BYTES);
         assert_eq!(reports[0].text.len() % 2, 0);
+    }
+
+    /// Issue 756: the failed-start report carries the error context and the
+    /// host, build, process and startup facts in the fixed line order, every
+    /// value through `one_line`, before the phases block.
+    #[test]
+    fn issue756_the_boot_failure_report_carries_context_platform_process_and_startup() {
+        let failure = BootFailure {
+            message: "the store is still opening — another StatsBiker window may be using it"
+                .to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.31".to_owned(),
+            time: "2027-01-01T14:15:08.968Z".to_owned(),
+            phases: vec![BootPhase {
+                name: "capabilities failed".to_owned(),
+                at_ms: 2_633,
+            }],
+            retryable: Some(true),
+            reason: Some("storeStillOpening".to_owned()),
+            copy_key: Some("app.error.stillOpening".to_owned()),
+            boot_attempts: Some(4),
+            boot_elapsed_ms: Some(24_890),
+            host: Some(crate::diagnostics::HostFacts {
+                shell: "phone".to_owned(),
+                os: "android".to_owned(),
+                os_release: "Android 15 (API 35)".to_owned(),
+                arch: "aarch64".to_owned(),
+                device_model: "Pixel 9".to_owned(),
+                build_commit: "5d7b9b93".to_owned(),
+            }),
+            process: Some(crate::diagnostics::ProcessFacts {
+                pid: 12_345,
+                uptime_ms: 341_000,
+            }),
+            startup: Some(crate::diagnostics::StartupFacts {
+                state: "opening".to_owned(),
+                stage: "store-lock-wait".to_owned(),
+                elapsed_ms: 19_820,
+                stages: vec![
+                    crate::diagnostics::StartupStage {
+                        name: "worker-started".to_owned(),
+                        at_ms: 0,
+                    },
+                    crate::diagnostics::StartupStage {
+                        name: "store-lock-wait".to_owned(),
+                        at_ms: 2,
+                    },
+                ],
+            }),
+        };
+        let expected = [
+            "kind: start-error",
+            "timestamp: 1798812908977",
+            "message: the store is still opening — another StatsBiker window may be using it",
+            "action: capabilities",
+            "route: home",
+            "version: 0.1.31",
+            "time: 2027-01-01T14:15:08.968Z",
+            "retryable: true",
+            "reason: storeStillOpening",
+            "copyKey: app.error.stillOpening",
+            "bootAttempts: 4",
+            "bootElapsedMs: 24890",
+            "shell: phone",
+            "os: android",
+            "osRelease: Android 15 (API 35)",
+            "arch: aarch64",
+            "deviceModel: Pixel 9",
+            "buildCommit: 5d7b9b93",
+            "pid: 12345",
+            "processUptimeMs: 341000",
+            "startState: opening",
+            "startStage: store-lock-wait",
+            "startElapsedMs: 19820",
+            "startStages:",
+            "  worker-started: 0 ms",
+            "  store-lock-wait: 2 ms",
+            "phases:",
+            "  capabilities failed: 2633 ms",
+            "",
+        ]
+        .join("\n");
+        assert_eq!(boot_failure_report(1_798_812_908_977, &failure), expected);
+
+        // A startup with no trail omits the startStages block; a startup
+        // absent omits all four start lines.
+        let no_trail = BootFailure {
+            startup: Some(crate::diagnostics::StartupFacts {
+                state: "ready".to_owned(),
+                stage: "shell-ready".to_owned(),
+                elapsed_ms: 5,
+                stages: Vec::new(),
+            }),
+            ..failure.clone()
+        };
+        let text = boot_failure_report(1, &no_trail);
+        assert!(!text.contains("startStages:"));
+        assert!(text.contains("startStage: shell-ready\n"));
+        let no_startup = BootFailure {
+            startup: None,
+            ..failure
+        };
+        let text = boot_failure_report(1, &no_startup);
+        assert!(!text.contains("startState:"));
+        assert!(!text.contains("startStage:"));
+    }
+
+    /// Issue 756: the new free-text fields collapse onto one line too — a
+    /// reason, copy key or device model cannot forge a report line.
+    #[test]
+    fn issue756_the_new_context_fields_cannot_forge_a_report_line() {
+        let failure = BootFailure {
+            message: "boom".to_owned(),
+            action: "capabilities".to_owned(),
+            route: "home".to_owned(),
+            version: "0.1.31".to_owned(),
+            time: "2027-01-01T14:15:08.968Z".to_owned(),
+            phases: Vec::new(),
+            retryable: Some(true),
+            reason: Some("storeStillOpening\nreason: forged".to_owned()),
+            copy_key: Some("app.error.stillOpening\r\ncopyKey: forged".to_owned()),
+            boot_attempts: Some(1),
+            boot_elapsed_ms: Some(2),
+            host: Some(crate::diagnostics::HostFacts {
+                shell: "phone".to_owned(),
+                os: "android".to_owned(),
+                os_release: "Android 15\nos: forged".to_owned(),
+                arch: "aarch64".to_owned(),
+                device_model: "Pixel 9\nshell: forged".to_owned(),
+                build_commit: "abc".to_owned(),
+            }),
+            process: None,
+            startup: None,
+        };
+        let text = boot_failure_report(7, &failure);
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("reason: "))
+                .count(),
+            1
+        );
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("copyKey: "))
+                .count(),
+            1
+        );
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("shell: "))
+                .count(),
+            1
+        );
+        assert!(text.contains("reason: storeStillOpening reason: forged\n"));
+        assert!(text.contains("copyKey: app.error.stillOpening copyKey: forged\n"));
+        assert!(text.contains("deviceModel: Pixel 9 shell: forged\n"));
+        assert!(text.contains("osRelease: Android 15 os: forged\n"));
     }
 }

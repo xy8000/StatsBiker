@@ -344,8 +344,10 @@ pub struct BootPhaseDto {
 /// The failed app-shell start the `record_boot_failure { failure }` command
 /// writes as one `start-error-<epoch>.txt` report (PLT-25, DSN-09): the error
 /// message, the action (the start read that did not answer or failed), the
-/// route, the version, the failure time and the boot phase trail. No path, no
-/// secret and no ride data — what the process itself says.
+/// route, the version, the failure time and the boot phase trail, plus the
+/// optional error context the UI received (retryable, reason, copy key,
+/// boot attempts, boot elapsed). No path, no secret and no ride data — what
+/// the process itself says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -362,6 +364,27 @@ pub struct BootFailureDto {
     pub time: String,
     /// The boot phase trail, in the order the phases happened.
     pub phases: Vec<BootPhaseDto>,
+    /// Whether the error the UI received was retryable; absent when the
+    /// failure carried no error answer (a boot deadline).
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub retryable: Option<bool>,
+    /// The error reason word the UI received (`storeStillOpening`, …).
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The copy key of the error the UI received (`app.error.stillOpening`, …).
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub copy_key: Option<String>,
+    /// How many `capabilities` invokes the boot issued before it gave up.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub boot_attempts: Option<u32>,
+    /// Milliseconds from the boot's `js-boot-entry` mark to the failure.
+    #[ts(optional = nullable)]
+    #[serde(default)]
+    pub boot_elapsed_ms: Option<u64>,
 }
 
 // --- Setup contract (RC-13: PLT-21) -----------------------------------------

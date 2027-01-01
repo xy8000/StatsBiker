@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod build_info;
 pub mod clock;
 pub mod cluster;
 #[cfg(feature = "shell")]
@@ -52,6 +53,11 @@ pub mod wire;
 #[cfg(feature = "shell")]
 pub fn run<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Result<()> {
     use tauri::Manager;
+
+    // Issue 756: the process start instant the failed-start report and the
+    // diagnostics export carry (`processUptimeMs`), marked before anything
+    // else runs.
+    build_info::mark_process_start();
 
     // PLT-10, DSN-09: the Rust panic hook is installed before anything can
     // panic — it writes `rust-panic-<epoch>.txt` into the error-report directory

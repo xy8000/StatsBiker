@@ -104,6 +104,47 @@ fn boot_failure_dto_travels_camel_case_from_the_ui() {
             at_ms: 20_440,
         }
     );
+    // An old six-field payload still deserialises: the error-context fields
+    // default to `None`.
+    assert_eq!(dto.retryable, None);
+    assert_eq!(dto.reason, None);
+    assert_eq!(dto.copy_key, None);
+    assert_eq!(dto.boot_attempts, None);
+    assert_eq!(dto.boot_elapsed_ms, None);
+
+    let mut expected = wire;
+    expected["retryable"] = serde_json::Value::Null;
+    expected["reason"] = serde_json::Value::Null;
+    expected["copyKey"] = serde_json::Value::Null;
+    expected["bootAttempts"] = serde_json::Value::Null;
+    expected["bootElapsedMs"] = serde_json::Value::Null;
+    assert_eq!(serde_json::to_value(&dto).expect("serialises"), expected);
+}
+
+/// Issue 756: the error context the UI sends travels camelCase and round-trips
+/// unchanged — retryable, reason, copyKey, bootAttempts and bootElapsedMs.
+#[test]
+fn boot_failure_dto_carries_the_optional_error_context() {
+    let wire = serde_json::json!({
+        "message": "the store is still opening — another StatsBiker window may be using it",
+        "action": "capabilities",
+        "route": "home",
+        "version": "0.1.31",
+        "time": "2027-01-01T14:15:08.968Z",
+        "phases": [{ "name": "js-boot-entry", "atMs": 123 }],
+        "retryable": true,
+        "reason": "storeStillOpening",
+        "copyKey": "app.error.stillOpening",
+        "bootAttempts": 4,
+        "bootElapsedMs": 24890
+    });
+    let dto: BootFailureDto =
+        serde_json::from_value(wire.clone()).expect("the UI payload deserialises");
+    assert_eq!(dto.retryable, Some(true));
+    assert_eq!(dto.reason.as_deref(), Some("storeStillOpening"));
+    assert_eq!(dto.copy_key.as_deref(), Some("app.error.stillOpening"));
+    assert_eq!(dto.boot_attempts, Some(4));
+    assert_eq!(dto.boot_elapsed_ms, Some(24_890));
     assert_eq!(serde_json::to_value(&dto).expect("serialises"), wire);
 }
 
