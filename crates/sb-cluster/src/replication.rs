@@ -57,6 +57,40 @@ pub struct EngineOutput {
     /// (issue 692). Filled only when the store answered `Applied` — a kept
     /// local conflict or a rejected record is not a change.
     pub applied: Vec<EntityKind>,
+    /// Short payload-free cause when the lane stopped in an error: the step
+    /// word plus the store's short error word when a store call failed
+    /// (`"seed: store"`, `"chunk"`, `"version"`). Never an error text or a
+    /// payload (#764).
+    pub failure: Option<String>,
+}
+
+/// The step a lane stops in (#764): a closed vocabulary shared with the
+/// diagnostics export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FailStep {
+    Seed,
+    Changes,
+    Record,
+    Apply,
+    Chunk,
+    Digest,
+    Version,
+    KeyRelease,
+}
+
+impl FailStep {
+    fn word(self) -> &'static str {
+        match self {
+            FailStep::Seed => "seed",
+            FailStep::Changes => "changes",
+            FailStep::Record => "record",
+            FailStep::Apply => "apply",
+            FailStep::Chunk => "chunk",
+            FailStep::Digest => "digest",
+            FailStep::Version => "version",
+            FailStep::KeyRelease => "key release",
+        }
+    }
 }
 
 /// The header fields of one `RepRecord` frame of the peer.
@@ -106,6 +140,8 @@ pub struct ReplicationEngine {
     peer_digests: BTreeMap<EntityKind, KindDigest>,
     sent_digests: BTreeMap<EntityKind, KindDigest>,
     failed: bool,
+    /// The short payload-free cause when the lane stopped in an error (#764).
+    failure: Option<String>,
     /// Payload-free notes for the diagnostics log (outcomes, conflicts).
     notes: Vec<String>,
 }
@@ -127,6 +163,7 @@ impl ReplicationEngine {
             peer_digests: BTreeMap::new(),
             sent_digests: BTreeMap::new(),
             failed: false,
+            failure: None,
             notes: Vec::new(),
         }
     }
@@ -134,6 +171,12 @@ impl ReplicationEngine {
     /// Whether the lane ended in an error (the cursor keeps `blocked`).
     pub fn is_failed(&self) -> bool {
         self.failed
+    }
+
+    /// The short payload-free cause of a failed lane, or `None` while it
+    /// runs (`"seed: store"`, `"chunk"`, `"version"`, `"key release"`, #764).
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     /// The payload-free notes of this lane (diagnostics; never carries a
@@ -153,9 +196,8 @@ impl ReplicationEngine {
             return EngineOutput::default();
         }
         let mut out = EngineOutput::default();
-        if store.seed_missing_meta(&self.own_device_id).is_err() {
-            return self.fail(store, out);
-        }
+        // The cursor is loaded before anything can fail: a failing seed must
+        // never overwrite the peer's confirmed progress with zeros (#764).
         if let Ok(cursors) = store.cursors()
             && let Some(cursor) = cursors
                 .into_iter()
@@ -165,6 +207,9 @@ impl ReplicationEngine {
             self.peer_acked_local_seq = cursor.peer_acked_local_seq;
             self.cursor_state = cursor.state;
             self.last_converged_at_ms = cursor.last_converged_at_ms;
+        }
+        if let Err(error) = store.seed_missing_meta(&self.own_device_id) {
+            return self.fail(store, out, FailStep::Seed, Some(&error));
         }
         self.hello_sent = true;
         out.frames.push(Frame::RepHello {
@@ -247,6 +292,10 @@ impl ReplicationEngine {
             // speak is refused before a record is read or written.
             self.cursor_state = ReplicationState::Blocked;
             self.save_cursor(store);
+            let failure = FailStep::Version.word().to_string();
+            self.failure = Some(failure.clone());
+            self.note(format!("replication lane stopped in an error: {failure}"));
+            out.failure = Some(failure);
             out.refuse = Some(RefusalReason::ProtocolVersion);
             out.close = true;
             return out;
@@ -271,10 +320,10 @@ impl ReplicationEngine {
         mut out: EngineOutput,
     ) -> EngineOutput {
         let Some(kind) = EntityKind::parse(header.kind) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Record, None);
         };
         let Some(op) = ChangeOp::parse(header.op) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Record, None);
         };
         let change = RepChange {
             local_seq: header.seq,
@@ -303,13 +352,15 @@ impl ReplicationEngine {
                         }
                         self.advance_applied(header.seq, store, &mut out);
                     }
-                    Err(_) => return self.fail(store, out),
+                    Err(error) => {
+                        return self.fail(store, out, FailStep::Apply, Some(&error));
+                    }
                 }
                 out
             }
             ChangeOp::Upsert => {
                 if header.byte_len == 0 {
-                    return self.fail(store, out);
+                    return self.fail(store, out, FailStep::Record, None);
                 }
                 self.incoming.insert(
                     header.seq,
@@ -335,22 +386,22 @@ impl ReplicationEngine {
         out: EngineOutput,
     ) -> EngineOutput {
         let Some(record) = self.incoming.get_mut(&chunk.seq) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         };
         if chunk.total == 0 || chunk.index >= chunk.total {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         }
         if let Some(known) = record.total
             && known != chunk.total
         {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         }
         record.total = Some(chunk.total);
         let Some(bytes) = hex_decode(chunk.hex) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         };
         if bytes.len() > REP_CHUNK_RAW_BYTES {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         }
         record.chunks.insert(chunk.index, bytes);
         if record.chunks.len() as u32 == chunk.total {
@@ -370,13 +421,13 @@ impl ReplicationEngine {
     ) -> EngineOutput {
         let record = match self.incoming.remove(&seq) {
             Some(record) => record,
-            None => return self.fail(store, out),
+            None => return self.fail(store, out, FailStep::Chunk, None),
         };
         let Some(payload) = reassemble(&record.chunks, record.total.unwrap_or(0)) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         };
         if payload.len() as u32 != record.byte_len {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Chunk, None);
         }
         let kind = record.change.kind;
         let entity_id = record.change.entity_id.clone();
@@ -402,7 +453,9 @@ impl ReplicationEngine {
                     out.key_releases.push(destination);
                 }
             }
-            Err(_) => return self.fail(store, out),
+            Err(error) => {
+                return self.fail(store, out, FailStep::Apply, Some(&error));
+            }
         }
         self.advance_applied(seq, store, &mut out);
         out
@@ -460,7 +513,7 @@ impl ReplicationEngine {
         mut out: EngineOutput,
     ) -> EngineOutput {
         let Some(kind) = EntityKind::parse(kind) else {
-            return self.fail(store, out);
+            return self.fail(store, out, FailStep::Digest, None);
         };
         let digest = KindDigest {
             kind,
@@ -502,7 +555,7 @@ impl ReplicationEngine {
                     return out;
                 }
             }
-            Err(_) => return self.fail(store, out),
+            Err(error) => return self.fail(store, out, FailStep::Seed, Some(&error)),
         }
         self.settle(store, now_ms, &mut out);
         out
@@ -519,9 +572,8 @@ impl ReplicationEngine {
         for kind in EntityKind::ALL {
             let digest = match store.digest(kind) {
                 Ok(digest) => digest,
-                Err(_) => {
-                    self.fail(store, EngineOutput::default());
-                    out.close = true;
+                Err(error) => {
+                    self.fail_into(store, out, FailStep::Digest, Some(&error));
                     return;
                 }
             };
@@ -570,9 +622,8 @@ impl ReplicationEngine {
         let budget_start = out.frames.len();
         let changes = match store.changes_after(self.send_cursor) {
             Ok(changes) => changes,
-            Err(_) => {
-                self.fail(store, EngineOutput::default());
-                out.close = true;
+            Err(error) => {
+                self.fail_into(store, out, FailStep::Changes, Some(&error));
                 return true;
             }
         };
@@ -597,9 +648,8 @@ impl ReplicationEngine {
                 ChangeOp::Upsert => {
                     let stored = match store.record_for(change.kind, &change.entity_id) {
                         Ok(stored) => stored,
-                        Err(_) => {
-                            self.fail(store, EngineOutput::default());
-                            out.close = true;
+                        Err(error) => {
+                            self.fail_into(store, out, FailStep::Record, Some(&error));
                             return true;
                         }
                     };
@@ -662,22 +712,50 @@ impl ReplicationEngine {
         &mut self,
         store: &mut dyn ClusterReplicationStorePort,
         mut out: EngineOutput,
+        step: FailStep,
+        cause: Option<&sb_ports::PortError>,
     ) -> EngineOutput {
+        self.fail_into(store, &mut out, step, cause);
+        out
+    }
+
+    /// Mark the lane failed in `out` and in the persisted cursor: only the
+    /// cursor `state` becomes `blocked` — the loaded peer cursors and
+    /// `last_converged_at_ms` stay untouched (#764).
+    fn fail_into(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        out: &mut EngineOutput,
+        step: FailStep,
+        cause: Option<&sb_ports::PortError>,
+    ) {
         self.failed = true;
         self.cursor_state = ReplicationState::Blocked;
         self.save_cursor(store);
-        self.note("replication lane stopped in an error".to_string());
+        let cause_word = cause.map(sb_ports::PortError::short_word);
+        let failure = match cause_word {
+            Some(word) => format!("{}: {word}", step.word()),
+            None => step.word().to_string(),
+        };
+        self.note(format!("replication lane stopped in an error: {failure}"));
+        self.failure = Some(failure.clone());
+        out.failure = Some(failure);
         out.close = true;
-        out
     }
 
     /// The lane stops in an error after a refused keystore deletion (plan
     /// §10.6 point 2): the cursor keeps `blocked` and the next run repeats the
-    /// apply — never a silent "carry on".
-    pub fn mark_key_release_failed(&mut self) {
+    /// apply — never a silent "carry on". The blocked state is persisted so a
+    /// restart cannot clear it and the loaded cursor progress is kept.
+    pub fn mark_key_release_failed(&mut self, store: &mut dyn ClusterReplicationStorePort) {
         self.failed = true;
         self.cursor_state = ReplicationState::Blocked;
-        self.note("replication lane stopped: the released credential was not deleted".to_string());
+        self.save_cursor(store);
+        let failure = FailStep::KeyRelease.word().to_string();
+        self.note(format!(
+            "replication lane stopped in an error: {failure} (the released credential was not deleted)"
+        ));
+        self.failure = Some(failure);
     }
 
     fn note(&mut self, note: String) {
@@ -1670,6 +1748,244 @@ mod tests {
         assert_eq!(
             sent_records, records as usize,
             "every record arrived exactly once across the batches"
+        );
+    }
+
+    fn cursor_store() -> FlakyStore {
+        let mut store = FlakyStore::new();
+        store
+            .inner
+            .save_cursor(&PeerCursor {
+                device_id: "bb".to_string(),
+                peer_applied_seq: 5,
+                peer_acked_local_seq: 22,
+                last_converged_at_ms: Some(1_000),
+                state: ReplicationState::Current,
+            })
+            .unwrap();
+        store
+    }
+
+    fn assert_cursor_kept(
+        store: &FlakyStore,
+        engine: &ReplicationEngine,
+        step: &str,
+        expected_failure: &str,
+    ) {
+        let cursor = store.inner.cursor_of("bb").expect("the cursor row stays");
+        assert_eq!(cursor.peer_applied_seq, 5, "{step}: applied cursor kept");
+        assert_eq!(cursor.peer_acked_local_seq, 22, "{step}: acked cursor kept");
+        assert_eq!(
+            cursor.last_converged_at_ms,
+            Some(1_000),
+            "{step}: convergence instant kept"
+        );
+        assert_eq!(cursor.state, ReplicationState::Blocked, "{step}: blocked");
+        assert!(engine.is_failed(), "{step}: the lane failed");
+        assert_eq!(engine.failure(), Some(expected_failure));
+        assert!(
+            engine
+                .notes()
+                .iter()
+                .any(|note| note.contains("stopped in an error:") && note.contains(step)),
+            "{step}: a note names the step: {:?}",
+            engine.notes()
+        );
+    }
+
+    #[test]
+    fn a_seed_failing_begin_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        store.fail.set("seed");
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.begin(&mut store, 100);
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("seed: store"));
+        assert_cursor_kept(&store, &engine, "seed", "seed: store");
+    }
+
+    #[test]
+    fn a_failing_changes_read_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        store.fail.set("changes");
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("changes: store"));
+        assert_cursor_kept(&store, &engine, "changes", "changes: store");
+    }
+
+    #[test]
+    fn a_failing_payload_read_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        for index in 0..23u64 {
+            store.inner.write_local(
+                EntityKind::Setting,
+                &format!("k{index}"),
+                b"1",
+                &hlc(100 + index, 0, "aa"),
+            );
+        }
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        store.fail.set("record");
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("record: store"));
+        assert_cursor_kept(&store, &engine, "record", "record: store");
+    }
+
+    #[test]
+    fn a_failing_apply_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        store.fail.set("apply");
+        let _ = engine.on_frame(
+            &Frame::RepRecord {
+                seq: 6,
+                kind: "setting".to_string(),
+                entity_id: "ftp_w".to_string(),
+                hlc: hlc_to_wire(&hlc(5_000, 0, "bb")),
+                op: "upsert".to_string(),
+                byte_len: 3,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 6,
+                index: 0,
+                total: 1,
+                hex: hex_encode(b"292"),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("apply: store"));
+        assert_cursor_kept(&store, &engine, "apply", "apply: store");
+    }
+
+    #[test]
+    fn a_malformed_chunk_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        let out = engine.on_frame(
+            &Frame::RepChunk {
+                seq: 6,
+                index: 0,
+                total: 1,
+                hex: "00".to_string(),
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("chunk"));
+        assert_cursor_kept(&store, &engine, "chunk", "chunk");
+    }
+
+    #[test]
+    fn a_failing_digest_keeps_the_loaded_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        store.fail.set("digest");
+        let out = engine.tick(&mut store, 300);
+        assert!(out.close);
+        assert_eq!(out.failure.as_deref(), Some("digest: store"));
+        assert_cursor_kept(&store, &engine, "digest", "digest: store");
+    }
+
+    #[test]
+    fn a_refused_protocol_version_keeps_the_cursor_and_names_the_step() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let out = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION + 1,
+                applied_seq: 0,
+            },
+            &mut store,
+            200,
+        );
+        assert!(out.close && out.refuse.is_some());
+        assert_eq!(out.failure.as_deref(), Some("version"));
+        let cursor = store.inner.cursor_of("bb").unwrap();
+        assert_eq!(cursor.peer_applied_seq, 5);
+        assert_eq!(cursor.peer_acked_local_seq, 22);
+        assert_eq!(cursor.last_converged_at_ms, Some(1_000));
+        assert_eq!(cursor.state, ReplicationState::Blocked);
+    }
+
+    #[test]
+    fn a_failed_key_release_persists_blocked_and_keeps_the_cursor() {
+        let mut store = cursor_store();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        assert!(!engine.begin(&mut store, 100).close);
+        let _ = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 22,
+            },
+            &mut store,
+            200,
+        );
+        engine.mark_key_release_failed(&mut store);
+        let cursor = store.inner.cursor_of("bb").unwrap();
+        assert_eq!(cursor.state, ReplicationState::Blocked);
+        assert_eq!(cursor.peer_applied_seq, 5);
+        assert_eq!(cursor.peer_acked_local_seq, 22);
+        assert_eq!(cursor.last_converged_at_ms, Some(1_000));
+        assert_eq!(engine.failure(), Some("key release"));
+        assert!(
+            engine
+                .notes()
+                .iter()
+                .any(|note| note.contains("key release"))
         );
     }
 }
