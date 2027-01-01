@@ -1163,9 +1163,12 @@ def build_axml(application_name: str | None) -> bytes:
 # Android NSD bridge (`ClusterDiscovery.kt`, CLU-01, PLT-20) adds its class and
 # five methods: startService, stopService, peers, transportWord, deviceName.
 # Issue 671 adds the SAF export destination (`Documents.kt`): the Documents
-# class and writeDocument.
+# class and writeDocument. Issue 756 adds the report/diagnostics context reads:
+# osRelease and deviceModel.
 VALID_JNI_METHODS = (
     "apiLevel",
+    "osRelease",
+    "deviceModel",
     "permissionState",
     "batteryExemption",
     "backgroundActivity",
