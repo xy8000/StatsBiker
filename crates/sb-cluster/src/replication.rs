@@ -188,6 +188,69 @@ impl ReplicationEngine {
         &self.notes
     }
 
+    /// The persisted/current replication state of this lane's peer cursor.
+    pub fn cursor_state(&self) -> ReplicationState {
+        self.cursor_state
+    }
+
+    /// Reopen a lane that stopped in an error on the same channel (#782):
+    /// keep the loaded cursor progress, reset `blocked` back to `pending`,
+    /// resume the send window from the peer's confirmation, re-arm pending
+    /// key releases and send a fresh `RepHello` so the peer re-exchanges its
+    /// records and digests. A failing seed fails the lane again.
+    pub fn resume(
+        &mut self,
+        store: &mut dyn ClusterReplicationStorePort,
+        _now_ms: i64,
+        attempt: u32,
+    ) -> EngineOutput {
+        let previous = self
+            .failure
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        let mut out = EngineOutput::default();
+        self.failed = false;
+        self.failure = None;
+        self.incoming.clear();
+        self.peer_digests.clear();
+        self.sent_digests.clear();
+        // Reload the persisted cursor exactly like `begin`: the store is the
+        // contract state, a failed lane never leaves its progress in memory.
+        if let Ok(cursors) = store.cursors()
+            && let Some(cursor) = cursors
+                .into_iter()
+                .find(|cursor| cursor.device_id == self.peer_device_id)
+        {
+            self.peer_applied_seq = cursor.peer_applied_seq;
+            self.peer_acked_local_seq = cursor.peer_acked_local_seq;
+            self.cursor_state = cursor.state;
+            self.last_converged_at_ms = cursor.last_converged_at_ms;
+        }
+        if self.cursor_state == ReplicationState::Blocked {
+            self.cursor_state = ReplicationState::Pending;
+            self.save_cursor(store);
+        }
+        // The peer sends no second hello for this channel: resume the send
+        // window from its confirmed cursor and skip the handshake wait.
+        self.send_cursor = self.peer_acked_local_seq;
+        self.hello_sent = true;
+        self.peer_hello = true;
+        self.note(format!(
+            "replication lane reopened (attempt {attempt}) after: {previous}"
+        ));
+        if let Ok(destinations) = store.links_to_release(&self.own_device_id) {
+            out.key_releases.extend(destinations);
+        }
+        if let Err(error) = store.seed_missing_meta(&self.own_device_id) {
+            return self.fail(store, out, FailStep::Seed, Some(&error));
+        }
+        out.frames.push(Frame::RepHello {
+            rep: REP_VERSION,
+            applied_seq: self.peer_applied_seq,
+        });
+        out
+    }
+
     /// First step of the channel: load the peer's cursor, stamp records that
     /// have no meta row yet and send `RepHello`.
     pub fn begin(
@@ -304,6 +367,12 @@ impl ReplicationEngine {
             out.refuse = Some(RefusalReason::ProtocolVersion);
             out.close = true;
             return out;
+        }
+        // Issue 782: a second `RepHello` on this channel means the peer
+        // reopened its lane — re-send every digest so both sides compare
+        // fresh counts instead of the pre-failure ones.
+        if self.peer_hello {
+            self.sent_digests.clear();
         }
         self.peer_hello = true;
         // The peer's applied_seq is the highest own local_seq it has
@@ -2463,5 +2532,261 @@ mod tests {
         assert!(note.starts_with("apply failed: upsert ride "), "{note}");
         assert!(note.contains(" seq 14 hlc "), "{note}");
         assert!(note.ends_with('…'), "{note}");
+    }
+
+    fn blocked_cursor(
+        peer_applied_seq: u64,
+        peer_acked_local_seq: u64,
+        last_converged_at_ms: Option<i64>,
+    ) -> PeerCursor {
+        PeerCursor {
+            device_id: "bb".to_string(),
+            peer_applied_seq,
+            peer_acked_local_seq,
+            last_converged_at_ms,
+            state: ReplicationState::Blocked,
+        }
+    }
+
+    #[test]
+    fn resume_keeps_progress_and_resets_blocked_to_pending() {
+        let mut store = InMemoryClusterReplication::new();
+        store
+            .save_cursor(&blocked_cursor(5, 22, Some(1_000)))
+            .unwrap();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.resume(&mut store, 2_000, 3);
+        assert!(!engine.is_failed());
+        assert_eq!(engine.failure(), None);
+        assert!(!out.close);
+        assert!(
+            out.frames.contains(&Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 5,
+            }),
+            "the reopen sends a fresh RepHello with the applied cursor: {:?}",
+            out.frames
+        );
+        let cursor = store.cursor_of("bb").unwrap();
+        assert_eq!(cursor.state, ReplicationState::Pending);
+        assert_eq!(cursor.peer_applied_seq, 5);
+        assert_eq!(cursor.peer_acked_local_seq, 22);
+        assert_eq!(cursor.last_converged_at_ms, Some(1_000));
+        assert!(
+            engine
+                .notes()
+                .iter()
+                .any(|note| note.contains("reopened (attempt 3)")),
+            "the reopen note names the attempt: {:?}",
+            engine.notes()
+        );
+    }
+
+    #[test]
+    fn resume_starts_the_send_window_at_the_peer_ack() {
+        let mut store = InMemoryClusterReplication::new();
+        for index in 0..23 {
+            store.write_local(
+                EntityKind::Setting,
+                &format!("setting_{index}"),
+                b"1",
+                &hlc(1_000 + index as u64, 0, "aa"),
+            );
+        }
+        store.save_cursor(&blocked_cursor(0, 22, None)).unwrap();
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let reopened = engine.resume(&mut store, 2_000, 1);
+        assert!(
+            reopened
+                .frames
+                .iter()
+                .all(|frame| !matches!(frame, Frame::RepRecord { .. })),
+            "resume itself sends no record before the tick"
+        );
+        let out = engine.tick(&mut store, 2_000);
+        let seqs: Vec<u64> = out
+            .frames
+            .iter()
+            .filter_map(|frame| match frame {
+                Frame::RepRecord { seq, .. } => Some(*seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seqs,
+            vec![23],
+            "only the seq above the acked cursor is sent"
+        );
+    }
+
+    #[test]
+    fn resume_re_arms_pending_key_releases() {
+        let mut store = InMemoryClusterReplication::new();
+        store.set_credential_row("intervals");
+        store.put_link_record(&sb_ports::LinkRecord {
+            destination: "intervals".to_string(),
+            owner_device_id: Some("bb".to_string()),
+            owner_device_name: Some("bb".to_string()),
+            taken_at_ms: 5,
+        });
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.resume(&mut store, 2_000, 1);
+        assert_eq!(out.key_releases, vec!["intervals".to_string()]);
+    }
+
+    #[test]
+    fn resume_with_a_failing_seed_fails_again_with_the_step_word() {
+        let mut store = FlakyStore::new();
+        store
+            .inner
+            .save_cursor(&blocked_cursor(5, 22, Some(1_000)))
+            .unwrap();
+        store.fail.set("seed");
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let out = engine.resume(&mut store, 2_000, 2);
+        assert!(engine.is_failed());
+        assert_eq!(engine.failure(), Some("seed: store"));
+        assert!(out.close);
+        assert_eq!(
+            store.inner.cursor_of("bb").unwrap().state,
+            ReplicationState::Blocked
+        );
+        assert!(
+            engine
+                .notes()
+                .iter()
+                .any(|note| note.contains("reopened (attempt 2)")),
+            "the note names the attempt even when the seed fails: {:?}",
+            engine.notes()
+        );
+    }
+
+    #[test]
+    fn a_repeat_hello_restarts_the_digest_exchange() {
+        let mut store = InMemoryClusterReplication::new();
+        store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "aa"));
+        store.write_local(EntityKind::Setting, "ftp_max", b"300", &hlc(1_100, 0, "aa"));
+        let mut engine = ReplicationEngine::new("aa", "bb");
+        let _ = engine.begin(&mut store, 2_000);
+        let first = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 0,
+            },
+            &mut store,
+            2_000,
+        );
+        let mut backend: Vec<Frame> = first.frames;
+        // Drain the pushed changes, then settle: the first full digest set.
+        for _ in 0..4 {
+            let out = engine.tick(&mut store, 2_000);
+            backend.extend(out.frames);
+        }
+        let digests = backend
+            .iter()
+            .filter(|frame| matches!(frame, Frame::RepDigest { .. }))
+            .count();
+        assert_eq!(
+            digests,
+            EntityKind::ALL.len(),
+            "the first settle sends every digest"
+        );
+        let quiet = engine.tick(&mut store, 2_000);
+        assert!(quiet.frames.is_empty(), "the digests are not repeated");
+
+        // The peer reopened its lane: a second RepHello re-sends our changes
+        // above its applied_seq and restarts the digest exchange.
+        let second = engine.on_frame(
+            &Frame::RepHello {
+                rep: REP_VERSION,
+                applied_seq: 1,
+            },
+            &mut store,
+            2_000,
+        );
+        let seqs: Vec<u64> = second
+            .frames
+            .iter()
+            .filter_map(|frame| match frame {
+                Frame::RepRecord { seq, .. } => Some(*seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seqs, vec![2], "only changes above the new applied_seq");
+        let mut next: Vec<Frame> = Vec::new();
+        for _ in 0..4 {
+            let out = engine.tick(&mut store, 2_000);
+            next.extend(out.frames);
+        }
+        let resent = next
+            .iter()
+            .filter(|frame| matches!(frame, Frame::RepDigest { .. }))
+            .count();
+        assert_eq!(
+            resent,
+            EntityKind::ALL.len(),
+            "a repeat hello clears sent_digests so every digest is sent again"
+        );
+    }
+
+    #[test]
+    fn resumed_engine_and_live_peer_converge() {
+        let mut a_store = InMemoryClusterReplication::new();
+        let mut b_store = InMemoryClusterReplication::new();
+        a_store.write_local(EntityKind::Setting, "ftp_w", b"292", &hlc(2_000, 0, "aa"));
+        b_store.write_local(EntityKind::Setting, "ftp_w", b"285", &hlc(1_000, 0, "bb"));
+        b_store.write_local(
+            EntityKind::Ride,
+            "r-1",
+            b"{\"ride\":1}",
+            &hlc(1_500, 0, "bb"),
+        );
+        a_store.save_cursor(&blocked_cursor(0, 0, None)).unwrap();
+
+        let mut a = ReplicationEngine::new("aa", "bb");
+        let mut b = ReplicationEngine::new("bb", "aa");
+        let mut to_b = a.resume(&mut a_store, 3_000, 1).frames;
+        let mut to_a = b.begin(&mut b_store, 3_000).frames;
+        for _ in 0..8 {
+            let mut next_to_a = Vec::new();
+            for frame in to_b.drain(..) {
+                let out = b.on_frame(&frame, &mut b_store, 3_000);
+                assert!(out.refuse.is_none());
+                next_to_a.extend(out.frames);
+            }
+            next_to_a.extend(b.tick(&mut b_store, 3_000).frames);
+            let mut next_to_b = Vec::new();
+            for frame in to_a.drain(..) {
+                let out = a.on_frame(&frame, &mut a_store, 3_000);
+                assert!(out.refuse.is_none());
+                next_to_b.extend(out.frames);
+            }
+            next_to_b.extend(a.tick(&mut a_store, 3_000).frames);
+            to_a = next_to_a;
+            to_b = next_to_b;
+        }
+        assert_eq!(
+            a_store
+                .local_value_of(EntityKind::Setting, "ftp_w")
+                .unwrap(),
+            Some("292".to_string())
+        );
+        assert_eq!(
+            b_store
+                .local_value_of(EntityKind::Setting, "ftp_w")
+                .unwrap(),
+            Some("292".to_string())
+        );
+        assert_eq!(
+            b_store.payload(EntityKind::Ride, "r-1"),
+            Some(b"{\"ride\":1}".to_vec())
+        );
+        let a_cursor = a_store.cursor_of("bb").unwrap();
+        assert_eq!(a_cursor.state, ReplicationState::Current);
+        assert!(a_cursor.last_converged_at_ms.is_some());
+        assert_eq!(
+            b_store.cursor_of("aa").unwrap().state,
+            ReplicationState::Current
+        );
     }
 }
