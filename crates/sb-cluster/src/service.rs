@@ -356,14 +356,20 @@ struct ServiceState {
     /// The debounced presence last observed per device (the snapshot records
     /// one `linkRestored` / `linkLost` entry per change).
     presence: HashMap<String, bool>,
-    /// The CLU-23 cluster-state word last observed per paired device and the
-    /// bounded failure word of its blocked lane (#764); a change of either
+    /// The CLU-23 cluster-state word last observed per paired device, the
+    /// bounded failure word of its blocked lane (#764) and the closed-
+    /// vocabulary kinds whose digest still differed (#801); a change of any
     /// records a `syncState` entry.
-    sync_states: HashMap<String, (&'static str, Option<String>)>,
+    sync_states: HashMap<String, (&'static str, Option<String>, Vec<String>)>,
     /// The bounded, payload-free failure word of the newest replication lane
     /// per peer (`seed: store`, `chunk`, `key release`, #764); removed when a
     /// fresh lane reports no failure.
     replication_failures: HashMap<String, String>,
+    /// Issue 801: the closed-vocabulary entity kinds whose digest still
+    /// differs from the peer's per peer device (`ride`, `setting`, …),
+    /// published by the newest replication lane; removed when it converges or
+    /// starts fresh.
+    replication_diverging: HashMap<String, Vec<String>>,
     /// Issue 670: the cause word of the last link loss per device — the
     /// `linkLost` entry that the next presence transition records carries it.
     link_lost_reasons: HashMap<String, String>,
@@ -665,11 +671,28 @@ impl Inner {
         }
     }
 
+    /// Issue 801: keep the closed-vocabulary words of the kinds whose digest
+    /// still differs from the peer's; a converged or fresh lane clears it.
+    fn record_replication_diverging(&self, device_id: &str, kinds: &[String]) {
+        let words = closed_diverging_kinds(kinds);
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if words.is_empty() {
+            state.replication_diverging.remove(device_id);
+        } else {
+            state
+                .replication_diverging
+                .insert(device_id.to_string(), words);
+        }
+    }
+
     /// Record one `syncState` entry per CLU-23 word of a paired peer (issue
     /// 639, PLT-20, CLU-23): blocked → `error`, stale → `degraded`, pending →
     /// `syncing`, current → `synced`. Issue 738: the first observation is
     /// logged too, and the reason names the cause with the pending count and
-    /// the last convergence instant.
+    /// the last convergence instant. Issue 801: a pending lane names the
+    /// kinds that block convergence.
     fn note_sync_transitions(
         state: &mut ServiceState,
         replication: &[PeerReplicationState],
@@ -682,7 +705,12 @@ impl Inner {
             let failure = (row.state == ReplicationState::Blocked)
                 .then(|| state.replication_failures.get(&row.device_id).cloned())
                 .flatten();
-            let current = (word, failure.clone());
+            // Issue 801: a pending lane names the kinds whose digest differs.
+            let diverging = (row.state == ReplicationState::Pending)
+                .then(|| state.replication_diverging.get(&row.device_id).cloned())
+                .flatten()
+                .unwrap_or_default();
+            let current = (word, failure.clone(), diverging.clone());
             let previous = state.sync_states.get(&row.device_id).cloned();
             if previous == Some(current.clone()) {
                 continue;
@@ -700,7 +728,7 @@ impl Inner {
                     kind: ClusterLogKind::SyncState,
                     device_name,
                     state: Some(word.to_string()),
-                    reason: sync_state_reason(row, failure.as_deref(), now_ms),
+                    reason: sync_state_reason(row, failure.as_deref(), &diverging, now_ms),
                 },
             );
         }
@@ -1608,6 +1636,9 @@ impl Inner {
                 // next `syncState` entry names the failing step; a healthy
                 // reply clears it.
                 self.record_replication_failure(&device_id, reply.failure.as_deref());
+                // Issue 801: keep the closed-vocabulary kinds whose digest
+                // still differs so the next `syncState` names the blocker.
+                self.record_replication_diverging(&device_id, &reply.diverging);
                 // Issue 764: a refused replication sub-version still ends the
                 // channel — its `Refuse` frame goes out, then nothing more is
                 // sent on it.
@@ -1953,6 +1984,11 @@ impl Inner {
                 urgent: true,
                 failure: engine.failure().map(str::to_owned),
                 converged: engine.cursor_state() == ReplicationState::Current,
+                diverging: engine
+                    .diverging_kinds()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
             })
             .is_err()
         {
@@ -1986,6 +2022,11 @@ impl Inner {
                     urgent,
                     failure: engine.failure().map(str::to_owned),
                     converged: engine.cursor_state() == ReplicationState::Current,
+                    diverging: engine
+                        .diverging_kinds()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
                 })
                 .is_err()
             {
@@ -3135,6 +3176,7 @@ impl Inner {
             state.presence.remove(device_id);
             state.sync_states.remove(device_id);
             state.replication_failures.remove(device_id);
+            state.replication_diverging.remove(device_id);
             state.link_lost_reasons.remove(device_id);
             // Issue 764 (Card 4): the unpaired device's last working address
             // goes with the pairing.
@@ -3407,9 +3449,12 @@ fn sync_state_word(state: ReplicationState) -> &'static str {
 /// while the peer is not present (`degraded`), a blocked cursor (`error`);
 /// `synced` needs no cause. Issue 764: a blocked cursor names the failing
 /// step of its lane when one was reported (`blocked: seed: store`).
+/// Issue 801: a connected pending lane with nothing left to acknowledge names
+/// the kinds whose digest still differs (`not converged (ride)`).
 fn sync_state_reason(
     row: &PeerReplicationState,
     failure: Option<&str>,
+    diverging: &[String],
     now_ms: i64,
 ) -> Option<String> {
     let mut parts = Vec::new();
@@ -3421,6 +3466,9 @@ fn sync_state_reason(
         ReplicationState::Stale => parts.push("no link".to_string()),
         ReplicationState::Pending if row.pending_count > 0 => {
             parts.push(format!("pending {}", row.pending_count));
+        }
+        ReplicationState::Pending if !diverging.is_empty() => {
+            parts.push(format!("not converged ({})", diverging.join(", ")));
         }
         ReplicationState::Pending => parts.push("not converged".to_string()),
         ReplicationState::Current => return None,
@@ -3434,6 +3482,17 @@ fn sync_state_reason(
         None => "never converged".to_string(),
     });
     Some(parts.join(", "))
+}
+
+/// Issue 801: the closed vocabulary of the kinds that block convergence — only
+/// the contract words of `EntityKind::ALL` in their fixed order survive, so a
+/// cluster-log line can never carry text outside that vocabulary.
+fn closed_diverging_kinds(raw: &[String]) -> Vec<String> {
+    EntityKind::ALL
+        .iter()
+        .filter(|kind| raw.iter().any(|word| word == kind.word()))
+        .map(|kind| kind.word().to_string())
+        .collect()
 }
 
 /// The closed vocabulary of a failed replication lane (#764): the step word
@@ -3780,13 +3839,15 @@ enum EngineInput {
 /// lane's `Rep*` frames, issue 764), whether the output is the opening
 /// `RepHello` (urgent) and the bounded payload-free failure word of the lane
 /// (#764). `converged` reports a `Current` cursor so the retry counter of the
-/// lane resets (#782).
+/// lane resets (#782). `diverging` names the closed-vocabulary entity kinds
+/// whose digest still differs from the peer's (#801).
 struct EngineReply {
     output: EngineOutput,
     failed: bool,
     urgent: bool,
     failure: Option<String>,
     converged: bool,
+    diverging: Vec<String>,
 }
 
 /// The cluster service of this device (plan §5.1). Construct with
@@ -3870,6 +3931,7 @@ impl ClusterService {
                 presence: HashMap::new(),
                 sync_states: HashMap::new(),
                 replication_failures: HashMap::new(),
+                replication_diverging: HashMap::new(),
                 link_lost_reasons: HashMap::new(),
                 last_working: HashMap::new(),
                 cluster_status: ClusterStatusLatch::new(),
@@ -5272,6 +5334,7 @@ mod tests {
             sync_state_reason(
                 &row(ReplicationState::Stale, 3, Some(now - 42_000)),
                 None,
+                &[],
                 now
             )
             .as_deref(),
@@ -5281,19 +5344,43 @@ mod tests {
             sync_state_reason(
                 &row(ReplicationState::Pending, 3, Some(now - 42_000)),
                 None,
+                &[],
                 now
             )
             .as_deref(),
             Some("pending 3, converged 42 s ago")
         );
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Pending, 0, None), None, now).as_deref(),
+            sync_state_reason(&row(ReplicationState::Pending, 0, None), None, &[], now).as_deref(),
             Some("not converged, never converged")
+        );
+        // Issue 801: a connected pending lane names the kinds whose digest
+        // still differs, in the closed vocabulary.
+        assert_eq!(
+            sync_state_reason(
+                &row(ReplicationState::Pending, 0, None),
+                None,
+                &["ride".to_string()],
+                now
+            )
+            .as_deref(),
+            Some("not converged (ride), never converged")
+        );
+        assert_eq!(
+            sync_state_reason(
+                &row(ReplicationState::Pending, 0, Some(now - 3_000)),
+                None,
+                &["ride".to_string(), "setting".to_string()],
+                now
+            )
+            .as_deref(),
+            Some("not converged (ride, setting), converged 3 s ago")
         );
         assert_eq!(
             sync_state_reason(
                 &row(ReplicationState::Blocked, 1, Some(now - 2_000)),
                 None,
+                &[],
                 now
             )
             .as_deref(),
@@ -5304,15 +5391,38 @@ mod tests {
             sync_state_reason(
                 &row(ReplicationState::Blocked, 38, None),
                 Some("seed: store"),
+                &[],
                 now
             )
             .as_deref(),
             Some("blocked: seed: store, pending 38, never converged")
         );
         assert_eq!(
-            sync_state_reason(&row(ReplicationState::Current, 0, Some(now)), None, now),
+            sync_state_reason(
+                &row(ReplicationState::Current, 0, Some(now)),
+                None,
+                &[],
+                now
+            ),
             None
         );
+    }
+
+    /// Issue 801: the diverging kind words are filtered through the closed
+    /// vocabulary and kept in the fixed `EntityKind::ALL` order.
+    #[test]
+    fn issue801_closed_diverging_kinds_keeps_only_the_vocabulary_words() {
+        assert_eq!(
+            closed_diverging_kinds(&[
+                "setting".to_string(),
+                "bogus".to_string(),
+                "ride".to_string(),
+                "setting".to_string(),
+            ]),
+            vec!["ride".to_string(), "setting".to_string()]
+        );
+        assert!(closed_diverging_kinds(&["secret payload".to_string()]).is_empty());
+        assert!(closed_diverging_kinds(&[]).is_empty());
     }
 
     /// Issue 764: the failure word reaching the cluster log is a closed

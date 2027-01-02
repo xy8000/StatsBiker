@@ -16,9 +16,9 @@ use sb_cluster::transport::{TlsConn, generate_device_certificate};
 use sb_cluster::trust::{der_to_pem, sha256_hex};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
-    ClockPort, ClusterIdentityPort, ClusterPlatform, ClusterServicePort, ClusterSnapshot,
-    ClusterTransportKind, ClusterTrustStorePort, PairingFailure, PairingOutcome, PeerAdvert,
-    RefusalReason, TrustedPeer,
+    ClockPort, ClusterIdentityPort, ClusterLogKind, ClusterPlatform, ClusterServicePort,
+    ClusterSnapshot, ClusterTransportKind, ClusterTrustStorePort, PairingFailure, PairingOutcome,
+    PeerAdvert, RefusalReason, TrustedPeer,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -2875,5 +2875,85 @@ fn issue780_card_b_a_dual_stack_host_pairs_over_an_ipv6_candidate() {
             snapshot.paired.len() == 1 && snapshot.link_of(&joiner.device_id()).0
         }),
         "the dual-stack host installs the link"
+    );
+}
+
+/// Issue 801: a connected, pending lane whose per-kind digests still differ
+/// names the blocking kind in its `syncState` reason — the closed vocabulary
+/// `not converged (ride)` — instead of only `not converged`. Both sides
+/// recorded a different body for the same ride id: the apply keeps each local
+/// ride and the ride digests differ forever.
+#[test]
+fn issue801_a_not_converged_sync_state_reason_names_the_blocking_kind() {
+    let clock = clock_at(1_600_000);
+    let host = node_with("LP-XPS 15", ClusterPlatform::Laptop, clock.clone(), 35);
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock.clone(), 35);
+    rep_write(
+        &host,
+        EntityKind::Ride,
+        "ride-1",
+        b"{\"ride\":\"host\"}",
+        1_000,
+    );
+    rep_write(
+        &joiner,
+        EntityKind::Ride,
+        "ride-1",
+        b"{\"ride\":\"phone\"}",
+        1_001,
+    );
+    pair(&host, &joiner);
+    let named = |node: &Node, peer: &str| {
+        node.service.cluster_log().iter().any(|entry| {
+            entry.kind == ClusterLogKind::SyncState
+                && entry.device_name == peer
+                && entry.state.as_deref() == Some("syncing")
+                && entry
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.starts_with("not converged (ride)"))
+        })
+    };
+    assert!(
+        wait_until(4_000, || named(&host, "Pixel 8")),
+        "the host's syncState names the blocking kind: {:?}",
+        host.service.cluster_log()
+    );
+    assert!(
+        wait_until(4_000, || named(&joiner, "LP-XPS 15")),
+        "the joiner's syncState names the blocking kind: {:?}",
+        joiner.service.cluster_log()
+    );
+    let host_id = host.device_id();
+    let joiner_id = joiner.device_id();
+    assert_eq!(
+        replication_state(&host, &joiner_id),
+        Some(ReplicationState::Pending)
+    );
+    assert_eq!(
+        pending_of(&host, &joiner_id),
+        0,
+        "nothing left to acknowledge"
+    );
+    assert_eq!(
+        replication_state(&joiner, &host_id),
+        Some(ReplicationState::Pending)
+    );
+    assert_eq!(
+        pending_of(&joiner, &host_id),
+        0,
+        "nothing left to acknowledge"
+    );
+    let reason = host
+        .service
+        .cluster_log()
+        .into_iter()
+        .filter(|entry| entry.kind == ClusterLogKind::SyncState && entry.device_name == "Pixel 8")
+        .filter_map(|entry| entry.reason)
+        .find(|reason| reason.starts_with("not converged (ride)"))
+        .expect("the naming reason");
+    assert!(
+        reason.ends_with("never converged"),
+        "the reason keeps the convergence clause: {reason}"
     );
 }
