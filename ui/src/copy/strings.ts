@@ -2755,7 +2755,6 @@ export const strings = {
       detailHint: "Select a report to read it.",
       actions: {
         copy: "Copy",
-        copied: "Copied to the clipboard",
         copyFailed: "Could not copy to the clipboard",
         export: "Export",
         exportAll: "Export all",
@@ -2773,9 +2772,6 @@ export const strings = {
         confirm: "Delete all",
         cancel: "Cancel",
         done: "Error reports deleted"
-      },
-      notes: {
-        leaves: "Nothing is uploaded: a report stays on this device until you export or delete it."
       }
     },
     // 08 Setup / L06 Setup (UI-47, v0.4 implementation plan order 43; PLT-21,

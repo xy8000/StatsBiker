@@ -364,19 +364,26 @@ describe("issue 282 a failed start is shown, not silent", () => {
 
   // PLT-25: the startup-failure state offers `Error reports`; the screen reads
   // the error-report directory without the store (`capabilities` still fails)
-  // and opens even while the shell is in its error state.
+  // and opens even while the shell is in its error state. Issue 800: back
+  // returns to the failed-start view without re-running the start, and a
+  // re-entry reads the report directory afresh.
   it("opens the Error reports screen from the failed-start state without the store", async () => {
+    let capabilitiesCalls = 0;
+    let errorReportsCalls = 0;
     setTransport((command) => {
       if (command === "capabilities") {
+        capabilitiesCalls += 1;
         return Promise.reject({ message: "the store could not open", retryable: false });
       }
       if (command === "error_reports") {
+        errorReportsCalls += 1;
         return Promise.resolve({ reports: [] });
       }
       return Promise.reject(new Error("unexpected"));
     });
     const shell = createShell();
     await flush();
+    expect(capabilitiesCalls).toBe(1);
 
     const button = shell.querySelector<HTMLElement>(".sb-app-shell__error-reports");
     expect(button).not.toBeNull();
@@ -387,14 +394,88 @@ describe("issue 282 a failed start is shown, not silent", () => {
     await flush();
     expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
     expect(errorView(shell).hidden).toBe(true);
+    expect(errorReportsCalls).toBe(1);
 
-    // Back from the Error reports screen returns to the failed-start state.
+    // Back from the Error reports screen returns to the failed-start state
+    // without re-running the start.
     shell.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true })
     );
     await flush();
     expect(errorView(shell).hidden).toBe(false);
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__screen")?.hidden).toBe(true);
+    expect(shell.error).not.toBeNull();
+    expect(capabilitiesCalls).toBe(1);
+    expect(shell.querySelector("sb-screen-error-reports")).toBeNull();
+
+    // Re-opening mounts a fresh screen and reads the report directory again.
+    click(shell.querySelector<HTMLElement>(".sb-app-shell__error-reports"));
+    await flush();
+    expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
+    expect(errorReportsCalls).toBe(2);
+  });
+
+  it("opens error reports from the failed-start view on a wide route with its own header and back", async () => {
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    try {
+      let capabilitiesCalls = 0;
+      setTransport((command) => {
+        if (command === "capabilities") {
+          capabilitiesCalls += 1;
+          return Promise.reject({ message: "the store could not open", retryable: false });
+        }
+        if (command === "error_reports") return Promise.resolve({ reports: [] });
+        return Promise.reject(new Error("unexpected"));
+      });
+      const shell = createShell();
+      await flush();
+
+      click(shell.querySelector<HTMLElement>(".sb-app-shell__error-reports"));
+      await flush();
+      const screen = shell.querySelector("sb-screen-error-reports");
+      expect(screen).not.toBeNull();
+      expect(screen?.getAttribute("data-layout")).toBe("wide");
+      expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+        t("screens.errorReports.title")
+      );
+      const back = screen?.querySelector<HTMLElement>(".sb-screen-header-phone__back");
+      expect(back).not.toBeNull();
+      expect(back?.hidden).toBe(false);
+      expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+      expect(shell.querySelector("sb-nav-rail")).toBeNull();
+
+      click(back ?? null);
+      await flush();
+      expect(errorView(shell).hidden).toBe(false);
+      expect(shell.querySelector<HTMLElement>(".sb-app-shell__screen")?.hidden).toBe(true);
+      expect(shell.route).toBe("home");
+      expect(capabilitiesCalls).toBe(1);
+    } finally {
+      (window as unknown as { innerWidth: number }).innerWidth = 1024;
+    }
+  });
+
+  it("returns from error reports to the route the failed start was on", async () => {
+    setTransport((command) => {
+      if (command === "capabilities") {
+        return Promise.reject({ message: "the store could not open", retryable: false });
+      }
+      if (command === "error_reports") return Promise.resolve({ reports: [] });
+      return Promise.reject(new Error("unexpected"));
+    });
+    const shell = createShell({ route: "settings" });
+    await flush();
+
+    click(shell.querySelector<HTMLElement>(".sb-app-shell__error-reports"));
+    await flush();
+    expect(shell.querySelector("sb-screen-error-reports")).not.toBeNull();
+
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(errorView(shell).hidden).toBe(false);
   });
 });
 

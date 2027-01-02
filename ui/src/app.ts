@@ -1105,8 +1105,11 @@ export class SbAppShell extends SbElement {
     // that state's Close action — clear the error and land on Home with a
     // fresh boot. The route table is never walked under the still-rendered
     // error view, and the press answers `true` so `handleSystemBack` never
-    // reaches `leaveApp()` from the error screen.
-    if (this.#error !== null) {
+    // reaches `leaveApp()` from the error screen. Issue 800: the Error
+    // reports screen opened from that state is the one exception — its back
+    // walks its own route edge to the origin route, where the failed-start
+    // view shows again (`#error` stays set, no re-boot).
+    if (this.#error !== null && this.#route !== "errorReports") {
       this.#closeError();
       return true;
     }
@@ -1204,6 +1207,10 @@ export class SbAppShell extends SbElement {
     // the screen is shown even while `#error` is set.
     const errorReportsOpen = this.#error !== null && this.#route === "errorReports";
     if (this.#error !== null && !errorReportsOpen) {
+      // Issue 800: leaving the Error reports route while the start is still
+      // failed unmounts the screen so a later re-entry mounts it fresh and
+      // `begin()` re-reads the report directory.
+      this.#unmountScreen();
       parts.screenHost.hidden = true;
       parts.errorView.hidden = false;
       parts.errorDetails.hidden = false;
@@ -1501,6 +1508,9 @@ export class SbAppShell extends SbElement {
       route,
       navigate: (next) => this.navigate(next),
       wide: true,
+      // Issue 800: the failed-start wide composition mounts no LaptopShell
+      // (`#applyWideLayout`), so the screen draws its own ScreenHeaderPhone.
+      standalone: !this.#booted,
       ...this.#wideChromeWriters(),
       ...pairOrigin,
       ...provider,
