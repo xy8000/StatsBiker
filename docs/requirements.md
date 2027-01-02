@@ -1760,7 +1760,7 @@ report's text), **`Export`** (the selected report as one `.txt` through the exis
 and atomic write), **`Export all`** (all reports as one `.txt`), **`Delete all`** (the shared
 danger confirmation; only the confirmation calls `clear_error_reports`). The written state uses
 the diagnostics written line (`Written <file> · <size> · <path>`). The **empty state** is honest:
-`No error reports` with what would leave one. Nothing is uploaded; a line on the screen states it.
+`No error reports` with what would leave one. Nothing is uploaded.
 
 **Diagnostics export.** `Export diagnostics` (JSON + text) carries an **`errors`** section: one
 entry per report with `file_name`, `kind`, `timestamp_ms` and the verbatim `text` — the same
@@ -1768,12 +1768,15 @@ reports, same text one export hands us. With no report the diagnostics export is
 `errors` entry, byte-stable).
 
 **Layout (NFR-63, style guide).** One screen header (compact `ScreenHeaderPhone` `Error reports`
-with back; wide the LaptopShell header), one action row, shared components only — no copies.
-Compact stacks action row → report list → detail panel → status/note; wide draws two columns
+with back; wide the LaptopShell header — except opened from the startup-failure state, where no
+LaptopShell exists and the screen draws its own `ScreenHeaderPhone` with back), one action row,
+shared components only — no copies.
+Compact stacks action row → report list → detail panel → status/error line; wide draws two columns
 inside the LaptopShell (action row + list left, detail right). Every control clears the 44 px
 target floor, no horizontal overflow, no clipped text at 390 / 600 / 768 / 1200 / 1440 / 1920 px.
 The screen is a route of its own (`errorReports`); back returns to where it was entered from
-(Diagnostics, Settings, or home when the failed start has no origin).
+(Diagnostics, Settings, or home when the failed start has no origin). From the startup-failure
+state back returns to that failed-start view and does not re-run the start.
 
 ---
 

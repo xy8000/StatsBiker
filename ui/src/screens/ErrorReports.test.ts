@@ -81,7 +81,8 @@ const EXPORT_ANSWER: DiagnosticsReportDto = {
 
 async function mountScreen(
   overrides: Record<string, Override> = {},
-  wide = false
+  wide = false,
+  standalone = false
 ): Promise<Mounted> {
   const inner = createFixtureTransport("default");
   const calls: Call[] = [];
@@ -103,7 +104,8 @@ async function mountScreen(
   const ctx: ScreenContext = {
     route: "errorReports",
     navigate: vi.fn() as ScreenContext["navigate"],
-    wide
+    wide,
+    standalone
   };
   ErrorReports.mount(root, ctx);
   await flush();
@@ -376,6 +378,38 @@ describe("the Error reports screen", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
   });
 
+  it("draws its own header with back in the standalone wide composition", async () => {
+    const { root, screen } = await mountScreen({}, true, true);
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.hasAttribute("standalone")).toBe(true);
+    const header = screen.querySelector("sb-screen-header-phone");
+    expect(header?.querySelector("h1")?.textContent).toBe(t("screens.errorReports.title"));
+    const back = screen.querySelector<HTMLButtonElement>(".sb-screen-header-phone__back");
+    expect(back).not.toBeNull();
+    expect(back?.hidden).toBe(false);
+    const columns = screen.querySelectorAll(".sb-screen-error-reports__col");
+    expect(columns).toHaveLength(2);
+
+    const seen: string[] = [];
+    root.addEventListener("sb-action", (event) => {
+      if (event.target === screen) return;
+      seen.push((event as CustomEvent<{ name?: string }>).detail?.name ?? "");
+    });
+    back?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+    expect(seen).toEqual(["back"]);
+
+    // The standalone setter is idempotent: setting the value it already holds
+    // reflects nothing and schedules no render.
+    screen.removeAttribute("standalone");
+    screen.standalone = false;
+    expect(screen.hasAttribute("standalone")).toBe(false);
+    screen.standalone = true;
+    expect(screen.hasAttribute("standalone")).toBe(true);
+    screen.standalone = true;
+    expect(screen.hasAttribute("standalone")).toBe(true);
+  });
+
   it("copies the selected report's text to the clipboard", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -393,7 +427,9 @@ describe("the Error reports screen", () => {
       );
       await flush();
       expect(writeText).toHaveBeenCalledWith(PANIC.text);
-      expect(screen.statusText).toBe(t("screens.errorReports.actions.copied"));
+      // Copy success is silent: no copied-to-the-clipboard line.
+      expect(screen.statusText).toBe("");
+      expect(screen.actionError).toBe("");
     } finally {
       if (original !== undefined) Object.defineProperty(navigator, "clipboard", original);
       else Reflect.deleteProperty(navigator, "clipboard");
@@ -608,6 +644,15 @@ describe("error reports screen — edge paths", () => {
     screen.remove();
     await flush();
     expect(screen.statusText).toBe("");
+  });
+
+  it("renders no leaves footnote in compact or wide", async () => {
+    const compact = await mountScreen({ error_reports: () => ({ reports: [PANIC] }) });
+    expect(compact.screen.querySelector(".sb-screen-error-reports__leaves")).toBeNull();
+    expect(compact.screen.textContent).not.toContain("Nothing is uploaded");
+    const wide = await mountScreen({ error_reports: () => ({ reports: [PANIC] }) }, true);
+    expect(wide.screen.querySelector(".sb-screen-error-reports__leaves")).toBeNull();
+    expect(wide.screen.textContent).not.toContain("Nothing is uploaded");
   });
 
   it("ignores a second export while busy and a cancelled save dialog", async () => {

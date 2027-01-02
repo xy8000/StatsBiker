@@ -129,7 +129,7 @@ the selected report's text. `Export` writes the selected report and `Export all`
 as one `.txt`, both through the existing save dialog and atomic write, showing the same written
 line as the diagnostics export (`Written <file> · <size> · <path>`). `Delete all` is the
 destructive action and goes through the shared danger confirmation; only the confirmation calls
-`clear_error_reports`. Nothing is uploaded; a one-line note says so.
+`clear_error_reports`. Nothing is uploaded.
 
 **Decision 12 — honest empty state and a bounded store.** `No error reports` with what would
 leave a report (a failed launch, a crash, a start error). The store holds at most 10 files and
@@ -145,10 +145,12 @@ export is unchanged.
 - **Compact 390:** `ScreenHeaderPhone` `Error reports` with back; one action row (buttons wrap,
   each at the 44 px floor); the report list (56 px rows — kind + time on the first line, the
   message on the second); the `REPORT TEXT` section with the selectable `<pre>`; status/error line
-  and the nothing-is-uploaded note. The empty state replaces list and detail. The delete
+  left. The empty state replaces list and detail. The delete
   confirmation is `DialogShell` + `DialogDanger`.
 - **Wide 1440:** inside the `LaptopShell` (header `Error reports`, Settings rail item lit, back
-  chevron), two columns: action row + list + status/note left, the report detail right; the
-  `<pre>` is no longer height-capped on the wide screen. No new master is owed; the screen uses
+  chevron), two columns: action row + list + status/error line left, the report detail right; the
+  `<pre>` is no longer height-capped on the wide screen. Opened from the startup-failure state
+  there is no LaptopShell, so the screen draws its own `ScreenHeaderPhone` with back. No new
+  master is owed; the screen uses
   the contract components (`ScreenHeaderPhone`, `ButtonPrimary`, `ButtonSecondary`, `EmptyState`,
   `SectionLabel`, `DialogShell`, `DialogDanger`).

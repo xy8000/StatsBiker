@@ -46,6 +46,7 @@ test("compact 390: list, detail, export and the confirmed delete", async ({ page
   await expect(screen).toBeVisible();
   await expect(screen).toHaveAttribute("data-layout", "compact");
   await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Error reports");
+  await expect(screen.locator(".sb-screen-error-reports__leaves")).toHaveCount(0);
 
   const rows = screen.locator(".sb-screen-error-reports__row");
   await expect(rows).toHaveCount(2);
@@ -121,5 +122,48 @@ test("the Diagnostics row opens the Error reports screen", async ({ page }) => {
   await expect(page.locator("sb-screen-error-reports")).toBeVisible();
   await expect(page.locator("sb-screen-error-reports .sb-screen-error-reports__row")).toHaveCount(2);
 
+  expect(errors).toEqual([]);
+});
+
+test("failed start: the screen draws its own header and back returns to the failed-start view", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=errorReports&fixture=error");
+
+  const screen = page.locator("sb-screen-error-reports");
+  await expect(screen).toBeVisible();
+  await expect(screen).toHaveAttribute("data-layout", "wide");
+  await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Error reports");
+  const back = screen.locator(".sb-screen-header-phone__back");
+  await expect(back).toBeVisible();
+  await expect(page.locator("sb-laptop-shell")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-error-reports__leaves")).toHaveCount(0);
+  await assertNoViolations(page, "failed-start error reports wide 1440");
+
+  await back.click();
+  await expect(page.locator(".sb-app-shell__error")).toBeVisible();
+  await expect(page.locator("sb-screen-error-reports")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("failed start at 390: the phone header's back returns to the failed-start view", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=errorReports&fixture=error");
+
+  const screen = page.locator("sb-screen-error-reports");
+  await expect(screen).toBeVisible();
+  await expect(screen).toHaveAttribute("data-layout", "compact");
+  const back = screen.locator(".sb-screen-header-phone__back");
+  await expect(back).toBeVisible();
+  await assertNoViolations(page, "failed-start error reports compact 390");
+
+  await back.click();
+  await expect(page.locator(".sb-app-shell__error")).toBeVisible();
+  await expect(page.locator("sb-screen-error-reports")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

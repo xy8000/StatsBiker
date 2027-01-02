@@ -85,6 +85,12 @@ export interface ScreenContext {
    */
   readonly wide?: boolean;
   /**
+   * True when the shell renders this wide screen without its chrome (the
+   * failed-start state mounts no LaptopShell): the screen draws its own
+   * ScreenHeaderPhone with back.
+   */
+  readonly standalone?: boolean;
+  /**
    * Update the wide shell header (title, subtitle) — a wide screen's header
    * sits in the LaptopShell, so it reports copy derived from its DTO here.
    */

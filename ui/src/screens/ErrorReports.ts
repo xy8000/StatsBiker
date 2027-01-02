@@ -10,8 +10,10 @@
 // commands read the error-report directory directly, without the store, so it
 // opens while `Startup::Failed`.
 //
-// One screen header (ScreenHeaderPhone compact, the LaptopShell header wide),
-// one action row, shared components — no copies. Every colour, type step,
+// One screen header (ScreenHeaderPhone compact, the LaptopShell header wide —
+// except in the startup-failure wide composition, where the shell mounts no
+// LaptopShell and the screen draws its own ScreenHeaderPhone), one action row,
+// shared components — no copies. Every colour, type step,
 // radius and spacing resolves from the token layer; the screen owns no copy
 // (every word comes from the catalogue) and touches no Tauri global (every
 // call goes through `ui/src/ipc.ts`). Nothing is uploaded.
@@ -200,7 +202,6 @@ interface ErrorReportsParts {
   detailText: HTMLPreElement;
   status: HTMLParagraphElement;
   actionError: HTMLParagraphElement;
-  leaves: HTMLParagraphElement;
   loading: EmptyState;
   errorView: EmptyState;
   emptyView: EmptyState;
@@ -211,10 +212,14 @@ interface ErrorReportsParts {
 let dialogSequence = 0;
 
 export class ScreenErrorReports extends SbElement {
-  static readonly observedAttributes = ["wide"];
-  static override readonly booleanAttributes = ["wide"];
+  static readonly observedAttributes = ["wide", "standalone"];
+  static override readonly booleanAttributes = ["wide", "standalone"];
 
   #wide = false;
+  // True when the shell renders this wide screen without its chrome (the
+  // startup-failure state mounts no LaptopShell): the screen draws its own
+  // ScreenHeaderPhone with back then.
+  #standalone = false;
   #parts: ErrorReportsParts | null = null;
   #reports: ErrorReportDto[] | null = null;
   #errorMessage = "";
@@ -245,6 +250,19 @@ export class ScreenErrorReports extends SbElement {
     if (next === this.#wide) return;
     this.#wide = next;
     this.reflectBoolean("wide", next);
+    this.requestRender();
+  }
+
+  /** True when the wide composition came without the shell chrome. */
+  get standalone(): boolean {
+    return this.#standalone;
+  }
+
+  set standalone(value: boolean) {
+    const next = value === true;
+    if (next === this.#standalone) return;
+    this.#standalone = next;
+    this.reflectBoolean("standalone", next);
     this.requestRender();
   }
 
@@ -329,10 +347,14 @@ export class ScreenErrorReports extends SbElement {
     this.#actionError = "";
     void copyText(report.text).then((ok) => {
       if (generation !== this.#generation || !this.isConnected) return;
-      this.#status = ok
-        ? t("screens.errorReports.actions.copied")
-        : t("screens.errorReports.actions.copyFailed");
-      if (!ok) this.#actionError = t("screens.errorReports.actions.copyFailed");
+      // Copy success is silent (issue 800): no copied-to-the-clipboard line;
+      // only a failure reports through the status and alert lines.
+      if (ok) {
+        this.#status = "";
+      } else {
+        this.#status = t("screens.errorReports.actions.copyFailed");
+        this.#actionError = t("screens.errorReports.actions.copyFailed");
+      }
       this.requestRender();
     });
   }
@@ -411,7 +433,7 @@ export class ScreenErrorReports extends SbElement {
     this.classList.add("sb-screen-error-reports");
     this.dataset.layout = this.#wide ? "wide" : "compact";
     const parts = this.ensureParts();
-    if (!this.#wide) {
+    if (!this.#wide || this.#standalone) {
       parts.header.applyProps({ title: t("screens.errorReports.title"), back: true });
     }
     this.compose(parts);
@@ -421,23 +443,27 @@ export class ScreenErrorReports extends SbElement {
 
   /** Put the compact header or the wide two-column block under the host. */
   private compose(parts: ErrorReportsParts): void {
-    const arrangement = this.#wide ? "wide" : "compact";
+    const arrangement = this.#wide
+      ? this.#standalone
+        ? "wide-standalone"
+        : "wide"
+      : "compact";
     if (arrangement === this.#arrangement) return;
     this.#arrangement = arrangement;
     if (this.#wide) {
-      parts.listColumn.append(parts.actions, parts.list, parts.status, parts.actionError, parts.leaves);
+      parts.listColumn.append(parts.actions, parts.list, parts.status, parts.actionError);
       parts.detailColumn.append(parts.detailSection);
       parts.wideLayout.append(parts.listColumn, parts.detailColumn);
       parts.content.replaceChildren(parts.wideLayout);
-      this.replaceChildren(parts.body);
+      if (this.#standalone) this.replaceChildren(parts.header, parts.body);
+      else this.replaceChildren(parts.body);
     } else {
       parts.content.replaceChildren(
         parts.actions,
         parts.list,
         parts.detailSection,
         parts.status,
-        parts.actionError,
-        parts.leaves
+        parts.actionError
       );
       this.replaceChildren(parts.header, parts.body);
     }
@@ -618,9 +644,6 @@ export class ScreenErrorReports extends SbElement {
     actionError.className = "sb-screen-error-reports__action-error";
     actionError.setAttribute("role", "alert");
     actionError.hidden = true;
-    const leaves = document.createElement("p");
-    leaves.className = "sb-screen-error-reports__note sb-screen-error-reports__leaves";
-    leaves.textContent = t("screens.errorReports.notes.leaves");
 
     const loading = document.createElement("sb-empty-state") as EmptyState;
     loading.classList.add("sb-screen-error-reports__loading");
@@ -660,7 +683,6 @@ export class ScreenErrorReports extends SbElement {
       detailText,
       status,
       actionError,
-      leaves,
       loading,
       errorView,
       emptyView,
@@ -720,6 +742,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-error-reports";
   screen.dataset.route = ctx.route;
   screen.wide = ctx.wide === true;
+  screen.standalone = ctx.standalone === true;
   active = screen;
   root.replaceChildren(screen);
   screen.begin();
