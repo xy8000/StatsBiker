@@ -138,11 +138,12 @@ TABLE: dict[str, dict] = {
         "external": {
             "mdns-sd", "rcgen", "rustls", "serde", "serde_json", "spake2", "sha2", "hkdf",
             "getrandom", "openraft", "openraft-rt-tokio", "loro", "tokio", "futures-util",
+            "socket2",
         },
         "banned": [
             "ureq", "btleplug", "tauri", "reqwest", "rusqlite", "keyring", "std::process",
         ],
-        "why": "the LAN cluster adapter (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22, PLT-08, PLT-13, PLT-20): mDNS discovery (`mdns-sd`), the TCP+rustls trust transport, the rcgen device certificate, the SPAKE2 code pairing and the trust store port behind `sb_ports::cluster` — the trust and replication path is synchronous and blocking; Cluster-Session (plan §4.4, Q62 = a, Q63 = a) adds the session lane behind the `session` feature (default): `openraft` 0.10 (the maintained Raft implementation, §13.1), `loro` 1.21 (the CRDT that carries the replicated session state, §13.2) and the lane's own private executor (`tokio` + `openraft-rt-tokio`, `futures-util` for the trait vocabulary) — the async ban is lifted for this crate only, `sb-ports`/`sb-app`/`sb-ipc` stay synchronous and the `sim` graph never enables `sb-cluster` so it stays runtime-free; no HTTP client, no radio, no keystore, no store; the second layer-3 crate beside sb-adapter-sync that may open a socket (R5, D-V4-15)",
+        "why": "the LAN cluster adapter (Cluster-Sync-MVP, CLU-01, CLU-02, CLU-22, PLT-08, PLT-13, PLT-20): mDNS discovery (`mdns-sd`), the TCP+rustls trust transport, the rcgen device certificate, the SPAKE2 code pairing and the trust store port behind `sb_ports::cluster` — the trust and replication path is synchronous and blocking; Cluster-Session (plan §4.4, Q62 = a, Q63 = a) adds the session lane behind the `session` feature (default): `openraft` 0.10 (the maintained Raft implementation, §13.1), `loro` 1.21 (the CRDT that carries the replicated session state, §13.2) and the lane's own private executor (`tokio` + `openraft-rt-tokio`, `futures-util` for the trait vocabulary) — the async ban is lifted for this crate only, `sb-ports`/`sb-app`/`sb-ipc` stay synchronous and the `sim` graph never enables `sb-cluster` so it stays runtime-free; no HTTP client, no radio, no keystore, no store; the second layer-3 crate beside sb-adapter-sync that may open a socket (R5, D-V4-15); `socket2` binds the IPv6 wildcard with `IPV6_V6ONLY` beside the IPv4 listener on the one port (issue 780 Card B, dual-stack listener)",
     },
     "sb-shell-core": {
         "layer": 4,

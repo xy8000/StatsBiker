@@ -128,6 +128,7 @@ rustix = { version = "1", features = ["fs"] }
 mdns-sd = "=0.23.1"
 rcgen = "=0.14.12"
 spake2 = "=0.4.0"
+socket2 = "=0.6.7"
 rustls = "0.23"
 # The fingerprint hash (SHA-256 hex of the certificate DER) and the code-roll
 # derivation (HKDF-SHA256 of the 16-byte pairing secret). The current majors —
