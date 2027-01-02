@@ -446,6 +446,90 @@ fn a_foreign_ride_is_written_once_and_its_tombstone_keeps_it_deleted() {
     assert_eq!(digest.newest_hlc.unwrap().phys_ms, 5_000);
 }
 
+fn ride_local_seq(store: &SqliteStore, entity_id: &str) -> u64 {
+    store
+        .changes_after(0)
+        .unwrap()
+        .into_iter()
+        .find(|change| change.kind == EntityKind::Ride && change.entity_id == entity_id)
+        .map(|change| change.local_seq)
+        .expect("the ride has a meta row")
+}
+
+/// Issue 801 Card 2: a kept-local ride conflict settles the replicated clock.
+/// The local ride rows stay untouched, but the meta row moves to the incoming
+/// HLC with a fresh `local_seq` — `digest(Ride)` then equals the sender's
+/// instead of pinning the cluster at "not converged" forever.
+#[test]
+fn a_kept_local_ride_conflict_settles_the_meta_on_the_incoming_hlc() {
+    let dir = TempDir::new("ride-conflict");
+    let (mut store, _folder) = temp(&dir, "data");
+    seed_identity(&mut store);
+    install_clock(&store, &Arc::new(AtomicI64::new(1_000)));
+
+    let ride = RideId::new("ride-c").unwrap();
+    store.open_ride(&ride_header("ride-c")).unwrap();
+    store.finalise(&ride).unwrap();
+    let local = store
+        .record_for(EntityKind::Ride, "ride-c")
+        .unwrap()
+        .expect("the local ride has a meta row");
+    assert!(local.hlc.phys_ms < 2_500);
+    let local_seq_before = ride_local_seq(&store, "ride-c");
+    let local_digest = store.digest(EntityKind::Ride).unwrap();
+    assert_eq!(local_digest.count, 1);
+    assert_eq!(local_digest.newest_hlc, Some(local.hlc.clone()));
+
+    // The sender's copy of the same ride id carries other bytes and a newer HLC.
+    let incoming_hlc = hlc(2_500, 0, PEER);
+    let incoming = sb_ports::ReplicatedRecord {
+        kind: EntityKind::Ride,
+        entity_id: "ride-c".to_string(),
+        hlc: incoming_hlc.clone(),
+        payload: b"{\"header\":{\"ride_id\":\"ride-c\"}}".to_vec(),
+    };
+    assert_ne!(local.payload, incoming.payload);
+    assert_eq!(
+        store.apply_remote(&incoming, OWN, 2_600).unwrap(),
+        ApplyOutcome::KeptLocalConflict
+    );
+
+    // The local ride rows are untouched (DATA-02: append-only, keep local).
+    assert!(
+        store.read_record(&ride).unwrap().is_some(),
+        "the local ride stays stored"
+    );
+    let after = store
+        .record_for(EntityKind::Ride, "ride-c")
+        .unwrap()
+        .expect("the meta row stays");
+    assert_eq!(after.payload, local.payload, "the local payload is kept");
+
+    // The meta row now carries the incoming HLC and a fresh local_seq ...
+    assert_eq!(after.hlc, incoming_hlc);
+    assert!(
+        ride_local_seq(&store, "ride-c") > local_seq_before,
+        "a new local_seq was taken for the settled row"
+    );
+    // ... so the per-kind digest equals the sender's (count 1, incoming HLC).
+    let settled = store.digest(EntityKind::Ride).unwrap();
+    assert_eq!(settled.count, 1);
+    assert_eq!(settled.newest_hlc, Some(incoming_hlc.clone()));
+
+    // Any record below the settled HLC is stale now — the conflict does not
+    // repeat, and neither does the sender's own row reflected back.
+    let mut older = incoming.clone();
+    older.hlc = hlc(2_000, 0, PEER);
+    assert_eq!(
+        store.apply_remote(&older, OWN, 2_700).unwrap(),
+        ApplyOutcome::RejectedStale
+    );
+    assert_eq!(
+        store.apply_remote(&incoming, OWN, 2_800).unwrap(),
+        ApplyOutcome::RejectedStale
+    );
+}
+
 /// Issue 784: a remote ride delete for a ride this device never had applies
 /// cleanly (the `ride_deletions.content_hash` CHECK no longer blocks it), the
 /// tombstone carries the `absent` sentinel and the remote reason, and the id
