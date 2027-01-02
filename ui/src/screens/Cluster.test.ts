@@ -387,6 +387,19 @@ describe("Cluster helpers", () => {
     }
     expect(pairingFailureReasonText("unknown")).toContain("cause is unknown");
     expect(pairingFailureReasonText("unknown")).toContain("try again");
+
+    // issue 808: the `unreachable` failure is actionable — it names the port the
+    // laptop listener uses, the firewall / running-app check and the way round.
+    expect(pairingFailureReasonText("unreachable")).toBe(
+      "The other device did not answer on port 47820. Check that StatsBiker is running there and that its firewall allows TCP 47820, or enter this device's code on the other device instead."
+    );
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.failed,
+        attemptsLeft: null,
+        reason: "unreachable"
+      })
+    ).toEqual({ title: "Pairing failed", body: pairingFailureReasonText("unreachable") });
     expect(pairingFailureReasonText(null)).toBe(pairingFailureReasonText("unknown"));
     expect(pairingFailureReasonText("")).toBe(pairingFailureReasonText("unknown"));
     expect(pairingFailureReasonText("something else")).toBe(pairingFailureReasonText("unknown"));

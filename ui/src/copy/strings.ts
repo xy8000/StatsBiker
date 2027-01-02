@@ -1446,8 +1446,14 @@ export const strings = {
             "The other device was not found on this network. Check that both devices are on the same network, then start a new code and try again.",
           invalidCode:
             "That code is not valid. Ask the other device for the code it shows and enter it again.",
+          // issue 808: the laptop's listener answers on TCP 47820; a Linux
+          // default-deny firewall drops the phone's incoming connection (timeout,
+          // no RST) while the reverse dial works, so the hint names the port, the
+          // firewall/running-app check and the way round (enter this device's code
+          // on the other device). Written side-neutral: the sentence shows on the
+          // phone (code entered there) and on the laptop (code entered here).
           unreachable:
-            "The other device could not be reached. Check that both devices are on the same network, then try again.",
+            "The other device did not answer on port 47820. Check that StatsBiker is running there and that its firewall allows TCP 47820, or enter this device's code on the other device instead.",
           noAnswer:
             "The other device did not answer. Keep both devices awake and close, then start a new code and try again.",
           badReply:

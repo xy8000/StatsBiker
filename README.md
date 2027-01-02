@@ -127,7 +127,9 @@ templates are ordinary JSON files in `workouts/` (below). Nothing is sent
 anywhere unless you configure it: a ride is uploaded only to sync destinations
 you switch on (Intervals.icu, Strava, Garmin Connect — all off by default,
 SYNC-16), and the cluster talks only over the local WLAN to paired devices on
-its trust channel.
+its trust channel. The cluster listener uses TCP 47820: on a Linux firewall with
+default-deny incoming, allow it (`sudo ufw allow 47820/tcp`) before pairing from
+the phone — see [Cluster device management](#cluster-device-management).
 
 ### Build and run from source
 
@@ -270,6 +272,21 @@ Android NSD bridge on the phone list the peers; pairing uses a rolling six-digit
 code (SPAKE2, certificate pinning) and the trust list keeps paired and refused
 peers on the **Cluster** screen (`ui/src/screens/Cluster.ts`), with the
 per-peer replication state read from `cluster_state` (no separate command).
+
+**Firewall (TCP 47820).** The laptop's cluster listener uses TCP 47820 (mDNS
+discovery 5353/udp). A Linux firewall with default-deny incoming (`ufw`,
+`firewalld`) drops the phone's pairing connection, so the other device does not
+answer on port 47820 and pairing only works the other way round (code entered on
+the laptop). Allow the port — `sudo ufw allow 47820/tcp` (optionally scoped to
+the LAN: `sudo ufw allow from 192.168.0.0/24 to any port 47820 proto tcp`) or
+`sudo firewall-cmd --add-port=47820/tcp --permanent && sudo firewall-cmd --reload`
+— then retry the code-on-phone pairing. `ss -ltn | grep 47820` shows
+`0.0.0.0:47820` and `[::]:47820` when the app is listening (a `127.0.0.1:47820`
+line would be a bind problem, not the firewall). The app's pairing-failure hint
+(`Pairing failed — unreachable`) says the same: the other device did not answer
+on port 47820; check that StatsBiker is running there and that its firewall
+allows TCP 47820, or enter this device's code on the other device instead.
+
 The cluster runs on protocol version 3 (`CLUSTER_PROTOCOL_VERSION` in
 `crates/sb-ports/src/cluster.rs`); a peer on any other version is refused with
 `protocol version` before any replication frame flows. The architecture is in
