@@ -286,6 +286,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0040_cluster_session.sql"),
         backfill: None,
     },
+    Migration {
+        version: 41,
+        sql: include_str!("../migrations/0041_drop_unfinished_ride_meta.sql"),
+        backfill: None,
+    },
 ];
 
 /// The schema version this build migrates to (the newest entry of
@@ -293,7 +298,7 @@ const MIGRATIONS: &[Migration] = &[
 /// table a later migration created exists yet (BE-42: the tombstone guard).
 /// Public so a test (the laptop's diagnostics surface) reads the one number
 /// the store owns instead of hard-coding it beside a migration.
-pub const CURRENT_SCHEMA_VERSION: u32 = 40;
+pub const CURRENT_SCHEMA_VERSION: u32 = 41;
 
 /// The one journal row a migration run records in `schema_history` (BE-69,
 /// PLT-09, D-V4-13): the version the run started from, the version it ended
@@ -970,8 +975,8 @@ mod tests {
         let seen = seen.into_inner();
         assert_eq!(
             seen.len(),
-            13,
-            "the thirteen pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40) ran"
+            14,
+            "the fourteen pending migrations (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41) ran"
         );
         let (version, files, recorded, tables) = &seen[0];
         assert_eq!(*version, 28);

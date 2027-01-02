@@ -56,7 +56,7 @@ fn a_fresh_store_migrates_to_27_and_has_an_empty_model() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 40, "migration 35 is recorded in user_version");
+    assert_eq!(version, 41, "migration 35 is recorded in user_version");
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))
@@ -98,7 +98,7 @@ fn a_store_at_25_migrates_past_26_and_keeps_its_rows() {
     let version: u32 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 40);
+    assert_eq!(version, 41);
     assert!(
         store
             .load_trainer_gear_watts(&DeviceId::new("kickr"))

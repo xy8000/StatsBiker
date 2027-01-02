@@ -24,9 +24,9 @@ use sb_ports::{Capabilities, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
-/// The newest shipped migration this build carries (migration 40: the
-/// cluster-session restart cache, Cluster-Session plan §4.5, CS-03).
-const CURRENT_VERSION: u32 = 40;
+/// The newest shipped migration this build carries (migration 41: drops the
+/// replication meta rows of unfinished rides, issue #801 Card 1).
+const CURRENT_VERSION: u32 = 41;
 /// The version before it — the store an upgrade finds (migrations 1–27, no
 /// `schema_history` table yet).
 const PREVIOUS_VERSION: u32 = 27;

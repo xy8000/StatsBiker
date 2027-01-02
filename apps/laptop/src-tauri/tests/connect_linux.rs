@@ -58,9 +58,9 @@ use sb_testkit::{FakeIntervalsServer, FakeTrainer, InMemorySecrets, ManualClock}
 const DUMMY_KEY: &str = "test-key-not-real";
 /// The keystore reference of the one destination (`CREDENTIAL_REFERENCE`).
 const CREDENTIAL_REFERENCE: &str = "statsbiker.sync.intervals";
-/// The newest shipped migration this build carries (migration 40: the
-/// cluster-session restart cache, Cluster-Session plan §4.5, CS-03).
-const CURRENT_VERSION: u32 = 40;
+/// The newest shipped migration this build carries (migration 41: drops the
+/// replication meta rows of unfinished rides, issue #801 Card 1).
+const CURRENT_VERSION: u32 = 41;
 /// The schema the older store in the migration stage is seeded at.
 const PREVIOUS_VERSION: u32 = 27;
 /// The four switches in the contract's fixed order (`SyncSwitchesDto`).

@@ -25,8 +25,8 @@ use sb_adapter_store::{CURRENT_SCHEMA_VERSION, SqliteStore};
 use sb_cluster::test_support::StepClock;
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_domain::{
-    AthleteValueDirection, ControlMode, EndedBy, InterventionKind, Millis, RideHeader, RideId,
-    RideIntervention, StartModeSource, Watt,
+    AthleteValueDirection, ControlMode, DeviceId, EndedBy, InterventionKind, Metric, Millis,
+    RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, Watt,
 };
 use sb_ports::{
     ApplyOutcome, AthleteValueProposal, AthleteValueSource, ClockPort, ClusterPlatform,
@@ -928,5 +928,96 @@ fn a_delete_of_a_ride_the_peer_never_had_applies_and_keeps_the_id_unusable() {
             .apply_remote(&resurrect, &b.device_id(), 10_002_100)
             .expect("the upsert answers"),
         ApplyOutcome::RejectedTombstoned
+    );
+}
+
+/// Issue #801 Card 1: a ride replicates once, at its finalisation. While the
+/// ride is still recording (open, sample append, intervention), node A sends
+/// no ride record and both digests stay equal; at `finalise` the complete ride
+/// travels once and both peers settle `Current`.
+#[test]
+fn an_unfinished_ride_never_travels_and_the_finalised_one_does() {
+    let clock_a = Arc::new(StepClock::new(12_000_000));
+    let clock_b = Arc::new(StepClock::new(12_000_000));
+    let dir_a = TempDir::new("live-ride-a");
+    let dir_b = TempDir::new("live-ride-b");
+    let mut a = Node::open("Laptop", &dir_a, clock_a);
+    let b = Node::open("Pixel 8", &dir_b, clock_b);
+    pair_and_converge(&a, &b);
+    let a_id = a.device_id();
+    let b_id = b.device_id();
+
+    let ride = RideId::new(RIDE).unwrap();
+    let header = RideHeader::at_start(
+        ride.clone(),
+        12_000_000,
+        Watt::new(200).unwrap(),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    )
+    .with_free_ride();
+    a.store.open_ride(&header).expect("the ride opens");
+    a.store
+        .append(
+            &ride,
+            &[Sample {
+                seq: 1,
+                at: Millis::from_millis(1_000),
+                source: SourceId::new(DeviceId::new("kickr"), Metric::Power),
+                power: Some(Watt::new(210).unwrap()),
+                cadence_rpm: Some(90),
+                heart_rate_bpm: Some(150),
+                speed_kmh: None,
+            }],
+        )
+        .expect("the sample appends");
+    a.store
+        .append_intervention(
+            &ride,
+            &RideIntervention::new(Millis::from_millis(1_000), 0, InterventionKind::Pause),
+        )
+        .expect("the intervention appends");
+
+    // Give the lane time to push if it wanted to: nothing travels.
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        b.store
+            .read_record(&ride)
+            .expect("the read works")
+            .is_none(),
+        "an unfinished ride never reaches the peer"
+    );
+    let a_digest = a.store.digest(EntityKind::Ride).expect("the digest reads");
+    let b_digest = b.store.digest(EntityKind::Ride).expect("the digest reads");
+    assert_eq!(a_digest.count, 0);
+    assert_eq!(a_digest.newest_hlc, b_digest.newest_hlc);
+    assert_eq!(a.replication_state(&b_id), Some(ReplicationState::Current));
+    assert_eq!(b.replication_state(&a_id), Some(ReplicationState::Current));
+
+    a.store.finalise(&ride).expect("the ride finalises");
+    assert!(
+        wait_until(6_000, || b
+            .store
+            .read_record(&ride)
+            .expect("the read works")
+            .is_some()),
+        "the finalised ride reaches the peer"
+    );
+    let stored = b
+        .store
+        .read_record(&ride)
+        .expect("the read works")
+        .expect("the peer stored the ride");
+    assert_eq!(stored.samples.len(), 1, "the complete ride arrived once");
+    let a_digest = a.store.digest(EntityKind::Ride).expect("the digest reads");
+    let b_digest = b.store.digest(EntityKind::Ride).expect("the digest reads");
+    assert_eq!(a_digest.count, 1);
+    assert_eq!(a_digest.newest_hlc, b_digest.newest_hlc);
+    assert!(
+        wait_until(6_000, || a.replication_state(&b_id)
+            == Some(ReplicationState::Current)
+            && b.replication_state(&a_id) == Some(ReplicationState::Current)),
+        "both peers settle after the one ride record"
     );
 }
