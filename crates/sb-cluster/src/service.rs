@@ -138,6 +138,12 @@ pub struct ClusterConfig {
     /// How long one handshake frame may wait for the peer's answer (tests
     /// shrink it; the production value is `HANDSHAKE_TIMEOUT`).
     pub handshake_timeout: Duration,
+    /// How long one candidate's TCP connect may take (issue 780 Card C; the
+    /// production value is `CONNECT_TIMEOUT`, 1 s).
+    pub connect_timeout: Duration,
+    /// The total time one outbound dial may spend on its candidate list
+    /// (issue 780 Card C; the production value is `DIAL_BUDGET`, 4 s).
+    pub dial_budget: Duration,
     /// Test seam of the reach measurement (issue 698): when set, the link
     /// loop sleeps the armed delays when it answers a `Frame::LinkProbe`.
     /// `None` in production.
@@ -216,6 +222,8 @@ impl ClusterConfig {
             preferred_port: sb_ports::CLUSTER_PREFERRED_PORT,
             transport: None,
             handshake_timeout: crate::transport::HANDSHAKE_TIMEOUT,
+            connect_timeout: crate::transport::CONNECT_TIMEOUT,
+            dial_budget: crate::transport::DIAL_BUDGET,
             probe_stall: None,
         }
     }
@@ -243,6 +251,20 @@ impl ClusterConfig {
     /// 542: one fail path per reason without waiting five seconds).
     pub fn with_handshake_timeout(mut self, timeout: Duration) -> Self {
         self.handshake_timeout = timeout;
+        self
+    }
+
+    /// Shrink (or widen) the per-candidate connect window (tests, issue 780
+    /// Card C).
+    pub fn with_connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
+    }
+
+    /// Shrink (or widen) the total per-dial candidate budget (tests, issue
+    /// 780 Card C).
+    pub fn with_dial_budget(mut self, budget: Duration) -> Self {
+        self.dial_budget = budget;
         self
     }
 }
@@ -2498,22 +2520,29 @@ impl Inner {
         pin: Option<&str>,
     ) -> Result<DialedLink, DialError> {
         let candidates = self.dial_candidates(peer);
-        let names: Vec<String> = candidates.iter().map(Endpoint::name).collect();
         if candidates.is_empty() {
             return Err(DialError {
                 failure: DialFailure::Unreachable("no address".to_string()),
-                candidates: names,
+                candidates: Vec::new(),
             });
         }
+        let budgets = dial_budgets(
+            &candidates,
+            self.config.connect_timeout,
+            self.config.dial_budget,
+        );
+        let mut dialled: Vec<String> = Vec::new();
         let mut last_error = String::from("no address answered");
         let mut dialed = None;
-        for endpoint in &candidates {
-            match TlsConn::dial(
+        for (endpoint, timeout) in &budgets {
+            dialled.push(endpoint.name());
+            match TlsConn::dial_with_timeout(
                 &endpoint.address,
                 endpoint.port,
                 &self.cert_der,
                 &self.key_der,
                 pin,
+                *timeout,
             ) {
                 Ok(pair) => {
                     dialed = Some((pair, endpoint.clone()));
@@ -2525,7 +2554,7 @@ impl Inner {
         let Some(((mut conn, peer_der), endpoint)) = dialed else {
             return Err(DialError {
                 failure: DialFailure::classify(last_error),
-                candidates: names,
+                candidates: dialled,
             });
         };
         // The handshake answer window of this service (5 s in production).
@@ -3636,6 +3665,32 @@ impl std::fmt::Display for DialError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.failure.fmt(f)
     }
+}
+
+/// The per-candidate connect windows of one outbound dial (issue 780 Card C):
+/// each candidate gets `min(connect_timeout, remaining budget)`, and the list
+/// stops once the budget is spent. Worst case the sum of the windows is the
+/// budget, so N stale advert addresses never block the pairing command for
+/// N × connect_timeout.
+fn dial_budgets(
+    candidates: &[Endpoint],
+    connect_timeout: Duration,
+    budget: Duration,
+) -> Vec<(Endpoint, Duration)> {
+    let mut remaining = budget;
+    let mut plan = Vec::new();
+    for endpoint in candidates {
+        if remaining.is_zero() {
+            break;
+        }
+        let window = connect_timeout.min(remaining);
+        if window.is_zero() {
+            break;
+        }
+        plan.push((endpoint.clone(), window));
+        remaining = remaining.saturating_sub(window);
+    }
+    plan
 }
 
 /// One candidate endpoint of a dial (issue 764, Card 4).
@@ -5559,5 +5614,105 @@ mod tests {
             .find(|n| n.peer_device_id == own_id)
             .expect("the own id is listed");
         assert_eq!(own.peer_name, "LP-XPS 15");
+    }
+
+    /// Issue 780 (Card C): the per-candidate windows are min(connect_timeout,
+    /// remaining budget) and stop once the budget is spent.
+    #[test]
+    fn issue780_the_dial_budgets_cap_every_dial_at_the_budget() {
+        let candidates: Vec<Endpoint> = (0..6)
+            .map(|i| Endpoint {
+                address: format!("192.168.0.{}", 10 + i),
+                port: 47_820,
+            })
+            .collect();
+        let window = Duration::from_secs(1);
+        let budget = Duration::from_secs(4);
+        for count in [1usize, 2, 4] {
+            let planned = dial_budgets(&candidates[..count], window, budget);
+            assert_eq!(
+                planned,
+                candidates[..count]
+                    .iter()
+                    .cloned()
+                    .map(|c| (c, window))
+                    .collect::<Vec<_>>(),
+                "candidates {count} each get the 1 s window"
+            );
+        }
+        let six = dial_budgets(&candidates, window, budget);
+        assert_eq!(six.len(), 4, "the 6-candidate dial stops at the 4 s budget");
+        assert_eq!(
+            six,
+            candidates[..4]
+                .iter()
+                .cloned()
+                .map(|c| (c, window))
+                .collect::<Vec<_>>()
+        );
+        // A partial last window never exceeds the remaining budget.
+        let partial = dial_budgets(
+            &candidates[..5],
+            Duration::from_millis(1_500),
+            Duration::from_secs(4),
+        );
+        assert_eq!(
+            partial.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
+            vec![
+                Duration::from_millis(1_500),
+                Duration::from_millis(1_500),
+                Duration::from_millis(1_000)
+            ]
+        );
+    }
+
+    /// Issue 780 (Card C): the defaults are 1 s per connect and a 4 s dial
+    /// budget, both on the transport constants and on `ClusterConfig`.
+    #[test]
+    fn issue780_the_dial_defaults_are_one_second_and_a_four_second_budget() {
+        assert_eq!(crate::transport::CONNECT_TIMEOUT, Duration::from_secs(1));
+        assert_eq!(crate::transport::DIAL_BUDGET, Duration::from_secs(4));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35);
+        assert_eq!(config.connect_timeout, Duration::from_secs(1));
+        assert_eq!(config.dial_budget, Duration::from_secs(4));
+    }
+
+    /// Issue 780 (Card C): a 6-candidate dial dials only the four candidates
+    /// inside the 4 s budget and reports exactly those as the dialled ones.
+    #[test]
+    fn issue780_a_six_candidate_dial_reports_only_the_candidates_within_the_budget() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(1_000));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("127.0.0.1", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(sb_testkit::InMemorySecrets::new()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on loopback");
+        let mut advert = service.local_advert();
+        advert.id = "peer".to_string();
+        advert.port = 1;
+        advert.addresses = (1..=6).map(|i| format!("127.0.0.{i}")).collect();
+        let error = service
+            .inner
+            .dial_peer(&advert, HelloIntent::Pair, None)
+            .err()
+            .expect("every candidate is refused");
+        assert_eq!(
+            error.candidates,
+            vec![
+                "127.0.0.1:1".to_string(),
+                "127.0.0.2:1".to_string(),
+                "127.0.0.3:1".to_string(),
+                "127.0.0.4:1".to_string()
+            ],
+            "only the four candidates inside the 4 s budget are dialled"
+        );
     }
 }

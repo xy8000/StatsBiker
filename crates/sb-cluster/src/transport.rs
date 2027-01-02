@@ -35,8 +35,13 @@ use sb_ports::{ClusterTransportKind, PortError};
 use crate::protocol::{Frame, ReadFrameError, read_frame, write_frame};
 use crate::trust::{hex_decode, pem_to_der, sha256_hex};
 
-/// How long one outbound TCP connect may take (plan §7.3).
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long one outbound TCP connect may take (plan §7.3, issue 780 Card C).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The total time one outbound dial may spend on its candidate addresses
+/// (plan §7.3, issue 780 Card C): stale advert addresses must not block the
+/// pairing command for N × CONNECT_TIMEOUT.
+pub const DIAL_BUDGET: Duration = Duration::from_secs(4);
 
 /// How long a connection may spend on one frame during the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -405,12 +410,26 @@ impl TlsConn {
         key_der: &[u8],
         pinned: Option<&str>,
     ) -> Result<(Self, Vec<u8>), PortError> {
+        Self::dial_with_timeout(addr, port, cert_der, key_der, pinned, CONNECT_TIMEOUT)
+    }
+
+    /// Like [`TlsConn::dial`] but with a caller-chosen TCP connect timeout
+    /// (issue 780 Card C: the dial budget shrinks the per-candidate window);
+    /// the TLS handshake keeps `HANDSHAKE_TIMEOUT`.
+    pub fn dial_with_timeout(
+        addr: &str,
+        port: u16,
+        cert_der: &[u8],
+        key_der: &[u8],
+        pinned: Option<&str>,
+        connect_timeout: Duration,
+    ) -> Result<(Self, Vec<u8>), PortError> {
         let ip: IpAddr = addr
             .trim()
             .parse()
             .map_err(|_| PortError::Cluster(format!("address {addr:?} is not an IP address")))?;
         let socket = SocketAddr::new(ip, port);
-        let tcp = TcpStream::connect_timeout(&socket, CONNECT_TIMEOUT)
+        let tcp = TcpStream::connect_timeout(&socket, connect_timeout)
             .map_err(|error| PortError::Cluster(format!("connect {socket}: {error}")))?;
         // Issue 692: the frames are small control messages — Nagle plus the
         // peer's delayed ACK would hold each one back ~40 ms.
@@ -808,5 +827,31 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// Issue 780 (Card C): the plan timeouts are pinned (1 s per connect,
+    /// 4 s per dial) and `dial_with_timeout` takes the caller's window.
+    #[test]
+    fn issue780_the_connect_timeout_and_dial_budget_defaults_are_pinned() {
+        assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(1));
+        assert_eq!(DIAL_BUDGET, Duration::from_secs(4));
+        let client = generate_device_certificate("client").unwrap();
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        for timeout in [Duration::from_millis(50), CONNECT_TIMEOUT] {
+            assert!(
+                TlsConn::dial_with_timeout(
+                    "127.0.0.1",
+                    port,
+                    &client.cert_der,
+                    &client.key_der,
+                    None,
+                    timeout,
+                )
+                .is_err(),
+                "a closed port is an error with timeout {timeout:?}"
+            );
+        }
     }
 }
