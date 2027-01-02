@@ -2524,6 +2524,7 @@ impl Inner {
             return Err(DialError {
                 failure: DialFailure::Unreachable("no address".to_string()),
                 candidates: Vec::new(),
+                timed_out: false,
             });
         }
         let budgets = dial_budgets(
@@ -2533,6 +2534,7 @@ impl Inner {
         );
         let mut dialled: Vec<String> = Vec::new();
         let mut last_error = String::from("no address answered");
+        let mut all_timed_out = true;
         let mut dialed = None;
         for (endpoint, timeout) in &budgets {
             dialled.push(endpoint.name());
@@ -2548,13 +2550,20 @@ impl Inner {
                     dialed = Some((pair, endpoint.clone()));
                     break;
                 }
-                Err(error) => last_error = error.to_string(),
+                Err(error) => {
+                    let text = error.to_string();
+                    if !is_timeout_detail(&text) {
+                        all_timed_out = false;
+                    }
+                    last_error = text;
+                }
             }
         }
         let Some(((mut conn, peer_der), endpoint)) = dialed else {
             return Err(DialError {
                 failure: DialFailure::classify(last_error),
                 candidates: dialled,
+                timed_out: all_timed_out,
             });
         };
         // The handshake answer window of this service (5 s in production).
@@ -2575,6 +2584,7 @@ impl Inner {
             return Err(DialError {
                 failure: DialFailure::Hello("hello could not be sent".to_string()),
                 candidates: vec![endpoint.name()],
+                timed_out: false,
             });
         }
         Ok(DialedLink {
@@ -3602,6 +3612,15 @@ impl DialFailure {
     }
 }
 
+/// Whether one candidate's connect error is a timeout (no RST — the peer's
+/// firewall drops incoming TCP, issue 808) rather than a refusal. The OS texts
+/// are `Connection timed out (os error 110)` on Linux, `operation timed out`
+/// on macOS and `timed out` in the transport's own wording.
+fn is_timeout_detail(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("timed out") || lower.contains("timeout")
+}
+
 impl std::fmt::Display for DialFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -3620,6 +3639,11 @@ impl std::fmt::Display for DialFailure {
 struct DialError {
     failure: DialFailure,
     candidates: Vec<String>,
+    /// Every candidate dial ended in a connect timeout (no RST), the signature
+    /// of a firewall dropping incoming TCP on the peer (issue 808): the
+    /// diagnostics wording appends ` · timed out`, the contract word stays
+    /// `unreachable`.
+    timed_out: bool,
 }
 
 impl DialError {
@@ -3628,6 +3652,11 @@ impl DialError {
     /// failure reason mirrors the `dialFailed` wording; no candidate dialled
     /// leaves the bare cause word (`unreachable`).
     fn dialled(&self) -> String {
+        format!("{}{}", self.dialled_base(), self.timed_suffix())
+    }
+
+    /// Cause word plus the dialled candidates, without the timeout marker.
+    fn dialled_base(&self) -> String {
         if self.candidates.is_empty() {
             self.failure.word().to_string()
         } else {
@@ -3635,13 +3664,36 @@ impl DialError {
         }
     }
 
+    /// Whether the error counts as the firewall case: a connect timeout on every
+    /// candidate of an `unreachable` dial (issue 808).
+    fn is_timeout(&self) -> bool {
+        self.timed_out && matches!(self.failure, DialFailure::Unreachable(_))
+    }
+
+    /// ` · timed out` for a timeout-only dial, else `""` (issue 808).
+    fn timed_suffix(&self) -> &'static str {
+        if self.is_timeout() {
+            " · timed out"
+        } else {
+            ""
+        }
+    }
+
     /// The `dialFailed` reason: cause word, the dialled candidates
     /// (`address:port`, IPv6 in brackets) and the attempt number.
     fn reason(&self, attempt: u32) -> String {
         if self.candidates.is_empty() {
-            format!("{}, attempt {attempt}", self.failure.word())
+            format!(
+                "{}, attempt {attempt}{}",
+                self.failure.word(),
+                self.timed_suffix()
+            )
         } else {
-            format!("{}, attempt {attempt}", self.dialled())
+            format!(
+                "{}, attempt {attempt}{}",
+                self.dialled_base(),
+                self.timed_suffix()
+            )
         }
     }
 
@@ -4772,6 +4824,7 @@ mod tests {
         let error = DialError {
             failure: DialFailure::Unreachable("connect refused".to_string()),
             candidates: vec![endpoint("192.168.0.36", 47_820).name()],
+            timed_out: false,
         };
         assert_eq!(
             error.reason(2),
@@ -4783,9 +4836,52 @@ mod tests {
         let addressless = DialError {
             failure: DialFailure::Unreachable("no address".to_string()),
             candidates: Vec::new(),
+            timed_out: false,
         };
         assert_eq!(addressless.dialled(), "unreachable");
         assert_eq!(addressless.reason(1), "unreachable, attempt 1");
+        // Issue 808: a timeout on every candidate (the firewall drop, no RST)
+        // appends the marker to the diagnostics wording; the contract word
+        // stays `unreachable` and a mixed dial (a refused candidate) is not
+        // marked.
+        let timed_out = DialError {
+            failure: DialFailure::Unreachable(
+                "connect 192.168.0.36:47820: connection timed out".to_string(),
+            ),
+            candidates: vec![endpoint("192.168.0.36", 47_820).name()],
+            timed_out: true,
+        };
+        assert_eq!(timed_out.failure.word(), "unreachable");
+        assert_eq!(
+            timed_out.dialled(),
+            "unreachable via 192.168.0.36:47820 · timed out"
+        );
+        assert_eq!(
+            timed_out.reason(1),
+            "unreachable via 192.168.0.36:47820, attempt 1 · timed out"
+        );
+        let refused_then_timeout = DialError {
+            failure: timed_out.failure.clone(),
+            candidates: timed_out.candidates.clone(),
+            timed_out: false,
+        };
+        assert_eq!(
+            refused_then_timeout.dialled(),
+            "unreachable via 192.168.0.36:47820"
+        );
+        let tls_timeout = DialError {
+            failure: DialFailure::Tls("tls handshake timed out".to_string()),
+            candidates: vec![endpoint("192.168.0.36", 47_820).name()],
+            timed_out: true,
+        };
+        assert_eq!(tls_timeout.dialled(), "tls error via 192.168.0.36:47820");
+        assert!(is_timeout_detail(
+            "connect 127.0.0.1:1: Connection timed out (os error 110)"
+        ));
+        assert!(is_timeout_detail("operation TIMEOUT"));
+        assert!(!is_timeout_detail(
+            "connect 127.0.0.1:1: Connection refused"
+        ));
         assert_eq!(
             endpoint("fd50:d274:7b55:0::1", 47_820).name(),
             "[fd50:d274:7b55:0::1]:47820"

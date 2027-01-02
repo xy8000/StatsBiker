@@ -1448,12 +1448,14 @@ export const strings = {
             "That code is not valid. Ask the other device for the code it shows and enter it again.",
           // issue 808: the laptop's listener answers on TCP 47820; a Linux
           // default-deny firewall drops the phone's incoming connection (timeout,
-          // no RST) while the reverse dial works, so the hint names the port, the
-          // firewall/running-app check and the way round (enter this device's code
-          // on the other device). Written side-neutral: the sentence shows on the
-          // phone (code entered there) and on the laptop (code entered here).
+          // no RST) while the reverse dial works. The hint states both ways out:
+          // allow TCP 47820 on the other device's firewall, or pair the other way
+          // round — show a code on this device and enter it on the other device,
+          // so the other device connects to this one (outbound is allowed).
+          // Side-neutral: shown on the phone (code entered there) and in the
+          // admitting outcome line.
           unreachable:
-            "The other device did not answer on port 47820. Check that StatsBiker is running there and that its firewall allows TCP 47820, or enter this device's code on the other device instead.",
+            "The other device did not answer on port 47820 — a firewall there may block incoming connections: allow TCP 47820 (e.g. sudo ufw allow 47820/tcp). Or pair the other way round: show a code on this device and enter it on the other device, so the other device connects to this one.",
           noAnswer:
             "The other device did not answer. Keep both devices awake and close, then start a new code and try again.",
           badReply:
@@ -1481,7 +1483,10 @@ export const strings = {
         cancelled: "The code is no longer valid — ask the other device for a new code.",
         expired: "The code expired — ask the other device for a new code.",
         failed: "Pairing failed",
-        busy: "Pairing…"
+        busy: "Pairing…",
+        // issue 808: the unreachable failure's bypass action — this device
+        // shows its own code so the other device dials out to it.
+        showCodeInstead: "Show a code on this device"
       },
       refusal: {
         dataTitle: "Cannot join — data version",

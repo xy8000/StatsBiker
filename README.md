@@ -284,8 +284,14 @@ the LAN: `sudo ufw allow from 192.168.0.0/24 to any port 47820 proto tcp`) or
 `0.0.0.0:47820` and `[::]:47820` when the app is listening (a `127.0.0.1:47820`
 line would be a bind problem, not the firewall). The app's pairing-failure hint
 (`Pairing failed — unreachable`) says the same: the other device did not answer
-on port 47820; check that StatsBiker is running there and that its firewall
-allows TCP 47820, or enter this device's code on the other device instead.
+on port 47820 — a firewall there may block incoming connections: allow TCP 47820
+(e.g. `sudo ufw allow 47820/tcp`); or pair the other way round: show a code on
+this device and enter it on the other device, so the other device connects to
+this one (outbound is allowed). On the phone's `Enter the code` dialog an
+`unreachable` failure offers that bypass as its action (`Show a code on this
+device`), the laptop then types the phone's code and dials out to it; the
+diagnostics `pairingRefused` reason marks a timeout-only dial as
+`unreachable via … · timed out`.
 
 The cluster runs on protocol version 3 (`CLUSTER_PROTOCOL_VERSION` in
 `crates/sb-ports/src/cluster.rs`); a peer on any other version is refused with
