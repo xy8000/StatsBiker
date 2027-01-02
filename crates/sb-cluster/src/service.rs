@@ -30,7 +30,7 @@
 //!   list never gets that far.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -50,6 +50,7 @@ use sb_ports::{
     PairingOutcome, PeerAdvert, PeerReplicationState, PortError, RefusalReason, RefusedPeer,
     ReplicationState, SecretPort, ThisDevice, TrustedPeer, is_pairing_code,
 };
+use socket2::{Domain, Protocol, Socket, Type};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 
 use crate::identity::ensure_device_identity;
@@ -124,7 +125,10 @@ pub struct ClusterConfig {
     pub proto_version: u16,
     /// The store schema version this build reads (`CURRENT_SCHEMA_VERSION`).
     pub data_version: u32,
-    /// The address the TCP listener binds (`0.0.0.0` in production).
+    /// The address the TCP listener binds (`0.0.0.0` in production). The
+    /// wildcard IPv4 address also opens the IPv6 wildcard `[::]` on the same
+    /// port, so both address families the advert publishes are served
+    /// (issue 780 Card B); any other address keeps its single-family meaning.
     pub bind_addr: String,
     /// The preferred listener port (47820; a busy port falls back to an OS
     /// port and the SRV record carries the real one).
@@ -2063,7 +2067,7 @@ impl Inner {
             proto_version: proto,
             data_version: data,
             port,
-            addresses: vec![peer_addr.ip().to_string()],
+            addresses: vec![canonical_peer_ip(peer_addr.ip()).to_string()],
             transport: ClusterTransportKind::Unknown,
         };
         if peer.proto_version != self.config.proto_version {
@@ -3699,7 +3703,9 @@ struct EngineReply {
 /// [`ClusterService::open`]; drive through [`ClusterServicePort`].
 pub struct ClusterService {
     inner: Arc<Inner>,
-    accept_thread: Option<JoinHandle<()>>,
+    /// One accept loop per bound listener: IPv4 and, when the host has IPv6,
+    /// IPv6 on the same port (issue 780 Card B).
+    accept_threads: Vec<JoinHandle<()>>,
     /// The reconnect driver (CLU-01, issue 633): one pass per second dials
     /// every paired peer that is on the network, not present, not manually
     /// blocked and not waiting out its backoff.
@@ -3733,8 +3739,8 @@ impl ClusterService {
             ..identity.device.clone()
         };
         let cert_der = cert_der_from_pem(&identity.cert_pem)?;
-        let listener = bind_listener(&config.bind_addr, config.preferred_port)?;
-        let port = listener
+        let listeners = bind_listener(&config.bind_addr, config.preferred_port)?;
+        let port = listeners[0]
             .local_addr()
             .map_err(|error| PortError::Cluster(format!("listener address: {error}")))?
             .port();
@@ -3804,11 +3810,16 @@ impl ClusterService {
                 .map_err(|_| PortError::Cluster("discovery lock".to_string()))?;
             discovery_guard.start(advert)?;
         }
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| PortError::Cluster(format!("listener nonblocking: {error}")))?;
-        let accept_inner = inner.clone();
-        let handle = std::thread::spawn(move || accept_loop(accept_inner, listener));
+        let mut accept_threads = Vec::with_capacity(listeners.len());
+        for listener in listeners {
+            listener
+                .set_nonblocking(true)
+                .map_err(|error| PortError::Cluster(format!("listener nonblocking: {error}")))?;
+            let accept_inner = inner.clone();
+            accept_threads.push(std::thread::spawn(move || {
+                accept_loop(accept_inner, listener)
+            }));
+        }
         let driver_wake = Arc::new(DriverWake::default());
         let driver_inner = inner.clone();
         let driver_wake_thread = driver_wake.clone();
@@ -3818,7 +3829,7 @@ impl ClusterService {
             .ok();
         Ok(Self {
             inner,
-            accept_thread: Some(handle),
+            accept_threads,
             reconnect_thread,
             driver_wake,
         })
@@ -3926,7 +3937,7 @@ impl Drop for ClusterService {
         if let Some(handle) = self.reconnect_thread.take() {
             let _ = handle.join();
         }
-        if let Some(handle) = self.accept_thread.take() {
+        for handle in self.accept_threads.drain(..) {
             let _ = handle.join();
         }
     }
@@ -4304,17 +4315,57 @@ fn block_label_of(
     }
 }
 
-fn bind_listener(bind_addr: &str, preferred_port: u16) -> Result<TcpListener, PortError> {
+/// Canonical peer address for the Hello-derived advert (issue 780 Card B):
+/// an IPv4-mapped IPv6 source (`::ffff:192.168.0.36`) becomes the IPv4
+/// address, so the accepted-link endpoint, `last_working` and the advert all
+/// carry `192.168.0.36`.
+fn canonical_peer_ip(ip: IpAddr) -> IpAddr {
+    ip.to_canonical()
+}
+
+/// Bind the cluster listener(s) for `bind_addr` on `preferred_port` (an OS
+/// port when it is `0` or taken). The wildcard IPv4 address (`0.0.0.0`,
+/// production) serves both address families the advert publishes (issue 780
+/// Card B): `0.0.0.0:P` and `[::]:P` on the port chosen for IPv4, the IPv6
+/// socket with `IPV6_V6ONLY` so the two do not compete for the port (Windows
+/// defaults to v6-only, Linux does not). A failed IPv6 bind (a host without
+/// IPv6) keeps the IPv4 listener only — such a host advertises no AAAA
+/// either. Any other bind address keeps its single-family meaning (loopback
+/// tests).
+fn bind_listener(bind_addr: &str, preferred_port: u16) -> Result<Vec<TcpListener>, PortError> {
     let ip: IpAddr = bind_addr
         .parse()
         .map_err(|_| PortError::Cluster(format!("bind address {bind_addr:?} is not an IP")))?;
-    if preferred_port != 0
+    let v4 = if preferred_port != 0
         && let Ok(listener) = TcpListener::bind(SocketAddr::new(ip, preferred_port))
     {
-        return Ok(listener);
+        listener
+    } else {
+        TcpListener::bind(SocketAddr::new(ip, 0))
+            .map_err(|error| PortError::Cluster(format!("cluster listener: {error}")))?
+    };
+    if ip != IpAddr::V4(Ipv4Addr::UNSPECIFIED) {
+        return Ok(vec![v4]);
     }
-    TcpListener::bind(SocketAddr::new(ip, 0))
-        .map_err(|error| PortError::Cluster(format!("cluster listener: {error}")))
+    let port = v4
+        .local_addr()
+        .map_err(|error| PortError::Cluster(format!("listener address: {error}")))?
+        .port();
+    let mut listeners = vec![v4];
+    if let Ok(v6) = bind_ipv6_wildcard(port) {
+        listeners.push(v6);
+    }
+    Ok(listeners)
+}
+
+/// `[::]:port` with `IPV6_V6ONLY` set before the bind, so the IPv4 wildcard
+/// listener on the same port keeps its accept queue (issue 780 Card B).
+fn bind_ipv6_wildcard(port: u16) -> std::io::Result<TcpListener> {
+    let socket = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
+    socket.set_only_v6(true)?;
+    socket.bind(&SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port).into())?;
+    socket.listen(128)?;
+    Ok(socket.into())
 }
 
 fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
@@ -4356,17 +4407,72 @@ mod tests {
 
     #[test]
     fn the_listener_prefers_the_requested_port_and_falls_back_to_an_os_port() {
-        let probe = bind_listener("127.0.0.1", 0).unwrap();
+        let probe = bind_listener("127.0.0.1", 0).unwrap().remove(0);
+        assert_eq!(
+            bind_listener("127.0.0.1", 0).unwrap().len(),
+            1,
+            "a specific bind address keeps its single-family meaning"
+        );
         let preferred = probe.local_addr().unwrap().port();
         // The port is taken: the listener falls back to an OS port.
-        let fallback = bind_listener("127.0.0.1", preferred).unwrap();
+        let fallback = bind_listener("127.0.0.1", preferred).unwrap().remove(0);
         assert_ne!(fallback.local_addr().unwrap().port(), preferred);
         drop(fallback);
         drop(probe);
         // Free again: the preferred port is used.
-        let exact = bind_listener("127.0.0.1", preferred).unwrap();
+        let exact = bind_listener("127.0.0.1", preferred).unwrap().remove(0);
         assert_eq!(exact.local_addr().unwrap().port(), preferred);
         assert!(bind_listener("not-an-ip", 0).is_err());
+    }
+
+    /// Issue 780 Card B: the peer address from an accepted socket is
+    /// canonicalised — an IPv4-mapped IPv6 source becomes the IPv4 address
+    /// the advert and `last_working` carry, a real IPv6 address is unchanged.
+    #[test]
+    fn issue780_card_b_the_ipv4_mapped_peer_address_canonicalises_to_v4() {
+        assert_eq!(
+            canonical_peer_ip("::ffff:192.168.0.36".parse().unwrap()),
+            "192.168.0.36".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            canonical_peer_ip("fd50:d274:7b55::1".parse().unwrap()),
+            "fd50:d274:7b55::1".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            canonical_peer_ip("192.168.0.36".parse().unwrap()),
+            "192.168.0.36".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    /// Issue 780 Card B: the wildcard bind (`0.0.0.0`, production) opens the
+    /// IPv6 listener on the same port, so the address families the advert
+    /// publishes both answer — the IPv4 and the IPv6 loopback connect.
+    #[test]
+    fn issue780_card_b_the_default_bind_serves_ipv4_and_ipv6_on_one_port() {
+        let clock: Arc<dyn ClockPort + Send + Sync> =
+            Arc::new(crate::test_support::StepClock::new(70_000));
+        let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+            .with_bind("0.0.0.0", 0)
+            .with_transport(ClusterTransportKind::Wifi);
+        let service = ClusterService::open(
+            config,
+            Box::new(sb_testkit::InMemoryClusterTrust::new()),
+            Box::new(sb_testkit::InMemorySecrets::new()),
+            Box::new(sb_testkit::InMemoryClusterDiscovery::new()),
+            Box::new(sb_testkit::InMemoryClusterReplication::new()),
+            clock,
+        )
+        .expect("the service opens on the wildcard bind");
+        let port = service.port();
+        assert!(
+            TcpStream::connect(SocketAddr::new("127.0.0.1".parse().unwrap(), port)).is_ok(),
+            "the IPv4 listener answers on 127.0.0.1:{port}"
+        );
+        assert!(
+            TcpStream::connect(SocketAddr::new("::1".parse().unwrap(), port)).is_ok(),
+            "the IPv6 listener answers on [::1]:{port}"
+        );
+        drop(service);
     }
 
     /// PLT-20, CLU-01 (issue 639): the cluster log ring keeps the newest 256

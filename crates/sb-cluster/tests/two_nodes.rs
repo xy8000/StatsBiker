@@ -2836,3 +2836,44 @@ fn issue766_the_frame_trace_and_the_conflict_note_are_readable_from_the_service(
         host.service.lane_notes()
     );
 }
+
+/// Issue 780 Card B: a host on the production wildcard bind (`0.0.0.0`)
+/// serves both address families the advert publishes. The phone dials the
+/// advert `["::1", "127.0.0.1"]` — the IPv6 candidate first — and pairs.
+#[test]
+fn issue780_card_b_a_dual_stack_host_pairs_over_an_ipv6_candidate() {
+    let clock = clock_at(1_500_000);
+    let config = ClusterConfig::new("LP-XPS 15", ClusterPlatform::Laptop, 35)
+        .with_bind("0.0.0.0", 0)
+        .with_transport(ClusterTransportKind::Unknown);
+    let host_service = ClusterService::open(
+        config,
+        Box::new(InMemoryClusterTrust::new()),
+        Box::new(InMemorySecrets::new()),
+        Box::new(InMemoryClusterDiscovery::new()),
+        Box::new(InMemoryClusterReplication::new()),
+        clock.clone(),
+    )
+    .expect("the host opens on the wildcard bind");
+    let host_id = host_service.snapshot().this_device.id;
+    let mut host_advert = host_service.local_advert();
+    host_advert.addresses = vec!["::1".to_string(), "127.0.0.1".to_string()];
+    let joiner = node_with("Pixel 8", ClusterPlatform::Phone, clock, 35);
+    joiner.discovery.inject(host_advert);
+    let state = host_service.start_pairing();
+    let code = state.pairing.expect("host shows a code").code;
+    let result = joiner.service.pair_with_code(&host_id, &code);
+    assert_eq!(
+        result.paired.len(),
+        1,
+        "the joiner pins the dual-stack host over ::1; refused: {:?}",
+        result.refused
+    );
+    assert!(
+        wait_until(2_000, || {
+            let snapshot = host_service.snapshot();
+            snapshot.paired.len() == 1 && snapshot.link_of(&joiner.device_id()).0
+        }),
+        "the dual-stack host installs the link"
+    );
+}
