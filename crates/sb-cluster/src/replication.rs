@@ -140,6 +140,9 @@ pub struct ReplicationEngine {
     incoming: BTreeMap<u64, IncomingRecord>,
     peer_digests: BTreeMap<EntityKind, KindDigest>,
     sent_digests: BTreeMap<EntityKind, KindDigest>,
+    /// Issue 801: the kinds whose digest still differed from the peer's after
+    /// the last settle — the blocking vocabulary the `syncState` reason names.
+    diverging: Vec<EntityKind>,
     failed: bool,
     /// The short payload-free cause when the lane stopped in an error (#764).
     failure: Option<String>,
@@ -163,6 +166,7 @@ impl ReplicationEngine {
             incoming: BTreeMap::new(),
             peer_digests: BTreeMap::new(),
             sent_digests: BTreeMap::new(),
+            diverging: Vec::new(),
             failed: false,
             failure: None,
             notes: Vec::new(),
@@ -193,6 +197,14 @@ impl ReplicationEngine {
         self.cursor_state
     }
 
+    /// Issue 801: the entity kinds whose peer digest still differs from the
+    /// local one after the last settle, in the closed `EntityKind::word()`
+    /// vocabulary (`ride`, `setting`, …); empty when converged or before the
+    /// first settle.
+    pub fn diverging_kinds(&self) -> Vec<&'static str> {
+        self.diverging.iter().map(|kind| kind.word()).collect()
+    }
+
     /// Reopen a lane that stopped in an error on the same channel (#782):
     /// keep the loaded cursor progress, reset `blocked` back to `pending`,
     /// resume the send window from the peer's confirmation, re-arm pending
@@ -214,6 +226,7 @@ impl ReplicationEngine {
         self.incoming.clear();
         self.peer_digests.clear();
         self.sent_digests.clear();
+        self.diverging.clear();
         // Reload the persisted cursor exactly like `begin`: the store is the
         // contract state, a failed lane never leaves its progress in memory.
         if let Ok(cursors) = store.cursors()
@@ -691,9 +704,13 @@ impl ReplicationEngine {
         if local.is_empty() {
             return;
         }
-        let converged = EntityKind::ALL
+        // Issue 801: name the kinds that block convergence (closed vocabulary).
+        self.diverging = EntityKind::ALL
             .iter()
-            .all(|kind| self.peer_digests.get(kind) == Some(&local[kind]));
+            .copied()
+            .filter(|kind| self.peer_digests.get(kind) != Some(&local[kind]))
+            .collect();
+        let converged = self.diverging.is_empty();
         if converged {
             if self.cursor_state != ReplicationState::Current || self.last_converged_at_ms.is_none()
             {

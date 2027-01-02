@@ -741,6 +741,53 @@ pub struct SessionLogEvent {
     pub reason: Option<String>,
 }
 
+/// Issue 738 + 801: the `sessionMember` events of one publish — one event per
+/// change of the live membership set (the first observation logs each alive
+/// row as `joined` with its role) and one `joined role main` event when the
+/// Main changed without a liveness flip, so a forming peer's log names the
+/// Main instead of reading only "both mirrored". A first observation that
+/// already logged the Main as `joined role main` is not repeated.
+fn member_events(
+    derived: &MembershipView,
+    live_members: &BTreeMap<String, bool>,
+    last_members: &BTreeMap<String, bool>,
+    changed_main: Option<&str>,
+    display: impl Fn(&str) -> String,
+) -> Vec<(String, &'static str, String)> {
+    let mut events: Vec<(String, &'static str, String)> = Vec::new();
+    for (member_id, alive) in live_members {
+        let previous = last_members.get(member_id).copied().unwrap_or(false);
+        if previous == *alive {
+            continue;
+        }
+        let state = if *alive { "joined" } else { "left" };
+        let role = derived
+            .members
+            .iter()
+            .find(|member| &member.device_id == member_id)
+            .map(|member| {
+                let kind = if member.display_only {
+                    MemberKind::DisplayOnly
+                } else {
+                    MemberKind::Standard
+                };
+                SessionMemberRole::from_parts(member.role, kind).word()
+            })
+            .unwrap_or("lost");
+        events.push((display(member_id), state, format!("role {role}")));
+    }
+    if let Some(new_main) = changed_main {
+        let name = display(new_main);
+        let already = events
+            .iter()
+            .any(|(n, state, reason)| n == &name && *state == "joined" && reason == "role main");
+        if !already {
+            events.push((name, "joined", "role main".to_string()));
+        }
+    }
+    events
+}
+
 /// The state word and reason a permit answer records in the cluster log
 /// (issue 738): `None` for `Unchanged` (no event), else the permit word and
 /// `<peripheral>, <detail>`.
@@ -4516,9 +4563,10 @@ impl Lane {
             );
         // Issue 670: the fence holder changed — the cluster log names the new
         // Main and the basis word of the change.
-        if self.last_main != derived.main_device_id
-            && let Some(new_main) = derived.main_device_id.clone()
-        {
+        let changed_main = (self.last_main != derived.main_device_id)
+            .then(|| derived.main_device_id.clone())
+            .flatten();
+        if let Some(new_main) = changed_main.clone() {
             let basis = table.basis.unwrap_or(LeaderBasis::WeightElection);
             let name = self.display_name(&new_main);
             self.log_event(
@@ -4539,28 +4587,13 @@ impl Lane {
                     != Presence::Lost;
             live_members.insert(row.device_id.clone(), alive);
         }
-        let mut member_events: Vec<(String, &'static str, String)> = Vec::new();
-        for (member_id, alive) in &live_members {
-            let previous = self.last_members.get(member_id).copied().unwrap_or(false);
-            if previous == *alive {
-                continue;
-            }
-            let state = if *alive { "joined" } else { "left" };
-            let role = derived
-                .members
-                .iter()
-                .find(|member| &member.device_id == member_id)
-                .map(|member| {
-                    let kind = if member.display_only {
-                        MemberKind::DisplayOnly
-                    } else {
-                        MemberKind::Standard
-                    };
-                    SessionMemberRole::from_parts(member.role, kind).word()
-                })
-                .unwrap_or("lost");
-            member_events.push((self.display_name(member_id), state, format!("role {role}")));
-        }
+        let member_events = member_events(
+            &derived,
+            &live_members,
+            &self.last_members,
+            changed_main.as_deref(),
+            |id| self.display_name(id),
+        );
         // A row that left the table is dropped from the comparison set.
         self.last_members = live_members;
         for (name, state, reason) in member_events {
@@ -5365,6 +5398,43 @@ mod tests {
         assert_eq!(election_delay_ms(0), 0);
         assert_eq!(election_delay_ms(1), SESSION_HEARTBEAT_MS);
         assert_eq!(election_delay_ms(2), 2 * SESSION_HEARTBEAT_MS);
+    }
+
+    /// Issue 801: a Main change is logged as `sessionMember <name> joined
+    /// role main` even without a liveness flip, so a forming peer's log names
+    /// the Main instead of reading only "both mirrored"; a first observation
+    /// that already logged the Main does not repeat the line.
+    #[test]
+    fn issue801_a_main_change_logs_a_session_member_joined_role_main_event() {
+        let mut table = table_of_two();
+        let now = 100;
+        let heard = BTreeMap::from([(A.to_string(), 0i64), (B.to_string(), 0i64)]);
+        let derived = view(&table, A, &heard, now);
+        let live = BTreeMap::from([(A.to_string(), true), (B.to_string(), true)]);
+        let events = member_events(&derived, &live, &BTreeMap::new(), Some(A), |id| {
+            format!("name-{id}")
+        });
+        assert_eq!(
+            events,
+            vec![
+                (format!("name-{A}"), "joined", "role main".to_string()),
+                (format!("name-{B}"), "joined", "role mirrored".to_string()),
+            ]
+        );
+        table.apply(
+            4,
+            &SessionRequest::Leader {
+                device_id: B.to_string(),
+                basis: LeaderBasis::WeightElection,
+                at_ms: 20,
+            },
+        );
+        let derived = view(&table, A, &heard, now);
+        let events = member_events(&derived, &live, &live, Some(B), |id| format!("name-{id}"));
+        assert_eq!(
+            events,
+            vec![(format!("name-{B}"), "joined", "role main".to_string())]
+        );
     }
 
     #[test]
