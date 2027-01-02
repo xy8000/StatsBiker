@@ -139,6 +139,8 @@ export const CLUSTER_ACTIONS = {
   closeRefusal: "clusterCloseRefusal",
   closePairing: "clusterClosePairing",
   closeFailure: "clusterCloseFailure",
+  /** issue 808: the unreachable failure's bypass — show a code on this device. */
+  switchSides: "clusterSwitchSides",
   openPermissions: "clusterOpenPermissions"
 } as const;
 
@@ -758,16 +760,24 @@ export function refusalReasonText(reason: string | null | undefined): string {
  * sentence — the `unknown` bucket states explicitly that the cause is unknown
  * and what to do next. `null` for the code-mistake outcomes (`wrong code`,
  * `expired`, `cancelled`), `paired` and the version-mismatch refusals.
+ *
+ * Issue 808: on the joining side (the device that typed the code) an
+ * `unreachable` failure marks `switchSides`, so the dialog offers the bypass —
+ * show this device's own code and let the other device dial out to it (works
+ * even when the other side's firewall drops incoming TCP 47820).
  */
 export function pairingFailureDialog(
-  outcome: ClusterPairingOutcomeDto | null
-): { title: string; body: string } | null {
+  outcome: ClusterPairingOutcomeDto | null,
+  side: PairingSide = "admitting"
+): { title: string; body: string; switchSides?: boolean } | null {
   if (outcome === null) return null;
   if (outcome.state === PAIRING_STATES.failed) {
-    return {
+    const dialog: { title: string; body: string; switchSides?: boolean } = {
       title: t("screens.cluster.enterCode.failed"),
       body: pairingFailureReasonText(outcome.reason)
     };
+    if (side === "joining" && outcome.reason === "unreachable") dialog.switchSides = true;
+    return dialog;
   }
   if (outcome.state === PAIRING_STATES.refused) {
     const reason = outcome.reason ?? "";
@@ -971,7 +981,7 @@ export class ScreenCluster extends SbElement {
   /** The admitting side's outcome line once the code session ended (issue 515). */
   #admittingEnded = "";
   /** The titled error dialog of a terminal pairing failure (issue 542). */
-  #pairingFailure: { title: string; body: string } | null = null;
+  #pairingFailure: { title: string; body: string; switchSides?: boolean } | null = null;
   /** True while one `cluster_state()` poll request is in flight. */
   pollInFlight = false;
 
@@ -1050,7 +1060,7 @@ export class ScreenCluster extends SbElement {
   }
 
   /** The failed pairing's error dialog (title + reason sentence), or null. */
-  get pairingFailure(): { title: string; body: string } | null {
+  get pairingFailure(): { title: string; body: string; switchSides?: boolean } | null {
     return this.#pairingFailure;
   }
 
@@ -1095,7 +1105,7 @@ export class ScreenCluster extends SbElement {
     // named reason instead of a bare line inside the code panel.
     const failure =
       outcome !== null && outcome.state === PAIRING_STATES.failed
-        ? pairingFailureDialog(outcome)
+        ? pairingFailureDialog(outcome, "admitting")
         : null;
     if (failure !== null) {
       this.#admittingOpen = false;
@@ -1691,14 +1701,19 @@ export class ScreenCluster extends SbElement {
 
     const failure = this.#pairingFailure;
     if (failure !== null) {
+      const switchSides = failure.switchSides === true;
       parts.failureDialog.applyProps({
         title: failure.title,
         body: failure.body,
         note: "",
-        primaryLabel: t("screens.cluster.actions.close"),
-        primaryName: CLUSTER_ACTIONS.closeFailure,
-        secondaryLabel: "",
-        secondaryName: "",
+        // issue 808: on an `unreachable` joining-side failure the primary is
+        // the bypass (show this device's own code); otherwise `Close`.
+        primaryLabel: switchSides
+          ? t("screens.cluster.enterCode.showCodeInstead")
+          : t("screens.cluster.actions.close"),
+        primaryName: switchSides ? CLUSTER_ACTIONS.switchSides : CLUSTER_ACTIONS.closeFailure,
+        secondaryLabel: switchSides ? t("screens.cluster.actions.close") : "",
+        secondaryName: switchSides ? CLUSTER_ACTIONS.closeFailure : "",
         cancelName: CLUSTER_ACTIONS.closeFailure
       });
     }
@@ -1847,6 +1862,20 @@ export class ScreenCluster extends SbElement {
         // issue 542: the failed pairing's error dialog Close/Escape sends nothing.
         this.#pairingFailure = null;
         this.requestRender();
+        break;
+      case CLUSTER_ACTIONS.switchSides:
+        // issue 808: bypass a blocked incoming dial — start this device's own
+        // pairing session (the code-showing dialog) so the other device dials
+        // out to this one.
+        this.#pairingFailure = null;
+        this.#enterCode = null;
+        this.runAction(() => clusterStartPairing(), (message) => {
+          this.#refusal = {
+            title: t("screens.cluster.enterCode.failed"),
+            body: message,
+            footer: ""
+          };
+        });
         break;
       case CLUSTER_ACTIONS.openPair: {
         const target = rowTargetFrom(event);
@@ -2161,7 +2190,7 @@ export class ScreenCluster extends SbElement {
       this.#enterCancelled = false;
       this.#pairingFailure = null;
     } else {
-      const failure = pairingFailureDialog(outcome);
+      const failure = pairingFailureDialog(outcome, "joining");
       if (failure !== null || outcome === null) {
         this.#enterCode = null;
         this.#enterError = "";

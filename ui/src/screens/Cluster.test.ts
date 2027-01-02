@@ -387,6 +387,38 @@ describe("Cluster helpers", () => {
     }
     expect(pairingFailureReasonText("unknown")).toContain("cause is unknown");
     expect(pairingFailureReasonText("unknown")).toContain("try again");
+
+    // issue 808: the `unreachable` failure is actionable — it names the port the
+    // laptop listener uses, the firewall allow (ufw) and the way round (show a
+    // code on this device, the other device then connects to this one).
+    expect(pairingFailureReasonText("unreachable")).toBe(
+      "The other device did not answer on port 47820 — a firewall there may block incoming connections: allow TCP 47820 (e.g. sudo ufw allow 47820/tcp). Or pair the other way round: show a code on this device and enter it on the other device, so the other device connects to this one."
+    );
+    expect(
+      pairingFailureDialog({
+        state: PAIRING_STATES.failed,
+        attemptsLeft: null,
+        reason: "unreachable"
+      })
+    ).toEqual({ title: "Pairing failed", body: pairingFailureReasonText("unreachable") });
+    // The bypass marker `switchSides` is set on the joining side only, and only
+    // for `unreachable`.
+    expect(
+      pairingFailureDialog(
+        { state: PAIRING_STATES.failed, attemptsLeft: null, reason: "unreachable" },
+        "joining"
+      )
+    ).toEqual({
+      title: "Pairing failed",
+      body: pairingFailureReasonText("unreachable"),
+      switchSides: true
+    });
+    expect(
+      pairingFailureDialog(
+        { state: PAIRING_STATES.failed, attemptsLeft: null, reason: "no answer" },
+        "joining"
+      )?.switchSides
+    ).toBeUndefined();
     expect(pairingFailureReasonText(null)).toBe(pairingFailureReasonText("unknown"));
     expect(pairingFailureReasonText("")).toBe(pairingFailureReasonText("unknown"));
     expect(pairingFailureReasonText("something else")).toBe(pairingFailureReasonText("unknown"));
@@ -1781,8 +1813,21 @@ describe("Cluster enter-the-code dialog", () => {
       expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent, word).toBe(
         pairingFailureReasonText(word)
       );
-      expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim(), word).toBe("Close");
-      expect(dialog?.querySelector("sb-button-secondary")?.hasAttribute("hidden"), word).toBe(true);
+      if (word === "unreachable") {
+        // issue 808: the joining-side unreachable failure leads with the
+        // bypass action and keeps Close as the secondary.
+        expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim(), word).toBe(
+          "Show a code on this device"
+        );
+        const secondary = dialog?.querySelector("sb-button-secondary");
+        expect(secondary?.hasAttribute("hidden"), word).toBe(false);
+        expect(secondary?.textContent?.trim(), word).toBe("Close");
+      } else {
+        expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim(), word).toBe("Close");
+        expect(dialog?.querySelector("sb-button-secondary")?.hasAttribute("hidden"), word).toBe(
+          true
+        );
+      }
       // Athlete language: no sentence repeats the raw contract word.
       if (word !== "refused" && word !== "unknown") {
         expect(
@@ -1802,6 +1847,80 @@ describe("Cluster enter-the-code dialog", () => {
       expect(screen.querySelector("sb-error-dialog"), word).toBeNull();
       Cluster.unmount();
     }
+  });
+
+  it("offers the show-a-code bypass on a joining-side unreachable failure and starts this device's pairing (issue 808)", async () => {
+    const state = stateOf(clusterStateFixture);
+    let current = structuredClone(state);
+    const { calls, transport } = recordingTransport(
+      (command) => {
+        if (command === "cluster_pair_with_code") {
+          return Promise.resolve({
+            ...structuredClone(state),
+            pairingOutcome: {
+              state: PAIRING_STATES.failed,
+              attemptsLeft: null,
+              reason: "unreachable"
+            }
+          });
+        }
+        if (command === "cluster_start_pairing") {
+          current = pairingState();
+          return Promise.resolve(structuredClone(current));
+        }
+        return undefined;
+      },
+      (command, args) => {
+        if (isClusterRead(command)) return Promise.resolve(structuredClone(current));
+        return createFixtureTransport("cluster")(command, args);
+      }
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    click(screen.querySelector('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary'));
+    await flush();
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    const dialog = screen.querySelector("sb-error-dialog");
+    expect(dialog?.querySelector("sb-button-primary")?.textContent?.trim()).toBe(
+      "Show a code on this device"
+    );
+    click(dialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(calls.some((call) => call.command === "cluster_start_pairing")).toBe(true);
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+    // The code-showing dialog of this device is open with its code.
+    expect(screen.querySelector(".sb-screen-cluster__pairing-code")?.textContent).toBe("418 907");
+    Cluster.unmount();
+  });
+
+  it("closes the unreachable failure with Close (secondary) without starting a pairing (issue 808)", async () => {
+    const { screen, calls } = await openEnterCode(clusterStateFixture, (command) => {
+      if (command !== "cluster_pair_with_code") return undefined;
+      return Promise.resolve({
+        ...stateOf(clusterStateFixture),
+        pairingOutcome: {
+          state: PAIRING_STATES.failed,
+          attemptsLeft: null,
+          reason: "unreachable"
+        }
+      });
+    });
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    typeInto(cells[0]!, "418907");
+    await flush();
+    click(screen.querySelector("sb-dialog-shell sb-button-primary"));
+    await flush();
+    const dialog = screen.querySelector("sb-error-dialog");
+    click(dialog?.querySelector("sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-error-dialog")).toBeNull();
+    expect(calls.some((call) => call.command === "cluster_start_pairing")).toBe(false);
+    Cluster.unmount();
   });
 
   it("opens the refusal dialog for a data version mismatch and closes it", async () => {
