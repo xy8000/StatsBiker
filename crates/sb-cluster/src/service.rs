@@ -810,6 +810,29 @@ impl Inner {
         device_name: &str,
         device_id: &str,
     ) {
+        self.note_pairing_failure_with_log_reason(
+            reason,
+            detail,
+            reason.word(),
+            device_name,
+            device_id,
+        );
+    }
+
+    /// Same as [`Self::note_pairing_failure`], with an explicit `pairingRefused`
+    /// log reason (issue 780, Card D): the failed pairing dial names the
+    /// dialled candidates (`unreachable via <address:port>, …`) in the log and
+    /// the diagnostics export, while the contract word stays `unreachable` and
+    /// `detail` stays the diagnostics text (the OS error with the candidates
+    /// appended).
+    fn note_pairing_failure_with_log_reason(
+        &self,
+        reason: PairingFailure,
+        detail: &str,
+        log_reason: &str,
+        device_name: &str,
+        device_id: &str,
+    ) {
         sb_ports::record_failure(
             sb_ports::FailureRecord::new(
                 sb_ports::FailureScope::Cluster,
@@ -826,7 +849,7 @@ impl Inner {
                 ClusterLogKind::PairingRefused,
                 device_name,
                 None,
-                Some(reason.word()),
+                Some(log_reason),
             ))
         };
         if let Ok(mut state) = self.state.lock() {
@@ -2558,9 +2581,13 @@ impl Inner {
         } = match self.dial_peer(&peer, HelloIntent::Pair, None) {
             Ok(dialed) => dialed,
             Err(error) => {
-                self.note_pairing_failure(
+                // Issue 780 Card D: the pairingRefused log/diagnostics reason
+                // names the dialled candidates; the detail keeps the OS error
+                // text with the candidates appended.
+                self.note_pairing_failure_with_log_reason(
                     PairingFailure::Unreachable,
                     &error.detail(),
+                    &error.dialled(),
                     &peer.name,
                     &peer.id,
                 );
@@ -3567,17 +3594,25 @@ struct DialError {
 }
 
 impl DialError {
+    /// The cause word and the dialled candidates (`address:port`, IPv6 in
+    /// brackets) without an attempt number (issue 780, Card D): the pairing
+    /// failure reason mirrors the `dialFailed` wording; no candidate dialled
+    /// leaves the bare cause word (`unreachable`).
+    fn dialled(&self) -> String {
+        if self.candidates.is_empty() {
+            self.failure.word().to_string()
+        } else {
+            format!("{} via {}", self.failure.word(), self.candidates.join(", "))
+        }
+    }
+
     /// The `dialFailed` reason: cause word, the dialled candidates
     /// (`address:port`, IPv6 in brackets) and the attempt number.
     fn reason(&self, attempt: u32) -> String {
         if self.candidates.is_empty() {
             format!("{}, attempt {attempt}", self.failure.word())
         } else {
-            format!(
-                "{} via {}, attempt {attempt}",
-                self.failure.word(),
-                self.candidates.join(", ")
-            )
+            format!("{}, attempt {attempt}", self.dialled())
         }
     }
 
@@ -4687,6 +4722,15 @@ mod tests {
             error.reason(2),
             "unreachable via 192.168.0.36:47820, attempt 2"
         );
+        // Issue 780 Card D: the pairing failure reason carries the same
+        // wording without the attempt number; no candidate stays plain.
+        assert_eq!(error.dialled(), "unreachable via 192.168.0.36:47820");
+        let addressless = DialError {
+            failure: DialFailure::Unreachable("no address".to_string()),
+            candidates: Vec::new(),
+        };
+        assert_eq!(addressless.dialled(), "unreachable");
+        assert_eq!(addressless.reason(1), "unreachable, attempt 1");
         assert_eq!(
             endpoint("fd50:d274:7b55:0::1", 47_820).name(),
             "[fd50:d274:7b55:0::1]:47820"

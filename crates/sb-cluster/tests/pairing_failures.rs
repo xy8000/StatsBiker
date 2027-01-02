@@ -14,8 +14,8 @@ use sb_cluster::test_support::StepClock;
 use sb_cluster::transport::{TlsConn, generate_device_certificate};
 use sb_cluster::{ClusterConfig, ClusterService};
 use sb_ports::{
-    CLUSTER_PROTOCOL_VERSION, ClusterPlatform, ClusterServicePort, ClusterTransportKind,
-    PairingFailure, PairingOutcome, PeerAdvert, RefusalReason,
+    CLUSTER_PROTOCOL_VERSION, ClusterLogKind, ClusterPlatform, ClusterServicePort,
+    ClusterTransportKind, PairingFailure, PairingOutcome, PeerAdvert, RefusalReason,
 };
 use sb_testkit::{
     InMemoryClusterDiscovery, InMemoryClusterReplication, InMemoryClusterTrust, InMemorySecrets,
@@ -195,6 +195,20 @@ fn clu02_an_unreachable_host_fails_with_unreachable_and_no_refusal() {
         detail.contains(&expected_candidate),
         "the honest detail names the candidate: {detail}"
     );
+    // Issue 780 Card D: the pairingRefused log/diagnostics entry names the
+    // dialled candidate while the contract word stays `unreachable`.
+    let refused = node
+        .service
+        .cluster_log()
+        .into_iter()
+        .find(|entry| entry.kind == ClusterLogKind::PairingRefused)
+        .expect("the failed pairing dial is logged as pairingRefused");
+    assert_eq!(refused.device_name, "Dead");
+    assert_eq!(
+        refused.reason.as_deref(),
+        Some(format!("unreachable via 127.0.0.1:{closed_port}").as_str()),
+        "the pairingRefused reason names the dialled candidate"
+    );
 
     // A peer advert without an address cannot be dialed either.
     node.discovery.inject(PeerAdvert {
@@ -213,6 +227,19 @@ fn clu02_an_unreachable_host_fails_with_unreachable_and_no_refusal() {
         Some(PairingOutcome::Failed {
             reason: PairingFailure::Unreachable
         })
+    );
+    let addressless = node
+        .service
+        .cluster_log()
+        .into_iter()
+        .find(|entry| {
+            entry.kind == ClusterLogKind::PairingRefused && entry.device_name == "NoAddress"
+        })
+        .expect("the addressless dial is logged as pairingRefused");
+    assert_eq!(
+        addressless.reason.as_deref(),
+        Some("unreachable"),
+        "no dialled candidate reasons plain unreachable"
     );
 }
 
