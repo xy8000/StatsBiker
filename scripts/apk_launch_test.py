@@ -1161,7 +1161,9 @@ def build_axml(application_name: str | None) -> bytes:
 # same list from `crates/sb-adapter-android/src/jni_bridge.rs`; the self-test
 # asserts they stay a subset of the repository list). The Cluster-Sync-MVP
 # Android NSD bridge (`ClusterDiscovery.kt`, CLU-01, PLT-20) adds its class and
-# five methods: startService, stopService, peers, transportWord, deviceName.
+# six methods: startService, stopService, refresh, peers, transportWord,
+# deviceName. Issue 780 Card A adds refresh (re-resolve the discovered
+# services on the adapter's 2 s TTL).
 # Issue 671 adds the SAF export destination (`Documents.kt`): the Documents
 # class and writeDocument. Issue 756 adds the report/diagnostics context reads:
 # osRelease and deviceModel.
@@ -1183,6 +1185,7 @@ VALID_JNI_METHODS = (
     "clearLive",
     "startService",
     "stopService",
+    "refresh",
     "peers",
     "transportWord",
     "deviceName",
