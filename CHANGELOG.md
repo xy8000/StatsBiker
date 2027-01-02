@@ -8,6 +8,22 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.34 — 2027-01-02
+
+### Features
+
+- **cluster**: 1 s connect timeout and 4 s dial budget across candidates (#780 Card C) (`dba07bfd`)
+- **cluster**: pairing failure diagnostics name the dialled candidates (#780 Card D) (`f03423f7`)
+
+### Fixes
+
+- **cluster**: dual-stack listener serves the advertised IPv6 addresses (#780 Card B) (`5ccb5f4c`)
+- **ui**: Error reports header and back from the failed start; drop copy status and leaves note (#800) (`e5027dc6`)
+
+### Other changes
+
+- apk_launch_test: allow the new ClusterDiscovery.refresh JNI name (#780 Card A) (`fa7da5eb`)
+- Phone re-resolves discovered NSD services every 2 s so a changed laptop address reaches pairing (#780 Card A) (`a1932249`)
 ## v0.1.33 — 2027-01-01
 
 ### Features
