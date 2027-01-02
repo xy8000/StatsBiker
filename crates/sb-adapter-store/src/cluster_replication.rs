@@ -614,6 +614,7 @@ impl ClusterReplicationStorePort for SqliteStore {
                                            WHERE entity_kind = 'ride') \
                      AND ride_id NOT IN (SELECT entity_id FROM cluster_replication_tombstones \
                                          WHERE entity_kind = 'ride') \
+                     AND ride_id IN (SELECT ride_id FROM ride_finalisations) \
                      ORDER BY started_at_ms ASC, ride_id ASC",
                 )
                 .map_err(db_error)?;
@@ -809,6 +810,23 @@ impl ClusterReplicationStorePort for SqliteStore {
         kind: EntityKind,
         entity_id: &str,
     ) -> Result<Option<ReplicatedRecord>, PortError> {
+        // A ride replicates once, at its finalisation (issue #801, Card 1):
+        // a ride without a `ride_finalisations` row never travels, even if an
+        // old meta row survived (migration 41 removes those).
+        if kind == EntityKind::Ride {
+            let finalised: Option<i64> = self
+                .conn()
+                .query_row(
+                    "SELECT 1 FROM ride_finalisations WHERE ride_id = ?1",
+                    [entity_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(db_error)?;
+            if finalised.is_none() {
+                return Ok(None);
+            }
+        }
         let Some(hlc) = meta_hlc_in(self.conn(), kind, entity_id)? else {
             return Ok(None);
         };

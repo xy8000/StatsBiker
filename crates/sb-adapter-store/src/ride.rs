@@ -1367,20 +1367,13 @@ fn insert_samples(tx: &Transaction<'_>, ride: &RideId, batch: &[Sample]) -> Resu
 }
 
 impl RideLogPort for SqliteStore {
+    // A ride replicates only at its finalisation (issue #801, Card 1): the
+    // open/append paths write the ride rows without touching the replication
+    // meta, `finalise` stamps the one HLC that lets the complete ride travel.
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError> {
         validate_header(header)?;
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         insert_header(&tx, header)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(
-                &tx,
-                EntityKind::Ride,
-                header.ride_id.as_str(),
-                hlc,
-                ChangeOp::Upsert,
-            )?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1392,19 +1385,9 @@ impl RideLogPort for SqliteStore {
     ) -> Result<(), PortError> {
         validate_header(header)?;
         validate_plan(header, plan)?;
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         insert_header(&tx, header)?;
         insert_plan(&tx, &header.ride_id, plan)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(
-                &tx,
-                EntityKind::Ride,
-                header.ride_id.as_str(),
-                hlc,
-                ChangeOp::Upsert,
-            )?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1424,12 +1407,8 @@ impl RideLogPort for SqliteStore {
         if batch.is_empty() {
             return Ok(Committed::new(ride.clone(), last));
         }
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         insert_samples(&tx, ride, batch)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(Committed::new(
             ride.clone(),
@@ -1457,7 +1436,6 @@ impl RideLogPort for SqliteStore {
         }
         validate_intervention(intervention)?;
         let columns = intervention_columns(intervention);
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_INTERVENTION,
@@ -1477,9 +1455,6 @@ impl RideLogPort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1489,7 +1464,6 @@ impl RideLogPort for SqliteStore {
             return Err(not_opened(ride));
         }
         validate_gap(gap)?;
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_GAP,
@@ -1504,9 +1478,6 @@ impl RideLogPort for SqliteStore {
             ],
         )
         .map_err(db_error)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1525,16 +1496,12 @@ impl RideLogPort for SqliteStore {
                 "invalid connection log entry: at_ms {at_ms} is negative"
             )));
         }
-        let stamp = self.next_local_hlc()?;
         let tx = self.write_tx().map_err(db_error)?;
         tx.execute(
             INSERT_CONNECTION_ENTRY,
             params![ride.as_str(), at_ms, entry.kind(), entry.fields_line(),],
         )
         .map_err(db_error)?;
-        if let Some(hlc) = &stamp {
-            record_local_change_in(&tx, EntityKind::Ride, ride.as_str(), hlc, ChangeOp::Upsert)?;
-        }
         tx.commit().map_err(db_error)?;
         Ok(())
     }

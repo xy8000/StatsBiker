@@ -118,8 +118,8 @@ fn temp(directory: &TempDir, tag: &str) -> (SqliteStore, TemplateFolder) {
 fn migration_36_creates_the_replication_tables_and_migration_39_drops_the_replaced_one() {
     let dir = TempDir::new("migration");
     let (mut store, _folder) = temp(&dir, "data");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 40);
-    assert_eq!(store_version(&store), 40);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 41);
+    assert_eq!(store_version(&store), 41);
     // Migration 39 dropped the device-local replaced-value table: a newer
     // scalar applies silently (plan §10.12).
     let raw = raw_connection(&dir, "data");
@@ -184,6 +184,7 @@ fn seed_missing_meta_stamps_existing_records_with_the_deterministic_origin_stamp
         })
         .unwrap();
     store.open_ride(&ride_header("ride-a")).unwrap();
+    store.finalise(&RideId::new("ride-a").unwrap()).unwrap();
     store
         .add_planned_entry(&PlannedEntry::new(
             WorkoutId::new("starter-sweet-spot-3x20").unwrap(),
@@ -242,6 +243,7 @@ fn local_write_paths_stamp_their_records_and_the_pending_count_follows_the_ackno
         .unwrap();
     now.fetch_add(1, Ordering::SeqCst);
     store.open_ride(&ride_header("ride-a")).unwrap();
+    store.finalise(&RideId::new("ride-a").unwrap()).unwrap();
 
     let changes = store.changes_after(0).unwrap();
     let marked: Vec<(EntityKind, String)> = changes
@@ -362,6 +364,7 @@ fn a_foreign_ride_is_written_once_and_its_tombstone_keeps_it_deleted() {
     seed_identity(&mut other);
     install_clock(&other, &Arc::new(AtomicI64::new(2_000)));
     other.open_ride(&ride_header("ride-b")).unwrap();
+    other.finalise(&RideId::new("ride-b").unwrap()).unwrap();
     let payload = other
         .record_for(EntityKind::Ride, "ride-b")
         .unwrap()
@@ -1234,7 +1237,7 @@ fn every_settings_column_and_the_full_ride_write_path_are_stamped_and_a_restart_
         "the retention policy stays local"
     );
 
-    // The full ride write path stamps the ride on every step.
+    // The full ride write path stamps the ride once, at its finalisation.
     now.fetch_add(1, Ordering::SeqCst);
     let ride = RideId::new("ride-full").unwrap();
     store.open_ride(&ride_header("ride-full")).unwrap();
@@ -1305,6 +1308,14 @@ fn every_settings_column_and_the_full_ride_write_path_are_stamped_and_a_restart_
     .with_plan_checksum(plan.checksum());
     store
         .open_planned_ride(&planned, &RidePlanSnapshot::from_plan(&plan))
+        .unwrap();
+    assert_eq!(
+        store.record_for(EntityKind::Ride, "ride-planned").unwrap(),
+        None,
+        "the planned ride travels only after its finalisation"
+    );
+    store
+        .finalise(&RideId::new("ride-planned").unwrap())
         .unwrap();
     assert!(
         store
@@ -1531,6 +1542,12 @@ fn a_foreign_ride_payload_of_another_ride_or_no_json_is_a_store_error() {
     seed_identity(&mut store);
     install_clock(&store, &Arc::new(AtomicI64::new(13_000)));
     store.open_ride(&ride_header("ride-a")).unwrap();
+    assert_eq!(
+        store.record_for(EntityKind::Ride, "ride-a").unwrap(),
+        None,
+        "an unfinished ride never travels"
+    );
+    store.finalise(&RideId::new("ride-a").unwrap()).unwrap();
     let good = store
         .record_for(EntityKind::Ride, "ride-a")
         .unwrap()
@@ -1602,4 +1619,169 @@ fn a_template_path_that_is_a_folder_and_not_a_file_is_a_store_error() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("remove template"), "{error}");
+}
+
+#[test]
+fn an_unfinished_ride_writes_no_meta_row_and_no_change_until_finalised() {
+    let dir = TempDir::new("unfinished-no-meta");
+    let (mut store, _folder) = temp(&dir, "data");
+    seed_identity(&mut store);
+    let now = Arc::new(AtomicI64::new(5_000));
+    install_clock(&store, &now);
+    let ride = RideId::new("ride-a").unwrap();
+    store.open_ride(&ride_header("ride-a")).unwrap();
+    store
+        .append(
+            &ride,
+            &[Sample {
+                seq: 1,
+                at: Millis::from_millis(1_000),
+                source: SourceId::new(DeviceId::new("kickr"), Metric::Power),
+                power: Some(Watt::new(210).unwrap()),
+                cadence_rpm: Some(90),
+                heart_rate_bpm: Some(150),
+                speed_kmh: None,
+            }],
+        )
+        .unwrap();
+    store
+        .append_connection_entry(
+            &ride,
+            &ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+                at: Millis::from_millis(1_000),
+                target: Watt::new(200).unwrap(),
+                write: 1,
+                outcome: AttemptOutcome::Refused {
+                    code: Some(4),
+                    permanent: true,
+                },
+            }),
+        )
+        .unwrap();
+    assert!(
+        store.changes_after(0).unwrap().is_empty(),
+        "open, append and the connection log stamp no change"
+    );
+    assert_eq!(store.pending_count(0).unwrap(), 0);
+    assert_eq!(store.record_for(EntityKind::Ride, "ride-a").unwrap(), None);
+    let digest = store.digest(EntityKind::Ride).unwrap();
+    assert_eq!(digest.count, 0);
+    assert_eq!(digest.newest_hlc, None);
+
+    now.fetch_add(1, Ordering::SeqCst);
+    store.finalise(&ride).unwrap();
+    let changes = store.changes_after(0).unwrap();
+    assert_eq!(changes.len(), 1, "finalise stamps the ride once");
+    assert_eq!(changes[0].kind, EntityKind::Ride);
+    assert_eq!(changes[0].entity_id, "ride-a");
+    assert_eq!(changes[0].op, ChangeOp::Upsert);
+    let stamped = store
+        .record_for(EntityKind::Ride, "ride-a")
+        .unwrap()
+        .expect("the finalised ride travels");
+    assert_eq!(stamped.hlc.phys_ms, 5_001);
+    assert_eq!(stamped.hlc.device_id, OWN);
+    assert_eq!(store.digest(EntityKind::Ride).unwrap().count, 1);
+
+    // A repeat finalise answers the stored row and adds no second stamp.
+    store.finalise(&ride).unwrap();
+    assert_eq!(store.changes_after(0).unwrap().len(), 1);
+    assert_eq!(
+        store
+            .record_for(EntityKind::Ride, "ride-a")
+            .unwrap()
+            .unwrap()
+            .hlc,
+        stamped.hlc
+    );
+}
+
+#[test]
+fn seed_missing_meta_skips_an_unfinished_ride_and_stamps_it_after_finalise() {
+    let dir = TempDir::new("seed-unfinished");
+    let (mut store, _folder) = temp(&dir, "data");
+    // No identity yet: the clock stamps nothing, the seed gives the origin stamp.
+    store.open_ride(&ride_header("ride-a")).unwrap();
+    store.seed_missing_meta(OWN).unwrap();
+    assert_eq!(
+        store.record_for(EntityKind::Ride, "ride-a").unwrap(),
+        None,
+        "the seed skips an unfinished ride"
+    );
+    assert_eq!(store.digest(EntityKind::Ride).unwrap().count, 0);
+    assert!(
+        !store
+            .changes_after(0)
+            .unwrap()
+            .iter()
+            .any(|change| change.kind == EntityKind::Ride),
+        "no ride change row is in the chain"
+    );
+
+    store.finalise(&RideId::new("ride-a").unwrap()).unwrap();
+    let written = store.seed_missing_meta(OWN).unwrap();
+    assert!(written >= 1, "the finalised ride is seeded now");
+    let record = store
+        .record_for(EntityKind::Ride, "ride-a")
+        .unwrap()
+        .expect("the sealed ride travels");
+    assert_eq!(record.hlc, hlc(0, 0, OWN));
+    assert_eq!(store.digest(EntityKind::Ride).unwrap().count, 1);
+    // Idempotent: a second seed writes nothing for the ride.
+    assert_eq!(store.seed_missing_meta(OWN).unwrap(), 0);
+}
+
+#[test]
+fn migration_41_drops_the_meta_row_of_an_unfinished_ride() {
+    let dir = TempDir::new("migration-41");
+    let (mut store, _folder) = temp(&dir, "data");
+    seed_identity(&mut store);
+    install_clock(&store, &Arc::new(AtomicI64::new(5_000)));
+    store.open_ride(&ride_header("ride-open")).unwrap();
+    store.open_ride(&ride_header("ride-done")).unwrap();
+    store.finalise(&RideId::new("ride-done").unwrap()).unwrap();
+    // A build before migration 41 left a meta row for the unfinished ride.
+    let raw = raw_connection(&dir, "data");
+    raw.execute(
+        "INSERT INTO cluster_replication_meta \
+         (entity_kind, entity_id, hlc_phys_ms, hlc_logical, origin_device_id, local_seq) \
+         VALUES ('ride', 'ride-open', 6000, 0, ?1, 999)",
+        [OWN],
+    )
+    .unwrap();
+    raw.pragma_update(None, "user_version", 40).unwrap();
+    drop(raw);
+    drop(store);
+
+    let reopened = SqliteStore::open_in_data_dir(dir.0.join("data")).unwrap();
+    assert_eq!(reopened.schema_status().unwrap().version, 41);
+    assert_eq!(
+        reopened.record_for(EntityKind::Ride, "ride-open").unwrap(),
+        None,
+        "the unfinished ride's orphan meta row is gone"
+    );
+    let digest = reopened.digest(EntityKind::Ride).unwrap();
+    assert_eq!(
+        digest.count, 1,
+        "the digest no longer counts the unfinished ride"
+    );
+    assert_eq!(
+        reopened
+            .record_for(EntityKind::Ride, "ride-done")
+            .unwrap()
+            .expect("the finalised ride's meta row stays")
+            .hlc
+            .device_id,
+        OWN
+    );
+    let raw = raw_connection(&dir, "data");
+    let orphans: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM cluster_replication_meta \
+             WHERE entity_kind = 'ride' AND entity_id = 'ride-open'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(orphans, 0);
 }

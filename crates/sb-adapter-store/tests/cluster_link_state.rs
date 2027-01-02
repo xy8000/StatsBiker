@@ -686,6 +686,7 @@ fn the_owner_queues_a_replicated_ride_and_a_non_owner_queues_nothing() {
     seed_identity(&mut source, OWN, "Laptop");
     install_clock(&source, &Arc::new(AtomicI64::new(8_000)));
     source.open_ride(&ride_header("ride-a")).unwrap();
+    source.finalise(&RideId::new("ride-a").unwrap()).unwrap();
     let payload = source
         .record_for(EntityKind::Ride, "ride-a")
         .unwrap()

@@ -111,8 +111,8 @@ fn migration_40_applies_on_a_fresh_store_and_on_a_store_at_39() {
     let dir = TempDir::new("mig40");
     let path = db_path(&dir, "fresh");
     let store = open_store(&dir, "fresh");
-    assert_eq!(CURRENT_SCHEMA_VERSION, 40);
-    assert_eq!(user_version(&path), 40);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 41);
+    assert_eq!(user_version(&path), 41);
     assert_eq!(
         table_names(&path),
         vec![
@@ -140,7 +140,7 @@ fn migration_40_applies_on_a_fresh_store_and_on_a_store_at_39() {
     drop(raw);
 
     let store = open_store(&dir, "fresh");
-    assert_eq!(user_version(&path), 40, "the store migrated from 39 to 40");
+    assert_eq!(user_version(&path), 41, "the store migrated from 39 to 41");
     assert_eq!(
         table_names(&path),
         vec![
