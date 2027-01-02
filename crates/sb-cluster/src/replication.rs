@@ -585,6 +585,8 @@ impl ReplicationEngine {
             // Rides are append-only: the same ride id with
             // other content keeps the local copy and the
             // log names the incoming digest (plan §6.2).
+            // The store settles its meta row on the incoming
+            // HLC, so the digest converges (issue 801).
             self.note(conflict_note(kind, entity_id, payload));
         } else {
             let digest = sha256_hex(payload);

@@ -1218,8 +1218,8 @@ fn the_keepalive_pings_keep_a_paired_link_live() {
 // replication store (no database, no real network).
 
 use sb_ports::{
-    ApplyOutcome, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc, ReplicatedRecord,
-    ReplicationState, SecretPort,
+    ApplyOutcome, ClusterLogKind, ClusterReplicationStorePort, DeletionReason, EntityKind, Hlc,
+    ReplicatedRecord, ReplicationState, SecretPort,
 };
 
 fn rep_hlc(node: &Node, phys_ms: u64) -> Hlc {
@@ -2822,6 +2822,61 @@ fn issue766_the_frame_trace_and_the_conflict_note_are_readable_from_the_service(
             .all(|note| !note.contains("joiner-secret-payload") && !note.contains("host-payload"))),
         "no note carries the payload text: {notes:?}"
     );
+    // Issue 801 Card 2: the kept-local conflict settled the replicated clock —
+    // the host's meta row moved to the joiner's HLC, so the per-kind digests
+    // agree and both lanes reach `Current` instead of pinning the cluster at
+    // "not converged" forever.
+    assert!(
+        wait_current(&host, &joiner),
+        "both peers converge after the kept local conflict: host {:?}, joiner {:?}",
+        host.snapshot().replication,
+        joiner.snapshot().replication
+    );
+    let host_id = host.device_id();
+    let host_snapshot = host.snapshot();
+    let host_peer = host_snapshot
+        .replication_of(&joiner_id)
+        .expect("the host has a replication row for the joiner");
+    assert_eq!(host_peer.state, ReplicationState::Current);
+    assert!(
+        host_peer.last_converged_at_ms.is_some(),
+        "the settled conflict set last_converged_at_ms"
+    );
+    let joiner_snapshot = joiner.snapshot();
+    let joiner_peer = joiner_snapshot
+        .replication_of(&host_id)
+        .expect("the joiner has a replication row for the host");
+    assert_eq!(joiner_peer.state, ReplicationState::Current);
+    // The head word reads `synced` with no cause word any more (the newest
+    // `syncState` entry of the host's log is the settled one).
+    let newest_sync = host
+        .service
+        .cluster_log()
+        .into_iter()
+        .find(|entry| entry.kind == ClusterLogKind::SyncState && entry.device_name == "Pixel 8")
+        .expect("the host logged a syncState entry for the joiner");
+    assert_eq!(newest_sync.state.as_deref(), Some("synced"));
+    assert_eq!(
+        newest_sync.reason, None,
+        "a converged lane carries no cause word"
+    );
+    // The settled digest produces no further conflict note: the conflict stays
+    // the one note from the planted record.
+    std::thread::sleep(Duration::from_millis(250));
+    let conflict_notes = host
+        .service
+        .lane_notes()
+        .iter()
+        .flat_map(|peer| peer.notes.iter())
+        .filter(|note| note.contains("ride conflict on r-conflict kept local"))
+        .count();
+    assert_eq!(
+        conflict_notes,
+        1,
+        "the settled conflict does not repeat: {:?}",
+        host.service.lane_notes()
+    );
+
     // The notes outlive the worker: closing the link drops it, the published
     // notes stay readable.
     host.service.disconnect(&joiner_id);

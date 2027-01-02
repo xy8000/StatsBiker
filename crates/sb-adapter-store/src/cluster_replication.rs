@@ -875,6 +875,15 @@ impl ClusterReplicationStorePort for SqliteStore {
                 }
                 // Rides are append-only: the same ride id is the same ride;
                 // another content keeps the local copy (plan §6 point 2).
+                // The meta row still moves to the **incoming** HLC with a
+                // fresh `local_seq` — the §4.5 receive rule — so the
+                // per-kind digest (count + newest HLC) equals the sender's
+                // and the cluster converges (issue 801); the local ride
+                // rows stay untouched.
+                let tx = self.write_tx().map_err(db_error)?;
+                let seq = next_seq(&tx)?;
+                write_meta_in(&tx, record.kind, &record.entity_id, &record.hlc, seq)?;
+                tx.commit().map_err(db_error)?;
                 return Ok(ApplyOutcome::KeptLocalConflict);
             }
             let tx = self.write_tx().map_err(db_error)?;

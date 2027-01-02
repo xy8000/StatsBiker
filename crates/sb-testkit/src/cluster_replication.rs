@@ -367,6 +367,17 @@ impl ClusterReplicationStorePort for InMemoryClusterReplication {
             && existing != &record.payload
         {
             // Rides are append-only: the same ride id is the same ride.
+            // The local bytes stay, but the meta row moves to the incoming
+            // HLC with a fresh sequence so the per-kind digest converges
+            // (issue 801; plan §4.5 receive rule).
+            let seq = data.next_seq();
+            data.meta.insert(
+                key,
+                MetaRow {
+                    hlc: record.hlc.clone(),
+                    local_seq: seq,
+                },
+            );
             return Ok(ApplyOutcome::KeptLocalConflict);
         }
         // One sequence for this apply, taken before any row moves: the chain
