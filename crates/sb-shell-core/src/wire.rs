@@ -467,9 +467,11 @@ fn build_cluster_service(
 /// on the desktop.
 #[cfg(all(feature = "cluster", not(feature = "sim"), target_os = "android"))]
 fn select_cluster_discovery(
-    _clock: &Arc<dyn ClockPort + Send + Sync>,
+    clock: &Arc<dyn ClockPort + Send + Sync>,
 ) -> Box<dyn sb_ports::ClusterDiscoveryPort + Send> {
-    Box::new(sb_adapter_android::AndroidClusterDiscovery::new())
+    Box::new(sb_adapter_android::AndroidClusterDiscovery::new(
+        Arc::clone(clock),
+    ))
 }
 
 /// Desktop discovery: `mdns-sd` from `sb-cluster` (PLT-20).

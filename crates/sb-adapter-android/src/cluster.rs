@@ -22,10 +22,26 @@
 //! from the last `onServiceFound` would expire live services). `peers()` reads
 //! that live list on every call — the ≤ 3 s appear/disappear rule of CLU-01
 //! holds as soon as the platform reports the change.
+//!
+//! NSD has no service-updated callback: a resolved record (the address list)
+//! is a snapshot taken when Android answered `onServiceFound`. When the host's
+//! address changes (DHCP lease, Wi-Fi reconnect) the phone kept dialling the
+//! old list (issue 780). `peers()` therefore re-resolves the discovered
+//! services through `ClusterBridge::refresh()` once every
+//! [`NSD_RESOLVE_TTL_MS`]; the shell's 1 Hz cluster poll calls `peers()`, so a
+//! changed address reaches the peer list within ≤ 3 s (2 s TTL + one resolve
+//! round-trip).
 
 use sb_ports::{
-    ClusterDiscoveryPort, ClusterPlatform, ClusterTransportKind, PeerAdvert, PortError, short_id,
+    ClockPort, ClusterDiscoveryPort, ClusterPlatform, ClusterTransportKind, PeerAdvert, PortError,
+    short_id,
 };
+
+/// How long a resolved NSD record is trusted before `peers()` asks the
+/// platform to resolve the discovered services again (issue 780): the shell
+/// polls `peers()` at 1 Hz, so a changed host address is picked up within
+/// ≤ 3 s (CLU-01).
+pub const NSD_RESOLVE_TTL_MS: i64 = 2_000;
 
 /// The maximum length of the advertised name in bytes (plan §5.2).
 pub const NAME_MAX_BYTES: usize = 40;
@@ -86,6 +102,13 @@ pub(crate) trait ClusterBridge: Send + Sync {
 
     /// `ClusterDiscovery.stopService()`: stop browsing and unregister.
     fn stop(&self);
+
+    /// `ClusterDiscovery.refresh()`: re-resolve every discovered service so a
+    /// changed address list (DHCP lease, Wi-Fi reconnect) replaces the cached
+    /// snapshot (issue 780). Fire-and-forget — the resolve is asynchronous on
+    /// the platform side; the next `peers_text()` carries the new list once it
+    /// landed. Default no-op: fakes that do not model re-resolves stay valid.
+    fn refresh(&self) {}
 
     /// `ClusterDiscovery.peers()`: one line per peer —
     /// `id \t name \t platform \t proto \t data \t port \t transport \t addr1,addr2`.
@@ -230,6 +253,8 @@ pub fn parse_peer_line(line: &str) -> Option<PeerAdvert> {
 /// or the `sim` graph.
 pub struct AndroidClusterDiscovery {
     bridge: Box<dyn ClusterBridge + Send + Sync>,
+    clock: std::sync::Arc<dyn ClockPort + Send + Sync>,
+    last_resolve_ms: std::sync::Mutex<Option<i64>>,
     started: bool,
 }
 
@@ -237,28 +262,52 @@ impl AndroidClusterDiscovery {
     /// The production discovery: the JNI bridge into the Kotlin
     /// `ClusterDiscovery` object of the phone's `gen/android`.
     #[cfg(target_os = "android")]
-    pub fn new() -> Self {
-        Self {
-            bridge: Box::new(crate::jni_bridge::JniClusterDiscovery),
-            started: false,
-        }
+    pub fn new(clock: std::sync::Arc<dyn ClockPort + Send + Sync>) -> Self {
+        Self::with_bridge_parts(Box::new(crate::jni_bridge::JniClusterDiscovery), clock)
     }
 
     /// A discovery over a bridge double: the tests run on the host with no
     /// device and no JNI. Never wired by the shell.
     #[cfg(test)]
-    fn with_bridge(bridge: impl ClusterBridge + 'static) -> Self {
+    fn with_bridge(
+        bridge: impl ClusterBridge + 'static,
+        clock: std::sync::Arc<dyn ClockPort + Send + Sync>,
+    ) -> Self {
+        Self::with_bridge_parts(Box::new(bridge), clock)
+    }
+
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    fn with_bridge_parts(
+        bridge: Box<dyn ClusterBridge + Send + Sync>,
+        clock: std::sync::Arc<dyn ClockPort + Send + Sync>,
+    ) -> Self {
         Self {
-            bridge: Box::new(bridge),
+            bridge,
+            clock,
+            last_resolve_ms: std::sync::Mutex::new(None),
             started: false,
         }
     }
-}
 
-#[cfg(target_os = "android")]
-impl Default for AndroidClusterDiscovery {
-    fn default() -> Self {
-        Self::new()
+    /// Ask the platform to re-resolve the discovered services when the last
+    /// resolve is [`NSD_RESOLVE_TTL_MS`] old. The first `peers()` after a
+    /// start only stamps the window: the Kotlin side just resolved the
+    /// services on `onServiceFound`.
+    fn refresh_if_due(&self) {
+        let now = self.clock.epoch_millis() as i64;
+        let mut last = self
+            .last_resolve_ms
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match *last {
+            None => *last = Some(now),
+            Some(previous) => {
+                if now.saturating_sub(previous) >= NSD_RESOLVE_TTL_MS {
+                    self.bridge.refresh();
+                    *last = Some(now);
+                }
+            }
+        }
     }
 }
 
@@ -269,6 +318,10 @@ impl ClusterDiscoveryPort for AndroidClusterDiscovery {
         match self.bridge.start(&instance, advert.port, &txt) {
             Ok(()) => {
                 self.started = true;
+                *self
+                    .last_resolve_ms
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = None;
                 Ok(())
             }
             Err(reason) => {
@@ -286,12 +339,17 @@ impl ClusterDiscoveryPort for AndroidClusterDiscovery {
             self.bridge.stop();
         }
         self.started = false;
+        *self
+            .last_resolve_ms
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
     }
 
     fn peers(&self) -> Vec<PeerAdvert> {
         if !self.started {
             return Vec::new();
         }
+        self.refresh_if_due();
         self.bridge
             .peers_text()
             .lines()
@@ -369,6 +427,10 @@ mod tests {
             bridge
         }
 
+        fn set_peers(&self, peers: &str) {
+            self.locked().peers = peers.to_string();
+        }
+
         fn locked(&self) -> MutexGuard<'_, FakeState> {
             self.state.lock().unwrap_or_else(|e| e.into_inner())
         }
@@ -395,6 +457,10 @@ mod tests {
             self.locked().calls.push("stop".to_string());
         }
 
+        fn refresh(&self) {
+            self.locked().calls.push("refresh".to_string());
+        }
+
         fn peers_text(&self) -> String {
             self.locked().calls.push("peers".to_string());
             self.locked().peers.clone()
@@ -407,6 +473,38 @@ mod tests {
         fn device_name(&self) -> Option<String> {
             self.locked().device.clone()
         }
+    }
+
+    /// A deterministic clock the tests advance by hand (issue 780).
+    struct StepClock {
+        now_ms: std::sync::atomic::AtomicU64,
+    }
+
+    impl StepClock {
+        fn new(now_ms: u64) -> Self {
+            Self {
+                now_ms: std::sync::atomic::AtomicU64::new(now_ms),
+            }
+        }
+
+        fn advance(&self, delta_ms: u64) {
+            self.now_ms
+                .fetch_add(delta_ms, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl ClockPort for StepClock {
+        fn epoch_millis(&self) -> u64 {
+            self.now_ms.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn monotonic_millis(&self) -> u64 {
+            self.epoch_millis()
+        }
+    }
+
+    fn test_clock() -> std::sync::Arc<dyn ClockPort + Send + Sync> {
+        std::sync::Arc::new(StepClock::new(1_000))
     }
 
     fn advert() -> PeerAdvert {
@@ -439,7 +537,7 @@ mod tests {
     #[test]
     fn start_advertises_the_six_txt_keys_and_peers_parses_the_bridge_answer() {
         let bridge = FakeBridge::with_peers(&peer_line());
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), test_clock());
         assert!(
             discovery.peers().is_empty(),
             "a stopped discovery lists nothing"
@@ -511,7 +609,7 @@ mod tests {
     #[test]
     fn a_refused_start_is_unavailable_and_never_a_silent_success() {
         let bridge = FakeBridge::refusing();
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), test_clock());
         let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
         assert_eq!(
             reason,
@@ -532,7 +630,7 @@ mod tests {
         let bridge = FakeBridge::answering(
             "err:registerService:FAILURE_ALREADY_ACTIVE:onRegistrationFailed code 3",
         );
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge, test_clock());
         let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
         assert_eq!(
             reason,
@@ -545,7 +643,7 @@ mod tests {
         let bridge = FakeBridge::answering(
             "err:discoverServices:FAILURE_INTERNAL_ERROR:onStartDiscoveryFailed code 0",
         );
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone());
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), test_clock());
         let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
         assert_eq!(
             reason,
@@ -567,7 +665,7 @@ mod tests {
         let bridge = FakeBridge::answering(
             "err:permission:denied:android.permission.ACCESS_LOCAL_NETWORK is not granted",
         );
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge, test_clock());
         let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
         assert_eq!(
             reason,
@@ -581,7 +679,7 @@ mod tests {
     fn a_bridge_level_reason_is_answered_unchanged_and_no_step_is_invented() {
         let bridge =
             FakeBridge::answering("the Android NSD bridge is not attached to an activity yet");
-        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge);
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge, test_clock());
         let reason = unavailable_reason(discovery.start(advert()).unwrap_err());
         assert_eq!(
             reason,
@@ -676,5 +774,73 @@ mod tests {
         assert_eq!(bridge.device_name().as_deref(), Some("Pixel 9"));
         let empty = FakeBridge::refusing();
         assert_eq!(empty.device_name().as_deref(), Some("Pixel 9"));
+    }
+
+    #[test]
+    fn polling_peers_calls_refresh_only_every_two_second_ttl() {
+        let bridge = FakeBridge::with_peers(&peer_line());
+        let clock = std::sync::Arc::new(StepClock::new(1_000));
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), clock.clone());
+        discovery.start(advert()).expect("the fake NSD accepts");
+        for _ in 0..6 {
+            discovery.peers();
+            clock.advance(1_000);
+        }
+        let refreshes = bridge
+            .calls()
+            .iter()
+            .filter(|call| call.as_str() == "refresh")
+            .count();
+        assert_eq!(
+            refreshes,
+            2,
+            "1 Hz polling over 6 s refreshes at 2 s and 4 s only: {:?}",
+            bridge.calls()
+        );
+    }
+
+    #[test]
+    fn peers_before_start_is_empty_and_never_refreshes() {
+        let bridge = FakeBridge::with_peers(&peer_line());
+        let clock = std::sync::Arc::new(StepClock::new(1_000));
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), clock.clone());
+        for _ in 0..4 {
+            assert!(discovery.peers().is_empty());
+            clock.advance(1_000);
+        }
+        assert!(
+            !bridge.calls().iter().any(|call| call == "refresh"),
+            "a discovery that was never started asks nothing: {:?}",
+            bridge.calls()
+        );
+        discovery.start(advert()).expect("the fake NSD accepts");
+        discovery.stop();
+        clock.advance(3_000);
+        assert!(discovery.peers().is_empty());
+        assert!(!bridge.calls().iter().any(|call| call == "refresh"));
+    }
+
+    #[test]
+    fn a_refresh_replaces_the_stale_address_list() {
+        let bridge = FakeBridge::with_peers(
+            "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\t192.168.0.99\n",
+        );
+        let clock = std::sync::Arc::new(StepClock::new(1_000));
+        let mut discovery = AndroidClusterDiscovery::with_bridge(bridge.clone(), clock.clone());
+        discovery.start(advert()).expect("the fake NSD accepts");
+        assert_eq!(
+            discovery.peers()[0].addresses,
+            vec!["192.168.0.99".to_string()]
+        );
+        bridge.set_peers(
+            "a41f2a3b4c5d6e7f8091a2b3c4d5e9a41\tPixel 8\tphone\t1\t35\t47820\twifi\t192.168.0.36\n",
+        );
+        clock.advance(2_000);
+        assert_eq!(
+            discovery.peers()[0].addresses,
+            vec!["192.168.0.36".to_string()],
+            "the re-resolved address replaces the stale snapshot"
+        );
+        assert!(bridge.calls().iter().any(|call| call == "refresh"));
     }
 }

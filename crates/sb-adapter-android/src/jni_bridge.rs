@@ -365,6 +365,13 @@ impl ClusterBridge for JniClusterDiscovery {
         });
     }
 
+    fn refresh(&self) {
+        with_cluster_discovery(|env, class| {
+            env.call_static_method(class, jni_str!("refresh"), jni_sig!("()V"), &[])
+                .map(|_| ())
+        });
+    }
+
     fn peers_text(&self) -> String {
         cluster_text(|env, class| {
             let answer = env.call_static_method(

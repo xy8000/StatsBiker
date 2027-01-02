@@ -134,6 +134,8 @@ object ClusterDiscovery {
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private val pending = ArrayDeque<NsdServiceInfo>()
     private var resolveInFlight = false
+    private var resolvingName: String? = null
+    private val found = HashMap<String, NsdServiceInfo>()
     private val peers = LinkedHashMap<String, Peer>()
     private val aliases = HashMap<String, String>()
 
@@ -356,6 +358,8 @@ object ClusterDiscovery {
         synchronized(peerLock) {
             pending.clear()
             resolveInFlight = false
+            resolvingName = null
+            found.clear()
             aliases.clear()
             peers.clear()
         }
@@ -480,9 +484,34 @@ object ClusterDiscovery {
         builder.toString()
     }
 
+    /**
+     * Re-resolve every discovered service so a changed address list replaces
+     * the snapshot taken at `onServiceFound` (issue 780). The Rust adapter
+     * calls this on its 2 s TTL while the cluster poll runs. One resolve is in
+     * flight at a time (`resolveService` refuses an overlapping call): entries
+     * not already queued and not the one being resolved are appended to the
+     * queue, then `pumpResolve` drains it.
+     */
+    @JvmStatic
+    fun refresh() {
+        synchronized(peerLock) {
+            for ((name, service) in found) {
+                if (resolveInFlight && resolvingName == name) {
+                    continue
+                }
+                if (pending.any { it.serviceName == name }) {
+                    continue
+                }
+                pending.addLast(service)
+            }
+            pumpResolve()
+        }
+    }
+
     private fun onFound(service: NsdServiceInfo) {
         synchronized(peerLock) {
             val name = service.serviceName ?: return
+            found[name] = service
             if (pending.any { it.serviceName == name }) {
                 return
             }
@@ -500,6 +529,7 @@ object ClusterDiscovery {
             val ctx = context ?: return
             val nsd = ctx.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
             resolveInFlight = true
+            resolvingName = next.serviceName
             val listener = object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                     Log.w(
@@ -527,6 +557,7 @@ object ClusterDiscovery {
             } catch (error: RuntimeException) {
                 Log.w(LOG_TAG, "resolveService failed: ${error.message}")
                 resolveInFlight = false
+                resolvingName = null
             }
         }
     }
@@ -552,12 +583,14 @@ object ClusterDiscovery {
         } catch (error: ReflectiveOperationException) {
             Log.w(LOG_TAG, "resolveService unavailable: ${error.message}")
             resolveInFlight = false
+            resolvingName = null
         }
     }
 
     private fun resolveFinished() {
         synchronized(peerLock) {
             resolveInFlight = false
+            resolvingName = null
             pumpResolve()
         }
     }
@@ -566,6 +599,7 @@ object ClusterDiscovery {
         synchronized(peerLock) {
             val name = service.serviceName ?: return
             pending.removeAll { it.serviceName == name }
+            found.remove(name)
             val id = aliases.remove(name) ?: return
             if (!aliases.containsValue(id)) {
                 peers.remove(id)
@@ -590,10 +624,16 @@ object ClusterDiscovery {
                 return
             }
             val addresses = resolvedAddresses(info)
-            Log.i(
-                LOG_TAG,
-                "resolved ${info.serviceName}: ${addresses.joinToString(",")}"
-            )
+            val previous = peers[id]?.addresses
+            // A failed/empty re-resolve must not blank a peer that was
+            // resolvable a second ago (issue 780).
+            val kept = if (addresses.isEmpty() && previous != null) previous else addresses
+            if (kept != previous) {
+                Log.i(
+                    LOG_TAG,
+                    "resolved ${info.serviceName}: ${kept.joinToString(",")}"
+                )
+            }
             peers[id] = Peer(
                 id = id,
                 name = name,
@@ -602,7 +642,7 @@ object ClusterDiscovery {
                 data = data,
                 transport = transport,
                 port = port,
-                addresses = addresses,
+                addresses = kept,
             )
             val serviceName = info.serviceName
             if (serviceName != null) {
