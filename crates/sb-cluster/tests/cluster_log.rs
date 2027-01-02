@@ -293,6 +293,47 @@ fn plt20_clu01_a_refused_pairing_is_logged_with_the_reason_word() {
     assert!(!log.iter().any(|entry| entry.kind == ClusterLogKind::Paired));
 }
 
+/// Issue 780 Card D: a joiner dial that reaches no candidate records
+/// `pairingRefused` with the dialled candidates in the reason — they are
+/// diagnostics only, the contract word stays `unreachable`.
+#[test]
+fn issue780_a_failed_joiner_dial_names_the_dialled_candidates() {
+    let joiner = node_with(TWO, "Pixel 8", ClusterPlatform::Phone);
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead.local_addr().unwrap().port();
+    drop(dead);
+    joiner.discovery.inject(PeerAdvert {
+        id: ONE.to_string(),
+        name: "LP-XPS 15".to_string(),
+        platform: ClusterPlatform::Laptop,
+        proto_version: sb_ports::CLUSTER_PROTOCOL_VERSION,
+        data_version: DATA_VERSION,
+        port: dead_port,
+        addresses: vec!["127.0.0.1".to_string()],
+        transport: ClusterTransportKind::Unknown,
+    });
+    let state = joiner.service.pair_with_code(ONE, "123456");
+    assert_eq!(
+        state.pairing_outcome,
+        Some(sb_ports::PairingOutcome::Failed {
+            reason: sb_ports::PairingFailure::Unreachable
+        }),
+        "the contract word stays unreachable"
+    );
+    let refused = joiner
+        .log()
+        .into_iter()
+        .find(|entry| entry.kind == ClusterLogKind::PairingRefused)
+        .expect("the failed joiner dial is logged as pairingRefused");
+    assert_eq!(refused.device_name, "LP-XPS 15");
+    assert_eq!(refused.state, None);
+    assert_eq!(
+        refused.reason.as_deref(),
+        Some(format!("unreachable via 127.0.0.1:{dead_port}").as_str()),
+        "the pairingRefused reason names the dialled candidate"
+    );
+}
+
 /// PLT-20, CLU-01 (issue 639): `cluster_unpair` records `unpaired` with the
 /// device name the peer had while it was paired (a removed device keeps its
 /// name), recorded before the link drops.
