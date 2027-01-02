@@ -2068,6 +2068,93 @@ describe("Cluster enter-the-code dialog", () => {
       );
     }
   });
+
+  it("focuses the first code cell inside the tap, before the first render, and keeps it across the poll (issue 810)", async () => {
+    const state = stateOf(clusterStateFixture);
+    const { transport } = recordingTransport((command) =>
+      isClusterRead(command) ? Promise.resolve(structuredClone(state)) : undefined
+    );
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    const opener = rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Pair…") as HTMLElement;
+
+    // Same task as the tap: no microtask (and so no scheduled render) has run
+    // yet, yet the shell is already attached and the first cell has focus.
+    click(opener);
+    const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+    expect(cells).toHaveLength(6);
+    expect(screen.querySelector("sb-dialog-shell")?.isConnected).toBe(true);
+    expect(document.activeElement).toBe(cells[0]);
+
+    // The dialog form's first render keeps the persistent cells: focus stays.
+    await flush();
+    expect(document.activeElement).toBe(cells[0]);
+
+    // A poll while the dialog is open — a peer arrives in NEARBY — leaves the
+    // caret in the first cell and the dialog bound to the peer it opened for.
+    const updated = stateOf(clusterStateFixture);
+    updated.nearby.push({
+      ...updated.nearby[0]!,
+      deviceId: "peer-arrived-while-open",
+      name: "Arrived Peer"
+    });
+    screen.applyState(updated);
+    await flush();
+    expect(document.activeElement).toBe(cells[0]);
+    expect(screen.querySelector("sb-dialog-shell .sb-dialog-form__body")?.textContent).toContain(
+      "Tab S6"
+    );
+
+    // Typing still advances cell to cell from the focused first cell.
+    typeInto(cells[0]!, "4");
+    await flush();
+    expect(document.activeElement).toBe(cells[1]);
+  });
+
+  it("focuses the first cell on the wide layout and hands focus back on Cancel and Escape (issue 810)", async () => {
+    for (const wide of [false, true] as const) {
+      const state = stateOf(clusterStateFixture);
+      const { transport } = recordingTransport((command) =>
+        isClusterRead(command) ? Promise.resolve(structuredClone(state)) : undefined
+      );
+      setTransport(transport);
+      const { screen } = mountScreen({ wide });
+      await flush();
+      const opener = rowAction(screen, "nearby", "b07d2e4f6a8c0e1f2a3b4c5d6e7f8a9b", "Pair…") as HTMLElement;
+      opener.focus();
+
+      click(opener);
+      const cells = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-cluster__code-cell")];
+      expect(document.activeElement).toBe(cells[0]);
+      await flush();
+      expect(document.activeElement).toBe(cells[0]);
+
+      if (wide) {
+        // Cancel hands focus back to the row action that opened the dialog.
+        click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+        await flush();
+        expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+        expect(document.activeElement).toBe(opener);
+      } else {
+        // Escape closes and hands focus back the same way.
+        expect(keydown(screen, "Escape").defaultPrevented).toBe(true);
+        await flush();
+        expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+        expect(document.activeElement).toBe(opener);
+
+        // An opener detached before Cancel is not focused again and does not throw.
+        click(opener);
+        await flush();
+        opener.remove();
+        click(screen.querySelector("sb-dialog-shell sb-button-secondary"));
+        await flush();
+        expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+        expect(document.activeElement).not.toBe(opener);
+      }
+      Cluster.unmount();
+    }
+  });
 });
 
 describe("Cluster fixture session", () => {

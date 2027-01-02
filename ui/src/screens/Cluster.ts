@@ -954,6 +954,8 @@ export class ScreenCluster extends SbElement {
   #error: ErrorDto | null = null;
   #busy = false;
   #enterCode: ClusterPeerDto | null = null;
+  /** The control that opened `Enter the code`; Cancel/Close hands focus back (issue 810). */
+  #enterOpener: HTMLElement | null = null;
   #enterError = "";
   #enterCancelled = false;
   #enterBusy = false;
@@ -1848,7 +1850,7 @@ export class ScreenCluster extends SbElement {
         break;
       case CLUSTER_ACTIONS.openPair: {
         const target = rowTargetFrom(event);
-        if (target !== null) this.openEnterCode(target.deviceId);
+        if (target !== null) this.openEnterCode(target.deviceId, event.target as HTMLElement);
         break;
       }
       case CLUSTER_ACTIONS.pair:
@@ -2057,20 +2059,28 @@ export class ScreenCluster extends SbElement {
     );
   }
 
-  private openEnterCode(deviceId: string): void {
+  private openEnterCode(deviceId: string, opener: HTMLElement | null): void {
     const dto = this.#dto;
     if (dto === null) return;
     const peer = dto.nearby.find((entry) => entry.deviceId === deviceId) ?? null;
     if (peer === null || peer.paired) return;
     this.#enterCode = peer;
+    this.#enterOpener = opener;
     this.#enterError = "";
     this.#pairingFailure = null;
     this.#enterCancelled = false;
     this.#enterBusy = false;
     this.#enterToken += 1;
-    for (const input of this.ensureParts().codeInputs) input.value = "";
+    const parts = this.ensureParts();
+    for (const input of parts.codeInputs) input.value = "";
+    // Issue 810: attach the dialog and focus the first cell synchronously,
+    // still inside the tap's user gesture — mobile browsers only raise the
+    // soft keyboard for a focus() there, and requestRender() defers the
+    // attach to a microtask. The render keeps the same persistent inputs, so
+    // focus survives the first pass and a poll re-render leaves it alone.
+    this.renderEnterCode(parts);
+    parts.codeInputs[0]?.focus({ preventScroll: true });
     this.requestRender();
-    this.ensureParts().codeInputs[0]?.focus();
   }
 
   private closeEnterCode(): void {
@@ -2081,6 +2091,14 @@ export class ScreenCluster extends SbElement {
     this.#enterCancelled = false;
     this.#enterBusy = false;
     this.requestRender();
+    this.restoreEnterFocus();
+  }
+
+  /** Hand focus back to the control that opened `Enter the code` (issue 810). */
+  private restoreEnterFocus(): void {
+    const opener = this.#enterOpener;
+    this.#enterOpener = null;
+    if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
   }
 
   private submitCode(): void {

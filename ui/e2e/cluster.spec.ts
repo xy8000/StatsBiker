@@ -547,6 +547,32 @@ test("the compact cluster screen pairs with the six-cell code dialog", async ({ 
   expect(errors).toEqual([]);
 });
 
+test("Enter the code opens with the first cell focused and Cancel returns focus to the row action (issue 810)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  for (const [width, label] of [
+    [390, "compact"],
+    [1440, "wide"]
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/?route=cluster&fixture=cluster");
+    const screen = page.locator("sb-screen-cluster");
+    await expect(screen, label).toBeVisible();
+    const opener = screen.locator('.sb-screen-cluster__row[data-kind="nearby"] sb-button-secondary');
+    await expect(opener, label).toBeVisible();
+    await opener.click();
+    const cells = screen.locator("sb-dialog-shell .sb-screen-cluster__code-cell");
+    await expect(cells, label).toHaveCount(6);
+    // No extra tap into the field: the first cell already has the caret.
+    await expect(cells.nth(0), label).toBeFocused();
+    await screen.locator("sb-dialog-shell sb-button-secondary").click();
+    await expect(screen.locator("sb-dialog-shell"), label).toHaveCount(0);
+    await expect(opener, label).toBeFocused();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("the compact code dialog words a wrong code with the remaining attempts (issue 515)", async ({
   page
 }) => {
